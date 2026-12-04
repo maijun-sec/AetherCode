@@ -2012,6 +2012,28 @@ public class AetherCodeEngine implements Subagent.SubagentEngine {
         if (sessionStats != null) {
             sessionStats.recordToolCall(toolName);
         }
+        // Forward the tool name to the memory lifecycle.
+        //
+        // The executor's tool-call observer is the ONLY
+        // production source of tool names, so if the engine
+        // does not forward here, the lifecycle's Tier 0
+        // ("per tool call") never fires: its
+        // toolNamesInCurrentQuery stays empty, which in turn
+        // (a) kills Tier 2 case extraction — its threshold is
+        // "tool calls in this query >= 1" — and (b) turns
+        // Tier 3's "same tool called >= 3 times" gate into
+        // dead code.
+        //
+        // This MUST sit BEFORE the phase-tracker early-return
+        // below: the memory layer must not depend on a phase
+        // tracker being installed.
+        if (memoryLifecycle != null) {
+            try {
+                memoryLifecycle.onToolCall(toolName);
+            } catch (Throwable t) {
+                LOG.debug("memory lifecycle tool-call forward failed for {}: {}", toolName, t.toString());
+            }
+        }
         if (phaseTracker == null) return;
         if (phaseTracker.currentPhase() == null || phaseTracker.currentPhase().isEmpty()) {
             // Defensive: belt-and-suspenders for tests
