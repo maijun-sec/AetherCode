@@ -12,7 +12,7 @@
 | 2602.07755 | ALMA (Meta-learning Memory) | Memory meta-learning |
 | 2606.06787 | AdMem (3 Memory Types) | Semantic/Episodic/Procedural |
 | 2605.21951 | MoLEM (Latent Memory MoE) | Continual learning |
-| 2604.12179 | AgeMem (Unified LT/ST) | Memory tools + RL |
+| 2601.01885 | AgeMem (Unified LT/ST) | Memory tools + RL |
 | 2607.20064 | PRO-LONG (Programmatic Memory) | Code-based log search |
 | 2601.07577 | TDP (Task-Decoupled Planning) | Scoped context, 82% token 节省 |
 | 2601.12538 | Agentic Reasoning Survey 2026 | 3 方向 + 2 路径综述 |

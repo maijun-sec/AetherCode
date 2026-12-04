@@ -16,7 +16,7 @@
 | Multi-Agent Architecture | 6 | 2512.08296-scaling-agent-systems, 2506.12508-agentorchestra, 2601.01743-ai-agent-systems-architectures, 2501.06322, 2510.26352-geometry-of-dialogue-team-composition, 2502.12110-a-mem |
 | Tool Use & Reflection | 6 | 2506.04625-tool-mvr, 2505.20670-mirror-reflection, 2608.04719, 2603.22862, 2509.18847, **2303.11366-reflexion** |
 | Planning & Reasoning | 9 | 2503.09572-plan-and-act, 2504.16563-goalact, 2511.09030-maker-million-step, 2410.07869-worFBench, 2508.17281-from-language-to-action-llm-agents, 2601.07577-tdp-task-decoupled-planning, 2603.09716-autoagent-evolving-cognition, 2604.05939-cva-context-value-action, 2605.22138-sr2am-self-regulated-planning |
-| Memory & Continual | 21 | 2501.07278-lifelong-learning-llm-agents, 2512.13564v2, 2508.03341, 2503.03459-umm-unified-mind-model, 2602.07755-alma-meta-learning-memory, 2603.24639-erl-experiential-reflective, 2604.04503-mia-memory-intelligence, 2604.12179-agemem-unified-lt-st, 2604.21725-ael-evolving-learning, 2605.21951-molem-latent-memory-moe, 2606.06787-admem-3-memory-types, 2607.01224-automem-memory-as-skill, 2607.20064-pro-long-programmatic-memory, 2608.28978-selective-forgetting-graph-memory, **2304.03442-generative-agents**, **2305.10250-memorybank**, **2307.03172-lost-in-the-middle**, **2310.08560-memgpt**, **2504.19413-mem0**, **2601.22528-darwinian-memory**, **2604.03571-selective-forgetting-for-reasoning-models** |
+| Memory & Continual | 21 | 2501.07278-lifelong-learning-llm-agents, 2512.13564v2, 2508.03341, 2503.03459-umm-unified-mind-model, 2602.07755-alma-meta-learning-memory, 2603.24639-erl-experiential-reflective, 2604.04503-mia-memory-intelligence, 2601.01885-agemem-unified-lt-st, 2604.21725-ael-evolving-learning, 2605.21951-molem-latent-memory-moe, 2606.06787-admem-3-memory-types, 2607.01224-automem-memory-as-skill, 2607.20064-pro-long-programmatic-memory, 2608.28978-selective-forgetting-graph-memory, **2304.03442-generative-agents**, **2305.10250-memorybank**, **2307.03172-lost-in-the-middle**, **2310.08560-memgpt**, **2504.19413-mem0**, **2601.22528-darwinian-memory**, **2604.03571-selective-forgetting-for-reasoning-models** |
 | Safety & Alignment | 4 | 2510.05442-arlas, 2508.01332-blocka2a, 2604.18133-mas-lfm-futures, 2601.11327-small-vs-large-agents-iclr2026 |
 | Protocol & Interop | 4 | 2505.02279-agent-interop-protocols-survey, 2506.01804-mcp-a2a-framework, 2502.16750, 2602.08009-raps-ad-hoc-networking-mas |
 | Cognitive Architecture | 4 | 2505.07087, 2603.13256-rederef-training-free-probabilistic, 2602.00994-dart-reasoning-vs-tool-use-disentangle, 2602.23720-auton-framework-snapchat |
@@ -208,11 +208,13 @@
 - **核心观点**: memory intelligence
 - **文件**: `reference/papers/2604.04503-mia-memory-intelligence_摘要.md`, `reference/papers/2604.04503-mia-memory-intelligence_全文翻译.md`
 
-### paper 2604.12179-agemem-unified-lt-st — AgeMem: Unified Long-Term / Short-Term Memory
+### paper 2601.01885-agemem-unified-lt-st — Agentic Memory: Learning Unified Long-Term and Short-Term Memory Management for Large Language Model Agents
 
 - **状态**: ✅ 全文翻译
-- **核心观点**: unified LT/ST memory
-- **文件**: `reference/papers/2604.12179-agemem-unified-lt-st_摘要.md`, `reference/papers/2604.12179-agemem-unified-lt-st_全文翻译.md`
+- **核心观点**: 六个记忆工具（LTM 的 ADD/UPDATE/DELETE + STM 的 RETRIEVE/SUMMARY/FILTER）与语言生成共享一个混合动作空间 / 三阶段渐进式 RL / step-wise GRPO 用终局优势广播到所有步 / Qwen3-4B 上 54.31%，比最强基线 A-Mem 高 8.57 pp
+- **评审状态**: ACL'26 SAC Highlight (据 arXiv comment; journal_ref 为空)
+- **文件**: `reference/papers/2601.01885-agemem-unified-lt-st_摘要.md`, `reference/papers/2601.01885-agemem-unified-lt-st_全文翻译.md`
+- **更正**: 本篇此前误挂 `2604.12179` —— 那篇 PDF 实为 AgenticAI-DialogGen（Perera 等，Macquarie University）。已换回真身 arXiv 2601.01885（v1，25 页），并按真论文校正了笔记的方法层（工具名、阶段顺序、目标函数、局限条目均曾与原文不符）。
 
 ### paper 2604.21725-ael-evolving-learning — AEL: Agent Evolving Learning (Thompson Sampling 2026)
 
