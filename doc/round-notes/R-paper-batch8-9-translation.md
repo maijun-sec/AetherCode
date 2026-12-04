@@ -72,4 +72,4 @@
 - `doc/R-PAPER-EVIDENCE-INDEX.md` (重写, 21 KB UTF-8 clean)
 
 ### dup file
-- `reference/papers/2512.08296-scaling-agent-systems_全文翻译.md` (从 `2512.08296-science-of-scaling-agent-systems_全文翻译.md` 复制)
+- `reference/papers/multi-agent-architecture/2512.08296-scaling-agent-systems_全文翻译.md` (从 `2512.08296-science-of-scaling-agent-systems_全文翻译.md` 复制)

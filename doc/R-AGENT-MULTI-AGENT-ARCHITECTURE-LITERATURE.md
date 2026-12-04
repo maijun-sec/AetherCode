@@ -179,8 +179,8 @@ class CentralPlanner {
 ## 八、参考文献
 
 1. **arXiv:2512.08296** — Kim, Gu, Park et al. "Towards a Science of Scaling Agent Systems" (2025-12, MIT)
-   `reference/papers/2512.08296-scaling-agent-systems.pdf`
+   `reference/papers/multi-agent-architecture/2512.08296-scaling-agent-systems.pdf`
 2. **arXiv:2512.12791** — Akshathala, Adnan et al. "Beyond Task Completion" (2025-12, IBM Research)
-   `reference/papers/2512.12791-beyond-task-completion.pdf`
+   `reference/papers/evaluation-benchmark/2512.12791-beyond-task-completion.pdf`
 3. **arXiv:2506.12508** — Zhang, Zeng et al. "AgentOrchestra" (2025-06, Skywork AI)
-   `reference/papers/2506.12508-agentorchestra.pdf`
+   `reference/papers/multi-agent-architecture/2506.12508-agentorchestra.pdf`

@@ -75,7 +75,7 @@
 ### `doc/tech-docs/evals.md` (本 round 新增)
 - cross-link 5 benchmark source: clbench.system, evals.Radar, evals.Tau3Subset, harbor_adapters.drbench.DrbenchAdapter, harbor_adapters.contextbench.ContextbenchAdapter, harbor.langgraph_project.LanggraphAgent
 - 跳到 R-radar-2 round-notes 验证测试
-- 跳到 `reference/papers/2512.13564v2-memory-in-the-age-of-ai-agents.pdf` 论文 (Continual Learning 背景)
+- 跳到 `reference/papers/memory-continual/2512.13564v2-memory-in-the-age-of-ai-agents.pdf` 论文 (Continual Learning 背景)
 
 ## 文档质量检查 (5 条)
 

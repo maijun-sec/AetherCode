@@ -16,7 +16,7 @@ arxiv 2512.13564 survey, the user asked to "挑一个 frontier 大赌注"
 in this round are F4 (multimodal), F7 (trust), and F8 (cognition)
 — the higher-risk additions on top of the conservative base.
 
-Paper PDF: `reference/papers/2512.13564v2-memory-in-the-age-of-ai-agents.pdf`.
+Paper PDF: `reference/papers/memory-continual/2512.13564v2-memory-in-the-age-of-ai-agents.pdf`.
 
 ---
 
@@ -237,8 +237,8 @@ The 4 follow-ups left for R-MEM-6+ are:
 
 ## 8. Cross-references
 
-- Paper PDF: `reference/papers/2512.13564v2-memory-in-the-age-of-ai-agents.pdf`
-- Paper Chinese: `reference/papers/2512.13564v2_中文翻译.md`
+- Paper PDF: `reference/papers/memory-continual/2512.13564v2-memory-in-the-age-of-ai-agents.pdf`
+- Paper Chinese: `reference/papers/memory-continual/2512.13564v2_中文翻译.md`
 - System understanding: `doc/项目文档/AetherCode-Memory-System-Understanding.md`
 - Optimization design: `doc/项目文档/AetherCode-Memory-Optimization-Design.md`
 - R-MEM-1/2/3/4 combined report: `aethercode-desktop/docs/R-MEM-MEMORY-OPTIMIZATION-2026-09-08.md`

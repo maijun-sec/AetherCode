@@ -71,13 +71,13 @@
 
 ## 文件清单
 
-- `reference/papers/2410.07869-worFBench_全文翻译.md` (新, 14 KB)
-- `reference/papers/2503.03459-umm-unified-mind-model_全文翻译.md` (新, 12 KB)
-- `reference/papers/2505.02279-agent-interop-protocols-survey_全文翻译.md` (新, 10 KB)
-- `reference/papers/2505.20670-mirror-reflection_全文翻译.md` (新, 15 KB)
-- `reference/papers/2506.01804-mcp-a2a-framework_全文翻译.md` (新, 18 KB)
-- `reference/papers/2506.04625-tool-mvr_全文翻译.md` (新, 14 KB)
-- `reference/papers/2510.26352-geometry-of-dialogue-team-composition_全文翻译.md` (新, 14 KB)
-- `reference/papers/2601.07577-tdp-task-decoupled-planning_全文翻译.md` (新, 13 KB)
+- `reference/papers/planning-reasoning/2410.07869-worFBench_全文翻译.md` (新, 14 KB)
+- `reference/papers/memory-continual/2503.03459-umm-unified-mind-model_全文翻译.md` (新, 12 KB)
+- `reference/papers/protocol-interop/2505.02279-agent-interop-protocols-survey_全文翻译.md` (新, 10 KB)
+- `reference/papers/tool-use-reflection/2505.20670-mirror-reflection_全文翻译.md` (新, 15 KB)
+- `reference/papers/protocol-interop/2506.01804-mcp-a2a-framework_全文翻译.md` (新, 18 KB)
+- `reference/papers/tool-use-reflection/2506.04625-tool-mvr_全文翻译.md` (新, 14 KB)
+- `reference/papers/multi-agent-architecture/2510.26352-geometry-of-dialogue-team-composition_全文翻译.md` (新, 14 KB)
+- `reference/papers/planning-reasoning/2601.07577-tdp-task-decoupled-planning_全文翻译.md` (新, 13 KB)
 - `D:\Users\maijun\AppData\Local\Temp\translate_paper.py` (翻译脚本, 5.6 KB)
 - `doc/round-notes/R-paper-batch7-translation.md` (本文件)
