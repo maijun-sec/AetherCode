@@ -69,7 +69,7 @@ if (memoryLifecycle != null) {
 if (phaseTracker == null) return;
 ```
 
-Two decisions inside those nine lines:
+Two decisions inside those seven lines of code:
 
 1. **It sits BEFORE the phase-tracker early return.** The observer's
    first statement after the stats bump was `if (phaseTracker == null)

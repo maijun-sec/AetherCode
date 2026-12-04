@@ -294,8 +294,18 @@ public final class MemoryLifecycle {
 
     /**
      * Hook called by the tool executor (or by the engine's tool-name
-     * tracker) for every tool invocation. Records the name for the
-     * next recall's "recent tools" signal and audits.
+     * tracker) for every tool invocation. Records the name for this
+     * query's write-side gates and audits it.
+     *
+     * <p>The two consumers of the recorded names are BOTH on the write
+     * side: Tier 2's threshold ("tool calls in this query &gt;= 1") and
+     * Tier 3's "the same tool was called &gt;= 3 times" gate.
+     *
+     * <p>It does NOT feed the recall scoring's "recent tools" signal.
+     * That signal is computed by the engine from the transcript
+     * ({@code AetherCodeEngine.recentToolNames()}) and it has to be:
+     * recall happens at the START of a query, before any tool of THAT
+     * query has run, so this list is empty at the moment recall runs.
      */
     public void onToolCall(String toolName) {
         if (!config.enabled) return;

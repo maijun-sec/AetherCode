@@ -1994,7 +1994,10 @@ public class AetherCodeEngine implements Subagent.SubagentEngine {
      *  StreamingToolExecutor. Forwards to the
      *  phase tracker (when one is configured) so the
      *  budget counter actually increments per tool
-     *  execution. We also opportunistically bump the
+     *  execution, and to the memory lifecycle so the
+     *  lifecycle's write-side gates (Tier 2's threshold,
+     *  Tier 3's "same tool called &gt;= 3 times" gate)
+     *  see the tool names. We also opportunistically bump the
      *  phase from the tool name via
      *  {@link PhaseTracker#inferPhaseFromTool} so a
      *  single tool call (without an explicit
