@@ -238,7 +238,7 @@ The 4 follow-ups left for R-MEM-6+ are:
 ## 8. Cross-references
 
 - Paper PDF: `reference/papers/memory-continual/2512.13564v2-memory-in-the-age-of-ai-agents.pdf`
-- Paper Chinese: `reference/papers/memory-continual/2512.13564v2_中文翻译.md`
+- Paper Chinese: ``reference/papers/memory-continual/2512.13564v2_全文翻译_part1.md`, `reference/papers/memory-continual/2512.13564v2_全文翻译_part2.md`, `reference/papers/memory-continual/2512.13564v2_全文翻译_part3.md`, `reference/papers/memory-continual/2512.13564v2_全文翻译_part4.md``
 - System understanding: `doc/项目文档/AetherCode-Memory-System-Understanding.md`
 - Optimization design: `doc/项目文档/AetherCode-Memory-Optimization-Design.md`
 - R-MEM-1/2/3/4 combined report: `aethercode-desktop/docs/R-MEM-MEMORY-OPTIMIZATION-2026-09-08.md`

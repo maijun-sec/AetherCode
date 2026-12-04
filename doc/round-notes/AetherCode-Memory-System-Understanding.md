@@ -2,7 +2,7 @@
 
 > **配套材料**:
 > - 参考文献: `reference/papers/memory-continual/2512.13564v2-memory-in-the-age-of-ai-agents.pdf` (14.9 MB, 47 作者, arXiv:2512.13564v2, 2026-01-13)
-> - 翻译: `reference/papers/memory-continual/2512.13564v2_中文翻译.md` (196 KB)
+> - 翻译: ``reference/papers/memory-continual/2512.13564v2_全文翻译_part1.md`, `reference/papers/memory-continual/2512.13564v2_全文翻译_part2.md`, `reference/papers/memory-continual/2512.13564v2_全文翻译_part3.md`, `reference/papers/memory-continual/2512.13564v2_全文翻译_part4.md`` (4 卷共 275 KB)
 > - 摘要: `reference/papers/memory-continual/2512.13564v2_摘要.md` (15.8 KB)
 > - 设计方案: `doc/项目文档/AetherCode-Memory-Optimization-Design.md` (同目录)
 > **生成时间**: 2026-09-07

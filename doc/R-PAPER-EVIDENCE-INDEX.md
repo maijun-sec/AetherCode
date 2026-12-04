@@ -1,10 +1,10 @@
 # R-PAPER-EVIDENCE-INDEX: AI Agent Paper 证据索引
 
-> **目的**: 把 76 篇 AI Agent / Multi-Agent / Tool Use / Memory / Safety / Planning 主题 arXiv paper 的核心观点
+> **目的**: 把 AI Agent / Multi-Agent / Tool Use / Memory / Safety / Planning 主题 arXiv paper 的核心观点
 > 按主题分类索引, 跟 AetherCode 实现状态一一对照。后续 paper 增量更新直接 append 到本文件, 不另开新文件。
 
 **更新日期**: 2026-12-04
-**覆盖范围**: 85 篇 paper, 12 大主题 (最新一批新增 9 篇任务拆分主题论文)
+**覆盖范围**: 85 个条目 / 84 篇 paper, 12 大主题 (最新一批新增 9 篇任务拆分主题论文)
 **关联工程**: aethercode-orchestration (Tier-3 compat 17 类), aethercode-evals (9 benchmark 端到端), aethercode-memory
 
 ---
@@ -27,7 +27,7 @@
 | Task Decomposition & Delegation | 9 | `task-decomposition/` · 本地 9/9 | 2612.00386-dependency-aware-task-decomposition-parallel-serverless, 2506.15451-agentgroupchat-v2-divide-and-conquer, 2608.05791-two-tier-inference-time-parallelism-multi-agent, 2609.22682-self-organizing-agent-teams-reason-together, 2610.04902-self-evaluating-recursive-agents, 2610.41564-verify-backtrack-loop-precondition-recovery, 2611.33822-metadecomp-adaptive-task-decomposition, 2611.01840-self-evolving-workflows-semantic-decomposition, 2610.39193-goal-aware-dynamic-multi-agent-collaboration |
 | **Total** | **85** | 12 个目录 | |
 
-**中文全文翻译覆盖**: 68/85 (80%) — 最新一批新增的 9 篇全部带 PDF + 中文摘要 + 全文翻译
+**中文全文翻译覆盖**: 75/84 篇 (89%) — 85 个条目对应 84 篇论文（`2508.10146` 兼属两个主题而出现两次）。本地 75 篇全部带 PDF + 中文摘要 + 全文翻译，其余 9 篇仅在索引中登记（本地未存档）。
 
 ---
 
@@ -47,9 +47,9 @@
 
 ### paper 2601.01743-ai-agent-systems-architectures — LLM Multi-Agent Systems: A Survey of Architectures and Evaluation
 
-- **状态**: ❌ 未翻译
+- **状态**: ✅ 全文翻译
 - **核心观点**: 5 evaluation dimensions / RobustSucc / LoopRate / 4 architectures
-- **文件**: `reference/papers/multi-agent-architecture/ai-agent-systems-architectures-2601.01743_摘要.md`
+- **文件**: `reference/papers/multi-agent-architecture/ai-agent-systems-architectures-2601.01743_摘要.md`, `reference/papers/multi-agent-architecture/ai-agent-systems-architectures-2601.01743_全文翻译_part1.md`, `reference/papers/multi-agent-architecture/ai-agent-systems-architectures-2601.01743_全文翻译_part2.md`, `reference/papers/multi-agent-architecture/ai-agent-systems-architectures-2601.01743_全文翻译_part3.md`
 
 ### paper 2501.06322 — (placeholder)
 
@@ -136,9 +136,9 @@
 
 ### paper 2508.17281-from-language-to-action-llm-agents — From Language to Action: LLM Agent Reasoning Survey
 
-- **状态**: ❌ 未翻译
+- **状态**: ✅ 全文翻译
 - **核心观点**: language-to-action survey
-- **文件**: `reference/papers/planning-reasoning/from-language-to-action-llm-agents-2508.17281_摘要.md`
+- **文件**: `reference/papers/planning-reasoning/from-language-to-action-llm-agents-2508.17281_摘要.md`, `reference/papers/planning-reasoning/from-language-to-action-llm-agents-2508.17281_全文翻译.md`
 
 ### paper 2601.07577-tdp-task-decoupled-planning — TDP: Task-Decoupled Planning for LLM Agents
 
@@ -170,15 +170,15 @@
 
 ### paper 2501.07278-lifelong-learning-llm-agents — Lifelong Learning for LLM Agents
 
-- **状态**: ❌ 未翻译
+- **状态**: ✅ 全文翻译
 - **核心观点**: lifelong learning survey
-- **文件**: `reference/papers/memory-continual/lifelong-learning-llm-agents-2501.07278_摘要.md`
+- **文件**: `reference/papers/memory-continual/lifelong-learning-llm-agents-2501.07278_摘要.md`, `reference/papers/memory-continual/lifelong-learning-llm-agents-2501.07278_全文翻译_part1.md`, `reference/papers/memory-continual/lifelong-learning-llm-agents-2501.07278_全文翻译_part2.md`, `reference/papers/memory-continual/lifelong-learning-llm-agents-2501.07278_全文翻译_part3.md`, `reference/papers/memory-continual/lifelong-learning-llm-agents-2501.07278_全文翻译_part4.md`
 
 ### paper 2512.13564v2 — Memory in the Age of AI Agents (Survey)
 
 - **状态**: ✅ 全文翻译
 - **核心观点**: memory survey
-- **文件**: `reference/papers/memory-continual/2512.13564v2_摘要.md`, `reference/papers/memory-continual/2512.13564v2_全文翻译.md`
+- **文件**: `reference/papers/memory-continual/2512.13564v2_摘要.md`, `reference/papers/memory-continual/2512.13564v2_全文翻译_part1.md`, `reference/papers/memory-continual/2512.13564v2_全文翻译_part2.md`, `reference/papers/memory-continual/2512.13564v2_全文翻译_part3.md`, `reference/papers/memory-continual/2512.13564v2_全文翻译_part4.md`
 
 ### paper 2508.03341 — (placeholder)
 
@@ -214,7 +214,7 @@
 - **状态**: ✅ 全文翻译
 - **核心观点**: 六个记忆工具（LTM 的 ADD/UPDATE/DELETE + STM 的 RETRIEVE/SUMMARY/FILTER）与语言生成共享一个混合动作空间 / 三阶段渐进式 RL / step-wise GRPO 用终局优势广播到所有步 / Qwen3-4B 上 54.31%，比最强基线 A-Mem 高 8.57 pp
 - **评审状态**: ACL'26 SAC Highlight (据 arXiv comment; journal_ref 为空)
-- **文件**: `reference/papers/memory-continual/2601.01885-agemem-unified-lt-st_摘要.md`, `reference/papers/memory-continual/2601.01885-agemem-unified-lt-st_全文翻译.md`
+- **文件**: `reference/papers/memory-continual/2601.01885-agemem-unified-lt-st_摘要.md`, `reference/papers/memory-continual/2601.01885-agemem-unified-lt-st_全文翻译_part1.md`, `reference/papers/memory-continual/2601.01885-agemem-unified-lt-st_全文翻译_part2.md`
 - **更正**: 本篇此前误挂 `2604.12179` —— 那篇 PDF 实为 AgenticAI-DialogGen（Perera 等，Macquarie University）。已换回真身 arXiv 2601.01885（v1，25 页），并按真论文校正了笔记的方法层（工具名、阶段顺序、目标函数、局限条目均曾与原文不符）。
 
 ### paper 2604.21725-ael-evolving-learning — AEL: Agent Evolving Learning (Thompson Sampling 2026)
@@ -390,27 +390,27 @@
 
 ### paper 2510.25445-agentic-ai-comprehensive-survey — Agentic AI: A Comprehensive Survey
 
-- **状态**: ❌ 未翻译
+- **状态**: ✅ 全文翻译
 - **核心观点**: comprehensive survey
-- **文件**: `reference/papers/survey-holistic/agentic-ai-comprehensive-survey-2510.25445_摘要.md`
+- **文件**: `reference/papers/survey-holistic/agentic-ai-comprehensive-survey-2510.25445_摘要.md`, `reference/papers/survey-holistic/agentic-ai-comprehensive-survey-2510.25445_全文翻译.md`
 
 ### paper 2508.10146-agentic-ai-frameworks-architectures — Agentic AI Frameworks & Architectures
 
-- **状态**: ❌ 未翻译
+- **状态**: ✅ 全文翻译
 - **核心观点**: frameworks survey
-- **文件**: `reference/papers/survey-holistic/agentic-ai-frameworks-architectures-2508.10146_摘要.md`
+- **文件**: `reference/papers/survey-holistic/agentic-ai-frameworks-architectures-2508.10146_摘要.md`, `reference/papers/survey-holistic/agentic-ai-frameworks-architectures-2508.10146_全文翻译.md`
 
 ### paper 10.1007-s11831-026-10675-8-holistic-review-agentic-ai — Holistic Review of Agentic AI (Springer)
 
-- **状态**: ❌ 未翻译
+- **状态**: ✅ 全文翻译
 - **核心观点**: holistic review
-- **文件**: `reference/papers/survey-holistic/holistic-review-agentic-ai-10.1007-s11831-026-10675-8_摘要.md`
+- **文件**: `reference/papers/survey-holistic/holistic-review-agentic-ai-10.1007-s11831-026-10675-8_摘要.md`, `reference/papers/survey-holistic/holistic-review-agentic-ai-10.1007-s11831-026-10675-8_全文翻译.md`
 
 ### paper 2608.20379-multimodal-agentic-frameworks-survey — Multimodal Agentic Frameworks Survey
 
-- **状态**: ❌ 未翻译
+- **状态**: ✅ 全文翻译
 - **核心观点**: multimodal survey
-- **文件**: `reference/papers/survey-holistic/multimodal-agentic-frameworks-survey-2608.20379_摘要.md`
+- **文件**: `reference/papers/survey-holistic/multimodal-agentic-frameworks-survey-2608.20379_摘要.md`, `reference/papers/survey-holistic/multimodal-agentic-frameworks-survey-2608.20379_全文翻译_part1.md`, `reference/papers/survey-holistic/multimodal-agentic-frameworks-survey-2608.20379_全文翻译_part2.md`, `reference/papers/survey-holistic/multimodal-agentic-frameworks-survey-2608.20379_全文翻译_part3.md`
 
 ### paper 2504.15965-from-human-memory-to-ai-memory — From Human Memory to AI Memory: A Survey on Memory Mechanisms in the Era of LLMs
 
@@ -456,16 +456,20 @@
 
 ## 10. Programmatic / Code Memory (2 篇) — `programmatic-code-memory/`
 
-### paper 2508.10146-agentic-ai-frameworks-architectures — (dup)
+### paper 2508.10146-agentic-ai-frameworks-architectures — 兼属 Programmatic / Code Memory
 
-- **状态**: ❌ 未翻译
-- **文件**: `reference/papers/survey-holistic/agentic-ai-frameworks-architectures-2508.10146_摘要.md`
+- **状态**: ✅ 全文翻译
+- **核心观点**: frameworks survey
+- **文件**: `reference/papers/survey-holistic/agentic-ai-frameworks-architectures-2508.10146_摘要.md`, `reference/papers/survey-holistic/agentic-ai-frameworks-architectures-2508.10146_全文翻译.md`
+- **说明**: 本篇的主目录是 `survey-holistic/`。它同时与 Programmatic / Code Memory 主题相关，
+  所以在上面的分类表里被标注为兼属，但 `programmatic-code-memory/` 目录下不再放副本 ——
+  一篇论文只有一个主目录，兼属关系只在索引里写明。
 
 ### paper 2605.14892-beyond-individual-intelligence-LIFE-survey — LIFE Survey: Beyond Individual Intelligence
 
 - **状态**: ✅ 全文翻译
 - **核心观点**: LIFE survey
-- **文件**: `reference/papers/programmatic-code-memory/2605.14892-beyond-individual-intelligence-LIFE-survey_摘要.md`, `reference/papers/programmatic-code-memory/2605.14892-beyond-individual-intelligence-LIFE-survey_全文翻译.md`
+- **文件**: `reference/papers/programmatic-code-memory/2605.14892-beyond-individual-intelligence-LIFE-survey_摘要.md`, `reference/papers/programmatic-code-memory/2605.14892-beyond-individual-intelligence-LIFE-survey_全文翻译_part1.md`, `reference/papers/programmatic-code-memory/2605.14892-beyond-individual-intelligence-LIFE-survey_全文翻译_part2.md`, `reference/papers/programmatic-code-memory/2605.14892-beyond-individual-intelligence-LIFE-survey_全文翻译_part3.md`, `reference/papers/programmatic-code-memory/2605.14892-beyond-individual-intelligence-LIFE-survey_全文翻译_part4.md`
 
 ---
 

@@ -15,7 +15,7 @@ optimizations to AetherCode's Memory system. The user explicitly chose
 "全部 P0+P1" (R-MEM-1/2/3/4) via the in-app questionnaire.
 
 Paper PDF stored at `reference/papers/memory-continual/2512.13564v2-memory-in-the-age-of-ai-agents.pdf`
-(14.9 MB). Chinese translation in `reference/papers/memory-continual/2512.13564v2_中文翻译.md` (196 KB)
+(14.9 MB). Chinese translation in ``reference/papers/memory-continual/2512.13564v2_全文翻译_part1.md`, `reference/papers/memory-continual/2512.13564v2_全文翻译_part2.md`, `reference/papers/memory-continual/2512.13564v2_全文翻译_part3.md`, `reference/papers/memory-continual/2512.13564v2_全文翻译_part4.md`` (4 卷共 275 KB)
 and Chinese abstract in `2512.13564v2_摘要.md` (15.8 KB).
 
 System understanding doc: `doc/项目文档/AetherCode-Memory-System-Understanding.md`
@@ -271,7 +271,7 @@ are bigger bets — see `doc/项目文档/AetherCode-Memory-Optimization-Design.
 ## 7. Cross-references
 
 - Paper PDF: `reference/papers/memory-continual/2512.13564v2-memory-in-the-age-of-ai-agents.pdf`
-- Paper Chinese: `reference/papers/memory-continual/2512.13564v2_中文翻译.md`
+- Paper Chinese: ``reference/papers/memory-continual/2512.13564v2_全文翻译_part1.md`, `reference/papers/memory-continual/2512.13564v2_全文翻译_part2.md`, `reference/papers/memory-continual/2512.13564v2_全文翻译_part3.md`, `reference/papers/memory-continual/2512.13564v2_全文翻译_part4.md``
 - Paper abstract: `reference/papers/memory-continual/2512.13564v2_摘要.md`
 - System understanding: `doc/项目文档/AetherCode-Memory-System-Understanding.md`
 - Optimization design: `doc/项目文档/AetherCode-Memory-Optimization-Design.md`

@@ -3,7 +3,7 @@
 > **配套材料**:
 > - 系统理解: `doc/项目文档/AetherCode-Memory-System-Understanding.md` (同目录, 19.5 KB)
 > - 参考文献: `reference/papers/memory-continual/2512.13564v2-memory-in-the-age-of-ai-agents.pdf`
-> - 翻译: `reference/papers/memory-continual/2512.13564v2_中文翻译.md`
+> - 翻译: ``reference/papers/memory-continual/2512.13564v2_全文翻译_part1.md`, `reference/papers/memory-continual/2512.13564v2_全文翻译_part2.md`, `reference/papers/memory-continual/2512.13564v2_全文翻译_part3.md`, `reference/papers/memory-continual/2512.13564v2_全文翻译_part4.md``
 > **生成时间**: 2026-09-07
 > **作者**: Mavis
 > **方案版本**: R-MEM-V1
