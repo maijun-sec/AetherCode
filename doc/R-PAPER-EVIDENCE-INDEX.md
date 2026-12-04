@@ -1,10 +1,10 @@
 # R-PAPER-EVIDENCE-INDEX: AI Agent Paper 证据索引
 
-> **目的**: 把 46 篇 AI Agent / Multi-Agent / Tool Use / Memory / Safety / Planning 主题 arXiv paper 的核心观点
+> **目的**: 把 76 篇 AI Agent / Multi-Agent / Tool Use / Memory / Safety / Planning 主题 arXiv paper 的核心观点
 > 按主题分类索引, 跟 AetherCode 实现状态一一对照。后续 paper 增量更新直接 append 到本文件, 不另开新文件。
 
 **更新日期**: 2026-12-04
-**覆盖范围**: 66 篇 paper, 10 大主题 (本轮新增 10 篇 agent 记忆主题论文)
+**覆盖范围**: 76 篇 paper, 11 大主题 (最新一批新增 10 篇记忆压缩主题论文)
 **关联工程**: aethercode-orchestration (Tier-3 compat 17 类), aethercode-evals (9 benchmark 端到端), aethercode-memory
 
 ---
@@ -23,9 +23,10 @@
 | Survey / Holistic | 5 | 2510.25445-agentic-ai-comprehensive-survey, 2508.10146-agentic-ai-frameworks-architectures, 10.1007-s11831-026-10675-8-holistic-review-agentic-ai, 2608.20379-multimodal-agentic-frameworks-survey, **2504.15965-from-human-memory-to-ai-memory** |
 | Evaluation & Benchmark | 5 | 2512.12791-beyond-task-completion, 2510.22898, 2510.10472, 2601.12538-agentic-reasoning-survey-2026, **2410.10813-longmemeval** |
 | Programmatic / Code Memory | 2 | 2508.10146-agentic-ai-frameworks-architectures, 2605.14892-beyond-individual-intelligence-LIFE-survey |
-| **Total** | **66** | |
+| Context & Memory Compression | 10 | **2609.11294-memory-compression-high-fanout-agent-sandboxes**, **2611.06445-sumone-summarizer-agent-memory**, **2510.00615-acon-context-compression-long-horizon**, **2609.37590-focus-decision-preserving-context-compression**, **2609.29875-when-can-agents-forget-their-reasoning**, **2611.25123-forget-freely-grep-later-lossless-memory**, **2512.14244-from-context-to-edus**, **2510.11967-context-folding-long-horizon-agent**, **2506.15841-mem1-memory-reasoning-long-horizon**, **2609.08273-memforest-eventtree-progressive-merging** |
+| **Total** | **76** | |
 
-**中文全文翻译覆盖**: 49/66 (74%) — 本轮新增的 10 篇全部带 PDF + 中文摘要 + 全文翻译
+**中文全文翻译覆盖**: 59/76 (78%) — 最新一批新增的 10 篇全部带 PDF + 中文摘要 + 全文翻译
 
 ---
 
@@ -551,3 +552,103 @@ AetherCode 已实现 17 个 paper-compat 兼容类, 全部走 100+ 单测。
   - 6 prompt templates: BASE / MMLU / HUMANEVAL / SWE_BENCH / AGENT_INSTRUCT / GENERIC
   - all < 1KB, no provider name, no chat-template token
   - per-benchmark agent 自动选 prompt
+
+## 14. Context & Memory Compression (10 篇)
+
+这一批是为博客文章《记忆压缩》定向补齐的: **10 篇全部直接讲压缩机制本身**,
+覆盖摘要式 / 结构化 / 换出与指针 / 学习型 / 因果式 / 折叠式 / 渐进合并 / 沙盒专用八条路线。
+加上已在库的 MemGPT (2310.08560) 与 Lost in the Middle (2307.03172), 构成该文的引用集。
+
+### paper 2609.11294-memory-compression-high-fanout-agent-sandboxes — Memory Compression for High-Fanout Agent Sandboxes
+
+- **状态**: ✅ 全文翻译
+- **核心观点**: AgentZip —— 操作系统级的沙盒内存压缩 / 沙盒自有内存压到 1/8.7 (对照 Linux 配置 2.1×) / 把开销控制从压缩时选页挪到恢复时预取 / 压缩对齐 LLM 等待期, 减速从 3.1× 压到 1.40×
+- **评审状态**: 预印本 (arXiv comment 与 journal_ref 均为空)
+- **文件**: `reference/papers/2609.11294-memory-compression-high-fanout-agent-sandboxes_摘要.md`, `reference/papers/2609.11294-memory-compression-high-fanout-agent-sandboxes_全文翻译.md`
+
+### paper 2611.06445-sumone-summarizer-agent-memory — SUMONE: A Simple and Efficient Summarizer for Plug-and-Play Agent Memory
+
+- **状态**: ✅ 全文翻译
+- **核心观点**: 掩码重建训练独立摘要器 / 重建质量 + 长度惩罚构成与任务无关的奖励, 用 GRPO 优化 / DeepSearchQA 推理成本降约 78%、SWE-bench Verified 降约 75% / 同一 checkpoint 跨模型跨 harness 迁移
+- **评审状态**: 预印本 (arXiv comment 与 journal_ref 均为空)
+- **文件**: `reference/papers/2611.06445-sumone-summarizer-agent-memory_摘要.md`, `reference/papers/2611.06445-sumone-summarizer-agent-memory_全文翻译.md`
+
+### paper 2510.00615-acon-context-compression-long-horizon — ACON: Optimizing Context Compression for Long-horizon LLM Agents
+
+- **状态**: ✅ 全文翻译
+- **核心观点**: 在自然语言空间优化压缩准则 (不微调模型) / 按失败分析迭代准则 / 峰值 token 降 26–54% / 蒸馏进小模型后保留 95%+ teacher 准确率 / 小模型 agent 最多提升 46%
+- **评审状态**: ICML 2026 (据 arXiv comment; journal_ref 为空。存档 PDF 为预印本 v1, arXiv latest v3 是 camera-ready)
+- **文件**: `reference/papers/2510.00615-acon-context-compression-long-horizon_摘要.md`, `reference/papers/2510.00615-acon-context-compression-long-horizon_全文翻译.md`
+
+### paper 2609.37590-focus-decision-preserving-context-compression — FOCUS: Training-Free Decision-Preserving Context Compression for LLM Agents
+
+- **状态**: ✅ 全文翻译
+- **核心观点**: 把压缩重述为因果决策保持 + 信息瓶颈 / training-free 纯测试时 / 峰值上下文降最多 48%、依赖降 73%、任务成功率提升最多 8.9 个百分点 / AppWorld 56.0% → 64.9%
+- **评审状态**: 预印本 (arXiv comment 为 "Preprint. Under Review")
+- **文件**: `reference/papers/2609.37590-focus-decision-preserving-context-compression_摘要.md`, `reference/papers/2609.37590-focus-decision-preserving-context-compression_全文翻译.md`
+
+### paper 2609.29875-when-can-agents-forget-their-reasoning — When Can Agents Forget Their Reasoning? ICLR for Long-Horizon Agent Context Compression
+
+- **状态**: ✅ 全文翻译
+- **核心观点**: 冻结代理熵给推理块排序, 只删 reasoning 而保住 action / tool call / observation / 260 个 WorkBuddyBench 任务上平均奖励 0.699 → 0.718 / input / output / cache read token 分别降 25.5% / 14.4% / 33.3% / 轨迹放大效应
+- **评审状态**: 预印本 (arXiv comment 只写 "30 pages"; 标题里的 "ICLR" 是作者写在标题里的字样, 不代表被接收)
+- **文件**: `reference/papers/2609.29875-when-can-agents-forget-their-reasoning_摘要.md`, `reference/papers/2609.29875-when-can-agents-forget-their-reasoning_全文翻译.md`
+
+### paper 2611.25123-forget-freely-grep-later-lossless-memory — Forget Freely, Grep Later: Lossless, Index-Free Memory for Long-Horizon LLM Agents
+
+- **状态**: ✅ 全文翻译
+- **核心观点**: append-only 纯文本日志 + 正则搜索工具, 无 embedding / 无索引 / 无抽取模型 / ContextBench 上 95–97%, 有损基线最高 21% / 比摘要式 SUPO 在 BCP-Multi 高 8.8 个百分点
+- **评审状态**: 预印本 (arXiv comment 只有页数与共同作者说明)
+- **文件**: `reference/papers/2611.25123-forget-freely-grep-later-lossless-memory_摘要.md`, `reference/papers/2611.25123-forget-freely-grep-later-lossless-memory_全文翻译.md`
+
+### paper 2512.14244-from-context-to-edus — From Context to EDUs: Faithful and Structured Context Compression via Elementary Discourse Unit Decomposition
+
+- **状态**: ✅ 全文翻译
+- **核心观点**: structure-then-select / LingoEDU 把线性文本切成锚定源索引的 EDU 结构关系树 / 轻量排序模块选相关子树再线性化 / 发布 248 篇人工标注的 StructBench
+- **评审状态**: 预印本 (arXiv comment 与 journal_ref 均为空。存档 PDF 为 v1, arXiv latest v4 差异很大, 留档对齐翻译所依据的 v1)
+- **文件**: `reference/papers/2512.14244-from-context-to-edus_摘要.md`, `reference/papers/2512.14244-from-context-to-edus_全文翻译.md`
+
+### paper 2510.11967-context-folding-long-horizon-agent — Scaling Long-Horizon LLM Agent via Context-Folding
+
+- **状态**: ✅ 全文翻译
+- **核心观点**: agent 主动分叉成子轨迹、完成后折叠只留结论 / FoldGRPO 端到端 RL 加过程奖励 / 活跃上下文小 10 倍, 优于摘要式上下文管理
+- **评审状态**: 预印本 (arXiv comment 与 journal_ref 均为空)
+- **文件**: `reference/papers/2510.11967-context-folding-long-horizon-agent_摘要.md`, `reference/papers/2510.11967-context-folding-long-horizon-agent_全文翻译.md`
+
+### paper 2506.15841-mem1-memory-reasoning-long-horizon — MEM1: Learning to Synergize Memory and Reasoning for Efficient Long-Horizon Agents
+
+- **状态**: ✅ 全文翻译
+- **核心观点**: 端到端 RL 维持恒定大小的共享内部状态, 同时承担记忆巩固与推理 / 把已有数据集组合成任意复杂任务序列 / 16 目标多跳 QA 上 7B 相对 14B 基座提升 3.5 倍、内存用量降到 1/3.7
+- **评审状态**: 预印本 (arXiv comment 与 journal_ref 均为空)
+- **文件**: `reference/papers/2506.15841-mem1-memory-reasoning-long-horizon_摘要.md`, `reference/papers/2506.15841-mem1-memory-reasoning-long-horizon_全文翻译.md`
+
+### paper 2609.08273-memforest-eventtree-progressive-merging — MemForest: Efficient Agent Memory Management via EventTree Partitioning and Progressive Merging
+
+- **状态**: ✅ 全文翻译
+- **核心观点**: 全局语义相似度 + 局部时间连续性切事件单元 / 最大生成树 EventTree + 渐进合并 / anchor 引导的传播检索 / Mem0 上压缩 50% 保留 97.1% 性能、检索加速 1.89 倍; M3-Agent 上保留 99.7%、加速 2.24 倍
+- **评审状态**: arXiv comment 标注 "NeurIPS26" (journal_ref 为空, 正文无正式录用声明)
+- **文件**: `reference/papers/2609.08273-memforest-eventtree-progressive-merging_摘要.md`, `reference/papers/2609.08273-memforest-eventtree-progressive-merging_全文翻译.md`
+
+### 14.1 这一批的做法与教训
+
+做法与上一批 (见 §12.1) 相同: 每篇配一个子代理, 同时产出中文摘要与全文翻译;
+PDF 全部从 arXiv 下载并校验 `%PDF-` magic bytes, 文本用 PyMuPDF 抽取后交给子代理;
+评审状态一律按 arXiv 元数据标注。
+
+这一批多出来三件事:
+
+1. **留档的 PDF 版本必须与翻译对齐, 而不是与 arXiv 的 latest 对齐。**
+   本批有 2 篇的 latest 不是存档版: `2512.14244` 的 latest 是 v4 (与 v1 的抽取文本相似度 0.54,
+   新增 "Fixed-Doc QA" 一节并重排了方法与实验章节), `2510.00615` 的 v3 是 ICML 2026 的 camera-ready
+   (PMLR 306, 扉页版式都变了)。**留档对齐的是翻译所依据的版本**, 并在两份文件里写明
+   「arXiv latest 是哪一版、差在哪里」。理由: 仓里这三件套 (PDF / 摘要 / 全文翻译) 对不上号,
+   比留一个旧版本更糟。
+2. **笔记之间要互相校对。** 这一批里有一篇笔记把 Java 侧 `ForgettingPolicy` 判成
+   「没有生产调用方」, 另一篇读源码时发现它其实由 `MemoryLifecycle.runPeriodicDecay` 调用、
+   由 `DaemonRunner` 装配 —— **错的是先写的那篇**, 而且与仓库里更早批次的笔记结论相反。
+   同批笔记之间、以及与旧批次之间的说法冲突, 必须逐条对源码。
+3. **论文自己的数字也得复算, 而且口径要读到最窄的那一层。** 这一批核出:
+   `2611.25123` 的「有损基线最高 21%」只对得上 SUPO 与 Masking 两栏, 同一张表里
+   **MemGPT 在 ContextBench KV 上是 99.9%, 比 GrepMem 自己的 97.4% 还高**;
+   `2611.06445` 有四处正文数字与它自己的表对不上; `2512.14244` 的 Table 3 有 9 行的
+   Δ 列按表头公式复算不符, 附录 A 还混进了另一篇论文的正文。
