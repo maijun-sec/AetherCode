@@ -4,7 +4,7 @@
 > 按主题分类索引, 跟 AetherCode 实现状态一一对照。后续 paper 增量更新直接 append 到本文件, 不另开新文件。
 
 **更新日期**: 2026-12-04
-**覆盖范围**: 76 篇 paper, 11 大主题 (最新一批新增 10 篇记忆压缩主题论文)
+**覆盖范围**: 85 篇 paper, 12 大主题 (最新一批新增 9 篇任务拆分主题论文)
 **关联工程**: aethercode-orchestration (Tier-3 compat 17 类), aethercode-evals (9 benchmark 端到端), aethercode-memory
 
 ---
@@ -24,9 +24,10 @@
 | Evaluation & Benchmark | 5 | 2512.12791-beyond-task-completion, 2510.22898, 2510.10472, 2601.12538-agentic-reasoning-survey-2026, **2410.10813-longmemeval** |
 | Programmatic / Code Memory | 2 | 2508.10146-agentic-ai-frameworks-architectures, 2605.14892-beyond-individual-intelligence-LIFE-survey |
 | Context & Memory Compression | 10 | **2609.11294-memory-compression-high-fanout-agent-sandboxes**, **2611.06445-sumone-summarizer-agent-memory**, **2510.00615-acon-context-compression-long-horizon**, **2609.37590-focus-decision-preserving-context-compression**, **2609.29875-when-can-agents-forget-their-reasoning**, **2611.25123-forget-freely-grep-later-lossless-memory**, **2512.14244-from-context-to-edus**, **2510.11967-context-folding-long-horizon-agent**, **2506.15841-mem1-memory-reasoning-long-horizon**, **2609.08273-memforest-eventtree-progressive-merging** |
-| **Total** | **76** | |
+| Task Decomposition & Delegation | 9 | 2612.00386-dependency-aware-task-decomposition-parallel-serverless, 2506.15451-agentgroupchat-v2-divide-and-conquer, 2608.05791-two-tier-inference-time-parallelism-multi-agent, 2609.22682-self-organizing-agent-teams-reason-together, 2610.04902-self-evaluating-recursive-agents, 2610.41564-verify-backtrack-loop-precondition-recovery, 2611.33822-metadecomp-adaptive-task-decomposition, 2611.01840-self-evolving-workflows-semantic-decomposition, 2610.39193-goal-aware-dynamic-multi-agent-collaboration |
+| **Total** | **85** | |
 
-**中文全文翻译覆盖**: 59/76 (78%) — 最新一批新增的 10 篇全部带 PDF + 中文摘要 + 全文翻译
+**中文全文翻译覆盖**: 68/85 (80%) — 最新一批新增的 9 篇全部带 PDF + 中文摘要 + 全文翻译
 
 ---
 
@@ -654,3 +655,99 @@ PDF 全部从 arXiv 下载并校验 `%PDF-` magic bytes, 文本用 PyMuPDF 抽�
    **MemGPT 在 ContextBench KV 上是 99.9%, 比 GrepMem 自己的 97.4% 还高**;
    `2611.06445` 有四处正文数字与它自己的表对不上; `2512.14244` 的 Table 3 有 9 行的
    Δ 列按表头公式复算不符, 附录 A 还混进了另一篇论文的正文。
+
+## 15. Task Decomposition & Delegation (9 篇)
+
+### paper 2612.00386-dependency-aware-task-decomposition-parallel-serverless — Dependency-Aware Task Decomposition and Parallel Multi-LLM Execution on Serverless Workflows
+
+- **状态**: ✅ 全文翻译
+- **核心观点**: 任务拆成依赖图 / 按子任务干的是哪种计算分派强-中-轻三档模型 / 整图编译成 Step Functions 的一个并行状态 / 并行降延迟 22%、加分级后加速 1.47×、成本比并行基线低 7–9%; 但并行成本 +5%(计费的等待时间 67% 花在等前驱)、四个配置都只解 15–16 道且无一道 hard 题被解出、降级到 Claude Sonnet 4.5 反而比 GPT-5.2 贵 3.5 倍
+- **评审状态**: arXiv comment 标注 "Accepted at the Second International Workshop on AI and Serverless Computing"(即 WoAIS '26)，journal_ref 为空
+- **文件**: `reference/papers/2612.00386-dependency-aware-task-decomposition-parallel-serverless_摘要.md`, `reference/papers/2612.00386-dependency-aware-task-decomposition-parallel-serverless_全文翻译.md`
+
+### paper 2506.15451-agentgroupchat-v2-divide-and-conquer — AgentGroupChat-V2: Divide-and-Conquer Is What LLM-Based Multi-Agent System Need
+
+- **状态**: ✅ 全文翻译
+- **核心观点**: 查询管理器把请求拆成任务森林 / 父子双向依赖 + 无依赖子树并行分发 / 分工越细加智能体越多越好、分工越粗加智能体越差 / GSM8K 91.50%、AIME 30.4%、HumanEval pass@1 79.20%; 但摘要的「5.6 个百分点」是跨模型比较(同模型只差 0.68)、AIME「接近翻倍」实为 1.52 倍、MATH L5 的 +11.56 只在 Llama 一行、Level 3/4 输给基线、常识推理上是净负担、pass@1 最高而 pass@5 被 ReAct 反超
+- **评审状态**: 预印本，未见同行评审 (arXiv comment 与 journal_ref 均为空)
+- **文件**: `reference/papers/2506.15451-agentgroupchat-v2-divide-and-conquer_摘要.md`, `reference/papers/2506.15451-agentgroupchat-v2-divide-and-conquer_全文翻译.md`
+
+### paper 2608.05791-two-tier-inference-time-parallelism-multi-agent — A Two-Tier Perspective on Inference-Time Parallelism in Multi-Agent LLM Systems
+
+- **状态**: ✅ 全文翻译
+- **核心观点**: 推理期并行分两层——任务层的副本并行(换准确率)与路径内的结构并行(换延迟) / 两者非线性叠加、参数双向非单调 / GAIA 上准确率与延迟双改善但 token 升到 1.25×–2.60×; 但「三个级别准确率都更高」不成立(FVES 一族三个级别全部低于基线)、「耗时降 15–40%」只覆盖 18 格里的 6 格、「OHG 差距更小」只在 L1 成立
+- **评审状态**: arXiv comment 标注 ICML 2026 (journal_ref 为空)；PDF 首页带 ICML 论文集版式声明 (PMLR 306, 2026)
+- **文件**: `reference/papers/2608.05791-two-tier-inference-time-parallelism-multi-agent_摘要.md`, `reference/papers/2608.05791-two-tier-inference-time-parallelism-multi-agent_全文翻译.md`
+
+### paper 2609.22682-self-organizing-agent-teams-reason-together — Self-Organizing Agent Teams Learn to Reason Together
+
+- **状态**: ✅ 全文翻译
+- **核心观点**: 角色与分工从协作过程里长出来 / 离线反思过去的协作学出可复用的团队策略再冻结迁移 / 数学与物理套件平均 66.7%、比最强单成员高 17.9 个点、比最强者等算力单模型推理高 8.0 个点; 但知识与逻辑套件上覆盖 87.9% 而准确率只有 72.8%、低于 routing oracle 的 79.6% —— 「造得出」与「认得出」是两个独立瓶颈 / 可演示性与协作收益的秩相关 ρ=0.90(精确置换 p=0.005)
+- **评审状态**: 预印本，未见同行评审 (arXiv comment 为 "Preprint"，journal_ref 为空)
+- **文件**: `reference/papers/2609.22682-self-organizing-agent-teams-reason-together_摘要.md`, `reference/papers/2609.22682-self-organizing-agent-teams-reason-together_全文翻译.md`
+
+### paper 2610.04902-self-evaluating-recursive-agents — Self-Evaluating Recursive Agents
+
+- **状态**: ✅ 全文翻译
+- **核心观点**: 把递归 agent 的训练拆成分解/求解/评估三件事各配一个信号 / 评估不用外部裁判逐节点打分，改为同一策略派发前先写加权 rubric 再据此打分 / 收益来自「训练策略学会写对齐的 rubric」而非「自评」本身 / 相对 RAO 在 TextCraft-Synth 与 TextWorld-Sync 上高 5.38 与 13.14 分、训练后自评超过外部裁判 1.74 分、推理期 rubric 引导树搜索再加 2.43 分; 但相对同族最强的 SERA w/o D 在 TextCraft 上反而低 0.53、「分数离散度」奖励把 74.84 打到 65.77
+- **评审状态**: 预印本，未见同行评审 (arXiv comment 与 journal_ref 均为空，正文只有可复现性声明)
+- **文件**: `reference/papers/2610.04902-self-evaluating-recursive-agents_摘要.md`, `reference/papers/2610.04902-self-evaluating-recursive-agents_全文翻译.md`
+
+### paper 2610.41564-verify-backtrack-loop-precondition-recovery — Verify–Backtrack Loop: Structured Precondition Recovery for Long-Horizon Language Agents
+
+- **状态**: ✅ 全文翻译
+- **核心观点**: 恢复被写成自由文本，缺少把终端目标/当前目标/失败来源串起来的显式控制状态 / VBL 做成有界目标栈 + 双视野验证 + 带类型失败归因 + 四种显式控制操作(PUSH/POP/retry/BACKTRACKTO) / AppWorld 上相对 ReAct 最多 +22.07 个百分点、12 个「模型 × 基准」组合全为正; 消融的 24 个格里有 11 格掉到 ReAct 基线以下 / 控制层开销让 ScienceWorld 上每解出一个任务的 token 从 200.7 涨到 342.9
+- **评审状态**: 预印本，未见同行评审 (arXiv comment 与 journal_ref 均为空，正文与附录无任何录用声明)
+- **文件**: `reference/papers/2610.41564-verify-backtrack-loop-precondition-recovery_摘要.md`, `reference/papers/2610.41564-verify-backtrack-loop-precondition-recovery_全文翻译.md`
+
+### paper 2611.33822-metadecomp-adaptive-task-decomposition — MetaDecomp: Adaptive Task Decomposition as Procedural Memory
+
+- **状态**: ✅ 全文翻译
+- **核心观点**: 把「怎么分解」当成程序性记忆来学 / 外层循环从成功轨迹同时学出状态空间与挂在状态对之间的转移 DAG / 内层循环用冻结记忆生成当前任务的分解并按环境反馈在线改写 / 粒度是学出来的、结构是「状态图 + 边上挂程序 DAG」
+- **评审状态**: 预印本，未见同行评审 (arXiv comment 与 journal_ref 均为空，PDF 页眉印 "Preprint"，摘要与可复现性声明写 "Code will be released upon acceptance")
+- **文件**: `reference/papers/2611.33822-metadecomp-adaptive-task-decomposition_摘要.md`, `reference/papers/2611.33822-metadecomp-adaptive-task-decomposition_全文翻译.md`
+
+### paper 2611.01840-self-evolving-workflows-semantic-decomposition — Self-Evolving Agentic Workflows via Semantic Decomposition of Complex Tasks
+
+- **状态**: ✅ 全文翻译
+- **核心观点**: 把复杂交互任务拆成带显式适用条件的子任务树 / 每个子任务挂一个可直接执行的程序 / agent 拿执行反馈去改写程序本身 / GLEE 议价-谈判-说服三个环境 725 次迭代，最终工作流里 98–100% 的最终决策由代码给出、局部决策均值 0.118–0.198 ms; 但论文自己承认没有受控对比，「演化带来多少收益」没有量化
+- **评审状态**: 预印本，未见同行评审 (元数据无 comment 与 journal_ref；PDF 页脚是 NeurIPS 2026 的 workshop 分类页脚，摘要与可复现性声明写 "Code will be released upon acceptance")
+- **文件**: `reference/papers/2611.01840-self-evolving-workflows-semantic-decomposition_摘要.md`, `reference/papers/2611.01840-self-evolving-workflows-semantic-decomposition_全文翻译.md`
+
+### paper 2610.39193-goal-aware-dynamic-multi-agent-collaboration — Goal-Aware Dynamic Multi-Agent Collaboration
+
+- **状态**: ✅ 全文翻译
+- **核心观点**: 先审计再设计 —— 193 条轨迹 4,842 步上，验证与任务成功关联最强却来得最晚（验证占输出至多 14%、按验证占比三等分通过率 36%→74%），上下文里与当前职责相关的比例一路掉（前序步数约 5→约 30，相关的只 1.4→3.0）/ 把职责分给不同 agent 不自动解决问题：偏轨率是单 agent 的 2–5 倍、4%–30% 的交换消息对接收方无关、新 agent 头两步失败率最高是后续步的 2.3 倍 / GAD 用增长执行图组织子任务与依赖，节点保留目标与验收条件，分解必须引用一条先前执行步骤、控制器只做规则校验不做额外模型推理，最后用独立上下文的语义验收器逐条检查验收条件 / Terminal-Bench 2.1 71.9%（对最强单 agent +14.6 个百分点）、Hard-51 66.7%（对最强 MAS 基线 +23.6 个百分点），消融去掉目标感知或动态协作四种设置全掉分; 但论文结论句把最大增益写成「up to 6.7 个百分点」，与正文 §5.2 和表自相矛盾（应为 23.6 个百分点），Qwen3.7-Plus 在 89 题里只分解了 2 题，父节点不会因为子节点完成就变成已验证，成本对比的前提是按 agent 记账（GAD 每题约 50k 对多 agent 基线 105–170k，但单 agent 那一行 GAD 58k 对基线 57k）
+- **评审状态**: 预印本，未见同行评审 (arXiv abs 页面无 Comments 字段、无 Journal ref，正文没有录用或发表声明；DOI 是 arXiv 自动分配的 10.48550/arXiv.2610.39193)
+- **文件**: `reference/papers/2610.39193-goal-aware-dynamic-multi-agent-collaboration_摘要.md`, `reference/papers/2610.39193-goal-aware-dynamic-multi-agent-collaboration_全文翻译.md`
+
+### 15.1 这一批的做法与教训
+
+做法与前两批 (见 §12.1 / §14.1) 同构: 每篇配一个子代理，同时产出中文摘要与全文翻译；
+PDF 全部从 arXiv 下载并校验 `%PDF-` magic bytes，文本用 PyMuPDF 抽取后交给子代理；
+评审状态一律按 arXiv 元数据标注，comment 有会议名但 journal_ref 为空的一律写成「arXiv comment 标注 XXX」而不是「已被接收」。
+
+这一批多出来三件事:
+
+1. **「类存在」与「生产在跑」的差别，这次用可达性闭包算，不再靠人眼扫。**
+   做法: 从仓里**每一个** `Main.java`（CLI / A2A / ACP / code / talon 五个模块各有一个）与 `DaemonRunner` 出发，
+   沿类名引用做传递闭包，剥掉注释，只认 `new` / `builder()` / `of*(...)` 构造点，
+   再看构造点所在文件是否落在闭包里。对照组是已知在跑的类（`TodoWriteTool` / `AgentTool` /
+   `TodoRunController` / `StreamingToolExecutor` / `ResumePlanner`）—— 全部命中，判定才算可信。
+   **这套判定纠正了一处「以为它是孤儿、其实不是」**：`GlobalPlan` 与 `HierarchicalExecutor`
+   由 `PaperCompatRpc` 构造、随 `DaemonRunner` 在生产里注册，只是挂在 paper-compat 的 RPC 端点上，
+   主 agent 循环走不到。**准确的说法不是「死代码」，是「装配在兼容面里、而兼容面不在主路径上」** ——
+   后者更隐蔽：死代码让人忽略它，兼容面里的死代码让人以为它可用。
+2. **论文自己的摘要与表格会打架，摘要尤其。**
+   本批逐篇复算出: `2506.15451` 的「超过最好基线 5.6 个百分点」是跨模型比较（同模型只差 0.68）、
+   AIME「接近翻倍」实为 1.52 倍、正文把 Llama 的 30.4 写成了 Qwen 的数；
+   `2608.05791` 的三句主结论（准确率全面提升 / 耗时降 15–40% / OHG 差距更小）都与表 1 的 FVES 行冲突；
+   `2612.00386` 的「22%」是几何平均口径而同句的中位延迟口径是 20.0%、「理想 86%」复算为 81.5%；
+   `2610.04902` 的「+5.38/+13.14」只对 RAO 成立、对同族最强的 SERA w/o D 在 TextCraft 上反而低 0.53；
+   `2609.22682` 的正文与附录阶段数差一、「指定终稿人」在附录里根本不存在。
+   **照抄论文的摘要 ≠ 引用正确**，这条在第三批上再次成立。
+3. **「没接线」有两种，后果不同。**
+   一种是**数据形状没接**（`DagPlan` 那套依赖图能力在 SDK 里，主引擎用不上）；
+   一种是**保护机制没接**（`AgentTool` 的 `MAX_DEPTH = 2` —— 拒绝分支在生产路径上走不到，
+   因为 `subagent_depth` 这个键**在活跃源码树里只有一处读取与一个测试，全树没有写入方**）。
+   后者更危险：它不是「少一个功能」，是「你以为有闸门，其实没有」。
