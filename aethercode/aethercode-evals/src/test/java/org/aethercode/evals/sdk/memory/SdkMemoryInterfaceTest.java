@@ -163,7 +163,16 @@ class SdkMemoryInterfaceTest {
         double sFresh = p.score(fresh, 100, now);
         double sStale = p.score(stale, 100, now);
         assertTrue(sFresh > sStale, "fresh score should beat stale, got fresh=" + sFresh + " stale=" + sStale);
-        assertTrue(sFresh > 0.5, "fresh item should be well above tombstone");
+        // R419: a fresh item with NO access history and NO utility tag
+        // scores exactly its recency weight (0.5 x 1.0). The old
+        // assertion said "> 0.5", which pinned the PRE-R419 contract:
+        // the 0.5 utility default put 0.2 x 0.5 = 0.1 under every
+        // score, so a fresh item used to land at 0.6. That floor also
+        // sat above both thresholds (tombstone 0.05, prune 0.01) — the
+        // reason the soft delete could never fire. The stale thing was
+        // the test, not the code.
+        assertEquals(0.5, sFresh, 1e-9,
+                "fresh item with no access history and no utility tag scores its recency weight");
     }
 
     @Test
@@ -178,7 +187,13 @@ class SdkMemoryInterfaceTest {
                 Sensitivity.PUBLIC, 0, now);
         ForgettingPolicy.Components c1 = p.components(baseline, 100, now);
         ForgettingPolicy.Components c2 = p.components(withUtilityTag, 100, now);
-        assertEquals(0.5, c1.utility(), 0.001, "no utility tag -> default 0.5");
+        // R419: an item with no utility tag scores 0.0, not 0.5. "Unknown"
+        // is not "medium importance" — and the 0.5 default put a floor
+        // under every composite score (0.2 x 0.5 = 0.1), above both the
+        // tombstone and the prune threshold, so neither could ever fire.
+        // This assertion used to say 0.5 and pinned the pre-R419
+        // contract; it went red when the floor was removed.
+        assertEquals(0.0, c1.utility(), 0.001, "no utility tag -> default 0.0");
         assertEquals(0.95, c2.utility(), 0.001, "utility=0.95 tag -> 0.95");
     }
 

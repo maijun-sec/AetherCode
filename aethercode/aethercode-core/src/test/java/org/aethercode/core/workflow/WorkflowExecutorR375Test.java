@@ -163,17 +163,28 @@ class WorkflowExecutorR375Test {
 
     @Test
     void parallelism_three_replicaFailureMakesStepError_butOthersStillRun() {
-        AtomicInteger calls = new AtomicInteger();
+        // R419c: WHICH replica fails must not depend on the order the
+        // parallel tasks happen to be invoked in. The replicas run on the
+        // ForkJoinPool common pool, so a call counter races the submission
+        // order: the failing replica is LABELLED by its submission index,
+        // but this test used to CHOOSE the victim by call order — the two
+        // agree only by luck, and the test went red intermittently
+        // (measured: red 1-in-5 at HEAD with no other change in the tree).
+        //
+        // Its sibling `parallelism_three_fansOut_andAggregates` had exactly
+        // this bug and was fixed in R373; this one was missed. Key the
+        // failure on the replica index the executor substitutes into the
+        // prompt instead — that is the replica's real identity.
         WorkflowExecutor.SkillInvoker inv = (kind, name, prompt, model, ev) -> {
-            int n = calls.incrementAndGet();
-            if (n == 2) throw new RuntimeException("replica-2 boom");
-            return "ok-" + n;
+            String idx = prompt.replaceAll(".*replica-(\\d+)/.*", "$1");
+            if ("2".equals(idx)) throw new RuntimeException("replica-2 boom");
+            return "ok-" + idx;
         };
         WorkflowReader.WorkflowDoc doc = parse(
                 "- id: step1\n" +
                 "  type: agent\n" +
                 "  name: pm\n" +
-                "  prompt: hi\n" +
+                "  prompt: hi replica-{{index}}/{{total}}\n" +
                 "  parallelism: 3\n");
         WorkflowExecutor exec = new WorkflowExecutor(
                 doc, Map.of(), "run-partial-fail", ev -> {}, inv);

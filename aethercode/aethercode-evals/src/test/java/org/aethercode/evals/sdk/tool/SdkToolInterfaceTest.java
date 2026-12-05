@@ -47,7 +47,7 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
  *
  * <p>Scope:</p>
  * <ul>
- *   <li>Factory integrity — all 17 standard tools load, names unique,
+ *   <li>Factory integrity — every standard tool loads, names unique,
  *       none null.</li>
  *   <li>Tool naming — matches the convention used by
  *       {@code aethercode.permission.PermissionReasoner.extractPrompt}
@@ -93,7 +93,11 @@ class SdkToolInterfaceTest {
                 "todo_write", "sub_todo_write",
                 "spawn_agent", "subagent_status", "subagent_list",
                 "web_fetch", "web_search", "google_scholar", "arxiv_fetch",
-                "notebook_edit", "ask_user_question"
+                "notebook_edit", "ask_user_question",
+                // R419 added history_search — the agent's own transcript
+                // is append-only, so a compaction that drops context does
+                // not have to drop the history.
+                "history_search"
         )) {
             assertTrue(names.contains(expected),
                     "missing canonical tool: " + expected);
@@ -146,11 +150,21 @@ class SdkToolInterfaceTest {
     void standardToolsSizeIsStable() {
         // If a new tool is added intentionally, this assertion is
         // the reminder to update the TUI palette + the permission
-        // classifier. 23 = 17 historical + 6 added in R362
+        // classifier. 24 = 23 + the 1 added in R419 (history_search).
+        // 23 = 17 historical + 6 added in R362
         // (CreateAgentTool, UpdateAgentTool, DeleteAgentTool,
         // ListAgentsTool, SubagentRetryTool, SubagentCancelTool).
         // Bump on purpose, not by accident.
-        assertEquals(23, StandardTools.all().size(),
+        //
+        // R419 bumped the tool set and this assertion went red — which
+        // is what it is for. The two classifiers were checked with it:
+        // the permission table has no history_search rule, and an
+        // UNLISTED tool defaults to LOW risk (RiskCategorizer seeds the
+        // accumulator with Risk.LOW), which is right for a read-only
+        // tool. The TUI's verb-first categoriser buckets it under
+        // "other" because it matches neither "read_" nor "search_" —
+        // cosmetic only.
+        assertEquals(24, StandardTools.all().size(),
                 "StandardTools count drifted — review TUI palette and classifiers");
     }
 

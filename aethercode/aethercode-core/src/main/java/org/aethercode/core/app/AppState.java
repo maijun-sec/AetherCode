@@ -112,6 +112,14 @@ public class AppState {
      *  acceptable since the worst case is one extra injection). */
     private final java.util.Set<java.nio.file.Path> surfacedMemories =
             java.util.concurrent.ConcurrentHashMap.newKeySet();
+    /** ids of the {@code FileBackedMemory} entries already put in front of
+     *  the model this session (R419c). The scored-memory section is a fixed
+     *  always-on block, so the access counter must count SURFACINGS, not
+     *  turns — otherwise the counter would grow with the turn count and the
+     *  forgetting policy's frequency term would measure nothing but how long
+     *  the session ran. */
+    private final java.util.Set<String> surfacedMemoryEntries =
+            java.util.concurrent.ConcurrentHashMap.newKeySet();
     /** latest todo list as set by {@code TodoWriteTool}. Each entry is a
      *  {@code Map<String, Object>} with at least {@code content} and {@code status}
      *  ({@code pending} / {@code in_progress} / {@code completed}). Empty by
@@ -341,6 +349,14 @@ public class AppState {
      *  and {@link #surfacedMemories}. */
     public java.util.Set<java.nio.file.Path> surfacedMemories() { return surfacedMemories; }
     public boolean markMemorySurfaced(java.nio.file.Path p) { return surfacedMemories.add(p); }
+
+    /** ids of the memory entries already put in front of the model this
+     *  session. Visible to the engine via {@link #markMemoryEntrySurfaced}
+     *  and {@link #surfacedMemoryEntries}. */
+    public java.util.Set<String> surfacedMemoryEntries() { return surfacedMemoryEntries; }
+    public boolean markMemoryEntrySurfaced(String id) {
+        return id != null && surfacedMemoryEntries.add(id);
+    }
 
     /** Latest todo list. Returns an empty list when the model has never called
      *  {@code TodoWriteTool} in this session. */

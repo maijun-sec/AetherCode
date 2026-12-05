@@ -33,8 +33,11 @@ import java.nio.file.Path;
 import java.time.Duration;
 import java.time.Instant;
 import java.util.ArrayList;
+import java.util.Comparator;
+import java.util.HashSet;
 import java.util.List;
 import java.util.Optional;
+import java.util.Set;
 import java.util.UUID;
 import java.util.concurrent.Executors;
 import java.util.concurrent.ScheduledExecutorService;
@@ -212,6 +215,15 @@ public final class MemoryLifecycle {
      * wired (the default disabled no-op lifecycle). Never null in production.
      */
     public LayeredMemoryStore store() { return store; }
+
+    /**
+     * The policy instance this lifecycle scores with.
+     *
+     * <p>R419c: the engine picks what to put in front of the model with the
+     * SAME instance the decay pass judges by, so "what is scored" and "what
+     * is shown" cannot drift apart.
+     */
+    public ForgettingPolicy forgettingPolicy() { return forgettingPolicy; }
 
     /**
      * install the {@link MemoryExtractor} (used to write
@@ -916,6 +928,172 @@ public final class MemoryLifecycle {
             sb.append(v).append("\n");
         }
         return sb.toString();
+    }
+
+    // ----------------------------------------------------------------
+    // R419c: the scored set must BE the injected set
+    // ----------------------------------------------------------------
+
+    /** How many scored entries to put in front of the model per turn. */
+    public static final int DEFAULT_SCORED_ENTRIES = 8;
+
+    /** Soft cap on the characters of one rendered entry. */
+    private static final int MAX_SCORED_ENTRY_CHARS = 2_000;
+
+    /**
+     * One entry the forgetting policy scored, with the score it got and the
+     * scope it came from.
+     */
+    public record ScoredEntry(FileBackedMemory.MemoryItem item, String scope, double score) {}
+
+    /**
+     * R419c: pick the entries the forgetting policy scores highest and hand
+     * them back so the engine can put them in front of the model.
+     *
+     * <p>Until this, the set the policy scored and the set the model actually
+     * saw never overlapped. The scored set is the {@code FileBackedMemory}
+     * entries in {@code MEMORY.md}; the seen set is the other {@code .md}
+     * files under the memory dir — and {@code MemoryRecall.scan} skips
+     * {@code MEMORY.md} BY NAME. The only class that read it
+     * ({@code MemoryPromptBuilder}) had no production caller. A forgetting
+     * policy with no subject is a policy that cannot work: it scored a set
+     * nobody read and deleted a set nobody had seen. Now the scored set IS
+     * the injected set.
+     *
+     * <p>Selection:
+     * <ol>
+     *   <li>score every live entry with the SAME {@link ForgettingPolicy} the
+     *       decay pass judges by, per store, so the normalisation base
+     *       matches (the decay pass computes its base per store too);</li>
+     *   <li>drop entries below the soft-delete threshold — do not put in
+     *       front of the model what the policy is about to forget;</li>
+     *   <li>take the top {@code k-1} by score;</li>
+     *   <li>reserve one slot for the best entry the model has never seen
+     *       ({@code accessCount == 0}). Without it a new entry can never beat
+     *       the entries surfaced before it (their access count is already
+     *       higher), so it would be forgotten without ever having been
+     *       used.</li>
+     * </ol>
+     *
+     * <p>The touch: an entry put in front of the model for the first time in
+     * this session gets its access counter bumped, so the counter finally
+     * means "the model actually saw this" and not just "a client read this".
+     * Entries already surfaced in this session are NOT bumped again — the
+     * section is a fixed always-on block, and bumping once per turn would
+     * inflate the counter with turn count rather than usage.
+     *
+     * <p>Note: {@code FileBackedMemory.touch} also refreshes {@code updatedAt},
+     * and the recency term is computed from {@code updatedAt}. So being
+     * surfaced keeps an entry's recency fresh — that is what makes the
+     * retention set converge: the entries that keep being shown survive, the
+     * ones that stop being shown age out and are tombstoned once the grace
+     * window passes. It also means "surfaced" and "revised" share one
+     * timestamp; that conflation is pre-existing and tracked on its own.
+     *
+     * @param alreadySurfacedIds ids already shown to the model this session
+     * @param k                 how many entries to return at most
+     */
+    public List<ScoredEntry> recallScoredEntries(Set<String> alreadySurfacedIds, int k) {
+        List<ScoredEntry> out = new ArrayList<>();
+        if (store == null || k <= 0 || !config.enabled) return out;
+        Instant now = Instant.now();
+        List<Scored> pool = new ArrayList<>();
+        collectScored(store.userStore(), "user", pool, now);
+        if (currentProjectCwd != null) {
+            FileBackedMemory projectStore = store.publicProjectStore(currentProjectCwd);
+            if (projectStore != null) collectScored(projectStore, "project", pool, now);
+        }
+        if (pool.isEmpty()) return out;
+
+        pool.sort(Comparator.comparingDouble((Scored s) -> s.score).reversed()
+                .thenComparing(s -> s.item.id()));
+
+        List<Scored> selected = new ArrayList<>();
+        Set<String> selectedIds = new HashSet<>();
+        int ranked = Math.max(0, k - 1);   // one slot reserved for exploration
+        for (Scored s : pool) {
+            if (selected.size() >= ranked) break;
+            selected.add(s);
+            selectedIds.add(s.item.id());
+        }
+        for (Scored s : pool) {
+            if (selected.size() >= k) break;
+            if (s.item.accessCount() != 0) continue;
+            if (!selectedIds.add(s.item.id())) continue;   // already in the ranked slots
+            selected.add(s);
+        }
+
+        for (Scored s : selected) {
+            String id = s.item.id();
+            if (alreadySurfacedIds != null && alreadySurfacedIds.contains(id)) continue;
+            s.store.touch(id);
+        }
+        for (Scored s : selected) {
+            out.add(new ScoredEntry(s.item, s.scope, s.score));
+        }
+        return out;
+    }
+
+    /**
+     * Score one store's entries and add the ones worth showing to the pool.
+     */
+    private void collectScored(FileBackedMemory mem, String scope,
+                               List<Scored> pool, Instant now) {
+        if (mem == null) return;
+        List<FileBackedMemory.MemoryItem> items = mem.all();
+        if (items.isEmpty()) return;
+        long maxAccess = 0;
+        for (FileBackedMemory.MemoryItem it : items) {
+            maxAccess = Math.max(maxAccess, it.accessCount());
+        }
+        // The decay pass computes its normalisation base per store too
+        // (ForgettingPolicy.runDecayPass), so scoring per store keeps the
+        // injected ranking identical to the one the policy judges by.
+        int base = (int) Math.min(Integer.MAX_VALUE, Math.max(1L, maxAccess));
+        double floor = forgettingPolicy.tombstoneThreshold();
+        for (FileBackedMemory.MemoryItem it : items) {
+            double score = forgettingPolicy.score(it, base, now);
+            if (score < floor) continue;
+            pool.add(new Scored(mem, scope, it, score));
+        }
+    }
+
+    /**
+     * Render the scored entries as a system-prompt section.
+     *
+     * <p>No depth-2 ("## ") headers on purpose: the engine counts "## "
+     * headers to report "recalled N memory file(s)", and a section heading at
+     * that depth would be miscounted as a recalled file.
+     */
+    public static String renderScoredSection(List<ScoredEntry> entries) {
+        if (entries == null || entries.isEmpty()) return "";
+        StringBuilder sb = new StringBuilder();
+        sb.append("# Retained memories (forgetting-policy ranked)\n");
+        for (ScoredEntry e : entries) {
+            sb.append("\n[").append(e.scope()).append("] ");
+            String content = e.item() == null ? "" : e.item().content();
+            if (content == null) content = "";
+            if (content.length() > MAX_SCORED_ENTRY_CHARS) {
+                content = content.substring(0, MAX_SCORED_ENTRY_CHARS) + "…";
+            }
+            sb.append(content).append("\n");
+        }
+        return sb.toString();
+    }
+
+    /** internal: an entry plus the store it came from and its score. */
+    private static final class Scored {
+        final FileBackedMemory store;
+        final String scope;
+        final FileBackedMemory.MemoryItem item;
+        final double score;
+        Scored(FileBackedMemory store, String scope,
+               FileBackedMemory.MemoryItem item, double score) {
+            this.store = store;
+            this.scope = scope;
+            this.item = item;
+            this.score = score;
+        }
     }
 
     // ----------------------------------------------------------------

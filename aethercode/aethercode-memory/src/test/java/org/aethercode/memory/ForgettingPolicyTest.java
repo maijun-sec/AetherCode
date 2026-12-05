@@ -68,11 +68,10 @@ class ForgettingPolicyTest {
         ForgettingPolicy p = ForgettingPolicy.defaults();
         Instant t0 = Instant.now();
         var components = p.components(makeItem(t0, t0), 10, t0);
-        // Item with no access history should get the floor of 0.5
-        // (since updatedAt == createdAt ⇒ 0 days delta ⇒ 0 accesses
-        // ⇒ log(1+0)/log(1+10) = 0). The current implementation
-        // returns 0.5 in that case as a "neutral" signal; we only
-        // assert it's in [0, 1].
+        // Item with no access history scores 0.0 — the same "unknown is
+        // not medium" rule R419 applied to the utility default. It used
+        // to be 0.5 as a "neutral" signal; the assertion only checks the
+        // range, so it never caught the change.
         assertTrue(components.frequency() >= 0 && components.frequency() <= 1);
     }
 
@@ -85,7 +84,14 @@ class ForgettingPolicyTest {
         assertEquals(0.9, p.components(high, 10, t0).utility(), 1e-9);
         assertEquals(0.1, p.components(low, 10, t0).utility(), 1e-9);
         var none = makeItem(t0, t0, List.of("other-tag"));
-        assertEquals(0.5, p.components(none, 10, t0).utility(), 1e-9);
+        // R419: the default utility is 0.0, not 0.5. "Unknown" is not
+        // "medium importance" — and a 0.5 floor put 0.2 x 0.5 = 0.1 under
+        // every score, which sat above both thresholds (tombstone 0.05,
+        // prune 0.01), so the soft-delete could never fire at all. This
+        // assertion used to say 0.5; it pinned the pre-R419 contract and
+        // went red when the floor was removed. The stale thing was the
+        // test, not the code.
+        assertEquals(0.0, p.components(none, 10, t0).utility(), 1e-9);
     }
 
     @Test
@@ -96,9 +102,13 @@ class ForgettingPolicyTest {
         var fresh = makeItem(t0, t0, List.of("utility=0.9"));
         assertTrue(p.score(fresh, 100, t0) > 0.6,
                 "fresh+high-utility score should be > 0.6, got " + p.score(fresh, 100, t0));
-        // Very old (10*tau), no access, default utility 0.5
-        // recency = e^-10 ≈ 0, frequency = 0.5 (no signal),
-        // utility = 0.5 ⇒ score = 0.5*0 + 0.3*0.5 + 0.2*0.5 = 0.25
+        // Very old (10*tau), no access, default utility 0.0
+        // recency = e^-10 ≈ 0, frequency = 0 (no access data, and
+        // maxAccessCount = 0 ⇒ "no signal" is 0, not "medium"),
+        // utility = 0.0 ⇒ score = 0.5*0 + 0.3*0 + 0.2*0 = 0.0
+        // (pre-R419 these terms were 0.5/0.5/0.5 ⇒ 0.25, which sat
+        // above the prune threshold — the old floor is why the soft
+        // delete was unreachable.)
         var veryOld = makeItem(t0, t0.minusMillis(10 * ForgettingPolicy.DEFAULT_TAU_MS));
         double oldScore = p.score(veryOld, 0, t0);
         assertTrue(oldScore < 0.4,

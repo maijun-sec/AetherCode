@@ -80,8 +80,17 @@ class CostTrackerTest {
         t.record("never-priced", new CostTracker.Usage(100, 100));
         CostTracker.Summary s = t.summary();
         assertThat(s.totalInput()).isEqualTo(100);
-        // cost is 0 because no price entry
-        assertThat(s.byModel().get("never-priced").costUsd()).isZero();
+        // R419: an unknown model id falls back to the DEFAULT_MODEL price
+        // instead of costing $0 — the exact-match lookup used to report
+        // "no price", so every unlisted model read as free on the
+        // dashboard. This assertion used to say "cost is 0 because no
+        // price entry"; it pinned the pre-R419 contract and went red
+        // when the catch-all landed. The stale thing was the test, not
+        // the code.
+        double[] p = t.priceFor(CostTracker.DEFAULT_MODEL);
+        double expected = (100 / 1000.0) * p[0] + (100 / 1000.0) * p[1];
+        assertThat(s.byModel().get("never-priced").costUsd())
+                .isCloseTo(expected, org.assertj.core.data.Offset.offset(1e-9));
     }
 
     @Test

@@ -893,6 +893,13 @@ public class AetherCodeEngine implements Subagent.SubagentEngine {
         // policy swap through this.streamingToolExecutor.
         this.streamingToolExecutor =
                 new org.aethercode.core.engine.StreamingToolExecutor(policy, 8);
+        // R419c: the session-transcript resolver needs the executor to
+        // exist. The constructor calls attachSessionStore() long before
+        // this point, so the resolver is installed here as well — R419
+        // had that line inside attachSessionStore(), which made every
+        // engine built with a session store throw a NullPointerException
+        // during construction. The setter is idempotent.
+        installTranscriptResolver();
         // pass the chat client into the executor so tools like
         // AgentTool can spawn subagents from inside the engine path.
         this.streamingToolExecutor.withChatClient(this.chatClient);
@@ -3904,6 +3911,28 @@ public class AetherCodeEngine implements Subagent.SubagentEngine {
         return prev;
     }
 
+    /**
+     * Publish the session transcript path to the tools.
+     *
+     * <p>The engine owns the store, so the engine is the one that knows
+     * where a session's transcript lives — the directory is a daemon-level
+     * fact and is NOT the session's cwd. A tool that re-derived the path
+     * would look in the wrong place for every session whose cwd differs
+     * from the daemon's launch directory.
+     *
+     * <p>R419c: this is its own method because the executor it touches
+     * does not exist yet when the constructor calls
+     * {@link #attachSessionStore()} — R419 had the call inline there, so
+     * every engine built with a session store threw a
+     * NullPointerException during construction. Safe to call more than
+     * once; the setter is idempotent.
+     */
+    private void installTranscriptResolver() {
+        if (this.streamingToolExecutor == null) return;
+        this.streamingToolExecutor.withSessionTranscriptResolver(
+                sid -> this.sessionStore == null ? null : this.sessionStore.pathFor(sid));
+    }
+
     /** load the current session's transcript from the
      *  store, replacing any in-memory state. Called once at
      *  construction (after the optional {@code b.transcript}
@@ -3920,8 +3949,16 @@ public class AetherCodeEngine implements Subagent.SubagentEngine {
             // A tool that re-derived the path would look in the wrong
             // place for every session whose cwd differs from the
             // daemon's launch directory.
-            this.streamingToolExecutor.withSessionTranscriptResolver(
-                    sid -> this.sessionStore == null ? null : this.sessionStore.pathFor(sid));
+            //
+            // R419c: the resolver installation lives in its own method
+            // because this method is called by the CONSTRUCTOR — before
+            // `streamingToolExecutor` exists. R419 had the call inline
+            // here, so every engine built with a session store died with
+            // a NullPointerException. The constructor now installs the
+            // resolver right after the executor is built; calling it
+            // here too keeps the post-construction path
+            // (setSessionStore) self-contained.
+            installTranscriptResolver();
             Transcript t = sessionStore.loadOrCreate(appState.sessionId());
             // materialise the session file on disk so
             // listSessions surfaces the engine's startup
@@ -4414,6 +4451,10 @@ public class AetherCodeEngine implements Subagent.SubagentEngine {
         }
         String projectMemorySection = buildProjectMemorySection();
         String memorySection = buildMemorySection(userInput);
+        // R419c: the scored entries — the ones the forgetting policy
+        // judges — go in front of the model too. Before this the scored
+        // set and the seen set never overlapped.
+        String scoredMemorySection = buildScoredMemorySection();
         // also recall top-K experience records (prior round) and
         // render them as a separate system-prompt section. This closes
         // the R231 "write but never read" gap. Hits bump utility so
@@ -4428,7 +4469,9 @@ public class AetherCodeEngine implements Subagent.SubagentEngine {
         // front, with this session's entries excluded (the session
         // already knows its own work via the transcript)".
         String top    = projectMemorySection;
-        String middle = combineThreeSections(memorySection, experienceSection, sessionKvSection);
+        String middle = combineThreeSections(
+                combineSections(memorySection, scoredMemorySection),
+                experienceSection, sessionKvSection);
         String combined = combineSections(top, middle);
         queryEngine.setMemorySection(combined);
         Stream<StreamEvent> inner = queryEngine.query(userInput, override, ctx);
@@ -4578,6 +4621,44 @@ public class AetherCodeEngine implements Subagent.SubagentEngine {
         }
         if (all.isEmpty()) return "";
         return org.aethercode.memory.MemoryRecall.render(all);
+    }
+
+    /**
+     * R419c: put the entries the forgetting policy scores in front of the
+     * model.
+     *
+     * <p>Until this, the set the policy scored and the set the model
+     * actually saw never overlapped. The scored set is the
+     * {@code FileBackedMemory} entries in {@code MEMORY.md}; the seen set is
+     * the other {@code .md} files under the memory dir — and
+     * {@code MemoryRecall.scan} skips {@code MEMORY.md} BY NAME. The only
+     * class that read it ({@code MemoryPromptBuilder}) had no production
+     * caller. So the policy scored a set nobody read and deleted a set
+     * nobody had seen: a forgetting policy with no subject. Now the scored
+     * set IS the injected set.
+     *
+     * <p>The entries are picked with the SAME {@code ForgettingPolicy}
+     * instance the decay pass judges by, and the ones put in front of the
+     * model for the first time in this session get their access counter
+     * bumped — so the counter finally means "the model actually saw this".
+     */
+    private String buildScoredMemorySection() {
+        if (memoryLifecycle == null) return "";
+        try {
+            java.util.Set<String> alreadySurfaced = appState == null
+                    ? java.util.Set.of()
+                    : appState.surfacedMemoryEntries();
+            var hits = memoryLifecycle.recallScoredEntries(alreadySurfaced,
+                    org.aethercode.memory.MemoryLifecycle.DEFAULT_SCORED_ENTRIES);
+            if (hits.isEmpty()) return "";
+            if (appState != null) {
+                for (var h : hits) appState.markMemoryEntrySurfaced(h.item().id());
+            }
+            return org.aethercode.memory.MemoryLifecycle.renderScoredSection(hits);
+        } catch (Exception e) {
+            LOG.warn("scored memory recall failed: {}", e.getMessage());
+            return "";
+        }
     }
 
     /**

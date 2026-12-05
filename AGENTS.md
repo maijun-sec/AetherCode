@@ -6173,3 +6173,100 @@ Doc: `docs/R405-imperative-position.md`.
 
   Doc: `docs/R419-gap-register-and-capabilities.md`.
   Backlog: `doc/tech-docs/gap-register-r419-backlog.md`.
+
+- **★ 一条链要三段都接上，尤其是「作用对象」那一段 ★**（R419c）。
+  遗忘策略要三段接上才成立：**判定（分数算对）→ 执行（真的删）→ 作用对象（删的是会被召回的那批）**。
+  R419 修好了前两段（`ForgettingPolicy.score` 读真实 `accessCount`、`runDecayPass` 调 `store.tombstone`），
+  第三段一直断着：**被软删的是 `FileBackedMemory` 的条目**（JSON，落在 `MEMORY.md`），
+  **被召回进 prompt 的是记忆目录下的其它 `.md` 文件**，而 `MemoryRecall.scan` 对 `MEMORY.md` 是
+  `if (fn.equals(MemoryPaths.ENTRYPOINT_NAME)) continue;` —— **明确跳过**。
+  ⇒ **策略没有主体**：它给一批模型从来看不到的东西打分，又删掉一批模型从没见过的东西。
+  R419c 用同一套 `ForgettingPolicy` 实例、同样按 store 算归一化基准取 top-K，
+  由 `AetherCodeEngine.buildScoredMemorySection` 注入系统提示词 ⇒ 两批合一。
+  ⇒ 通用形状：**验一条链只验中间一段，会验出「通了」**；要问的是「两端是不是同一批数据」。
+  ⇒ **Lesson 1666 — 一条链要三段都接上，尤其是「作用对象」那一段。**
+
+- **★ 一个名字被两种格式约定占用 ⇒ 两个用途互相把对方挡掉 ★**（R419c）。
+  `MEMORY.md` 这个名字同时有两种约定：`MemoryPromptBuilder` 按「markdown 索引」读它，
+  `FileBackedMemory` 按「JSON 条目集合」写它。名字一冲突，**召回器按文件名跳过它**，
+  于是后写的那个永远进不了前者那侧的视野 —— 两边各自都对，接在一起却谁也看不见谁。
+  ⇒ 通用形状：**同名不同义是「数据不来」类缺陷的常见根因**；排查这类问题先问
+  「这个名字有几种约定、各自的读者是谁」。
+  ⇒ **Lesson 1667 — 一个名字被两种约定占用，两个用途会互相把对方挡掉。**
+
+- **★ 计数要数「用了几次」，不是「轮了几轮」 ★**（R419c）。
+  注入是一个**固定区块**，每轮都进 prompt。若每轮都 `touch`，`accessCount` 量的是**轮数**，
+  不是使用次数 —— 与 R419b 踩的「全量读恒为 1.0」是同一类错（信号不再有区分度，
+  而且比 0 更糟：0 只是不加分，恒定值会加分）。
+  ⇒ 对策：**按会话去重**（`AppState.surfacedMemoryEntries`），同一会话内第二次注入不再计数。
+  ⇒ 通用形状：**一个计数器的单位必须与它要表达的事实对齐**；
+  「注入次数」与「使用次数」只差一个去重层。
+  ⇒ **Lesson 1668 — 计数要数「用了几次」，不是「轮了几轮」。**
+
+- **★ 按存量排序取前 N，必须给新来者留一个入口 ★**（R419c）。
+  按分数取 top-K 时，存量条目的 `accessCount` 天然更高 ⇒ 纯按分数排，**新条目永远进不来**，
+  于是它既没被使用过、也没被展示过，最后被策略当作「不重要」删掉 ——
+  **机制自己把自己的新数据杀了**。
+  ⇒ 对策：**固定留一个探索位**给 `accessCount == 0` 的条目；它被展示一次后计数变 1，
+  下一个探索位自动轮到下一条 ⇒ 轮转，不饿死。
+  ⇒ 通用形状：**任何「按存量排序取前 N」的机制都要给新来者留入口**，
+  否则它测的是「谁最老」而不是「谁最有用」。
+  ⇒ **Lesson 1669 — 按存量排序取前 N，必须给新来者留一个入口。**
+
+- **★ 只跑被改的那组测试，证明不了「没改坏别人」 ★**（R419c 复核）。
+  R419 改了三处**公共契约 / 公共装配**，每一处都留下了一条**别的测试**里的红测试，
+  而 R419 的验收只跑了 `*R419Test` ⇒ **它们从 R419 起就一直红着**，
+  直到 R419c 跑整模块测试才暴露：
+
+  ① **★ 一个 P0 ★** `AetherCodeEngine.attachSessionStore` 里 R419 新加的
+     `this.streamingToolExecutor.withSessionTranscriptResolver(...)` ——
+     而 `attachSessionStore()` 是**构造器**调的，那时 `streamingToolExecutor`
+     还没建（它要晚几百行才赋值）⇒ **任何带 session store 建引擎都在构造期 NPE**。
+     受影响的是 `SessionManager.getOrCreate` / `create` 走的工厂路径，
+     也就是 daemon 的 `createEngine` RPC 与桌面「+ New Session」那条路。
+     五个 sdk 测试类（`AetherCodeEngineR178Test` / `R398Test` /
+     `CheckpointR403Test` / `VerdictR412Test` / `SessionManagerR151Test`）
+     **从 R419 起就红着**，因为它们不在 `*R419Test` 这个过滤器里。
+  ② `CostTracker.costFor`：「未登记的模型不再按 $0 计」，回落到 `DEFAULT_MODEL`
+     兜底价（理由写在 `CostTracker.priceFor` 的 javadoc 里）
+     ⇒ `CostTrackerTest.recordUnknownModel` 仍断言「没有价格条目 ⇒ 花费为 0」；
+  ③ `ForgettingPolicy` 的 utility 默认值 0.5 → 0.0（「未知 ≠ 中等重要」；
+     那个 0.5 的地板正是软删永远够不着阈值的原因）
+     ⇒ `ForgettingPolicyTest.utilityParsesFromTag` 仍断言默认 0.5。
+
+  ② ③ 两条都是「**过时的那个是测试，不是代码**」—— 契约是 R419 有意改的
+  （理由都写在代码里），测试没跟上；修法是改测试，并在注释里写清
+  「旧契约是什么、为什么换」。① 则是**代码**的错：修法是把 resolver 安装
+  拆成独立一步，在 executor 建好之后补上。
+
+  ⇒ 通用形状：**改一个公共契约或公共装配，破坏会出现在别人的测试里**；
+  只跑被改的那组测试，恰好漏掉这一类。
+  ⇒ 判据：**验收一次改动 ⇒ 跑「改动所在模块的整组测试」**，
+  而不只是「新写的那些测试」。
+  ⇒ **Lesson 1670 — 只跑被改的那组测试，证明不了没改坏别人。**
+
+- **★ 在构造器里用一个「还没建的字段」，编译期看不出来 ★**（R419c 复核）。
+  `AetherCodeEngine` 的构造器先调 `attachSessionStore()`（它要装 transcript
+  resolver），而 resolver 要用的 `streamingToolExecutor` 在几百行之后才赋值
+  ⇒ `this.streamingToolExecutor.withSessionTranscriptResolver(...)` 解引用 null
+  ⇒ **带 session store 建引擎必崩**。Java 不会拦这个：字段是 `final` 也照样
+  可以是 null，编译通过、单测也可能恰好不走到。
+  ⇒ 通用形状：**「构造器里调用了一个方法」≠「那个方法用到的字段已经就绪」**。
+  判据：**构造器里调用的每个方法，它用到的每个字段都要已赋值** ——
+  两者不在同一个位置，就是一次运行期才炸的崩溃。
+  ⇒ 修法形状：**把依赖拆成独立一步，在依赖就绪之后补上**，
+  而不是加一个 null 判断把功能悄悄关掉。
+  ⇒ **Lesson 1672 — 在构造器里用一个还没建的字段，编译期看不出来。**
+
+- **★ 并行副本上的断言，不能用「调用顺序计数器」选身份 ★**（R419c 复核）。
+  `WorkflowExecutor` 的并行副本跑在 `ForkJoinPool.commonPool()` 上：**副本编号按提交顺序绑定**，
+  而**调用顺序是竞态出来的**。
+  `WorkflowExecutorR375Test.parallelism_three_replicaFailureMakesStepError_butOthersStillRun`
+  用一个 `incrementAndGet()` 计数器挑「哪个副本失败」，再用**副本编号**去断言 stdout ——
+  两者只有在调度恰好按提交顺序时才对得上 ⇒ **间歇性红**（实测：HEAD 快照 5 次里红 1 次，
+  同一棵树改前 5 次全红，改后 8 次全绿）。
+  它的兄弟用例 `parallelism_three_fansOut_andAggregates` 有**一模一样的病**，R373 修过；
+  这一条被漏掉了。
+  ⇒ 修法：按副本**真实的身份**选（`{{index}}` 替换进提示词的那份），不要按调用顺序选。
+  ⇒ 通用形状：**并发里的「身份」要取自被测系统给的身份，不能取自你观察到的先后**。
+  ⇒ **Lesson 1671 — 并行副本上的断言，不能用调用顺序计数器选身份。**
