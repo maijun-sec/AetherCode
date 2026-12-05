@@ -292,12 +292,20 @@ class AetherCodeMethodsVerdictR412Test {
                     .sessionStore(new org.aethercode.core.transcript.SessionStore(storeDir))
                     .build();
             engine.setChatClient(new RecordingClient());
-            AetherCodeMethods methods = new AetherCodeMethods(engine, n -> { });
+            List<JsonRpcNotification> notifications = new CopyOnWriteArrayList<>();
+            AetherCodeMethods methods = new AetherCodeMethods(engine, notifications::add);
 
             @SuppressWarnings("unchecked")
             Map<String, Object> accepted =
                     (Map<String, Object>) methods.query(Map.of("prompt", "实现一个 LRU 缓存"));
             assertThat(accepted).containsEntry("accepted", true);
+            // ★ WAIT FOR THE TURN ★ the RPC returns "accepted" as soon
+            // as it has STARTED the background thread — the verdict is
+            // published on that thread, so reading the state straight
+            // away can read it BEFORE the verdict exists. Every other
+            // test in this file already waits; this one did not, and
+            // it went red under load (the value was simply absent).
+            awaitRunStart(notifications);
 
             // the turn's verdict is on the wire
             Map<String, Object> before = asMap(methods.getState(Map.of()));
@@ -367,9 +375,24 @@ class AetherCodeMethodsVerdictR412Test {
     }
 
     private static Map<String, Object> awaitRunStart(Rig rig) throws Exception {
+        return awaitRunStart(rig.notifications);
+    }
+
+    /**
+     * ★ THE TURN RUNS ON A BACKGROUND THREAD ★ the RPC returns
+     * "accepted" the moment the thread is started, and the verdict is
+     * published ON that thread — so a caller that reads the state
+     * right away may read it before the verdict exists. The verdict is
+     * published BEFORE the run starts (the engine classifies the
+     * prompt, then publishes, then runs), so the run_start frame is
+     * the right sync point: once it has arrived, the verdict is
+     * already on the session.
+     */
+    private static Map<String, Object> awaitRunStart(List<JsonRpcNotification> notifications)
+            throws Exception {
         long deadline = System.currentTimeMillis() + 5_000;
         while (System.currentTimeMillis() < deadline) {
-            for (JsonRpcNotification n : rig.notifications) {
+            for (JsonRpcNotification n : notifications) {
                 Object params = n.params();
                 if (!(params instanceof Map)) continue;
                 Object ev = ((Map<?, ?>) params).get("event");
@@ -383,6 +406,6 @@ class AetherCodeMethodsVerdictR412Test {
             }
             Thread.sleep(20);
         }
-        throw new AssertionError("no run_start frame arrived; notifications: " + rig.notifications);
+        throw new AssertionError("no run_start frame arrived; notifications: " + notifications);
     }
 }
