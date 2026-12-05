@@ -52,7 +52,7 @@
 
 .eval-totals {
   display: grid;
-  grid-template-columns: repeat(5, 1fr);
+  grid-template-columns: repeat(auto-fit, minmax(110px, 1fr));
   gap: 8px;
   margin-bottom: 14px;
 }
@@ -112,3 +112,31 @@
   color: #888;
 }
 .eval-footer code { color: #ddd; }
+
+/* R419w: the panel is now a RIGHT-PANEL TAB, not an overlay.
+   The overlay rules above (position: fixed; inset: 0) would
+   cover the whole app when the panel is rendered inside the
+   right panel's tab area, so the tab usage gets inline
+   styles. ★ ONE COMPONENT, TWO PLACEMENTS ★ — the overlay rules
+   stay for the standalone use, and these rules undo them for the
+   tab. */
+.right-eval .eval-panel-overlay {
+  position: static;
+  inset: auto;
+  background: transparent;
+  display: block;
+}
+.right-eval .eval-panel {
+  background: transparent;
+  border: none;
+  border-radius: 0;
+  padding: 0;
+  max-width: none;
+  width: 100%;
+  max-height: none;
+  overflow-y: visible;
+}
+.right-eval .eval-panel-header { margin-top: 0; }
+
+.eval-empty { color: #b0b0b0; }
+.eval-blocker { color: #f87171; font-weight: 400; }

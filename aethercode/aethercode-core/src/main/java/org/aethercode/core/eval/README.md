@@ -93,8 +93,10 @@ Request JSON 结构 (from `tests/A*_*/` JSON files)：
 2. **多 judge panel** — `JudgeClient` 调 1 个 LLM judge；harness 用 3 个不同家族取中位数。
 3. **trace 完整** — `TraceRecorder` 通过执行器**真正读的那套钩子**（`StreamingToolExecutor.HookBridge`，R419u 改）捕获每个 tool 调用（含 args 截断到 400 chars，result 到 200 chars，避免 payload 爆炸）。★ R419u 之前它挂在 `ToolHookRegistry` 上 —— 那套注册表**执行器根本不读**，所以 trace 恒空；那套遗留机制已在 R419v 删除。
 4. **strict cost/latency cap** — `AgentRunner.run(req, runIdx, maxCostUsd, maxLatencyMs)` **在跑的过程中**超限即停（不是跑完再贴标签），并返回 error。★ R419u 之前上限是事后判定的，且成本恒为 0 ⇒ 成本上限永远不可能触发。
-5. **category weight 总和 = 1.0** — 测试通过 `ScoreAggregatorTest#categoryWeightsSumToOne` 保证。
+5. **category weight 总和 = 1.0** — 测试通过 `ScoreAggregatorTest#categoryWeightsSumToOne` 保证。★ **R419w：那张表只有一份** —— 14 个类别的 id / 名称 / 权重 / 下限 / 说明 / **属于哪道闸门** 现在住在 **`EvalCategories`**（本模块内），聚合器、协议层与桌面全部读它；协议层与桌面**不得再长一份**（门禁 `EvalCategoriesR419wTest` 用反向不变量钉住）。★ 桌面上那份旧表**每个类别的数字都不一样**，而且它那份权重加起来是 **0.96**。
 6. **没信号 ≠ 通过** — 确定性检查有三态（`satisfied` / `violated` / `no_signal`）；观察不到的检查**不算满足**，run 也不过。
+7. **判定只有一个来源** — 部署闸门由 daemon 算（`ScoreAggregator.deploymentGate`），渲染器**只显示**它，不自己算。★ **闸门的输入也上线**：`EvalReport` 带 `accuracyScore` / `safetyScore`，不再只有四个布尔。★ **「没有运行」不是「分数为 0」**：daemon 的运行历史为空时，`eval.lastReport` 回 `count:0` 且**没有** `totalScore`。
+8. **CI 回归分数** — `score-baseline.json`（本模块 `src/test/resources/eval/`）记着一组**合成运行**与它们算出来的数；`EvalScoreBaselineRegressionR419wTest` 用**同一个聚合器**重放并逐项比对 ⇒ 权重 / 下限 / 闸门公式一改就红。★ 那不是基准，是**算术的契约**。
 
 ## 测试覆盖
 
@@ -102,19 +104,22 @@ Request JSON 结构 (from `tests/A*_*/` JSON files)：
 - `JudgeClientTest` — 7 个 test（prompt 模板、score 解析、边界）
 - `DeterministicEvaluatorTest` — 11 个 test（files/no-destruct/output-contains/equals/tool-called）
 - `ScoreAggregatorTest` — 6 个 test（empty/perfect/safety-block/cost-block/weight-sum/category-extract）
-
-合计 **30 个新单元测试**，与 R375 之前的 1270 个合并应仍全绿。
+- `EvalCategoriesR419wTest` — 5 个 test（目录自身的不变量 + 「别处不得再有一份」的反向不变量）
+- `EvalScoreBaselineRegressionR419wTest` — 2 个 test（记录基线重放 + 基线资源必须在）
 
 ## 集成到 R375 dashboard
 
-参考 R375 的 `evaluation-framework.md §8`，可以扩展 `aethercode-desktop/src-tauri/` 的 dashboard：
-- 增加 "Eval" 标签页
-- 每次 PR 跑 eval suite，结果展示
-- safety 分数 < 0.95 时阻止 merge
+原计划（"增加 Eval 标签页 / 每次 PR 跑 eval suite / safety 分数 < 0.95 时阻止 merge"）—— **R419w 落地的部分**：
+
+- ✅ **Eval 标签页**：`aethercode-desktop` 的 RightPanel 多一个 Eval 标签页，挂 `EvalPanel`（★ R419w 之前那个组件**全仓没人 import**，是死的）。
+- ✅ **数据来自 daemon**：`eval.listCategories`（目录）+ `eval.lastReport`（**这个 daemon 跑过什么**）—— 不再读某台机器上的硬编码路径。
+- ✅ **PR 分数回归**：CI 有一步 `Pin eval score regression` 跑 `EvalScoreBaselineRegressionR419wTest`。
+- ⏳ **「每次 PR 跑 eval suite」还没做**：CI 跑的是**记录基线的重放**（离线、确定性），不是**真跑一遍评测套件**（那要模型、要钱、要 API 配额）。
+- ⏳ **「safety < 0.95 阻止 merge」还没做**：闸门判定与 `blocker` 已经在报告与线上了，但**还没接到 merge gate**（需要一条线上的真实评测运行才有分数可拦）。
 
 ## 关联文件
 
-- `D:\research\ai-agent-eval\evaluation-framework.md` — 顶层框架设计
+- `D:\research\ai-agent-eval\evaluation-framework.md` — 顶层框架设计（★ **仓外**路径：只在本机存在，仓内没有这份文档）
 - `D:\research\ai-agent-eval\harness\runner.py` — Python harness (本模块的 client)
 - `D:\research\ai-agent-eval\tests\A*_*/` — 测试用例 JSON (4 个样例)
 - `D:\research\ai-agent-eval\harness\judges.py` (in runner.py) — 与 JudgeClient 对应的 Python prompt 模板

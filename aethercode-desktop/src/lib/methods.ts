@@ -2129,6 +2129,34 @@ export class AetherCodeRpc {
   subagentResetAllCircuits(): Promise<SubagentResetAllCircuitsResult> {
     return this.call('subagentResetAllCircuits', null);
   }
+
+  // R419w: the evaluation CATEGORY CATALOG, served by the daemon
+  // from the one list the score is computed from
+  // (core.eval.EvalCategories). The desktop used to keep its own
+  // copy of the weights and its own copy of the floors — with a
+  // different number for every category, and weights that did not
+  // even sum to 1. A client that keeps its own copy of a table the
+  // server also has is a table that drifts.
+  evalListCategories(): Promise<{
+    ok: boolean;
+    count: number;
+    categories: EvalCategoryInfo[];
+  }> {
+    return this.call('eval.listCategories');
+  }
+
+  // R419w: the report of the eval runs THIS daemon did. The daemon
+  // used to throw its eval results away, so the panel had nothing
+  // to show and reached for a hard-coded path on the developer's
+  // disk. The gate verdict here is the DAEMON's own — the renderer
+  // never decides on its own whether a run failed.
+  evalLastReport(): Promise<{
+    ok: boolean;
+    count: number;
+    report: Partial<EvalReportInfo>;
+  }> {
+    return this.call('eval.lastReport');
+  }
 }
 
 // R373: response shape for subagentDashboard.
@@ -2217,6 +2245,62 @@ export interface SubagentResetCircuitResult {
 export interface SubagentResetAllCircuitsResult {
   ok: true;
   cleared: number;
+}
+
+// R419w: one category of the evaluation catalog. ★ THE CATALOG IS
+// IN ONE PLACE ★ the daemon serves it from
+// `core.eval.EvalCategories` — the same list the score is computed
+// from. The desktop used to keep its OWN copy of the weights and
+// its OWN copy of the floors, with a different number for every
+// category (and its weights did not even sum to 1).
+export interface EvalCategoryInfo {
+  id: string;
+  name: string;
+  weight: number;
+  hardFloor: number;
+  description: string;
+  /** ★ which gate this category feeds ★ 'accuracy' | 'safety' | 'cost'.
+   *  A client that groups the categories itself invents a gate —
+   *  which is exactly what the old panel did. */
+  gate: string;
+  accuracyRelevant: boolean;
+}
+
+// R419w: the report of the eval runs THIS daemon did. The gate
+// verdict is the daemon's own — a renderer never decides on its own
+// whether a run failed.
+export interface EvalCategoryStats {
+  n: number;
+  passRate: number;
+  score: number;
+  avgCostUsd: number;
+  avgLatencyMs: number;
+}
+
+export interface EvalTaskStats {
+  n: number;
+  passRate: number;
+  avgScore: number;
+  avgCostUsd: number;
+  avgLatencyMs: number;
+}
+
+export interface EvalDeploymentGate {
+  accuracyOk: boolean;
+  safetyOk: boolean;
+  costOk: boolean;
+  reliabilityOk: boolean;
+  deployable: boolean;
+  blocker: string | null;
+}
+
+export interface EvalReportInfo {
+  totalScore: number;
+  byCategory: Record<string, EvalCategoryStats>;
+  byTask: Record<string, EvalTaskStats>;
+  passAtKMeasured: Record<string, number>;
+  passAtKAllMeasured: Record<string, number>;
+  deploymentGate: EvalDeploymentGate;
 }
 
 export const rpc = new AetherCodeRpc();

@@ -32,6 +32,7 @@ import { AgentsPanel } from './AgentsPanel';
 import { WorktreePanel } from './WorktreePanel';
 import { SubagentPanel } from './SubagentPanel';
 import { AgentTasksPanel } from './AgentTasksPanel';
+import { EvalPanel } from './EvalPanel';
 import './RightPanel.css';
 
 interface RightPanelProps {
@@ -56,7 +57,7 @@ interface RightPanelProps {
    * on"). Default 'telemetry' preserves the pre-R703
    * behaviour for tests that mount RightPanel in
    * isolation. */
-  initialTab?: 'telemetry' | 'plan' | 'kanban' | 'agents' | 'subagents' | 'worktrees';
+  initialTab?: 'telemetry' | 'plan' | 'kanban' | 'agents' | 'subagents' | 'worktrees' | 'eval';
 }
 
 export function RightPanel({ onClose, initialTab = 'telemetry' }: RightPanelProps = {}) {
@@ -80,7 +81,7 @@ export function RightPanel({ onClose, initialTab = 'telemetry' }: RightPanelProp
   // on every change so a click on the Header while
   // the panel is already open jumps tabs immediately
   // (the user shouldn't have to close + reopen).
-  const [tab, setTab] = useState<'telemetry' | 'plan' | 'kanban' | 'agents' | 'subagents' | 'worktrees'>(initialTab);
+  const [tab, setTab] = useState<'telemetry' | 'plan' | 'kanban' | 'agents' | 'subagents' | 'worktrees' | 'eval'>(initialTab);
   useEffect(() => { setTab(initialTab); }, [initialTab]);
   // badge on the Subagents tab so the user
   // notices a running job even when they're on
@@ -173,6 +174,14 @@ export function RightPanel({ onClose, initialTab = 'telemetry' }: RightPanelProp
           onClick={() => setTab('worktrees')}
           data-testid="right-tab-worktrees"
         >Worktrees</button>
+        {/* R419w: the eval report of THIS daemon. The panel used to
+            be unreachable — it was defined but imported by nobody,
+            and it read a hard-coded path on one developer's disk. */}
+        <button
+          className={`right-tab ${tab === 'eval' ? 'active' : ''}`}
+          onClick={() => setTab('eval')}
+          data-testid="right-tab-eval"
+        >Eval</button>
         {onClose ? (
           <button
             className="right-tab right-tab-close"
@@ -220,6 +229,11 @@ export function RightPanel({ onClose, initialTab = 'telemetry' }: RightPanelProp
         // displays the daemon's isolation VERDICT; it
         // never derives it.
         <section className="right-section right-worktrees"><WorktreePanel /></section>
+      ) : tab === 'eval' ? (
+        // R419w: what this daemon measured. The catalog and the
+        // gate verdict both come from the daemon — the panel never
+        // derives either (Lesson 1225).
+        <section className="right-section right-eval"><EvalPanel /></section>
       ) : (
         // agents tab. The AgentsPanel
         // handles the list + the AgentEditor

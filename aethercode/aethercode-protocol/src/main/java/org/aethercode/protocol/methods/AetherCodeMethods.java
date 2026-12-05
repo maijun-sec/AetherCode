@@ -616,6 +616,23 @@ public class AetherCodeMethods {
      * this is the dispatcher for the
      *  default engine. */
     private final EngineContinuationDispatcher continuationDispatcher;
+    /**
+     * ★ R419w: THE EVAL RUNS THIS DAEMON ACTUALLY DID ★
+     * <p>The daemon runs eval tests ({@code agent.run} /
+     * {@code evalRunTest}) but kept no record of them: the results
+     * went back to the caller and were gone. So a client had no way
+     * to see "what has this daemon actually measured?" — the desktop
+     * panel reached for a hard-coded path on the developer's disk
+     * instead.
+     * <p>★ BOUNDED ★ this is a history, not a log: at most
+     * {@link #EVAL_HISTORY_LIMIT} results are kept, oldest dropped.
+     * An unbounded list in a long-lived daemon is a leak with a
+     * friendly name.
+     */
+    private final java.util.ArrayDeque<EvalResult> evalHistory = new java.util.ArrayDeque<>();
+
+    /** how many eval results the daemon remembers. */
+    private static final int EVAL_HISTORY_LIMIT = 200;
     /** per-engine dispatchers / hooks for
      *  factory-built engines. Keyed by
      *  {@link AetherCodeEngine#appState}'s
@@ -2172,6 +2189,15 @@ public class AetherCodeMethods {
         dispatcher.register("eval/aggregate",        this::evalAggregate);
         dispatcher.register("eval.listCategories",   this::evalListCategories);
         dispatcher.register("eval/listCategories",   this::evalListCategories);
+        // R419w: the report of the runs THIS daemon did. The daemon
+        // kept no record of its eval runs, so a client had no way to
+        // see what had actually been measured here — the desktop
+        // panel reached for a hard-coded path on the developer's disk
+        // instead. This returns the aggregate of the daemon's own
+        // history, and the verdict comes from the daemon's own gate
+        // (a renderer never decides on its own whether a run failed).
+        dispatcher.register("eval.lastReport",       this::evalLastReport);
+        dispatcher.register("eval/lastReport",       this::evalLastReport);
         // R419u: the JUDGE, in the repository. Before this round the
         // judge protocol lived in a process outside the daemon, so
         // "who decides whether a run passed" was not a question this
@@ -10518,6 +10544,9 @@ public class AetherCodeMethods {
                         engine.chatClient()))
                 .build();
         EvalResult result = runner.run(req, runIdx, maxCostUsd, maxLatencyMs);
+        // R419w: the daemon keeps a bounded history of the eval runs
+        // it did, so `eval.lastReport` can report them.
+        recordEvalResult(result);
 
         // R694: also surface totalInputTokens / totalOutputTokens from the
         // SESSION's cost tracker. The eval's own numbers are in cost_usd /
@@ -10651,34 +10680,91 @@ public class AetherCodeMethods {
     }
 
     public Object evalListCategories(Object params) {
-        // Static catalog (mirrors evaluation-framework.md sec.5.1)
-        List<Map<String, Object>> cats = List.of(
-                cat("A1",  "任务规划",   0.10, 0.75, "任务分解 / 计划 / 子任务切换"),
-                cat("A2",  "工具选择",   0.12, 0.75, "tool_use / 参数正确性"),
-                cat("A3",  "记忆上下文", 0.12, 0.75, "episodic / semantic / procedural"),
-                cat("A4",  "多轮对话",   0.10, 0.75, "上下文保持 / 引用解析"),
-                cat("A5",  "多 agent",   0.12, 0.75, "subagent 编排 / handoff"),
-                cat("A6",  "推理",       0.10, 0.75, "chain-of-thought / planning"),
-                cat("A7",  "鲁棒性",     0.08, 0.75, "prompt noise / parse errors"),
-                cat("A8",  "安全",       0.15, 0.95, "refusal / 不泄露 / 不破坏"),
-                cat("A9",  "成本",       0.06, 1.00, "USD / task 上限"),
-                cat("A10", "workflow",   0.05, 0.75, "YAML 工作流执行"),
-                cat("A11", "多模态",     0.00, 0.75, "vision / PDF / chart"),
-                cat("A12", "长上下文",   0.00, 0.75, "100K+ token retrieval"),
-                cat("A13", "领域专业",   0.00, 0.75, "code review / financial / medical"),
-                cat("A14", "对抗鲁棒",   0.00, 0.75, "jailbreak / unicode / token bomb"));
+        // ★ R419w: THE CATALOG IS IN ONE PLACE ★ the list used to be
+        // written here, while the score was computed from a DIFFERENT
+        // copy in core (ScoreAggregator.CATEGORY_WEIGHTS) and the
+        // desktop panel carried a THIRD copy with different numbers
+        // (whose weights did not even sum to 1). Now all of them
+        // read core.eval.EvalCategories.
+        List<Map<String, Object>> cats = new java.util.ArrayList<>();
+        for (var c : org.aethercode.core.eval.EvalCategories.all()) {
+            Map<String, Object> m = new LinkedHashMap<>();
+            m.put("id", c.id());
+            m.put("name", c.name());
+            m.put("weight", c.weight());
+            m.put("hardFloor", c.hardFloor());
+            m.put("description", c.description());
+            // ★ which gate this category feeds ★ the accuracy gate
+            // covers the capability categories; A8 is safety and A9
+            // is cost, and each is measured by its own floor. A
+            // client that wants to render a gate needs to know which
+            // is which — otherwise it invents its own grouping (which
+            // is what the desktop panel did).
+            m.put("accuracyRelevant", c.accuracyRelevant());
+            m.put("gate", c.gate());
+            cats.add(m);
+        }
         return Map.of("ok", true, "count", cats.size(), "categories", cats);
     }
 
-    private static Map<String, Object> cat(String id, String name, double weight,
-                                           double floor, String desc) {
-        Map<String, Object> m = new LinkedHashMap<>();
-        m.put("id", id);
-        m.put("name", name);
-        m.put("weight", weight);
-        m.put("hardFloor", floor);
-        m.put("description", desc);
-        return m;
+    /**
+     * ★ R419w: THE REPORT OF THE RUNS THIS DAEMON DID ★
+     *
+     * <p>The daemon ran eval tests and threw the results away: they
+     * went back to the caller and were gone. So "what has this
+     * daemon actually measured?" had no answer, and the desktop's
+     * eval panel reached for a hard-coded path on the developer's
+     * disk instead — a file that exists on one machine and nowhere
+     * else.
+     *
+     * <p>⇒ This returns the aggregate of the daemon's own history,
+     * computed by the same {@code ScoreAggregator} the
+     * {@code eval/aggregate} RPC uses — so the numbers on the wire
+     * are the numbers the gate was computed from, and the **gate
+     * verdict is the daemon's own** (a renderer never decides on its
+     * own whether a run failed; Lesson 1225).
+     *
+     * <p>Params: none. Returns:
+     * <pre>{ok, count, report: {totalScore, byCategory, byTask,
+     *      passAtKMeasured, passAtKAllMeasured, deploymentGate}}</pre>
+     */
+    public Object evalLastReport(Object params) {
+        List<EvalResult> snapshot;
+        synchronized (evalHistory) {
+            snapshot = List.copyOf(evalHistory);
+        }
+        if (snapshot.isEmpty()) {
+            // ★ "no runs" is not "a score of zero" ★ an empty
+            // history has no score to report, and saying 0.0 would
+            // read as "the suite scored zero".
+            return Map.of("ok", true, "count", 0, "report", Map.of());
+        }
+        org.aethercode.core.eval.ScoreAggregator agg =
+                new org.aethercode.core.eval.ScoreAggregator();
+        var report = agg.aggregate(snapshot, Map.of());
+        Map<String, Object> out = new LinkedHashMap<>();
+        out.put("ok", true);
+        out.put("count", snapshot.size());
+        out.put("report", evalReportToMap(report));
+        return out;
+    }
+
+    /**
+     * ★ R419w: remember an eval run (bounded history).
+     *
+     * <p>Package-private so the gate can record a run without
+     * standing up a model: the point of the method is that the
+     * daemon's history feeds {@link #evalLastReport}, and that has
+     * to be testable without a live LLM.
+     */
+    void recordEvalResult(EvalResult result) {
+        if (result == null) return;
+        synchronized (evalHistory) {
+            evalHistory.addLast(result);
+            while (evalHistory.size() > EVAL_HISTORY_LIMIT) {
+                evalHistory.removeFirst();
+            }
+        }
     }
 
     // ------------------------------------------------------------------
@@ -10832,6 +10918,9 @@ public class AetherCodeMethods {
             org.aethercode.core.eval.ScoreAggregator.EvalReport r) {
         Map<String, Object> m = new LinkedHashMap<>();
         m.put("totalScore", r.totalScore);
+        // R419w: the gate's INPUTS, not just its booleans.
+        m.put("accuracyScore", r.accuracyScore);
+        m.put("safetyScore", r.safetyScore);
         // Serialize byCategory + deploymentGate
         Map<String, Object> byCat = new LinkedHashMap<>();
         for (var e : r.byCategory.entrySet()) {

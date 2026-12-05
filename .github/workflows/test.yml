@@ -92,6 +92,17 @@ jobs:
           mvn -B -ntp -Dtest=PermissionMethodsTest -pl aethercode-protocol test
           mvn -B -ntp -Dtest=TaskMethodsTest       -pl aethercode-protocol test
 
+      # R419w: the SCORE REGRESSION gate. CI did not regress on a
+      # score change — a weight, a floor or the gate formula could
+      # be edited and the suite stayed green while the number
+      # quietly moved. This replays a recorded baseline through the
+      # same aggregator the daemon uses and compares the numbers.
+      # It is pinned by name so a regression is loud in the CI
+      # summary rather than buried in the full run.
+      - name: Pin eval score regression
+        working-directory: aethercode
+        run: mvn -B -ntp -Dtest=EvalScoreBaselineRegressionR419wTest -pl aethercode-core test
+
       - name: Publish Surefire report
         if: always()
         uses: actions/upload-artifact@v4

@@ -286,6 +286,10 @@ shots:
 | `McpManagerReloadTest` | `aethercode-mcp/src/test` | ~4 KB | MCP diff-based reload |
 | `A2AStreamingHandlerTest` | `aethercode-a2a/src/test` | ~3 KB | R250+1 streaming |
 | `HookMechanismUniquenessR419vTest` | `aethercode-core/src/test` | ~3 KB | 仓库里只有一套 hook 机制（反向不变量） |
+| `EvalCategoriesR419wTest` | `aethercode-core/src/test` | ~4 KB | 评测分类目录只有一份（反向不变量） |
+| `EvalScoreBaselineRegressionR419wTest` | `aethercode-core/src/test` | ~3 KB | 分数回归门禁（记录基线重放） |
+| `AetherCodeMethodsEvalCatalogR419wTest` | `aethercode-protocol/src/test` | ~4 KB | 目录 + 本 daemon 运行报告上线路径 |
+| `HttpJsonRpcServerEvalCatalogR419wTest` | `aethercode-protocol/src/test` | ~3 KB | HTTP 传输也路由这两个 RPC |
 | `R242VlmImageUnderstandToolTest` | `aethercode-tools/src/test` | ~3 KB | VLM 图像理解 |
 
 ---

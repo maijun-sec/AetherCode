@@ -159,6 +159,16 @@
 | **建议** | 同 A5。 |
 | **现状（R419v）** | **已修**：遗留那套三个类**已删除**（连同两个单测），并用**反向不变量**门禁 `HookMechanismUniquenessR419vTest` 钉住 —— core 主源码里不得再出现这三个名字，且活的接缝 `StreamingToolExecutor.HookBridge` 仍须在（只钉「活的那套必须存在」只会抓改名；钉「死的那套不得回来」才抓真缺陷）。门禁的扫描**剥注释并解析字符串字面量**：`"/**"`、`"https://…"` 这类**看着像注释**的字面量不能把后面的代码吞掉（截断式提取是最贵的一种绿），且扫描器带**自测**。`aethercode-code` **不删** —— 它是别人的在途移植稿（274 个源文件 / 0 个测试文件 / 全仓零生产依赖，且同一代 hook 类型有两版并存），改写 `README.md` 写清它是移植稿、**不是**产品的 hook 能力。★ **随之丢掉的能力（如实记下）**：被删的 `ToolTimeoutEnforcer` 带**按工具名设超时**的能力（它从未在生产跑过），活的那套只有**按 hook** 的超时（`HookRegistry.timeoutMs` 5s）⇒ **「一次工具调用挂住」全仓仍无保护**（执行器用 `CompletableFuture.runAsync(...).join()` 等结果，**没有超时**）—— 这是**仍开着**的缺口，不是已修的项。 |
 
+### A13 · 评测的分类目录有三份，闸门判定各算各的
+
+| | |
+|---|---|
+| **现象** | **已修（R419w）** —— 评测的**分类目录**（14 个能力类别 + 权重 + 硬下限）曾经写在**三个地方**，而且**三份的数字都不一样**：① `core/eval/ScoreAggregator.CATEGORY_WEIGHTS`（分数真正用的那份，只到 A10）；② `protocol` 的 `AetherCodeMethods.evalListCategories`（14 项，带权重与下限）；③ 桌面 `EvalPanel.tsx` 里**自己那两份**（`CATEGORY_WEIGHTS` 与 `FLOORS`）—— **每个类别的数字都和 daemon 不一样**，而且**它那份权重加起来是 0.96，根本不是 1**。还有**第四份**藏在 ① 里面：`ScoreAggregator.avgAccuracyForCapabilityCats` 自带一份内联的权重数组与一份内联的类别 id 清单 —— **同一个文件里、离它本该读的那张表只有几行**。 |
+| **依据** | `aethercode/aethercode-core/src/main/java/org/aethercode/core/eval/ScoreAggregator.java` → `CATEGORY_WEIGHTS` / `avgAccuracyForCapabilityCats`；`aethercode/aethercode-protocol/src/main/java/org/aethercode/protocol/methods/AetherCodeMethods.java` → `evalListCategories`；`aethercode/aethercode-desktop/src/components/EvalPanel.tsx` → `CATEGORY_WEIGHTS` / `FLOORS`（修前）。 |
+| **影响** | **闸门判定各算各的**：桌面面板按**自己那份**下限算部署闸门，可能显示「PASS」而 daemon 的闸门说「blocked」；分数变了也没人知道（见 D6）。 |
+| **建议** | 同 A5（接线类问题的通用建议）。 |
+| **现状（R419w）** | **已修**：目录收进**唯一一处** —— core 新增 `EvalCategories`（14 个类别的 id / 名称 / 权重 / 下限 / 说明 / **属于哪道闸门**），聚合器、协议层、桌面全部读它；`ScoreAggregator.avgAccuracyForCapabilityCats` 的内联副本删除，改读目录里「属于 accuracy 闸门」的那些类别。**闸门判定只有 daemon 一份**：`ScoreAggregator.EvalReport` 增 `accuracyScore` / `safetyScore`（**闸门的输入也上了线**，不再只有四个布尔），桌面面板改为**显示 daemon 的判定**（不再自己算），并新增 `eval.listCategories` / `eval.lastReport` 两个 RPC（**两条传输都注册**）。★ **面板本来是死的**：`EvalPanel` 全仓**没有任何地方 import 它**（不可达），且它读的是**某个开发机上的硬编码路径** `D:/research/ai-agent-eval/results/…`（换台机器永远读不到）⇒ 现在它挂在 RightPanel 的 **Eval 标签页**上，数据来自 daemon 自己的运行历史（`eval.lastReport`：**daemon 跑过什么就报什么**）。★ **「没有运行」不是「分数为 0」**：空历史回的是 `count:0` + **没有** `totalScore`，面板据此显示「还没跑过评测」而不是一个 0 分。★ **「P50」那个格子删了** —— 报告里只有**平均**延迟、根本没有分位数，旧格子把平均值填进了 P50。 |
+
 ---
 
 ## B 类：机制在跑，但数据不来
@@ -337,6 +347,7 @@
 | **D3** | **拒绝理由是模板** | 拒绝理由为固定句式拼装 | 模型收到的拒绝信号缺少信息量，反思质量上不去 |
 | **D4** | **风险分级驱动的自动放行没有客户端** | 风险分级在引擎侧有，但仓内找不到使用它的客户端 | 分级做完了没人用 |
 | **D5** | **没有思考预算字段** | `aethercode/aethercode-core/src/main/java/org/aethercode/core/llm/ChatClient.java` → `record Options(String apiKey, String baseUrl, int maxTokens, int contextWindow, double temperature)` —— 确无思考预算字段；`aethercode/aethercode-engine-springai/src/main/java/org/aethercode/engine/springai/SpringAiChatClient.java` 的 `OpenAiChatOptions.builder()` 只设 `.model(...)` / `.maxTokens(...)` / `.temperature(...)` | 思考预算是博客里反复讲的概念，代码里没有承载它的字段 |
+| **D6** | **没有对评测分数做回归的门禁** | **已修（R419w）** —— CI 从不对分数变化报错：一个权重、一个下限或闸门公式被改动，整套测试**照样全绿**，而那个数**悄悄挪了**。⇒ 现在 core 放一份**记录下来的基线**（`aethercode/aethercode-core/src/test/resources/eval/score-baseline.json`：固定的运行集 + 它们算出来的总分 / accuracy / safety / pass^k / 闸门），门禁 `EvalScoreBaselineRegressionR419wTest` 用**同一个聚合器**重放并逐项比对 ⇒ **算术一改就红**；CI 里另有一步按名字钉它，让回归**出现在 CI 摘要里**而不是埋在全量运行中。★ **基线不是基准**：那几行是**合成的**，只用来钉住算术，**不代表模型质量**（真分数来自真跑一次）。 |
 
 ---
 

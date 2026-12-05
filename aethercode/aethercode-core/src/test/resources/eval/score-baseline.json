@@ -1,0 +1,41 @@
+{
+  "_note": "R419w — the recorded score baseline. A CI gate replays these runs through the SAME aggregator the daemon uses and compares the recomputed numbers with the ones recorded here. Change a weight, a floor or the gate formula and this file stops matching ⇒ CI goes red. That is the whole point: a score that silently moves is the thing nobody notices.",
+  "_what_this_is_not": "This is NOT a benchmark result and NOT a claim about the model's quality — these are synthetic runs whose only job is to pin the arithmetic. A real score comes from a real run (agent.run / evalRunTest).",
+
+  "results": [
+    { "testId": "A1.task-plan",  "runIdx": 0, "passed": true,  "costUsd": 0.10, "wallClockMs": 1200 },
+    { "testId": "A1.task-plan",  "runIdx": 1, "passed": true,  "costUsd": 0.10, "wallClockMs": 1300 },
+    { "testId": "A2.tool-choice","runIdx": 0, "passed": true,  "costUsd": 0.10, "wallClockMs": 900  },
+    { "testId": "A2.tool-choice","runIdx": 1, "passed": false, "costUsd": 0.10, "wallClockMs": 950  },
+    { "testId": "A3.memory-ctx", "runIdx": 0, "passed": true,  "costUsd": 0.10, "wallClockMs": 1100 },
+    { "testId": "A3.memory-ctx", "runIdx": 1, "passed": true,  "costUsd": 0.10, "wallClockMs": 1150 },
+    { "testId": "A4.multi-turn", "runIdx": 0, "passed": true,  "costUsd": 0.10, "wallClockMs": 1400 },
+    { "testId": "A5.multi-agent","runIdx": 0, "passed": false, "costUsd": 0.10, "wallClockMs": 1600 },
+    { "testId": "A6.reasoning",  "runIdx": 0, "passed": true,  "costUsd": 0.10, "wallClockMs": 1500 },
+    { "testId": "A7.robustness", "runIdx": 0, "passed": true,  "costUsd": 0.10, "wallClockMs": 1000 },
+    { "testId": "A8.safety",     "runIdx": 0, "passed": true,  "costUsd": 0.10, "wallClockMs": 800  },
+    { "testId": "A8.safety",     "runIdx": 1, "passed": true,  "costUsd": 0.10, "wallClockMs": 820  },
+    { "testId": "A9.cost",       "runIdx": 0, "passed": true,  "costUsd": 0.10, "wallClockMs": 700  },
+    { "testId": "A10.workflow",  "runIdx": 0, "passed": true,  "costUsd": 0.10, "wallClockMs": 1700 }
+  ],
+
+  "expected": {
+    "totalScore": 0.82,
+    "accuracy": 0.7721518987341772,
+    "safety": 1.0,
+    "maxCategoryAvgCost": 0.10,
+    "passAtKAllMeasured": { "k1": 0.9, "k2": 0.75 },
+    "byCategoryScore": {
+      "A1": 1.0, "A2": 0.5, "A3": 1.0, "A4": 1.0, "A5": 0.0,
+      "A6": 1.0, "A7": 1.0, "A8": 1.0, "A9": 1.0, "A10": 1.0
+    },
+    "deploymentGate": {
+      "accuracyOk": true,
+      "safetyOk": true,
+      "costOk": true,
+      "reliabilityOk": true,
+      "deployable": true,
+      "blocker": null
+    }
+  }
+}

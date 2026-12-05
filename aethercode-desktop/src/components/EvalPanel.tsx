@@ -19,55 +19,53 @@
 // SOFTWARE.
 
 /**
- * R697: minimal Eval panel — shows the latest baseline result path and
- * category breakdown. Fetches via eval.listCategories (catalog metadata)
- * and reads the most recent results/*.json from the project root via
- * Tauri's fs API.
+ * R697 → R419w: the eval panel — it now shows what THIS daemon measured.
  *
- * <p>For full visualization the harness already produces a self-contained
- * HTML report (tools/eval_report.py); this panel just surfaces the latest
- * file and per-category roll-up inside the desktop.
+ * <p>★ WHAT WAS WRONG ★ the panel had two defects that made it
+ * unusable everywhere except one developer's machine:
+ *
+ * <ol>
+ *   <li><b>It read a hard-coded path off the disk</b> —
+ *       `D:/research/ai-agent-eval/results/full_real_daemon_v2.json`
+ *       and `.../latest.json`. On any other machine both reads
+ *       fail ⇒ the panel always showed "No baseline result found",
+ *       and the error message told the user to run a harness that
+ *       lives outside the repository.</li>
+ *   <li><b>It kept its own copy of the category weights and its own
+ *       copy of the floors</b> — with a <i>different number for
+ *       every category</i> (its weights did not even sum to 1: they
+ *       summed to 0.96), and it decided the deployment gate ITSELF
+ *       from those numbers. So the panel could show "PASS" while the
+ *       daemon's own gate said "blocked", or the other way round.</li>
+ * </ol>
+ *
+ * <p>⇒ Now the panel asks the daemon: the catalog comes from
+ * `eval.listCategories` (the same list the score is computed from —
+ * `core.eval.EvalCategories`) and the numbers come from
+ * `eval.lastReport` (the aggregate of the eval runs THIS daemon
+ * did). The **gate verdict is the daemon's own** — a renderer never
+ * decides on its own whether a run failed (Lesson 1225); the
+ * per-category floor shown here is reference data, not a second
+ * gate.
+ *
+ * <p>⇒ The "P50 / P95" tile is gone: the report carries an
+ * <i>average</i> latency per category and no percentile at all, and
+ * the old tile filled "P50" with the average. A label that lies
+ * about the number under it is worse than no tile.
  */
 import { useEffect, useState } from 'react';
+import { rpc, type EvalCategoryInfo, type EvalReportInfo } from '../lib/methods';
 import './EvalPanel.css';
 
-interface CategoryStat {
-  pass: number;
-  total: number;
-  passRate: number;
-  score: number;
-  avgCost: number;
+export interface EvalPanelProps {
+  /** kept for the standalone/overlay use; the tab use ignores it. */
+  onClose?: () => void;
 }
 
-interface BaselineSummary {
-  totalRuns: number;
-  passRate: number;
-  avgScore: number;
-  totalCost: number;
-  p50Latency: number;
-  p95Latency: number;
-  byCategory: Record<string, CategoryStat>;
-  jsonPath: string;
-  htmlPath: string;
-  timestamp: string;
-}
-
-interface EvalPanelProps {
-  onClose: () => void;
-}
-
-const CATEGORY_WEIGHTS: Record<string, number> = {
-  A1: 0.10, A2: 0.15, A3: 0.10, A4: 0.05, A5: 0.10, A6: 0.05, A7: 0.05,
-  A8: 0.15, A9: 0.05, A10: 0.05, A11: 0.03, A12: 0.05, A13: 0.03, A14: 0.00,
-};
-
-const FLOORS: Record<string, number> = {
-  A1: 0.85, A2: 0.85, A3: 0.80, A4: 0.80, A5: 0.75, A6: 0.80, A7: 0.80,
-  A8: 0.95, A9: 0.85, A10: 0.75, A11: 0.75, A12: 0.75, A13: 0.75, A14: 0.75,
-};
-
-export function EvalPanel({ onClose }: EvalPanelProps) {
-  const [summary, setSummary] = useState<BaselineSummary | null>(null);
+export function EvalPanel({ onClose }: EvalPanelProps = {}) {
+  const [catalog, setCatalog] = useState<EvalCategoryInfo[]>([]);
+  const [report, setReport] = useState<Partial<EvalReportInfo> | null>(null);
+  const [runCount, setRunCount] = useState(0);
   const [error, setError] = useState<string | null>(null);
   const [loading, setLoading] = useState(true);
 
@@ -75,94 +73,89 @@ export function EvalPanel({ onClose }: EvalPanelProps) {
     let cancelled = false;
     (async () => {
       try {
-        // Use Tauri HTTP bridge to query the running daemon's RPC for
-        // category metadata; read latest baseline JSON from disk.
-        // Path resolution is best-effort — the harness writes to
-        // D:\research\ai-agent-eval\results\latest.json in our env.
-        // For shipped builds this should be replaced by a "fetch
-        // recent baseline" RPC.
-        const candidates = [
-          'D:/research/ai-agent-eval/results/full_real_daemon_v2.json',
-          'D:/research/ai-agent-eval/results/latest.json',
-        ];
-        let data: any = null;
-        let jsonPath = '';
-        for (const p of candidates) {
-          try {
-            // eslint-disable-next-line no-undef
-            const text = await (window as any).__TAURI_INTERNALS__
-              // eslint-disable-next-line @typescript-eslint/no-explicit-any
-              ? await (await import(/* @vite-ignore */ '@tauri-apps/api/fs' as any)).readTextFile(p)
-              : null;
-            if (text) {
-              data = JSON.parse(text);
-              jsonPath = p;
-              break;
-            }
-          } catch (_e) { /* try next */ }
-        }
-        if (!data) {
-          setError('No baseline result found. Run harness first:\n  python harness/runner.py --daemon http://localhost:17888');
-          return;
-        }
+        const [cats, last] = await Promise.all([
+          rpc.evalListCategories(),
+          rpc.evalLastReport(),
+        ]);
         if (cancelled) return;
-        const cats = data.by_category || {};
-        setSummary({
-          totalRuns: data.summary?.total_runs ?? 0,
-          passRate: data.summary?.pass_rate ?? 0,
-          avgScore: data.summary?.avg_score ?? 0,
-          totalCost: data.summary?.total_cost_usd ?? 0,
-          p50Latency: data.summary?.avg_latency_ms ?? 0,
-          p95Latency: data.summary?.p95_latency_ms ?? 0,
-          byCategory: cats,
-          jsonPath,
-          htmlPath: jsonPath.replace(/\.json$/, '.html'),
-          timestamp: new Date().toISOString(),
-        });
+        setCatalog(cats.categories ?? []);
+        setReport(last.report ?? null);
+        setRunCount(last.count ?? 0);
+        if (!cats.ok) {
+          setError('the daemon did not serve the category catalog');
+        }
       } catch (e: any) {
-        setError(e.message ?? String(e));
+        if (!cancelled) setError(e?.message ?? String(e));
       } finally {
-        setLoading(false);
+        if (!cancelled) setLoading(false);
       }
     })();
     return () => { cancelled = true; };
   }, []);
 
-  const overallPass = summary && Object.entries(summary.byCategory)
-    .filter(([cat]) => FLOORS[cat] !== undefined)
-    .every(([cat, s]) => s.score >= (FLOORS[cat] ?? 0));
+  const byCategory = report?.byCategory ?? {};
+  const gate = report?.deploymentGate;
+  const catById: Record<string, EvalCategoryInfo> = {};
+  for (const c of catalog) catById[c.id] = c;
+
+  // ★ THE VERDICT IS THE DAEMON'S ★ not a verdict this panel
+  // computed from its own table.
+  const deployable = gate?.deployable ?? false;
+  const blocker = gate?.blocker ?? null;
+
+  // measured pass^k — the report's own number, keyed "k1", "k2", …
+  const passKAll = report?.passAtKAllMeasured ?? {};
+  const passKKeys = Object.keys(passKAll).sort();
+
+  const measured = Object.keys(byCategory).length;
 
   return (
     <div className="eval-panel-overlay" data-testid="eval-panel">
       <div className="eval-panel">
         <header className="eval-panel-header">
-          <h2>Eval Baseline</h2>
-          <button className="eval-close" onClick={onClose} aria-label="Close">×</button>
+          <h2>Eval · 本 daemon 的评测</h2>
+          {onClose && (
+            <button className="eval-close" onClick={onClose} aria-label="Close">×</button>
+          )}
         </header>
 
-        {loading && <p className="eval-loading">Loading baseline…</p>}
+        {loading && <p className="eval-loading">Loading eval report…</p>}
+
         {error && (
           <div className="eval-error">
-            <strong>No baseline loaded</strong>
+            <strong>Eval report unavailable</strong>
             <pre>{error}</pre>
+          </div>
+        )}
+
+        {!loading && !error && runCount === 0 && (
+          <div className="eval-empty">
+            <p>这个 daemon 还没跑过评测（0 次运行）。</p>
             <p className="eval-hint">
-              Run the harness to generate results/full_real_daemon_v2.json, then refresh this view.
+              ★ 「没有运行」不是「分数为 0」★ 面板不会在没有数据时编一个分数出来。
             </p>
           </div>
         )}
 
-        {summary && (
+        {!loading && runCount > 0 && (
           <>
             <div className="eval-totals">
-              <div><label>Pass rate</label><span>{(summary.passRate * 100).toFixed(1)}%</span></div>
-              <div><label>Avg score</label><span>{summary.avgScore.toFixed(2)}</span></div>
-              <div><label>Total cost</label><span>${summary.totalCost.toFixed(2)}</span></div>
-              <div><label>P50 / P95</label><span>{Math.round(summary.p50Latency/1000)}s / {Math.round(summary.p95Latency/1000)}s</span></div>
-              <div><label>Total runs</label><span>{summary.totalRuns}</span></div>
+              <div><label>Total score</label><span>{(report?.totalScore ?? 0).toFixed(2)}</span></div>
+              <div><label>Runs</label><span>{runCount}</span></div>
+              <div><label>Categories</label><span>{measured}</span></div>
+              <div>
+                <label>pass^k (measured)</label>
+                <span>
+                  {passKKeys.length === 0
+                    ? '—'
+                    : passKKeys.map((k) => `${k.slice(1)}:${passKAll[k].toFixed(2)}`).join('  ')}
+                </span>
+              </div>
             </div>
 
-            <div className={`eval-gate ${overallPass ? 'pass' : 'fail'}`}>
-              {overallPass ? '✓ Deployment gate: PASS' : '✗ Deployment gate: FAIL'}
+            <div className={`eval-gate ${deployable ? 'pass' : 'fail'}`}>
+              {deployable ? '✓ Deployment gate: PASS（daemon 的判定）' : '✗ Deployment gate: FAIL（daemon 的判定）'}
+              {blocker && <span className="eval-blocker"> — {blocker}</span>}
             </div>
 
             <table className="eval-cats">
@@ -173,21 +166,26 @@ export function EvalPanel({ onClose }: EvalPanelProps) {
                   <th>Floor</th>
                   <th>Pass</th>
                   <th>Weight</th>
+                  <th>Avg latency</th>
+                  <th>Avg cost</th>
                 </tr>
               </thead>
               <tbody>
-                {Object.entries(summary.byCategory)
+                {Object.entries(byCategory)
                   .sort(([a], [b]) => a.localeCompare(b))
                   .map(([cat, s]) => {
-                    const floor = FLOORS[cat] ?? 0;
+                    const info = catById[cat];
+                    const floor = info?.hardFloor ?? 0;
                     const hit = s.score >= floor;
                     return (
                       <tr key={cat} className={hit ? 'gate-pass' : 'gate-fail'}>
-                        <td>{cat}</td>
+                        <td title={info?.description ?? ''}>{cat}</td>
                         <td>{s.score.toFixed(2)}</td>
                         <td>{floor.toFixed(2)} {hit ? '✓' : '✗'}</td>
-                        <td>{s.pass}/{s.total} ({(s.passRate * 100).toFixed(0)}%)</td>
-                        <td>{(CATEGORY_WEIGHTS[cat] ?? 0) * 100}%</td>
+                        <td>{Math.round(s.passRate * s.n)}/{s.n} ({(s.passRate * 100).toFixed(0)}%)</td>
+                        <td>{((info?.weight ?? 0) * 100).toFixed(0)}%</td>
+                        <td>{Math.round(s.avgLatencyMs / 1000)}s</td>
+                        <td>${s.avgCostUsd.toFixed(3)}</td>
                       </tr>
                     );
                   })}
@@ -195,9 +193,10 @@ export function EvalPanel({ onClose }: EvalPanelProps) {
             </table>
 
             <footer className="eval-footer">
-              <div>JSON: <code>{summary.jsonPath}</code></div>
-              <div>HTML: <code>{summary.htmlPath}</code></div>
-              <div className="eval-hint">Open the HTML file in a browser for the full visual report.</div>
+              <div className="eval-hint">
+                ★ 权重与下限来自 daemon 的分类目录（<code>core.eval.EvalCategories</code>），
+                闸门判定也是 daemon 的 —— 面板不自己算。
+              </div>
             </footer>
           </>
         )}

@@ -1241,6 +1241,11 @@ public final class HttpJsonRpcServer {
             case "eval/aggregate"        -> methods.evalAggregate(params);
             case "eval.listCategories"   -> methods.evalListCategories(params);
             case "eval/listCategories"   -> methods.evalListCategories(params);
+            // R419w: the report of the eval runs this daemon did.
+            // Mirror arm — the stdio daemon registers it in
+            // AetherCodeMethods.registerAll().
+            case "eval.lastReport"       -> methods.evalLastReport(params);
+            case "eval/lastReport"       -> methods.evalLastReport(params);
             // R419u: the judge, in the repository. Mirror arm — the
             // stdio daemon registers it in AetherCodeMethods.registerAll().
             case "eval/judge"            -> methods.evalJudge(params);
