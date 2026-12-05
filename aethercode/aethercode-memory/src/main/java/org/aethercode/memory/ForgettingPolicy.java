@@ -48,6 +48,22 @@ import java.util.Objects;
  * {@link #prune(FileBackedMemory, java.time.Instant)}, which is
  * programmatic only — it is never called from a scheduled pass.
  *
+ * <p>★ R419o (B4): THE TIME CONSTANT IS PER ITEM ★ arXiv:2305.10250
+ * (memory bank): retention is {@code R = e^(-t/S)} where {@code S} is
+ * the memory's IMPORTANCE — important memories decay slowly, trivia
+ * decays fast. Before this round {@code S} was one global number
+ * (30 days) for every memory, so a memory explicitly marked as
+ * important and a piece of trivia were forgotten on the same
+ * schedule. Now the recency term uses
+ * {@link #effectiveTauMs(FileBackedMemory.MemoryItem)}:
+ * {@code τ × (minTauFactor + (1 − minTauFactor + boost) × importance)}.
+ *
+ * <p>★ UNKNOWN IMPORTANCE KEEPS THE GLOBAL τ ★ an item with no
+ * {@code utility=} tag is unmeasured, not trivial — it keeps the
+ * default schedule. Treating every untagged memory as trivia would
+ * make the default path decay four times faster than before, which
+ * is a silent behaviour change on the majority of real memories.
+ *
  * <p>Decisions:
  * <ul>
  *   <li>Default weights are (recency 0.5, frequency 0.3, utility 0.2).</li>
@@ -68,6 +84,19 @@ public final class ForgettingPolicy {
 
     /** Default exponential time constant in milliseconds (30 days). */
     public static final long DEFAULT_TAU_MS = 30L * 24 * 3600 * 1000;
+    /**
+     * R419o (B4): how much a memory's IMPORTANCE stretches its time
+     * constant. A memory marked {@code utility=1.0} keeps the base
+     * {@code τ} times {@code (1 + boost)}; a memory marked
+     * {@code utility=0} keeps it times {@code minTauFactor}.
+     */
+    public static final double DEFAULT_TAU_BOOST = 3.0;
+    /**
+     * R419o (B4): the floor of the time-constant multiplier. A memory
+     * explicitly marked as trivia decays this many times FASTER than
+     * the global default.
+     */
+    public static final double DEFAULT_MIN_TAU_FACTOR = 0.25;
     /** Below this FS, a stale item becomes a tombstone candidate. */
     public static final double DEFAULT_TOMBSTONE_THRESHOLD = 0.05;
     /** Below this FS, an item is hard-deletable. */
@@ -82,10 +111,35 @@ public final class ForgettingPolicy {
     private final double tombstoneThreshold;
     private final double pruneThreshold;
     private final long tombstoneDays;
+    /** R419o (B4): scale τ per item by its recorded importance. */
+    private final boolean importanceScaledTau;
+    /** R419o (B4): how much importance stretches τ. */
+    private final double tauBoost;
+    /** R419o (B4): the floor of the τ multiplier (trivia decays faster). */
+    private final double minTauFactor;
 
     public ForgettingPolicy(double weightRecency, double weightFrequency, double weightUtility,
                             long tauMs, double tombstoneThreshold, double pruneThreshold,
                             long tombstoneDays) {
+        this(weightRecency, weightFrequency, weightUtility, tauMs, tombstoneThreshold,
+                pruneThreshold, tombstoneDays, true, DEFAULT_TAU_BOOST, DEFAULT_MIN_TAU_FACTOR);
+    }
+
+    /**
+     * R419o (B4): the full constructor.
+     *
+     * @param importanceScaledTau whether τ is scaled per item by the
+     *   item's recorded importance (arXiv:2305.10250). {@code false}
+     *   restores the pre-R419o behaviour — one global τ for everything.
+     * @param tauBoost how much an item marked {@code utility=1}
+     *   stretches its τ (multiplier {@code 1 + tauBoost}).
+     * @param minTauFactor the multiplier floor — an item explicitly
+     *   marked {@code utility=0} decays this many times faster.
+     */
+    public ForgettingPolicy(double weightRecency, double weightFrequency, double weightUtility,
+                            long tauMs, double tombstoneThreshold, double pruneThreshold,
+                            long tombstoneDays, boolean importanceScaledTau,
+                            double tauBoost, double minTauFactor) {
         // Normalise weights so they sum to 1; ignore negative input
         double total = Math.max(1e-9, weightRecency + weightFrequency + weightUtility);
         this.weightRecency = Math.max(0, weightRecency) / total;
@@ -95,6 +149,9 @@ public final class ForgettingPolicy {
         this.tombstoneThreshold = clamp01(tombstoneThreshold);
         this.pruneThreshold = clamp01(pruneThreshold);
         this.tombstoneDays = Math.max(0, tombstoneDays);
+        this.importanceScaledTau = importanceScaledTau;
+        this.tauBoost = Math.max(0, tauBoost);
+        this.minTauFactor = Math.min(1.0, Math.max(0.01, minTauFactor));
     }
 
     public static ForgettingPolicy defaults() {
@@ -112,6 +169,43 @@ public final class ForgettingPolicy {
     public double tombstoneThreshold() { return tombstoneThreshold; }
     public double pruneThreshold() { return pruneThreshold; }
     public long tombstoneDays() { return tombstoneDays; }
+    /** R419o (B4): is τ scaled per item by importance? */
+    public boolean importanceScaledTau() { return importanceScaledTau; }
+    /** R419o (B4): the importance boost applied to τ. */
+    public double tauBoost() { return tauBoost; }
+    /** R419o (B4): the floor of the τ multiplier. */
+    public double minTauFactor() { return minTauFactor; }
+
+    /**
+     * R419o (B4): the τ multiplier for an importance value.
+     *
+     * <p>{@code utility=0} ⇒ {@code minTauFactor} (trivia decays
+     * faster); {@code utility=1} ⇒ {@code 1 + tauBoost} (important
+     * memories decay slower).
+     */
+    public double tauFactor(double importance) {
+        double u = clamp01(importance);
+        return minTauFactor + (1.0 - minTauFactor + tauBoost) * u;
+    }
+
+    /**
+     * R419o (B4): the time constant THIS item gets.
+     *
+     * <p>★ UNKNOWN IMPORTANCE KEEPS THE GLOBAL τ ★ an item with no
+     * {@code utility=} tag is not "trivial" — it is unmeasured. The
+     * whole point of the R419 rule ("unknown is not medium") applies
+     * here too: treating every untagged memory as trivia would make the
+     * default path decay 4x faster than before, which is a silent
+     * behaviour change on the majority of real memories.
+     */
+    public long effectiveTauMs(FileBackedMemory.MemoryItem item) {
+        if (!importanceScaledTau) return tauMs;
+        Double importance = parseUtilityTag(item.tags());
+        if (importance == null) return tauMs;
+        double factor = tauFactor(importance);
+        long scaled = (long) Math.round(tauMs * factor);
+        return Math.max(1, scaled);
+    }
 
     /** Compute the per-signal components for an item. All values ∈ [0, 1]. */
     public Components components(FileBackedMemory.MemoryItem item, int maxAccessCount, Instant now) {
@@ -120,7 +214,11 @@ public final class ForgettingPolicy {
         // Recency: from updatedAt (or createdAt if no updates)
         Instant ref = item.updatedAt() != null ? item.updatedAt() : item.createdAt();
         long deltaMs = Math.max(0, now.toEpochMilli() - ref.toEpochMilli());
-        double recency = Math.exp(-((double) deltaMs / tauMs));
+        // R419o (B4): the time constant is PER ITEM — an important
+        // memory keeps a high recency for longer, trivia loses it
+        // faster (arXiv:2305.10250: R = e^(-t/S), S ∝ importance).
+        // An item with no recorded importance keeps the global τ.
+        double recency = Math.exp(-((double) deltaMs / effectiveTauMs(item)));
 
         // Frequency: log-scaled access count. R419: this is the
         // item's REAL access counter, maintained by
@@ -236,7 +334,24 @@ public final class ForgettingPolicy {
      *  (0.05) and the prune threshold (0.01) — so neither the soft
      *  delete nor the hard prune could ever fire. */
     private static double parseUtilityFromTags(java.util.List<String> tags) {
-        if (tags == null) return 0.0;
+        Double v = parseUtilityTag(tags);
+        return v == null ? 0.0 : v;
+    }
+
+    /**
+     * R419o (B4): the recorded importance, or {@code null} when the
+     * item carries no {@code utility=} tag at all.
+     *
+     * <p>★ WHY NULLABLE ★ "no record" and "recorded as zero" are
+     * different facts, and the R419o time-constant scaling needs to
+     * tell them apart: an unmeasured memory keeps the global τ, while
+     * a memory explicitly marked {@code utility=0} is trivia and
+     * decays faster. Collapsing the two would silently make every
+     * untagged memory decay 4x faster — the same "unknown is not
+     * medium" mistake the R419 round fixed for the score.
+     */
+    private static Double parseUtilityTag(java.util.List<String> tags) {
+        if (tags == null) return null;
         for (String t : tags) {
             if (t == null) continue;
             String low = t.toLowerCase();
@@ -246,7 +361,7 @@ public final class ForgettingPolicy {
                 } catch (NumberFormatException ignore) {}
             }
         }
-        return 0.0;
+        return null;
     }
 
     /**
