@@ -941,6 +941,16 @@ public class Main implements Callable<Integer> {
         // Load project permissions if present.
         java.nio.file.Path settingsFile = sessionCwd.resolve(".aethercode").resolve("settings.json");
         SettingsPermissions perms = SettingsPermissions.loadFrom(settingsFile);
+        // R419g: the settings.json "hooks" block. The loader
+        // (SettingsHooks) existed with ZERO production call sites,
+        // so a project that declared
+        //   "hooks": {"PreToolUse": [{"matcher":"bash","action":"deny"}]}
+        // got silence: the rule was never registered on any
+        // engine, so the tool call went through. The registry
+        // ALSO carries the chain's own settings (the per-hook
+        // deadline and the fail-closed switch).
+        org.aethercode.hooks.HookRegistry hooks = new org.aethercode.hooks.HookRegistry();
+        org.aethercode.hooks.SettingsHooks.loadFrom(settingsFile, hooks);
 
         // R343: resolve providers via the cascade. The pre-R343
         // flat user-home path is gone — the new two-tier
@@ -991,6 +1001,13 @@ public class Main implements Callable<Integer> {
                 .contextWindow(contextWindow)
                 .permissionMode(permissionMode)
                 .permissions(perms)
+                // R419g: the registry carries the project's
+                // settings.json hooks. The engine adds its
+                // built-in safety hooks to the SAME registry
+                // (registerBuiltinHookIfAbsent), so the user's
+                // rules and the built-in guards live in one
+                // chain.
+                .hookRegistry(hooks)
                 // load the project-level permission matrix from
                 // <cwd>/.aethercode/config.json. Falls back to the safe
                 // built-in defaults if the file is missing or invalid.

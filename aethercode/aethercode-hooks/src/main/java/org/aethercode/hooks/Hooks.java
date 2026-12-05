@@ -67,8 +67,28 @@ public final class Hooks {
                 if (phase != StreamingToolExecutor.HookBridge.Phase.PRE) {
                     return StreamingToolExecutor.HookBridge.Outcome.continue_();
                 }
-                Hook.Outcome o = registry.runAll(Hook.Kind.PRE_TOOL_USE,
-                        Hook.HookContext.forPre(appState.sessionId(), tool.name(), input)).join();
+                Hook.Outcome o;
+                try {
+                    o = registry.runAll(Hook.Kind.PRE_TOOL_USE,
+                            Hook.HookContext.forPre(appState.sessionId(), tool.name(), input)).join();
+                } catch (Exception e) {
+                    // ★ R419g: THE LAST FAIL-OPEN PATH ★ the registry
+                    // already contains hook-level failures (a hook
+                    // that threw or overran is turned into a Block
+                    // there). This is the net for a BRIDGE-level
+                    // failure — the chain itself could not be
+                    // consulted. With the policy fail-closed, a
+                    // pre-hook that cannot answer REFUSES the call
+                    // rather than waving the action through.
+                    if (registry.failClosed()) {
+                        return StreamingToolExecutor.HookBridge.Outcome.block(
+                                "the hook chain could not be consulted ("
+                                        + e.getClass().getSimpleName()
+                                        + ": " + e.getMessage()
+                                        + ") — the call is refused (fail-closed).");
+                    }
+                    return StreamingToolExecutor.HookBridge.Outcome.continue_();
+                }
                 if (o instanceof Hook.Outcome.Block b) {
                     return StreamingToolExecutor.HookBridge.Outcome.block(b.reason());
                 }

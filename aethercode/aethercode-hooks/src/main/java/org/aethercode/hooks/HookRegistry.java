@@ -22,17 +22,86 @@
 
 package org.aethercode.hooks;
 
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
+
 import java.util.List;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.CopyOnWriteArrayList;
+import java.util.concurrent.TimeUnit;
+import java.util.concurrent.TimeoutException;
 
 /**
  * Tiny in-process hook registry. Run hooks sequentially per kind; the first {@code Block}
  * halts the action.
+ *
+ * <p>★ R419g: A HOOK CAN NO LONGER HANG THE TURN, AND IT CAN FAIL
+ * CLOSED ★ before this round the chain was
+ * {@code h.run(ctx).join()} — no deadline, no failure policy. A
+ * hook that never returned hung the tool call forever (the
+ * dispatch thread waits on it, so the whole turn stops with no
+ * error and no timeout), and a hook that THREW was caught by
+ * {@code StreamingToolExecutor}, logged, and the call
+ * <b>continued</b>. That is fail-open by construction: a
+ * guardrail can be disabled by making it slow, and a guardrail
+ * that crashes silently lets the action through.
+ *
+ * <p>⇒ Two knobs, both here:
+ * <ul>
+ *   <li>{@link #timeoutMs} — how long ONE hook may take. A hook
+ *       that overruns is abandoned (its future is cancelled so
+ *       its result is discarded) and the chain moves on.</li>
+ *   <li>{@link #failClosed} — what happens to a hook that
+ *       overran or threw. {@code true} (the default): a
+ *       {@code PRE_TOOL_USE} hook that could not be consulted
+ *       REFUSES the call — a guardrail that cannot answer must
+ *       not wave the action through. {@code false}: the old
+ *       behaviour, the hook is skipped and the call proceeds.</li>
+ * </ul>
+ *
+ * <p>★ WHY POST HOOKS ARE NOT "CLOSED" ★ a post hook observes
+ * or mutates a result that ALREADY EXISTS — there is no action
+ * to refuse. Failing one means its mutation is skipped and the
+ * tool's own result stands, which is the same outcome as
+ * failing open. So the fail-closed rule applies to
+ * {@code PRE_TOOL_USE} only, and the rule is stated in one
+ * place ({@link #onHookFailure}) rather than in each caller.
  */
 public class HookRegistry {
 
+    private static final Logger LOG = LoggerFactory.getLogger(HookRegistry.class);
+
+    /** Default deadline for ONE hook. */
+    public static final long DEFAULT_TIMEOUT_MS = 5_000L;
+
     private final List<Hook> hooks = new CopyOnWriteArrayList<>();
+
+    /** how long one hook may take. */
+    private volatile long timeoutMs = DEFAULT_TIMEOUT_MS;
+
+    /** whether a hook that cannot be consulted refuses the call. */
+    private volatile boolean failClosed = true;
+
+    /** set the per-hook deadline (milliseconds). Non-positive
+     *  values are ignored. */
+    public HookRegistry timeoutMs(long ms) {
+        if (ms > 0) this.timeoutMs = ms;
+        return this;
+    }
+
+    public long timeoutMs() {
+        return timeoutMs;
+    }
+
+    /** choose what a failed hook does. */
+    public HookRegistry failClosed(boolean failClosed) {
+        this.failClosed = failClosed;
+        return this;
+    }
+
+    public boolean failClosed() {
+        return failClosed;
+    }
 
     public HookRegistry register(Hook h) {
         hooks.add(h);
@@ -77,7 +146,24 @@ public class HookRegistry {
             Hook.Outcome pendingMutation = null;
             for (Hook h : hooks) {
                 if (h.kind() != kind) continue;
-                Hook.Outcome o = h.run(ctx).join();
+                Hook.Outcome o;
+                try {
+                    CompletableFuture<Hook.Outcome> f = h.run(ctx);
+                    o = (f == null)
+                            ? new Hook.Outcome.Continue()
+                            : f.get(timeoutMs, TimeUnit.MILLISECONDS);
+                } catch (TimeoutException te) {
+                    o = onHookFailure(h, kind, "timed out after " + timeoutMs + "ms");
+                } catch (InterruptedException ie) {
+                    Thread.currentThread().interrupt();
+                    o = onHookFailure(h, kind, "interrupted");
+                } catch (Exception e) {
+                    o = onHookFailure(h, kind, e.getClass().getSimpleName()
+                            + (e.getMessage() == null ? "" : ": " + e.getMessage()));
+                }
+                // null = "this hook failed and the policy says
+                // skip it" — the chain continues.
+                if (o == null) continue;
                 if (o instanceof Hook.Outcome.Block b) return b;
                 if (o instanceof Hook.Outcome.ContinueWithResult cw
                         && pendingMutation == null) {
@@ -87,5 +173,23 @@ public class HookRegistry {
             if (pendingMutation != null) return pendingMutation;
             return new Hook.Outcome.Continue();
         });
+    }
+
+    /**
+     * R419g: what a hook that timed out or threw does.
+     *
+     * @return a {@code Block} (refuse the call) when the policy
+     *         says fail closed and there IS an action to refuse;
+     *         {@code null} means "skip this hook" (fail open, or
+     *         a post hook, which has no action to refuse).
+     */
+    private Hook.Outcome onHookFailure(Hook h, Hook.Kind kind, String why) {
+        String name = h == null ? "hook" : h.getClass().getSimpleName();
+        LOG.warn("hook {} failed ({}): {}", name, kind, why);
+        if (!failClosed) return null;
+        if (kind != Hook.Kind.PRE_TOOL_USE) return null;
+        return new Hook.Outcome.Block("hook " + name + " failed (" + why
+                + ") — the call is refused (fail-closed). Fix the hook, or set "
+                + "\"failClosed\": false in the hooks block of settings.json to allow it.");
     }
 }

@@ -58,11 +58,32 @@ import java.util.concurrent.CompletableFuture;
  *   <li>{@code log} — appends a one-line record to {@code path} (PostToolUse only)</li>
  *   <li>{@code allow} — explicit allow (no-op for the engine but useful for documentation)</li>
  * </ul>
+ *
+ * <p>★ R419g: TWO SIBLING KEYS CONFIGURE THE CHAIN ITSELF ★
+ * besides the per-kind rule lists, the {@code hooks} block may
+ * carry:
+ * <pre>
+ *   "hooks": {
+ *     "timeoutMs": 5000,
+ *     "failClosed": true,
+ *     "PreToolUse": [ ... ]
+ *   }
+ * </pre>
+ * {@code timeoutMs} is the deadline for ONE hook and
+ * {@code failClosed} decides what a hook that timed out or threw
+ * does (see {@link HookRegistry}). They live in the same block
+ * because they are about the same thing — the hook chain — and
+ * two blocks would be two places to look.
  */
 public final class SettingsHooks {
 
     private static final Logger LOG = LoggerFactory.getLogger(SettingsHooks.class);
     private static final ObjectMapper MAPPER = new ObjectMapper();
+
+    /** the sibling key that carries the per-hook deadline. */
+    public static final String TIMEOUT_KEY = "timeoutMs";
+    /** the sibling key that carries the fail-closed switch. */
+    public static final String FAIL_CLOSED_KEY = "failClosed";
 
     private SettingsHooks() {}
 
@@ -84,11 +105,31 @@ public final class SettingsHooks {
         Object hooksObj = raw.get("hooks");
         if (!(hooksObj instanceof Map)) return into;
         Map<String, Object> hooks = (Map<String, Object>) hooksObj;
+        applyChainSettings(hooks, into);
         registerKind(into, Hook.Kind.PRE_TOOL_USE, (List<Map<String, Object>>) hooks.get("PreToolUse"));
         registerKind(into, Hook.Kind.POST_TOOL_USE, (List<Map<String, Object>>) hooks.get("PostToolUse"));
         registerKind(into, Hook.Kind.USER_PROMPT_SUBMIT, (List<Map<String, Object>>) hooks.get("UserPromptSubmit"));
         registerKind(into, Hook.Kind.STOP, (List<Map<String, Object>>) hooks.get("Stop"));
         return into;
+    }
+
+    /**
+     * R419g: read the chain's own settings (deadline + fail-closed
+     * switch) out of the {@code hooks} block.
+     *
+     * <p>The rule lists are keyed by hook kind ("PreToolUse" …),
+     * so these two keys cannot collide with them.
+     */
+    private static void applyChainSettings(Map<String, Object> hooks, HookRegistry into) {
+        if (into == null) return;
+        Object timeout = hooks.get(TIMEOUT_KEY);
+        if (timeout instanceof Number n && n.longValue() > 0) {
+            into.timeoutMs(n.longValue());
+        }
+        Object failClosed = hooks.get(FAIL_CLOSED_KEY);
+        if (failClosed instanceof Boolean b) {
+            into.failClosed(b);
+        }
     }
 
     private static void registerKind(HookRegistry into, Hook.Kind kind, List<Map<String, Object>> rules) {
@@ -135,11 +176,23 @@ public final class SettingsHooks {
                             String line = String.format("%s\t%s\t%s\t%s%n",
                                     java.time.Instant.now(), kind, ctx.toolName(),
                                     ctx.toolInput() == null ? "" : ctx.toolInput());
-                            java.nio.file.Files.createDirectories(java.nio.file.Path.of(logPath).getParent());
-                            java.nio.file.Files.writeString(java.nio.file.Path.of(logPath), line,
+                            // ★ R419g: A BARE FILE NAME HAS NO PARENT ★
+                            // "audit.log" → getParent() is null →
+                            // createDirectories(null) throws NPE → the
+                            // hook throws → and now that the chain
+                            // fails CLOSED, a NPE in the LOGGING
+                            // hook would refuse the tool call. The
+                            // log target must never be able to block
+                            // the action it is only observing.
+                            java.nio.file.Path target = java.nio.file.Path.of(logPath);
+                            java.nio.file.Path parent = target.getParent();
+                            if (parent != null) {
+                                java.nio.file.Files.createDirectories(parent);
+                            }
+                            java.nio.file.Files.writeString(target, line,
                                     java.nio.file.StandardOpenOption.CREATE,
                                     java.nio.file.StandardOpenOption.APPEND);
-                        } catch (IOException e) {
+                        } catch (IOException | RuntimeException e) {
                             LOG.warn("hook log failed: {}", e.getMessage());
                         }
                     }
