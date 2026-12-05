@@ -1,7 +1,7 @@
 # 博客「没做到位」清单 → AetherCode 现状核查
 
-> 核查日期：2026-12-05（§7.1c 于同日补记 R419c；§7.2 于同日补记 R419d–R419i 六个修复波次）
-> 核查基准：AetherCode `HEAD = 9c503a8b`（含 R419 `5e4e631` / R419b `5b35fff` / R419c；R419d–R419h 见 §7.2）
+> 核查日期：2026-12-05（§7.1c 于同日补记 R419c；§7.2 于同日补记 R419d–R419j 七个修复波次）
+> 核查基准：AetherCode `HEAD = 4dc34852`（含 R419 `5e4e631` / R419b `5b35fff` / R419c / R419d–R419i；R419j 见 §7.2）
 > 博客基准：`maijun-sec.github.io` **`603bb77f`**（2026-12-05 11:51 的 HEAD）——
 > 正文一律用 `git show 603bb77f:_posts/…` 取，不读磁盘（该仓工作区有未提交改动）。
 >
@@ -69,29 +69,32 @@
 |---|---|---|
 | git-ai-authorship | A3 `compact/run` 是固定桩 | 未修 |
 | checkpoint-in-ai-agents | A9 checkpoint restore 穿透符号链接 | 未修 |
-| git-worktree-for-ai-agents | A7 `createEngine` 传了 worktree 但引擎不生效 | 未修 |
+| git-worktree-for-ai-agents | A7 `createEngine` 传了 worktree 但引擎不生效 | **已修（R419j）** |
 | tdd-for-ai-agents | A6 hook 无超时 + fail-open | **已修（R419g）** |
 | hook-in-ai-agents | A5 `SettingsHooks` 零生产构造点 | **已修（R419g）** |
-| hook-in-ai-agents | A8 文档列 7 个不存在的内置 hook | 未修 |
-| hook-in-ai-agents | A10 hook 触发点只有 2 种（7 种声明） | 未修 |
+| hook-in-ai-agents | A8 文档列 7 个不存在的内置 hook | **已修（R419j）** |
+| hook-in-ai-agents | A10 hook 触发点只有 2 种（7 种声明） | **已修（R419j）** |
 | memory-compression | A4 压缩触发带仍是三条 | 未修（**与 memory-compression 4.11 第 3 条是同一个缺口，不重复计数**） |
 
 ### 2.4 全部合计
 
-**153 条**（去重后）：已修 **8**、部分修 **4**、未修 **141**、描述已过期 **0**。
+**153 条**（去重后）：已修 **11**、部分修 **4**、未修 **138**、描述已过期 **0**。
 
-8 + 4 + 141 + 0 = 153 ✓
+11 + 4 + 138 + 0 = 153 ✓
 
-> 2026-12-05 更新（R419d–R419i 六个修复波次）：新增已修 3 条
+> 2026-12-05 更新（R419d–R419j 七个修复波次）：新增已修 6 条
 > —— memory-compression 4.11「压缩前的快照写了但没接线」（快照存储接线）、
 > hook-in-ai-agents A5（`settings.json` 的 hooks 规则接到引擎）、
-> tdd-for-ai-agents A6（hook 加超时与 fail-closed 开关）；
+> tdd-for-ai-agents A6（hook 加超时与 fail-closed 开关）、
+> git-worktree-for-ai-agents A7（工作树真的绑到会话上）、
+> hook-in-ai-agents A8（hook 文档按真实实现重写）、
+> hook-in-ai-agents A10（5 个声明了但没人派发的 hook kind 真的派发了）；
 > 新增部分修 1 条 —— agent-memory「召回是纯词法」（见 §7.2 第 5 条）。
 > 另：§2.1 的「描述已过期」列原为 1，是 §5 那条翻转前的旧数，已按 §5 的结论归零。
 
 ---
 
-## 三、已修的 8 条
+## 三、已修的 11 条
 
 | # | 文章 | 博客原话 | 现在的样子 |
 |---|---|---|---|
@@ -103,6 +106,9 @@
 | 6 | memory-compression 4.11 | 「压缩前的快照写了但没接线」 | `SnapshotStore` 的类 javadoc 宣称「由 `AetherCodeEngine` 启动时装上，默认路径 `<workspace>/.aethercode/snapshots`」—— **两半都假**：生产路径零构造点，`compact/listSnapshots` 永远空、`compact/getSnapshot` 永远「store 没接线」。现在 `DaemonRunner` 两条路径（stdio / HTTP+WS）都装上它，快照目录是 **daemon 级事实**（sessions 目录的兄弟），并与 `SessionManager` **共享同一个实例**（该 store 的索引在内存里，两个实例指向同一目录会互相看不见） |
 | 7 | hook-in-ai-agents A5 | 「`SettingsHooks` 零生产构造点」 | `SettingsHooks` 实现了文档化的 `{"hooks":{"PreToolUse":[...]}}` 格式，但**零生产构造点** ⇒ 用户声明的 hook 得到沉默。现在 `Main.buildEngineForSession(SessionSpec)` 新建 `HookRegistry` + `SettingsHooks.loadFrom(settingsFile, hooks)` 并接进引擎（用户规则先于内置守卫） |
 | 8 | tdd-for-ai-agents A6 | 「hook 无超时 + fail-open」 | `HookRegistry.runAll` 用 `h.run(ctx).join()` —— 无截止时间、无失败策略：永不返回的 hook 挂死整个 turn；抛异常的 hook 被 `StreamingToolExecutor` catch 后**调用照常继续**。现在 `HookRegistry` 有 `DEFAULT_TIMEOUT_MS = 5000` 与 `timeoutMs(long)` / `failClosed(boolean)`（**默认 fail-closed**），超时与异常统一走 `onHookFailure`（PRE ⇒ `Block`，POST ⇒ 跳过，因为没有动作可拒）；`Hooks.asPreBridge` 补上最后一条 fail-open 缝隙 |
+| 9 | git-worktree-for-ai-agents A7 | 「`createEngine` 传了 worktree 但引擎不生效」 | 两处断点：① 桌面端发的是**工作树名字**（`listWorktrees` 返回的那个），名字进到 `SessionSpec` 后被 `Main.buildEngineForSession` 里一个**空分支**丢掉（注释写着「the git-worktree integration is out of scope for R361」）—— 会话实际跑在守护进程的 cwd 里；② 名字根本不是路径。现在名字在**协议层**解析成真实目录（`AetherCodeMethods.resolveWorktreeCwd`：已登记的 → git 已有的 → 都没有就建桩目录），再作为 cwd 交给引擎；`Main.buildEngineForSession` 也不再丢工作树路径（路径不存在时**说破**，不静默换地方） |
+| 10 | hook-in-ai-agents A8 | 「文档列了 7 个不存在的内置 hook」 | `doc/tech-docs/hook-system.md` 的「注册的 7 个内置 hook」一节列的 `PathSanitizerHook` / `BashSafetyHook` / `PermissionCheckHook` / `AuditLoggingHook` / `TelemetryHook` / `RedactionHook` / `TruncationHook` **在 `src/main` 里一个都不存在**（连文档 §9 点名的四个测试类也不存在）—— 那不是「过时」，是凭空写的。文档已重写：先说清仓库里其实有**两套** hook 机制（遗留的 `core/tool/ToolHook` 与在跑的 `hooks/Hook`），再列真正存在的内置（`WriteExistingFileGuardHook` / `PhaseBudgetHook` / `EditErrorRecoveryHook`）与真实派发点，并删掉虚构的 `RedactionHook` / `TruncationHook` 的历史引用 |
+| 11 | hook-in-ai-agents A10 | 「hook 触发点只有 2 种（7 种声明）」 | `Hook.Kind` 声明 7 个，引擎**实际只派发 2 个**；而且 `Hook.Kind` 自己的 javadoc 写着 `SESSION_IDLE`「fired by AetherCodeEngine after every RunEnd」、`PRE_MODEL_QUERY`「fired by the engine just before the chat client is invoked」—— **两半都假**。现在 5 个都真的派发：模型侧两个落在 **`HookedChatClient` 包装器**上（「模型被调用之前」「响应被消费之后」正好是 chat client 的两条边），引擎侧三个（`USER_PROMPT_SUBMIT` / `STOP` / `SESSION_IDLE`）落在引擎生命周期上。拒绝语义也补齐了：`Block` ⇒ 模型**不被调用**，停止原因 `hook_blocked` 带上 hook 自己的理由（没有理由的拒绝无法行动） |
 
 ## 四、部分修的 4 条
 
@@ -269,6 +275,9 @@ TUI 侧：记忆面板「打开某一行」→ `memory/get` 带 key ⇒ 这是�
 | 14 | **已修（R419h）—— 一个文件名被两种约定同时占用 ⇒ 谁后写谁毁掉对方** —— `MEMORY.md` 既是 agent 维护的 markdown 索引，又是 `FileBackedMemory` 的 JSON 条目数组。**加一条记忆会重写 agent 的索引；agent 改一次索引就把条目清空。** 连带两处真缺陷：① `compressProjectMemory` RPC 把目标算成这个路径 ⇒ 它压的是「变更日志」，却指着 agent 的索引 ⇒ **每次调用都是静默 no-op**，而 markdown 的**链接行以 `[` 开头**（压缩器正是按 `[` 开头计变更条目）⇒ 索引里只要有足够多的链接，**一次调用就会让压缩器重建 agent 的索引**；② 就算把路径改对，`ProjectMemoryCompressor.maybeCompress` 是**重写整个文件**的，而 `PROJECT_MEMORY.md` 上面还有 project-info 块 ⇒ 直接调用会把项目自己的描述换成变更日志摘要。修法：条目搬到自己的文件 `ENTRIES.json`（索引保住 `MEMORY.md`），旧布局在 load 时**保守迁移**（只有当旧文件确实是该 store 的 JSON 形状才搬，否则视为 agent 的索引、不动）；RPC 改指 `PROJECT_MEMORY.md` 的变更日志块，并走 store 自己的**分块**压缩器（`ProjectMemoryStore.compressNow`） | `MemoryPaths.entries` / `FileBackedMemory.migrateLegacyEntrypoint` / `AetherCodeMethods.compressProjectMemory` / `ProjectMemoryStore.compressNow` |
 | 15 | **已修（R419h）—— `MemoryPromptBuilder` 零生产调用方** —— 引擎注入**召回的文件**，却从不告诉 agent「你有文件记忆、怎么维护」⇒ 召回要找的主题文件是**agent 自己写的**，没有说明就没人写 ⇒ 整条 `.md` 召回路径没有东西可召回。同时 R3 文档里那句「已接进 system prompt」是**假声明**（还写着一个当时并不存在的 6 参签名），已改正。修法：保留 3 参 `MemoryPromptBuilder.build(agentType, scope, dir)`（指南 + 索引），由 `AetherCodeEngine.buildMemorySystemSection` 接进引擎，**只为「目录确实存在」的那个 scope 生成一块**；召回归引擎所有（引擎掌握「本会话已展示」的去重与审计钩子），避免同一文件进 prompt 两次 | `MemoryPromptBuilder.build` / `AetherCodeEngine.buildMemorySystemSection` / `MemoryRecall.scan` |
 | 16 | **已修（R419i，B3）—— 两路召回按两套规则排成两个列表** —— topic 文件按「文件名 + manifest + 工具名 + 线性 mtime 衰减」排（**没有存下来的重要度**），结构化条目按遗忘策略的复合分排（**与查询毫无相关性**）⇒ 两路都缺一个因子，模型看到的是两个按两套规则排的列表。修法：`MemoryRanker` 对**同一个池子**做统一排序（相关性 / 新鲜度（按**最后访问**）/ 重要度（条目读 `utility=` 标签、topic 文件读文件头的 `importance:` 行），三个因子各自 min-max 归一化），`AetherCodeEngine.buildUnifiedMemorySection` 渲染成**一个段**。顺带修了两处：中文提问过去切不出任何 token ⇒ **相关性对中文恒为 0**；min-max 会把毫秒级时间差放大成 0/1（已加「近乎恒定即不放大」的闸） | `MemoryRanker` / `MemoryRecall.candidates` / `MemoryLifecycle.entryCandidates` / `AetherCodeEngine.buildUnifiedMemorySection` |
+| 17 | **已修（R419j，A10）—— 声明了但没人派发的 hook kind** —— `Hook.Kind` 声明 7 个，引擎**实际只派发 2 个**（`PRE_TOOL_USE` / `POST_TOOL_USE`）。更糟的是 `Hook.Kind` 自己的 javadoc 写着 `SESSION_IDLE`「fired by AetherCodeEngine after every StreamEvent.RunEnd」、`PRE_MODEL_QUERY`「fired by the engine just before the chat client is invoked」—— **两半都假**：引擎确实有会话空闲事件（`AppState.fireSessionIdle`），但它**没有**走到 hook 注册表；模型调用前后的两个 kind 则根本没有派发点。⇒ 用户在 `settings.json` 里声明这 5 个 kind，**症状是「静默无效」**：没有报错、没有日志、没有事件。修法：模型侧两个落在 **`HookedChatClient` 包装器**上（「模型被调用之前」「响应被消费之后」正好是 chat client 的两条边，包装器装在 `AetherCodeEngine` 与 `StreamingToolExecutor` 拿到的 client 上，所以子 agent 的模型调用也走它），引擎侧三个落在引擎生命周期上（`USER_PROMPT_SUBMIT` 在查询开始、`STOP` 在流结束、`SESSION_IDLE` 走 `AppState.onSessionIdle` 监听器）。拒绝语义一并补齐：`Block` ⇒ 模型**不被调用**，停止原因 `hook_blocked` 带 hook 自己的理由；`hook_blocked` 进 `StreamEvent.isErrorOutcomeOf` / `isDeterministicHardStopOf`（拒绝是「故意停」，不能自动续跑） | `HookedChatClient` / `AetherCodeEngine.hookedClient` / `AetherCodeEngine.fireHook` / `HookRegistry.hasActionToRefuse` / `StreamEvent.isErrorOutcomeOf` |
+| 18 | **已修（R419j，A7）—— 工作树的名字被丢掉，桌面端的承诺是假的** —— 桌面的 WorktreePanel 承诺「下一个新会话绑定到 …」，桌面端也真的发 `createEngine({worktree: "<名字>"})`；但那个**名字**（`listWorktrees` 返回的，不是路径）进到 `SessionSpec` 后，被 `Main.buildEngineForSession` 里一个**空分支**丢掉了（那段注释写着「the git-worktree integration is out of scope for R361」）⇒ 会话实际跑在守护进程的 cwd 里。两处都改了：名字在**协议层**解析成真实目录（`AetherCodeMethods.resolveWorktreeCwd`：已登记的 → git 已有的 → 都没有就建桩目录），再作为 cwd 交给引擎；`Main.buildEngineForSession` 也不再丢工作树路径（路径不存在时**说破**，不静默换地方） | `AetherCodeMethods.resolveWorktreeCwd` / `AetherCodeMethods.createEngine` / `Main.buildEngineForSession` |
+| 19 | **已修（R419j，A8）—— 文档里的 7 个内置 hook 一个都不存在** —— `doc/tech-docs/hook-system.md` 的「注册的 7 个内置 hook (R151 起)」一节列的类名在 `src/main` 里**一个都搜不到**（连文档点名的四个测试类也不存在）⇒ 那不是「过时」，是**凭空写的**：仓库里其实有**两套** hook 机制，文档只写了遗留那套的一半。文档已重写成「两套机制对照 + 真实内置 + 真实派发点」，并把 `Hook.Kind` 上那几段假 javadoc 一并改正 | `doc/tech-docs/hook-system.md` / `Hook.Kind` |
 
 **第 13 条的源码自证**（留档：这个洞不是事后发现的）：`AetherCodeEngine.buildMemorySection` 里的注释原话是
 「the actual on-disk touch() of the file-backed item is done by the daemon (**R232 will close the loop**

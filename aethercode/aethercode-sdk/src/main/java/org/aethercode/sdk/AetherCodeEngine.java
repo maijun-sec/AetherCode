@@ -35,6 +35,7 @@ import org.aethercode.core.tool.Tool;
 import org.aethercode.core.transcript.SessionStore;
 import org.aethercode.core.transcript.Transcript;
 import org.aethercode.engine.springai.SpringAiChatClient;
+import org.aethercode.hooks.Hook;
 import org.aethercode.hooks.HookRegistry;
 import org.aethercode.hooks.Hooks;
 import org.aethercode.permission.ProjectPermissionPolicy;
@@ -66,6 +67,20 @@ public class AetherCodeEngine implements Subagent.SubagentEngine {
 
     private final AppState appState;
     private volatile ChatClient chatClient;
+    /**
+     * R419j (A10): the chat client WITH the model-side hook wrapper.
+     *
+     * <p>★ WHY A SEPARATE FIELD ★ the constructor checks
+     * {@code this.chatClient instanceof SpringAiChatClient} to hand
+     * the AppState and the subagent engine to the spring-ai client —
+     * replacing that field with a wrapper would break the check. So
+     * the raw client stays in the field and the wrapper lives here.
+     *
+     * <p>★ NEVER STACKED ★ a wrapper around a wrapper would fire
+     * {@code PRE_MODEL_QUERY} twice per model call. The wrapper is
+     * rebuilt only when the raw client changes (a model switch).
+     */
+    private volatile org.aethercode.hooks.HookedChatClient hookedChatClient;
     // non-final so we can swap the underlying ProjectPermissionPolicy
     // (or its prompter) when the daemon starts. The default path keeps
     // the field effectively immutable.
@@ -902,7 +917,10 @@ public class AetherCodeEngine implements Subagent.SubagentEngine {
         installTranscriptResolver();
         // pass the chat client into the executor so tools like
         // AgentTool can spawn subagents from inside the engine path.
-        this.streamingToolExecutor.withChatClient(this.chatClient);
+        // R419j (A10): the WRAPPED client — the executor's client is
+        // what a subagent call goes through, so the model-side hook
+        // kinds have to be on it too.
+        this.streamingToolExecutor.withChatClient(hookedClient());
         // pass the engine itself (it implements SubagentEngine)
         // so multi-step AgentTool can re-enter the full engine loop.
         this.streamingToolExecutor.withSubagentEngine(this);
@@ -969,6 +987,18 @@ public class AetherCodeEngine implements Subagent.SubagentEngine {
         // registry never fired any hooks. R89 fixes this.
         this.streamingToolExecutor.withPreHook(Hooks.asPreBridge(this.hookRegistry));
         this.streamingToolExecutor.withPostHook(Hooks.asPostBridge(this.hookRegistry));
+        // R419j (A10): SESSION_IDLE IS NOW ACTUALLY FIRED ★ the
+        // engine HAS a session-idle event — AppState.fireSessionIdle
+        // — but it never reached the hook registry, so a hook of
+        // that kind registered in settings.json received nothing.
+        // The listener is installed here so the registry is the one
+        // place a session-idle hook is dispatched from.
+        try {
+            appState.onSessionIdle(ev -> fireHook(Hook.Kind.SESSION_IDLE,
+                    Hook.HookContext.forSessionIdle(sessionId(), ev.stopReason(), ev.todoList())));
+        } catch (RuntimeException idleHookEx) {
+            LOG.warn("session-idle hook listener not installed: {}", idleHookEx.getMessage());
+        }
         // wire the per-phase tool-call observer so
         // the budget actually fires. We install a
         // tracker-backed observer only when the engine
@@ -981,7 +1011,7 @@ public class AetherCodeEngine implements Subagent.SubagentEngine {
         // for the next PRE_TOOL_USE gate.
         this.streamingToolExecutor.withToolCallObserver(this::onToolCallObserved);
         this.queryEngine = new QueryEngine(
-                appState, chatClient, policy, systemPrompt.render(),
+                appState, hookedClient(), policy, systemPrompt.render(),
                 null, this.metrics, this.costTracker, this.streamingToolExecutor, compactor, null);
         // R409: the prompt is rendered PER TURN, from this turn's tool pool
         // and the session's CURRENT cwd.
@@ -1645,6 +1675,10 @@ public class AetherCodeEngine implements Subagent.SubagentEngine {
      *  helper). */
     public void setChatClient(ChatClient client) {
         this.chatClient = client == null ? this.chatClient : client;
+        // R419j (A10): the wrapper is rebuilt on demand — a model
+        // switch must not leave the OLD wrapper (and the OLD model)
+        // in the executor or the query engine.
+        this.hookedChatClient = null;
         // QueryEngine captures its chatClient
         // reference at construction. The setter on
         // AetherCodeEngine must propagate so the
@@ -1654,7 +1688,7 @@ public class AetherCodeEngine implements Subagent.SubagentEngine {
         // spring-ai path still wired in and can't
         // reach the catch (Throwable) branch.
         if (this.queryEngine != null) {
-            this.queryEngine.setChatClient(this.chatClient);
+            this.queryEngine.setChatClient(hookedClient());
         // R283: keep the compact registry in sync with
         // the engine's current provider/model so
         // runPreFlightCompact() reads the right
@@ -1683,11 +1717,61 @@ public class AetherCodeEngine implements Subagent.SubagentEngine {
         // Push it on every swap, the same way the policy swap pushes
         // setPolicy (see swapPolicy / setPermissionMode).
         if (this.streamingToolExecutor != null) {
-            this.streamingToolExecutor.withChatClient(this.chatClient);
+            this.streamingToolExecutor.withChatClient(hookedClient());
         }
         LOG.info("chat client hot-swapped: {}",
                 client == null ? "null" : client.getClass().getSimpleName()
                         + "/" + client.modelId());
+    }
+    /**
+     * R419j (A10): the chat client the engine actually calls, with
+     * the model-side hook wrapper on it.
+     *
+     * <p>The wrapper is what makes {@code PRE_MODEL_QUERY} and
+     * {@code POST_STREAM_END} real: those kinds were DECLARED and
+     * never dispatched, so a user who registered one of them in
+     * {@code settings.json} got silence.
+     *
+     * <p>★ NEVER STACKED ★ a wrapper around a wrapper would fire
+     * every model-side hook twice per model call.
+     */
+    private ChatClient hookedClient() {
+        ChatClient raw = this.chatClient;
+        if (raw == null) return null;
+        org.aethercode.hooks.HookedChatClient h = this.hookedChatClient;
+        if (h != null && h.delegate() == raw) return h;
+        h = new org.aethercode.hooks.HookedChatClient(raw, this.hookRegistry,
+                () -> {
+                    try {
+                        String s = appState == null ? null : appState.sessionId();
+                        return s == null ? "" : s;
+                    } catch (RuntimeException sidEx) {
+                        return "";
+                    }
+                });
+        this.hookedChatClient = h;
+        return h;
+    }
+
+    /**
+     * R419j (A10): run one hook kind.
+     *
+     * <p>The registry already turns a hook that threw or overran into
+     * a verdict (fail-closed for the kinds that have an action to
+     * refuse). This is the net for a BRIDGE-level failure: the chain
+     * itself could not be consulted. A model call is not a
+     * destructive action, so the call proceeds — the opposite of the
+     * tool side, where there IS an action to refuse.
+     */
+    private Hook.Outcome fireHook(Hook.Kind kind, Hook.HookContext ctx) {
+        if (this.hookRegistry == null) return new Hook.Outcome.Continue();
+        try {
+            Hook.Outcome o = this.hookRegistry.runAll(kind, ctx).join();
+            return o == null ? new Hook.Outcome.Continue() : o;
+        } catch (Exception e) {
+            LOG.warn("hook chain ({}) could not be consulted: {}", kind, e.getMessage());
+            return new Hook.Outcome.Continue();
+        }
     }
     /** update the engine's mainLoopModel
      *  field. Used after switchProvider so the
@@ -4508,6 +4592,20 @@ public class AetherCodeEngine implements Subagent.SubagentEngine {
         String memorySystemSection = buildMemorySystemSection();
         String combined = combineSections(top, combineSections(memorySystemSection, middle));
         queryEngine.setMemorySection(combined);
+        // R419j (A10): USER_PROMPT_SUBMIT IS NOW ACTUALLY FIRED ★
+        // the kind was declared since R89 and the enum's own
+        // javadoc claimed the engine fired it — nothing did, so a
+        // user who registered one in settings.json got silence.
+        // A Block means the prompt is refused and the model is
+        // never called.
+        Hook.Outcome promptVerdict = fireHook(Hook.Kind.USER_PROMPT_SUBMIT,
+                Hook.HookContext.forUserPromptSubmit(sessionId(), userInput));
+        if (promptVerdict instanceof Hook.Outcome.Block blocked) {
+            LOG.info("USER_PROMPT_SUBMIT hook refused the prompt: {}", blocked.reason());
+            return Stream.of(new StreamEvent.RunEnd(
+                    org.aethercode.hooks.HookedChatClient.BLOCKED_STOP_REASON
+                            + ": " + blocked.reason(), List.of()));
+        }
         Stream<StreamEvent> inner = queryEngine.query(userInput, override, ctx);
         final String sectionForNote = memorySection;
         return StreamSupport.stream(new java.util.Spliterators.AbstractSpliterator<StreamEvent>(
@@ -4593,6 +4691,11 @@ public class AetherCodeEngine implements Subagent.SubagentEngine {
                     action.accept(ev);
                 });
                 if (!has) {
+                    // R419j (A10): STOP IS NOW ACTUALLY FIRED ★
+                    // the kind was declared and never dispatched.
+                    // The run is over — there is no action left to
+                    // refuse, so the verdict is informational.
+                    fireHook(Hook.Kind.STOP, Hook.HookContext.forStop(sessionId()));
                     // Defensive: if inner ended without a RunEnd, mark completed.
                     registry.updateStatus(task.id(),
                             org.aethercode.tasks.TaskStatus.COMPLETED);

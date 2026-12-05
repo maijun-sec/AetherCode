@@ -3412,8 +3412,25 @@ public class AetherCodeMethods {
                 // → createSession` to achieve the same
                 // shape; this single RPC replaces all of
                 // it.
+                //
+                // ★ R419j: THE WORKTREE IS A NAME, AND IT WAS
+                // DROPPED ★ the desktop sends
+                // `createEngine({worktree: "<name>"})` with the
+                // name it got from `listWorktrees`. That name
+                // reached the SessionSpec and was then silently
+                // discarded by `Main.buildEngineForSession` (an
+                // EMPTY branch whose own comment called the
+                // integration "out of scope") — so the session
+                // ran in the DAEMON's cwd while the desktop's
+                // panel promised "next new session binds to …".
+                // The name is resolved HERE, where the
+                // WorktreeManager lives, and handed on as a cwd.
+                String resolvedCwd = cwd;
+                if (worktree != null) {
+                    resolvedCwd = resolveWorktreeCwd(worktree);
+                }
                 org.aethercode.sdk.SessionSpec spec =
-                    new org.aethercode.sdk.SessionSpec(id, cwd, worktree, model);
+                    new org.aethercode.sdk.SessionSpec(id, resolvedCwd, null, model);
                 h = m.create(spec);
             } else {
                 h = m.create(id);
@@ -7187,6 +7204,48 @@ public class AetherCodeMethods {
         }
     }
 
+    /**
+     * R419j: resolve a worktree NAME to the path a session should
+     * bind to.
+     *
+     * <p>★ THE NAME IS NOT A PATH ★ the desktop sends
+     * {@code createEngine({worktree: "<name>"})} — the name it got
+     * back from {@code listWorktrees}. Turning it into a directory
+     * is the protocol layer's job, because the protocol layer is
+     * what owns the {@link org.aethercode.sdk.WorktreeManager}.
+     *
+     * <p>Resolution order:
+     * <ol>
+     *   <li>a worktree the manager knows (created via
+     *       {@code addWorktree});</li>
+     *   <li>a worktree git already has ({@code git worktree list
+     *       --porcelain});</li>
+     *   <li>neither ⇒ create a stub directory under the worktree
+     *       root, so the session still gets a valid cwd. Real git
+     *       isolation needs the user to call {@code addWorktree}
+     *       with a source repo first.</li>
+     * </ol>
+     *
+     * @return the absolute path of the worktree, or {@code null} when
+     *         {@code worktree} is blank
+     */
+    private String resolveWorktreeCwd(String worktree) {
+        if (worktree == null || worktree.isBlank()) return null;
+        org.aethercode.sdk.WorktreeManager.WorktreeState wt =
+                worktreeManager.getWorktree(worktree);
+        if (wt != null) {
+            return wt.path().toString();
+        }
+        for (var s2 : worktreeManager.listGitWorktrees()) {
+            if (worktree.equals(s2.name())) {
+                return s2.path().toString();
+            }
+        }
+        org.aethercode.sdk.WorktreeManager.WorktreeState created =
+                worktreeManager.addWorktree(worktree);
+        return created.path().toString();
+    }
+
     /** mint a new session, start an empty transcript in
      *  the store, AND switch the engine to it. Returns the
      *  new session id and message count. The desktop's
@@ -7253,40 +7312,7 @@ public class AetherCodeMethods {
             // to.
             String resolvedCwd = cwd;
             if (worktree != null) {
-                org.aethercode.sdk.WorktreeManager.WorktreeState wt =
-                        worktreeManager.getWorktree(worktree);
-                if (wt != null) {
-                    resolvedCwd = wt.path().toString();
-                } else {
-                    // No registered worktree — try
-                    // git worktree list --porcelain
-                    // for an existing one. If still
-                    // nothing, create a stub
-                    // directory at the worktree
-                    // root so the session can
-                    // proceed.
-                    java.util.List<org.aethercode.sdk.WorktreeManager.WorktreeState> existing =
-                            worktreeManager.listGitWorktrees();
-                    boolean found = false;
-                    for (var s2 : existing) {
-                        if (worktree.equals(s2.name())) {
-                            resolvedCwd = s2.path().toString();
-                            found = true;
-                            break;
-                        }
-                    }
-                    if (!found) {
-                        // Auto-create a stub so
-                        // the session can proceed.
-                        // Real git integration
-                        // requires the user to
-                        // call addWorktree first
-                        // (with a source repo).
-                        org.aethercode.sdk.WorktreeManager.WorktreeState created =
-                                worktreeManager.addWorktree(worktree);
-                        resolvedCwd = created.path().toString();
-                    }
-                }
+                resolvedCwd = resolveWorktreeCwd(worktree);
             }
             String newId = engine.createSession(resolvedCwd);
             // Switch to the new session immediately so the

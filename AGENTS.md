@@ -6404,3 +6404,40 @@ Doc: `docs/R405-imperative-position.md`.
   ⇒ **Lesson 1683 — 词法规则里藏着语言假设：切词退化到空 token 时，那个特征就从来没工作过。**
 
 
+
+- **★ 一个 kind 被声明 ≠ 一个 kind 被派发：枚举里的 javadoc 写「引擎会触发」时，要去数派发点 ★**（R419j 复核）。
+  `Hook.Kind` 声明了 7 个 kind，引擎**实际只派发 2 个**（`PRE_TOOL_USE` / `POST_TOOL_USE`）。
+  更糟的是 `Hook.Kind` 自己的注释写着 `SESSION_IDLE`「fired by AetherCodeEngine after every
+  StreamEvent.RunEnd」、`PRE_MODEL_QUERY`「fired by the engine just before the chat client is
+  invoked」——**两半都假**：引擎确实有会话空闲事件（`AppState.fireSessionIdle`），但它**没有**
+  走到 hook 注册表；模型调用前后的两个 kind 则根本没有派发点。
+  ⇒ 用户在 `settings.json` 里声明这 5 个 kind，**症状是「静默无效」**：没有报错、没有日志、没有事件。
+  ⇒ 修法：模型侧的两个 kind 落在 **ChatClient 包装器**上（"模型被调用之前"和"响应被消费之后"
+  正好是 chat client 的两条边），引擎侧的三个 kind 落在引擎的生命周期上。
+  ⇒ 推广：**枚举 / 常量 / 配置项都要数一遍派发点**。「声明了」与「有人调」之间隔着的，
+  往往正是那份 javadoc 承诺的东西。
+  ⇒ **Lesson 1684 — 声明 ≠ 派发：注释里写「由引擎触发」时，去数真正的触发点。**
+
+- **★ 文档里列的实现类名，必须能在 `src/main` 里搜到 ★**（R419j 复核）。
+  `doc/tech-docs/hook-system.md` 有一节「注册的 7 个内置 hook (R151 起)」，
+  列了 `PathSanitizerHook` / `BashSafetyHook` / `PermissionCheckHook` / `AuditLoggingHook` /
+  `TelemetryHook` / `RedactionHook` / `TruncationHook` —— **这七个类名在 `src/main` 里一个都不存在**，
+  文档 §8 的「内置 hooks」清单和 §9 的测试清单里的 `PathSanitizerHookTest` / `BashSafetyHookTest` /
+  `RedactionHookTest` / `TruncationHookTest` 同样不存在。真正存在的是
+  `WriteExistingFileGuardHook` / `PhaseBudgetHook` / `EditErrorRecoveryHook` 三个（外加一个**不是
+  `Hook`** 的 `TodoContinuationHook`）。
+  ⇒ 这不是「文档过时」，是**文档描述了另一个系统**：仓库里其实有**两套** hook 机制
+  （遗留的 `core/tool/ToolHook` 与在跑的 `hooks/Hook`），文档只写了遗留那套的一半，还编了七个内置。
+  ⇒ 修法：文档重写成「两套机制对照 + 真实内置 + 真实派发点」，并把
+  `Hook.Kind` 上那几段假 javadoc 一并改正。
+  ⇒ 推广：**改文档前先按类名搜一遍 `src/main`**。搜不到的名字不是「过时」，是「从来没存在过」。
+  ⇒ **Lesson 1685 — 文档列出的类名若在 `src/main` 一个都搜不到，那是凭空写的，不是过时。**
+
+- **★ 「迭代器耗尽」不是「事件处理完」的可靠信号 ★**（R419j 复核）。
+  `POST_STREAM_END` 的语义是「模型响应被完全消费之后」。第一版实现把触发点放在
+  **流的迭代器耗尽**上 —— 结果引擎在看到 `RunEnd` 事件时就**停手不再拉事件**，
+  迭代器永远不会耗尽 ⇒ 这个 hook **一次都没触发过**（测试直接把它抓红了）。
+  ⇒ 修法：触发点放在 **`RunEnd` 事件本身**（响应在那里就结束了），耗尽只作兜底。
+  ⇒ 推广：凡是「在流上挂一个收尾钩子」的设计，先问**消费方在哪个事件上停手** ——
+  消费方通常在终止事件处就 break，收尾钩子必须挂在**终止事件**上，不是挂在「拉完了」上。
+  ⇒ **Lesson 1686 — 收尾钩子挂在终止事件上，不是挂在迭代器耗尽上。**

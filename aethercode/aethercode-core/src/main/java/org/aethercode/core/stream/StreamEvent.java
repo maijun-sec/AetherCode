@@ -235,7 +235,12 @@ public sealed interface StreamEvent {
                 // R417: the turn ran out of its TIME budget. Same shape as
                 // the turn-count budget: the engine will not continue by
                 // itself — the user decides whether to spend more.
-                || "max_duration".equals(kind);
+                || "max_duration".equals(kind)
+                // R419j: a hook refused the run (USER_PROMPT_SUBMIT gate
+                // or PRE_MODEL_QUERY gate). The engine will not continue by
+                // itself: the refusal was deliberate, and re-running the
+                // same prompt would hit the same refusal.
+                || "hook_blocked".equals(kind);
     }
 
     /**
@@ -289,6 +294,13 @@ public sealed interface StreamEvent {
             // model's fault and not a crash — the work is unfinished on
             // purpose, so the user can continue it.)
             case "max_duration" -> true;
+            // R419j: a HOOK REFUSED the run. The kind is produced by
+            // the hook layer (HookedChatClient's BLOCKED_STOP_REASON
+            // and the engine's USER_PROMPT_SUBMIT gate). The work was
+            // NOT done — the user's request was refused on purpose —
+            // so it is a failure verdict, and the reason travels on
+            // the wire beside it.
+            case "hook_blocked" -> true;
             // Backpressure is a provider-capacity signal the user retries;
             // reported separately by AetherCodeMethods, so not here.
             default -> false;

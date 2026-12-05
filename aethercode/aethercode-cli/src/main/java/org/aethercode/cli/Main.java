@@ -893,10 +893,32 @@ public class Main implements Callable<Integer> {
         // is a later round's job).
         java.nio.file.Path sessionCwd = this.cwd;
         if (spec.worktree() != null && !spec.worktree().isBlank()) {
-            // the worktree path is conventionally a
-            // sub-directory of the daemon's worktree root.
-            // sessionCwd stays as this.cwd for now; the
-            // git-worktree integration is out of scope for R361.
+            // ★ R419j: THE BRANCH WAS EMPTY ★ the desktop's
+            // WorktreePanel promises "Next new session binds to
+            // …", and `createEngine` really does send the
+            // worktree — but this branch did nothing except
+            // carry a comment that called the integration "out
+            // of scope", so the session ran in the DAEMON's cwd
+            // and the promise was a lie. A worktree is a cwd
+            // override: bind the engine to it.
+            //
+            // The name is resolved to a path by the protocol
+            // layer (it owns the WorktreeManager); what
+            // arrives here is already a path. If it is not a
+            // directory we say so instead of silently running
+            // somewhere else.
+            java.nio.file.Path wt;
+            try {
+                wt = java.nio.file.Paths.get(spec.worktree()).toAbsolutePath().normalize();
+            } catch (RuntimeException badPath) {
+                LOG.warn("worktree path is not usable, ignoring: {}", spec.worktree());
+                wt = null;
+            }
+            if (wt != null && java.nio.file.Files.isDirectory(wt)) {
+                sessionCwd = wt;
+            } else if (wt != null) {
+                LOG.warn("worktree path is not a directory, ignoring: {}", wt);
+            }
         }
         if (spec.cwd() != null && !spec.cwd().isBlank()) {
             sessionCwd = java.nio.file.Paths.get(spec.cwd()).toAbsolutePath().normalize();

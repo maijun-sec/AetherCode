@@ -94,6 +94,18 @@ class AetherCodeEngineChatClientSwapR419dTest {
                 .build();
     }
 
+    /**
+     * R419j (A10): the executor now holds the HOOK-WRAPPED client — the
+     * wrapper is what makes {@code PRE_MODEL_QUERY} /
+     * {@code POST_STREAM_END} fire on subagent calls too. The
+     * assertion below is about the client the executor ultimately
+     * reaches, so unwrap it.
+     */
+    private static ChatClient raw(ChatClient c) {
+        if (c instanceof org.aethercode.hooks.HookedChatClient h) return h.delegate();
+        return c;
+    }
+
     @Test
     @Timeout(value = 30, unit = TimeUnit.SECONDS)
     void theExecutorStartsWithTheBootClient() throws Exception {
@@ -112,13 +124,13 @@ class AetherCodeEngineChatClientSwapR419dTest {
 
         e.setChatClient(after);
 
-        assertThat(e.chatClientOnExecutor())
+        assertThat(raw(e.chatClientOnExecutor()))
                 .as("after setChatClient the executor must hand tools the NEW client — "
                         + "the single-shot subagent reads it from the CallContext extra")
                 .isSameAs(after);
-        assertThat(e.chatClientOnExecutor())
+        assertThat(raw(e.chatClientOnExecutor()))
                 .as("the executor must not keep the boot client after a swap")
-                .isNotSameAs(before);
+                .isNotSameAs(raw(before));
     }
 
     @Test
@@ -132,7 +144,7 @@ class AetherCodeEngineChatClientSwapR419dTest {
         // contract). The executor must not be blanked by it.
         e.setChatClient(null);
 
-        assertThat(e.chatClientOnExecutor())
+        assertThat(raw(e.chatClientOnExecutor()))
                 .as("setChatClient(null) must not clear the executor's client")
                 .isSameAs(after);
     }

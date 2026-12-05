@@ -180,16 +180,36 @@ public class HookRegistry {
      *
      * @return a {@code Block} (refuse the call) when the policy
      *         says fail closed and there IS an action to refuse;
-     *         {@code null} means "skip this hook" (fail open, or
-     *         a post hook, which has no action to refuse).
+     *         {@code null} means "skip this hook" (fail open, or a
+     *         hook kind that only observes — there the failure means
      */
     private Hook.Outcome onHookFailure(Hook h, Hook.Kind kind, String why) {
         String name = h == null ? "hook" : h.getClass().getSimpleName();
         LOG.warn("hook {} failed ({}): {}", name, kind, why);
         if (!failClosed) return null;
-        if (kind != Hook.Kind.PRE_TOOL_USE) return null;
+        if (!hasActionToRefuse(kind)) return null;
         return new Hook.Outcome.Block("hook " + name + " failed (" + why
                 + ") — the call is refused (fail-closed). Fix the hook, or set "
                 + "\"failClosed\": false in the hooks block of settings.json to allow it.");
+    }
+
+    /**
+     * ★ WHICH KINDS HAVE AN ACTION TO REFUSE ★
+     *
+     * <p>R419g's rule was "fail-closed applies to {@code PRE_TOOL_USE}
+     * only, because only that kind observes an action that has not
+     * happened yet". R419j added the second kind with the same shape:
+     * {@code USER_PROMPT_SUBMIT} gates the prompt, and a prompt that
+     * is not accepted means the model is never called.
+     *
+     * <p>Everything else ({@code POST_TOOL_USE}, {@code STOP},
+     * {@code SESSION_IDLE}, {@code PRE_MODEL_QUERY},
+     * {@code POST_STREAM_END}) either observes something that already
+     * happened or annotates a moment — there is nothing to refuse, so
+     * skipping them is the same outcome as failing them open.
+     */
+    private static boolean hasActionToRefuse(Hook.Kind kind) {
+        return kind == Hook.Kind.PRE_TOOL_USE
+                || kind == Hook.Kind.USER_PROMPT_SUBMIT;
     }
 }
