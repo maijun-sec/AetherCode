@@ -210,6 +210,11 @@ TUI 侧：记忆面板「打开某一行」→ `memory/get` 带 key ⇒ 这是�
 | 10 | TUI 侧连覆盖入口都没有 —— `setProfile` 只在桌面端被调用，TUI 无对应 RPC 包装 | `aethercode-desktop/src/lib/methods.ts` 的 `setProfile` |
 | 11 | 衰减节流缺失有第二条触发路径 —— `MemoryLifecycle.onQueryStart` 除周期任务外还会顺带调 `runPeriodicDecay()`；由于 `decayMaxItems` 从不生效，每次查询都可能对全量条目重算分数 | `MemoryLifecycle.onQueryStart` |
 | 12 | 能力轴的逃生口要求用户明说落点 —— `IntentClassifier.PERSIST_MARKERS` 必须命中「保存到 / 写入 / 落盘 / save to」才放行，所以「帮我写一份 X 的设计稿」既不进任何领域类、又拿不到写通道，落 `navigator` 只读 | `IntentClassifier.PERSIST_MARKERS` / `ProfileRegistry.PRODUCER` |
+| 13 | **被打分的记忆与真正进 prompt 的记忆，是同一个目录里两个不相交的文件集合，分界线就是 `MEMORY.md` 这个文件名** —— `MemoryPaths.entrypoint(dir)` 把 `FileBackedMemory` 的条目写进 `MEMORY.md`（`LayeredMemoryStore.userStore` / `projectStore` 都是 `new FileBackedMemory(MemoryPaths.entrypoint(dir))`）；引擎注入 prompt 的路（`AetherCodeEngine.buildMemorySection` → `MemoryRecall.recall` → `MemoryRecall.scan`）**扫的就是同一个目录**，但 `MemoryRecall.scan` 按文件名把 `MEMORY.md` 跳过 ⇒ **FileBackedMemory 的条目一次也没进过 prompt**。根因是**名字被两种格式约定同时占用**：`MemoryPromptBuilder` 按「markdown 索引」读它，`FileBackedMemory` 按「JSON 条目集合」写它。而唯一读 `MEMORY.md` 的 `MemoryPromptBuilder` **零生产调用方**，`docs/R3-CAPABILITY-EXPANSION.md` 却写着它「Wired into the system prompt」——**文档比实现强** | `MemoryPaths.entrypoint` / `MemoryRecall.scan` / `MemoryPromptBuilder` / `AetherCodeEngine.buildMemorySection` |
+
+**第 13 条的源码自证**：这个洞不是事后发现的 —— `AetherCodeEngine.buildMemorySection` 里的注释原话是
+「the actual on-disk touch() of the file-backed item is done by the daemon (**R232 will close the loop**
+with a proper FileBackedMemory handle wired in)」。
 
 ---
 
