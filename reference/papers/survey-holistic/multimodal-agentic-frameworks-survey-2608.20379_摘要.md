@@ -119,13 +119,13 @@
 
 | 论文侧能力 | AetherCode 对应物 | 实现状态 | 依据与差距 |
 |---|---|---|---|
-| 编排器的推理与提示渲染（2.1.1） | `aethercode-core/src/main/java/org/aethercode/core/engine/TurnPromptRenderer.java` 的 `TurnPromptRenderer` | ⚠️ 部分实现 | 类存在，但主代码中 `new TurnPromptRenderer` 为 0 处，未找到生产调用方 |
-| 编排器的规划（2.1.2） | `aethercode-orchestration/src/main/java/org/aethercode/orchestration/planner/CentralPlanner.java` 的 `CentralPlanner` | ⚠️ 部分实现 | 类存在，但 `new CentralPlanner` 仅出现在其自身的 Builder，未找到生产调用方 |
-| 编排器的记忆（2.1.3） | `aethercode-memory/src/main/java/org/aethercode/memory/WorkingMemoryBuffer.java` 的 `WorkingMemoryBuffer` | ✅ 已实现 | 生产在跑：`new WorkingMemoryBuffer` 出现在 `aethercode-memory/src/main/java/org/aethercode/memory/MemoryLifecycle.java`，而 `MemoryLifecycle` 由 `aethercode-cli/src/main/java/org/aethercode/cli/DaemonRunner.java` 构造并装进引擎 |
-| 语言驱动的行动——工具/API 调用（3.4.1） | `aethercode-mcp/src/main/java/org/aethercode/mcp/McpManager.java` 的 `McpManager` | ✅ 已实现 | 生产在跑：`new McpManager` 出现在 `aethercode-cli/src/main/java/org/aethercode/cli/Main.java` |
-| 代码驱动的行动——脚本执行（3.4.1） | `aethercode-tools/src/main/java/org/aethercode/tools/task/AgentTool.java` 的 `AgentTool` | ⚠️ 部分实现 | 类存在，但主代码中 `new AgentTool` 为 0 处，未找到生产调用方；该类当前承担的是子智能体派生职责 |
-| 委派感知（2.2、3.1.1，工具读取模态并转成自然语言） | `aethercode-mcp/src/main/java/org/aethercode/mcp/McpManager.java` 的 `McpManager` | ✅ 已实现 | 生产在跑：`new McpManager` 出现在 `aethercode-cli/src/main/java/org/aethercode/cli/Main.java`；论文所指的委派感知即「工具调用把非文本信息转成文本」 |
-| 晚期融合式记忆检索（3.3.2 统一记忆中的检索一侧） | `aethercode-memory/src/main/java/org/aethercode/memory/bandit/RetrievalBandit.java` 的 `RetrievalBandit` | ⚠️ 部分实现 | 类存在，但主代码中 `new RetrievalBandit` 为 0 处，未找到生产调用方 |
+| 编排器的推理与提示渲染（2.1.1） | `aethercode/aethercode-core/src/main/java/org/aethercode/core/engine/TurnPromptRenderer.java` 的 `TurnPromptRenderer` | ⚠️ 部分实现 | 类存在，但主代码中 `new TurnPromptRenderer` 为 0 处，未找到生产调用方 |
+| 编排器的规划（2.1.2） | `aethercode/aethercode-orchestration/src/main/java/org/aethercode/orchestration/planner/CentralPlanner.java` 的 `CentralPlanner` | ⚠️ 部分实现 | 类存在，但 `new CentralPlanner` 仅出现在其自身的 Builder，未找到生产调用方 |
+| 编排器的记忆（2.1.3） | `aethercode/aethercode-memory/src/main/java/org/aethercode/memory/WorkingMemoryBuffer.java` 的 `WorkingMemoryBuffer` | ✅ 已实现 | 生产在跑：`new WorkingMemoryBuffer` 出现在 `aethercode/aethercode-memory/src/main/java/org/aethercode/memory/MemoryLifecycle.java`，而 `MemoryLifecycle` 由 `aethercode/aethercode-cli/src/main/java/org/aethercode/cli/DaemonRunner.java` 构造并装进引擎 |
+| 语言驱动的行动——工具/API 调用（3.4.1） | `aethercode/aethercode-mcp/src/main/java/org/aethercode/mcp/McpManager.java` 的 `McpManager` | ✅ 已实现 | 生产在跑：`new McpManager` 出现在 `aethercode/aethercode-cli/src/main/java/org/aethercode/cli/Main.java` |
+| 代码驱动的行动——脚本执行（3.4.1） | `aethercode/aethercode-tools/src/main/java/org/aethercode/tools/task/AgentTool.java` 的 `AgentTool` | ⚠️ 部分实现 | 类存在，但主代码中 `new AgentTool` 为 0 处，未找到生产调用方；该类当前承担的是子智能体派生职责 |
+| 委派感知（2.2、3.1.1，工具读取模态并转成自然语言） | `aethercode/aethercode-mcp/src/main/java/org/aethercode/mcp/McpManager.java` 的 `McpManager` | ✅ 已实现 | 生产在跑：`new McpManager` 出现在 `aethercode/aethercode-cli/src/main/java/org/aethercode/cli/Main.java`；论文所指的委派感知即「工具调用把非文本信息转成文本」 |
+| 晚期融合式记忆检索（3.3.2 统一记忆中的检索一侧） | `aethercode/aethercode-memory/src/main/java/org/aethercode/memory/bandit/RetrievalBandit.java` 的 `RetrievalBandit` | ⚠️ 部分实现 | 类存在，但主代码中 `new RetrievalBandit` 为 0 处，未找到生产调用方 |
 | 视觉锚定的行动——GUI 元素定位（3.4.2） | 无对应类 | ❌ 没有 | 全仓没有截图解析、坐标预测或 Set-of-Marks 叠加的实现 |
 | 多模态感知（2.2 的晚期融合与早期融合、4.4 的图像生成与编辑） | 无对应类 | ❌ 没有 | 全仓没有图像、音频或视频的编码器、投影层或原生多模态主干 |
 | 具身多模态行动（3.4.3） | 无对应类 | ❌ 没有 | 全仓没有电机指令、关节速度或夹爪位姿这类连续值输出通路 |

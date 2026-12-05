@@ -18,8 +18,9 @@
 > 实际是两个同名不同包的类；报告说持久化模式压过环境变量，实际代码注释和实现都在同一文件里自相矛盾，
 > 详见 C4）。
 >
-> **R419 更新**：本清单 37 条里已有 **5 条被真的修掉**（A3 / B1 / B5 / B6 / C1），各自的「现象」栏已改成
-> 「已修（怎么修的）」、「依据」栏补上了新的构造点位置。剩下的 **32 条**仍在本清单里；
+> **R419 更新**：本清单 37 条里已有 **9 条被真的修掉**（A3 / B1 / B5 / B6 / C1 / E1 / E2 / E3 / E4），
+> 各自的「现象」栏已改成
+> 「已修（怎么修的）」、「依据」栏补上了新的构造点位置。剩下的 **28 条**仍在本清单里；
 > 本轮从博客与论文笔记里**新挖出的 26 条**（A 类 10 / B 类 10 / C 类 6）在
 > `doc/tech-docs/gap-register-r419-backlog.md`。修的过程见 `docs/R419-gap-register-and-capabilities.md`。
 > **R419 的一个教训**：C1 的测试当场抓出了第二个洞 —— `withRules` 的 javadoc 亲口承诺会保住
@@ -330,10 +331,11 @@
 
 | # | 现象 | 依据 |
 |---|---|---|
-| **E1** | 笔记与文档里写 `RedFlagDetector` 在 `orchestration/security/`，实际在 `orchestration/verifier/` | 真实位置 `aethercode/aethercode-orchestration/src/main/java/org/aethercode/orchestration/verifier/RedFlagDetector.java` |
-| **E2** | `RetrievalBandit` 被写在 `memory/` 下，实际在 `memory/bandit/` | 真实位置 `aethercode/aethercode-memory/src/main/java/org/aethercode/memory/bandit/RetrievalBandit.java` |
-| **E3** | TypeScript 路径被写成 `aethercode/aethercode-memory/src/*.ts`，而 Java 模块目录 `aethercode/aethercode-memory/` 下**一个 `.ts` / `.tsx` 文件都没有** | 实测 `aethercode/aethercode-memory/` 下 `.ts` / `.tsx` 均为 0 个；TS 包在仓库根 `aethercode-memory/src/`（`compression.ts` / `evolution.ts` / `index.ts` / `skill-store.ts` / `feedback-store.ts` / `vec-store.ts`） |
-| **E4** | Java 模块路径在仓库里混用两种前缀（带 `aethercode/` 的与不带的），按仓库根解析时后者指向同名 TS 包 | 根目录下 `aethercode-memory` / `aethercode-compact` 是 TS 包；`aethercode-tools` / `aethercode-core` / `aethercode-sdk` / `aethercode-orchestration` 等只在 `aethercode/` 下 |
+| **E1** | **已修（R419）**：`reference/papers/` 下的笔记里，`RedFlagDetector` 的路径已从 `.../orchestration/security/RedFlagDetector.java` 改成真实位置 `.../orchestration/verifier/RedFlagDetector.java`（4 处）。 | 真实位置 `aethercode/aethercode-orchestration/src/main/java/org/aethercode/orchestration/verifier/RedFlagDetector.java`；改前写的那个路径**在仓内不存在**（`security/` 下只有 `ByzantineDetector`）。 |
+| **E2** | **已修（R419）**：`RetrievalBandit` 的路径已从 `aethercode-memory/src/main/java/.../memory/RetrievalBandit.java` 改成 `aethercode/aethercode-memory/src/main/java/.../memory/bandit/RetrievalBandit.java`（5 处）。 | 真实位置 `aethercode/aethercode-memory/src/main/java/org/aethercode/memory/bandit/RetrievalBandit.java`；改前那个路径**在仓内不存在**。 |
+| **E3** | **已修（R419）**：TypeScript 路径已从 `aethercode/aethercode-memory/src/*.ts` 改成仓库根的 `aethercode-memory/src/*.ts`（9 处）。 | 实测 `aethercode/aethercode-memory/` 下 `.ts` / `.tsx` 均为 0 个；TS 包在仓库根 `aethercode-memory/src/`（`compression.ts` / `evolution.ts` / `index.ts` / `skill-store.ts` / `feedback-store.ts` / `vec-store.ts`）。 |
+| **E4** | **已修（R419）**：Java 模块路径已统一成 `aethercode/<模块>/...`（246 处）。 | 根目录下 `aethercode-memory` / `aethercode-compact` 是 TS 包；`aethercode-tools` / `aethercode-core` / `aethercode-sdk` / `aethercode-orchestration` 等只在 `aethercode/` 下。改写脚本按「原样 → 加 `aethercode/` 前缀 → 去掉 `aethercode/` 前缀」依次试**第一个在仓内真实存在**的候选，全仓 166 篇笔记里 260 处路径 token 全部改对，**0 处解析不到**。 |
+| **E5** | **未修（本轮不改）**：笔记里还有 71 处**散文式**引用解析不到，分两类 ——① 纯类名/文件名（`Main.java`、`Message.java`、`ranking.ts`），它们是行文里的类名不是路径；② **故意省略**的路径（`aethercode-orchestration/.../runtime/AgentRuntime.java`）。 | 这两类不是「路径写错」，写全是它们反而不准确（散文里提一个类名不需要带全路径）。**要改的是"读者按路径去找找不到"的那一类**，而这两类找不到也不构成误导。 |
 
 ---
 

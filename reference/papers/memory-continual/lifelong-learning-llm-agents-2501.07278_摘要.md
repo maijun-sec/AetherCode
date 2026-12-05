@@ -140,25 +140,25 @@ FWT_t = (1/(t−1)) · Σ_{i=2..t} ( J_{i,i} − J̃_i )                        
 
 | 论文侧能力 | AetherCode 对应物 | 实现状态 | 依据与差距 |
 |---|---|---|---|
-| 工作记忆（短期上下文管理） | `aethercode-memory/src/main/java/org/aethercode/memory/WorkingMemoryBuffer.java` | ✅ 已实现 | 在 `MemoryLifecycle` 里构造，另被 `SharedContext`、`StreamingToolExecutor`、`WorkingMemoryTools` 与 CLI `Main` 引用；条目种类为 `TEXT` / `KEY_VALUE` / `REFERENCE` / `PLAN_STEP` / `EVIDENCE` / `TODO` |
-| 情景记忆（长期经验与事件） | `aethercode-memory/src/main/java/org/aethercode/memory/ExperienceRecord.java` 与 `ExperienceStore.java` | ✅ 已实现 | `ExperienceRecord` 的构造点在 `LayeredMemoryStore` 与 `MemoryLifecycle`（均生产在跑）；`ExperienceStore` 由 `LayeredMemoryStore` 构造 |
-| 语义记忆（外部知识库） | `aethercode-memory/src/main/java/org/aethercode/memory/LayeredMemoryStore.java` 与 `FileBackedMemory.java` | ✅ 已实现 | 项目级与用户级的事实条目由 `LayeredMemoryStore` 持有，`FileBackedMemory` 由它构造；`LayeredMemoryStore` 被 `DaemonRunner`、`AetherCodeMethods`、`MemoryMethods`、`AetherCodeEngine` 引用 |
+| 工作记忆（短期上下文管理） | `aethercode/aethercode-memory/src/main/java/org/aethercode/memory/WorkingMemoryBuffer.java` | ✅ 已实现 | 在 `MemoryLifecycle` 里构造，另被 `SharedContext`、`StreamingToolExecutor`、`WorkingMemoryTools` 与 CLI `Main` 引用；条目种类为 `TEXT` / `KEY_VALUE` / `REFERENCE` / `PLAN_STEP` / `EVIDENCE` / `TODO` |
+| 情景记忆（长期经验与事件） | `aethercode/aethercode-memory/src/main/java/org/aethercode/memory/ExperienceRecord.java` 与 `ExperienceStore.java` | ✅ 已实现 | `ExperienceRecord` 的构造点在 `LayeredMemoryStore` 与 `MemoryLifecycle`（均生产在跑）；`ExperienceStore` 由 `LayeredMemoryStore` 构造 |
+| 语义记忆（外部知识库） | `aethercode/aethercode-memory/src/main/java/org/aethercode/memory/LayeredMemoryStore.java` 与 `FileBackedMemory.java` | ✅ 已实现 | 项目级与用户级的事实条目由 `LayeredMemoryStore` 持有，`FileBackedMemory` 由它构造；`LayeredMemoryStore` 被 `DaemonRunner`、`AetherCodeMethods`、`MemoryMethods`、`AetherCodeEngine` 引用 |
 | 参数化记忆（模型内部参数） | 无 | ❌ 没有 | AetherCode 不训练也不改动模型参数；这一类记忆在系统里不存在 |
-| 记忆模块的四个类型划分 | `aethercode-memory/src/main/java/org/aethercode/memory/MemoryScope.java` | ⚠️ 部分实现 | 我们有 USER / PROJECT / SESSION / LOCAL / AUTO 五个**作用域**，划分的是「可见范围」，不是论文的「记忆性质」；语义与情景两类有对应物，参数化没有，工作记忆归在 `WorkingMemoryBuffer` 而不在 scope 里 |
-| 感知模块（多模态输入） | `aethercode-tools/src/main/java/org/aethercode/tools/vision/ImageUnderstandTool.java`、`AudioUnderstandTool.java`、`VideoUnderstandTool.java` | ❌ 没有 | 三个类都在，但全仓没有生产调用方，也没被 `StandardTools.all()` 注册；属「类存在但不在生产路径上」 |
+| 记忆模块的四个类型划分 | `aethercode/aethercode-memory/src/main/java/org/aethercode/memory/MemoryScope.java` | ⚠️ 部分实现 | 我们有 USER / PROJECT / SESSION / LOCAL / AUTO 五个**作用域**，划分的是「可见范围」，不是论文的「记忆性质」；语义与情景两类有对应物，参数化没有，工作记忆归在 `WorkingMemoryBuffer` 而不在 scope 里 |
+| 感知模块（多模态输入） | `aethercode/aethercode-tools/src/main/java/org/aethercode/tools/vision/ImageUnderstandTool.java`、`AudioUnderstandTool.java`、`VideoUnderstandTool.java` | ❌ 没有 | 三个类都在，但全仓没有生产调用方，也没被 `StandardTools.all()` 注册；属「类存在但不在生产路径上」 |
 | 感知模块（TypeScript 侧多模态） | `aethercode-memory/src/image-hash.ts` 与 `aethercode-memory/src/embedding/image-bytes-embedding.ts` | ✅ 已实现 | 图像哈希与图像字节嵌入都在记忆模块里，是生产在跑的 TS 侧多模态能力 |
-| 锚定行动（把抽象落到具体动作） | `aethercode-tools/src/main/java/org/aethercode/tools/StandardTools.java` | ✅ 已实现 | `StandardTools.all()` 被 `aethercode-sdk/.../AetherCodeEngine.java` 与 CLI `Main.java` 调用，工具池在生产在跑 |
-| 检索行动（从语义/情景记忆检索） | `aethercode-memory/src/main/java/org/aethercode/memory/MemoryRecall.java` 与 `aethercode-memory/src/vec-store.ts` | ✅ 已实现 | Java 侧走词法打分 + 旁路 LLM 消歧，TS 侧走稠密向量检索 |
-| 推理行动（多步决策） | `aethercode-sdk/src/main/java/org/aethercode/sdk/PlanExecutor.java` 与 `DagPlan` | ✅ 已实现 | `PlanExecutor` 被 `CachedStepExecutor`、`PlanEvent`、`PlanStats` 引用；`DagPlan` 被 `GlobalPlan` 与 `PlanExecutor` 引用 |
-| 缓解灾难性遗忘（回放 / 正则化 / 架构） | `aethercode-memory/src/main/java/org/aethercode/memory/ForgettingPolicy.java` | ⚠️ 部分实现 | 被 `DaemonRunner`、`MemoryLifecycle`、`LayeredMemoryStore`、`AetherCodeEngine` 引用，生产在跑；但它是 recency/frequency/utility 加权打分，不是论文说的回放、正则化或架构级手段 |
-| 缓解灾难性遗忘（严格版） | `aethercode-memory/src/main/java/org/aethercode/memory/SelectiveForgettingPolicy.java` | ❌ 没有 | 类在（权重 0.4/0.3/0.3、阈值 0.2、带 `prune` 与 `topK`），但全仓没有生产调用方，只有它自己的单测 |
+| 锚定行动（把抽象落到具体动作） | `aethercode/aethercode-tools/src/main/java/org/aethercode/tools/StandardTools.java` | ✅ 已实现 | `StandardTools.all()` 被 `aethercode-sdk/.../AetherCodeEngine.java` 与 CLI `Main.java` 调用，工具池在生产在跑 |
+| 检索行动（从语义/情景记忆检索） | `aethercode/aethercode-memory/src/main/java/org/aethercode/memory/MemoryRecall.java` 与 `aethercode-memory/src/vec-store.ts` | ✅ 已实现 | Java 侧走词法打分 + 旁路 LLM 消歧，TS 侧走稠密向量检索 |
+| 推理行动（多步决策） | `aethercode/aethercode-sdk/src/main/java/org/aethercode/sdk/PlanExecutor.java` 与 `DagPlan` | ✅ 已实现 | `PlanExecutor` 被 `CachedStepExecutor`、`PlanEvent`、`PlanStats` 引用；`DagPlan` 被 `GlobalPlan` 与 `PlanExecutor` 引用 |
+| 缓解灾难性遗忘（回放 / 正则化 / 架构） | `aethercode/aethercode-memory/src/main/java/org/aethercode/memory/ForgettingPolicy.java` | ⚠️ 部分实现 | 被 `DaemonRunner`、`MemoryLifecycle`、`LayeredMemoryStore`、`AetherCodeEngine` 引用，生产在跑；但它是 recency/frequency/utility 加权打分，不是论文说的回放、正则化或架构级手段 |
+| 缓解灾难性遗忘（严格版） | `aethercode/aethercode-memory/src/main/java/org/aethercode/memory/SelectiveForgettingPolicy.java` | ❌ 没有 | 类在（权重 0.4/0.3/0.3、阈值 0.2、带 `prune` 与 `topK`），但全仓没有生产调用方，只有它自己的单测 |
 | 持续知识整合（语义记忆更新） | `aethercode-memory/src/evolution.ts` | ✅ 已实现 | TS 侧提供整合（相似条目合并成一行，源行标记 `consolidated_into`）与遗忘（按策略软删除，保留期后 vacuum 硬删）两套操作 |
-| 持续知识图谱学习 | `aethercode-memory/src/main/java/org/aethercode/memory/GraphMemoryStore.java` | ❌ 没有 | 类在，但全仓没有生产调用方，也没有随知识更新而演化的机制 |
+| 持续知识图谱学习 | `aethercode/aethercode-memory/src/main/java/org/aethercode/memory/GraphMemoryStore.java` | ❌ 没有 | 类在，但全仓没有生产调用方，也没有随知识更新而演化的机制 |
 | 评估指标 AP / AIP / FGT / BWT / FWT | `aethercode-evals/` | ❌ 没有 | 全仓没有计算遗忘、后向迁移或平均增量表现的评测代码；现有能力测试是单点的功能测试，不是终身学习的连续序列评测 |
-|  lifelong 的连续序列评测（先训后测、跨任务） | `aethercode-evals/src/test/java/org/aethercode/evals/capability/memory/MemoryCapabilityTest.java` | ⚠️ 部分实现 | 有记忆能力的测试入口，但不组织成「任务序列 → 逐段评测 → 汇总 FGT/BWT」的流程 |
-| 角色扮演（§6.3）与提示优化（§6.5） | `aethercode-core/src/main/java/org/aethercode/core/skill/SkillRegistry.java` 的 `renderSystemPromptBlock` 与 `aethercode-prompts/` | ⚠️ 部分实现 | 技能块能进系统提示、提示有渲染管线；但没有「角色扮演」这一独立机制，也没有针对提示质量的在线优化回路 |
-| 自我纠正（§6.4） | `aethercode-orchestration/src/main/java/org/aethercode/orchestration/selfcorrect/SelfCorrectionLoop.java` | ❌ 没有 | 类与 `LoopResult` 都在，但全仓唯一的构造调用在 `aethercode-evals` 的测试与 e2e 里，生产代码没有构造点 |
-| 环境不重置的持续运行 | `aethercode-cli/src/main/java/org/aethercode/cli/DaemonRunner.java` | ✅ 已实现 | 守护进程按周期跑记忆生命周期（回收、抽取、审计），跨轮次保留记忆；`DaemonRunner` 是生产入口 |
+|  lifelong 的连续序列评测（先训后测、跨任务） | `aethercode/aethercode-evals/src/test/java/org/aethercode/evals/capability/memory/MemoryCapabilityTest.java` | ⚠️ 部分实现 | 有记忆能力的测试入口，但不组织成「任务序列 → 逐段评测 → 汇总 FGT/BWT」的流程 |
+| 角色扮演（§6.3）与提示优化（§6.5） | `aethercode/aethercode-core/src/main/java/org/aethercode/core/skill/SkillRegistry.java` 的 `renderSystemPromptBlock` 与 `aethercode-prompts/` | ⚠️ 部分实现 | 技能块能进系统提示、提示有渲染管线；但没有「角色扮演」这一独立机制，也没有针对提示质量的在线优化回路 |
+| 自我纠正（§6.4） | `aethercode/aethercode-orchestration/src/main/java/org/aethercode/orchestration/selfcorrect/SelfCorrectionLoop.java` | ❌ 没有 | 类与 `LoopResult` 都在，但全仓唯一的构造调用在 `aethercode-evals` 的测试与 e2e 里，生产代码没有构造点 |
+| 环境不重置的持续运行 | `aethercode/aethercode-cli/src/main/java/org/aethercode/cli/DaemonRunner.java` | ✅ 已实现 | 守护进程按周期跑记忆生命周期（回收、抽取、审计），跨轮次保留记忆；`DaemonRunner` 是生产入口 |
 
 ## 兼容实现候选
 

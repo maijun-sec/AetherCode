@@ -67,16 +67,16 @@
 
 | 论文侧能力 | AetherCode 对应物 | 实现状态 | 依据与差距 |
 |---|---|---|---|
-| MCP 协议（JSON-RPC 消息格式，LLM 与工具集成） | `aethercode-mcp/src/main/java/org/aethercode/mcp/McpManager.java` 的 `McpManager` | ✅ 已实现 | 生产在跑：`new McpManager` 出现在 `aethercode-cli/src/main/java/org/aethercode/cli/Main.java` |
-| MCP 侧的注册表式能力管理 | `aethercode-mcp/src/main/java/org/aethercode/mcp/McpRegistry.java` 的 `McpRegistry` | ⚠️ 部分实现 | 类存在，但主代码中 `new McpRegistry` 为 0 处，未找到生产调用方 |
-| A2A 协议与 Agent Card 发现 | `aethercode-a2a/src/main/java/org/aethercode/a2a/schema/AgentCard.java` 的 `AgentCard` | ✅ 已实现 | 生产在跑：`new AgentCard` 出现在 `aethercode-a2a/src/main/java/org/aethercode/a2a/Main.java` 与同模块的 `AgentCardMapper.java` |
-| 运行时动态能力发现与技能注册表（论文对「无运行时发现」给出的解法） | `aethercode-tools/src/main/java/org/aethercode/tools/task/SubagentRegistry.java` 的 `SubagentRegistry` | ✅ 已实现 | 生产在跑：`SubagentRegistry.instance()` 出现在 `aethercode-protocol/src/main/java/org/aethercode/protocol/methods/AetherCodeMethods.java` 与同模块的 `AgentTool` 等生产类中 |
-| 智能体发现与能力检索 | `aethercode-a2a/src/main/java/org/aethercode/a2a/AgentCardDiscovery.java` 的 `AgentCardDiscovery` | ⚠️ 部分实现 | 类存在，但主代码中 `new AgentCardDiscovery` 为 0 处，未找到生产调用方 |
-| 长期与短期记忆（4.B 记忆分类） | `aethercode-memory/src/main/java/org/aethercode/memory/WorkingMemoryBuffer.java` 的 `WorkingMemoryBuffer` | ✅ 已实现 | 生产在跑：`new WorkingMemoryBuffer` 出现在 `aethercode-memory/src/main/java/org/aethercode/memory/MemoryLifecycle.java`，而 `MemoryLifecycle` 由 `aethercode-cli/src/main/java/org/aethercode/cli/DaemonRunner.java` 构造并装进引擎 |
-| 安全护栏（4.C） | `aethercode-orchestration/src/main/java/org/aethercode/orchestration/verifier/RedFlagDetector.java` 的 `RedFlagDetector` | ✅ 已实现 | 生产在跑：`new RedFlagDetector` 出现在 `aethercode-orchestration/src/main/java/org/aethercode/orchestration/papercompat/PaperCompatRpc.java` |
-| 生成代码的沙箱化执行（论文对「代码安全」给出的缓解路径） | `aethercode-code/src/main/java/org/aethercode/code/integrations/SandboxRegistry.java` 的 `SandboxRegistry` 与 `SandboxFactory` | ⚠️ 部分实现 | 类存在，但主代码中 `new SandboxRegistry` 与 `new SandboxFactory` 均为 0 处，未找到生产调用方 |
-| 面向服务的智能体暴露（RESTful 暴露能力，4.E / RQ4） | `aethercode-a2a/src/main/java/org/aethercode/a2a/Main.java` 的 A2A 入口 | ✅ 已实现 | 生产在跑：`aethercode-a2a` 是五个同名 `Main.java` 入口之一 |
-| ACP 协议 | `aethercode-acp/src/main/java/org/aethercode/acp/AcpAgent.java` 的 `AcpAgent` | ⚠️ 部分实现 | 类存在，但主代码中 `new AcpAgent` 为 0 处，未找到生产调用方；`AgentServerACP` 的构造点只在 `aethercode-acp` 模块的 `TestAgentFactory` 与 `examples/DemoAgent` 中 |
+| MCP 协议（JSON-RPC 消息格式，LLM 与工具集成） | `aethercode/aethercode-mcp/src/main/java/org/aethercode/mcp/McpManager.java` 的 `McpManager` | ✅ 已实现 | 生产在跑：`new McpManager` 出现在 `aethercode/aethercode-cli/src/main/java/org/aethercode/cli/Main.java` |
+| MCP 侧的注册表式能力管理 | `aethercode/aethercode-mcp/src/main/java/org/aethercode/mcp/McpRegistry.java` 的 `McpRegistry` | ⚠️ 部分实现 | 类存在，但主代码中 `new McpRegistry` 为 0 处，未找到生产调用方 |
+| A2A 协议与 Agent Card 发现 | `aethercode/aethercode-a2a/src/main/java/org/aethercode/a2a/schema/AgentCard.java` 的 `AgentCard` | ✅ 已实现 | 生产在跑：`new AgentCard` 出现在 `aethercode/aethercode-a2a/src/main/java/org/aethercode/a2a/Main.java` 与同模块的 `AgentCardMapper.java` |
+| 运行时动态能力发现与技能注册表（论文对「无运行时发现」给出的解法） | `aethercode/aethercode-tools/src/main/java/org/aethercode/tools/task/SubagentRegistry.java` 的 `SubagentRegistry` | ✅ 已实现 | 生产在跑：`SubagentRegistry.instance()` 出现在 `aethercode/aethercode-protocol/src/main/java/org/aethercode/protocol/methods/AetherCodeMethods.java` 与同模块的 `AgentTool` 等生产类中 |
+| 智能体发现与能力检索 | `aethercode/aethercode-a2a/src/main/java/org/aethercode/a2a/AgentCardDiscovery.java` 的 `AgentCardDiscovery` | ⚠️ 部分实现 | 类存在，但主代码中 `new AgentCardDiscovery` 为 0 处，未找到生产调用方 |
+| 长期与短期记忆（4.B 记忆分类） | `aethercode/aethercode-memory/src/main/java/org/aethercode/memory/WorkingMemoryBuffer.java` 的 `WorkingMemoryBuffer` | ✅ 已实现 | 生产在跑：`new WorkingMemoryBuffer` 出现在 `aethercode/aethercode-memory/src/main/java/org/aethercode/memory/MemoryLifecycle.java`，而 `MemoryLifecycle` 由 `aethercode/aethercode-cli/src/main/java/org/aethercode/cli/DaemonRunner.java` 构造并装进引擎 |
+| 安全护栏（4.C） | `aethercode/aethercode-orchestration/src/main/java/org/aethercode/orchestration/verifier/RedFlagDetector.java` 的 `RedFlagDetector` | ✅ 已实现 | 生产在跑：`new RedFlagDetector` 出现在 `aethercode/aethercode-orchestration/src/main/java/org/aethercode/orchestration/papercompat/PaperCompatRpc.java` |
+| 生成代码的沙箱化执行（论文对「代码安全」给出的缓解路径） | `aethercode/aethercode-code/src/main/java/org/aethercode/code/integrations/SandboxRegistry.java` 的 `SandboxRegistry` 与 `SandboxFactory` | ⚠️ 部分实现 | 类存在，但主代码中 `new SandboxRegistry` 与 `new SandboxFactory` 均为 0 处，未找到生产调用方 |
+| 面向服务的智能体暴露（RESTful 暴露能力，4.E / RQ4） | `aethercode/aethercode-a2a/src/main/java/org/aethercode/a2a/Main.java` 的 A2A 入口 | ✅ 已实现 | 生产在跑：`aethercode-a2a` 是五个同名 `Main.java` 入口之一 |
+| ACP 协议 | `aethercode/aethercode-acp/src/main/java/org/aethercode/acp/AcpAgent.java` 的 `AcpAgent` | ⚠️ 部分实现 | 类存在，但主代码中 `new AcpAgent` 为 0 处，未找到生产调用方；`AgentServerACP` 的构造点只在 `aethercode-acp` 模块的 `TestAgentFactory` 与 `examples/DemoAgent` 中 |
 | ANP（去中心化标识符 DID 与 JSON-LD 语义） | 无对应类 | ❌ 没有 | 全仓没有去中心化标识符、JSON-LD 语义或智能体市场相关实现 |
 | Agora 元协调层与协议文档 | 无对应类 | ❌ 没有 | 全仓没有协议文档（PD）规格或跨协议的元协调层 |
 | 面向智能体的标准化服务契约（类似 WSDL） | 无对应类 | ❌ 没有 | 全仓没有描述智能体能力契约的 WSDL 式规格 |
