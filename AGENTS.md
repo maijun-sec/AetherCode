@@ -196,6 +196,15 @@ memory at `C:\Users\maijun\.minimax\agents\mavis\memory\MEMORY.md`.
   happens when mtime resolution is coarse), the daemon
   will keep using the old class. Fix: `touch` the jar or
   the build directory after `mvn package`.
+- **`-pl` 必须带 `-am`，否则测的是旧代码**: 本机 Maven 仓在
+  `D:\cache\mvn_repo`，里面装的 `aethercode-*` 是 **2026-11-26**
+  的旧快照（`core.autocrlf=input`，仓不随源码更新）。于是
+  `mvn test -pl aethercode-evals` 会拿**旧 jar** 编译并运行测试 ——
+  R419c 收尾时就是这样把两条「刚改好的断言」测成红的：旧 jar 里
+  `ForgettingPolicy` 的 utility 默认值还是 0.5、`StandardTools` 还是
+  23 个 tool。**症状是「我明明改了实现，断言却按旧行为失败」。**
+  跨模块的断言一律用 `-pl <module> -am`（或整 reactor）；只有整
+  reactor 的结果可以当权威。
 
 ## Lessons index
 
@@ -6270,3 +6279,13 @@ Doc: `docs/R405-imperative-position.md`.
   ⇒ 修法：按副本**真实的身份**选（`{{index}}` 替换进提示词的那份），不要按调用顺序选。
   ⇒ 通用形状：**并发里的「身份」要取自被测系统给的身份，不能取自你观察到的先后**。
   ⇒ **Lesson 1671 — 并行副本上的断言，不能用调用顺序计数器选身份。**
+
+- **★ 「我改了实现，断言却按旧行为失败」的第一嫌疑是：构建用的依赖不是当前源码 ★**（R419c 收尾）。
+  本机 Maven 仓 `D:\cache\mvn_repo` 里装的 `aethercode-*` 是 **2026-11-26** 的旧快照
+  （`core.autocrlf=input`，仓不随源码更新）。`mvn test -pl aethercode-evals` 会把旧 jar
+  当依赖 ⇒ **测的是旧代码**：旧 jar 里 `ForgettingPolicy` 的 utility 默认值还是 0.5、
+  `StandardTools` 还是 23 个 tool，于是两条**刚改对的断言**被测成红的，而真代码是对的。
+  ⇒ 通用形状：**测试失败时，先确认它测的是不是你以为的那份代码。**
+  判据：**跨模块的断言只能用 `-pl <module> -am` 或整 reactor 验证**；
+  单模块跑出来的红，先用 `-am` 复跑一次再动手改代码。
+  ⇒ **Lesson 1673 — 「断言按旧行为失败」的第一嫌疑是构建用的依赖不是当前源码。**
