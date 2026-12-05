@@ -13,7 +13,7 @@
 |---|---|---|---|
 | [`architecture.md`](./architecture.md) | 16 模块整体架构、模块依赖、4 种 surface 通信 | 12 KB | R130, R141, R250+ |
 | [`api.md`](./api.md) | 32+ JSON-RPC method + 16 个 error code + 14 stream event | 10 KB | R164, R250+ |
-| **[`gap-register.md`](./gap-register.md)** | **已知差距清单：A/B/C/D 四类共 40 条 —— 类存在但没接线 / 机制在数据不来 / 行为与设计不符 / 能力缺失** | 28 KB | 2026-12 博客审计 |
+| **[`gap-register.md`](./gap-register.md)** | **已知差距清单：37 条 —— A 类 11（类存在但没接线）/ B 类 10（机制在数据不来）/ C 类 7（行为与设计不符）/ D 类 5（能力缺失）/ E 类 4（文档口径）** | 28 KB | 2026-12 博客审计 |
 
 ### 2. AI Agent 核心能力
 | 文件 | 主题 | 字节 | 关键 round |
