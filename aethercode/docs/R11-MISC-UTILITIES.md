@@ -48,7 +48,7 @@
 - Rejecting null values (NPE) prevents `Map.put` from silently dropping the entry.
 
 ### R11-6 tool catalog
-- Distinct from `ToolHookRegistry` (R10-1): the catalog answers "what's available", the registry answers "what runs around the call".
+- Distinct from `ToolHookRegistry` (R10-1): the catalog answers "what's available", the registry answers "what runs around the call". ★ **R419v 起**：`ToolHookRegistry` 连同 `ToolHook` / `ToolTimeoutEnforcer` **已删除**（零生产调用方）—— 本仓的 hook 机制**只有一套**（`aethercode-hooks` 的 `org.aethercode.hooks.Hook`，见 `doc/tech-docs/hook-system.md`）。
 - `addFilter(Predicate<Tool>)` composes — all filters must pass for a tool to be included.
 - `getAs(name, Class<T>)` is typed; if the registered tool is not an instance of the class, returns empty.
 

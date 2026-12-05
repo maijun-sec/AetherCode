@@ -91,9 +91,10 @@ Request JSON 结构 (from `tests/A*_*/` JSON files)：
 
 1. **deterministic 优先** — `DeterministicEvaluator` 不调 LLM，跑得快、可重现。
 2. **多 judge panel** — `JudgeClient` 调 1 个 LLM judge；harness 用 3 个不同家族取中位数。
-3. **trace 完整** — `TraceRecorder` 通过 `ToolHookRegistry` 捕获每个 tool 调用（含 args 截断到 400 chars，result 到 200 chars，避免 payload 爆炸）。
-4. **strict cost/latency cap** — `AgentRunner.run(req, runIdx, maxCostUsd, maxLatencyMs)` 超限时立即终止并返回 error。
+3. **trace 完整** — `TraceRecorder` 通过执行器**真正读的那套钩子**（`StreamingToolExecutor.HookBridge`，R419u 改）捕获每个 tool 调用（含 args 截断到 400 chars，result 到 200 chars，避免 payload 爆炸）。★ R419u 之前它挂在 `ToolHookRegistry` 上 —— 那套注册表**执行器根本不读**，所以 trace 恒空；那套遗留机制已在 R419v 删除。
+4. **strict cost/latency cap** — `AgentRunner.run(req, runIdx, maxCostUsd, maxLatencyMs)` **在跑的过程中**超限即停（不是跑完再贴标签），并返回 error。★ R419u 之前上限是事后判定的，且成本恒为 0 ⇒ 成本上限永远不可能触发。
 5. **category weight 总和 = 1.0** — 测试通过 `ScoreAggregatorTest#categoryWeightsSumToOne` 保证。
+6. **没信号 ≠ 通过** — 确定性检查有三态（`satisfied` / `violated` / `no_signal`）；观察不到的检查**不算满足**，run 也不过。
 
 ## 测试覆盖
 

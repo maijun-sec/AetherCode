@@ -285,7 +285,7 @@ shots:
 | `MatrixPermissionPolicyR207Test` | `aethercode-permission/src/test` | ~5 KB | matrix × mode |
 | `McpManagerReloadTest` | `aethercode-mcp/src/test` | ~4 KB | MCP diff-based reload |
 | `A2AStreamingHandlerTest` | `aethercode-a2a/src/test` | ~3 KB | R250+1 streaming |
-| `ToolHookRegistryTest` | `aethercode-core/src/test` | ~2 KB | hook 3 阶段 |
+| `HookMechanismUniquenessR419vTest` | `aethercode-core/src/test` | ~3 KB | 仓库里只有一套 hook 机制（反向不变量） |
 | `R242VlmImageUnderstandToolTest` | `aethercode-tools/src/test` | ~3 KB | VLM 图像理解 |
 
 ---

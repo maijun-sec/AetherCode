@@ -165,10 +165,10 @@ Java
 [ChatClient.stream → LLM API]
   ↓ (streaming events)
 [Engine 收 tool_call event]
-  ├─ ToolHookRegistry.runPre (7 hook)
+  ├─ HookRegistry.runAll(PRE_TOOL_USE)  ← aethercode-hooks（唯一那套）
   ├─ PermissionCheckHook.deny → 必要时弹窗
   ├─ BashTool.call
-  ├─ ToolHookRegistry.runPost
+  ├─ HookRegistry.runAll(POST_TOOL_USE)
   └─ 把 tool result 拼到 messages
   ↓
 [LLM 继续, 下一轮 ...]
@@ -276,7 +276,7 @@ bun build aethercode-tui/src/cli.tsx --compile --outfile dist/tui
 - **R07**: IDEA 插件集成基础
 - **R130**: 引入 ProjectPermissionPolicy (3-tier)
 - **R132**: 引入 McpManager (替换 one-shot)
-- **R141**: 引入 ToolHook + Registry
+- **R141**: 引入 ToolHook + Registry —— ★ **已在 R419v 删除**（零生产调用方，见 `doc/tech-docs/hook-system.md`）
 - **R151**: RedactionHook + TruncationHook
 - **R230**: Memory 综述驱动优化
 - **R233**: MemoryLifecycle 4 阶编排

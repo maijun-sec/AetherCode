@@ -1,5 +1,10 @@
 # R10 Integration & Polish
 
+> ★ **R419v 补记** ★ 本轮引入的 `ToolHook` / `ToolHookRegistry` / `ToolTimeoutEnforcer`
+> （候选 1 与候选 10）**已在 R419v 删除** —— 回源核过，它们**零生产调用方**（执行器读的是
+> `StreamingToolExecutor.HookBridge`）。本仓的 hook 机制**只有一套**，见
+> `doc/tech-docs/hook-system.md`。本文件保留为那一轮的历史记录。
+
 10 candidates filling operational gaps surfaced by R1-R9: tool-call lifecycle, terminal rendering, persistent memory, file matching, server health, history search, network proxy, themes, diff display, and timeouts.
 
 ## Candidates

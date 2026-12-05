@@ -46,7 +46,7 @@ import java.util.Map;
  *
  * <p>Tool calls in {@link #trace} are flat maps with at least
  * {@code name} and {@code args}. Captured by {@link TraceRecorder}
- * via {@link org.aethercode.core.tool.ToolHook}.
+ * on the tool executor's live hook seam (R419u).
  *
  * <p>★ R419f: THE VERDICT ★ {@link #score} and {@link #passed}
  * carry the outcome of the request's deterministic checks. They

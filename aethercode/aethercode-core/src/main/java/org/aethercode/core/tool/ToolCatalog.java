@@ -33,10 +33,13 @@ import java.util.concurrent.CopyOnWriteArrayList;
 import java.util.function.Predicate;
 
 /**
- * a registry of {@link Tool}s. Unlike {@link ToolHookRegistry}
- * (prior round) which is about the per-call lifecycle, the catalog answers
- * "which tools are available, what do they look like, how do I find
- * one by name or by capability predicate?".
+ * a registry of {@link Tool}s. The catalog answers "which tools are
+ * available, what do they look like, how do I find one by name or by
+ * capability predicate?" — the per-call lifecycle (what runs AROUND
+ * a call) is the hook system's job, and there is exactly ONE hook
+ * system: {@code org.aethercode.hooks.Hook} in
+ * {@code aethercode-hooks}. The legacy {@code core.tool.ToolHook}
+ * mechanism was removed in R419v.
  */
 public class ToolCatalog {
 

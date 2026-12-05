@@ -1,24 +1,47 @@
 # Hook System
 
-> 工具调用生命周期的拦截点。**本文档描述两套并存的 hook 机制**，
-> 它们的接口、调度语义、装配位置完全不同 —— 读这份文档前先看第 0 节。
+> 工具调用生命周期的拦截点。**仓库里只有一套 hook 机制**（R419v 删掉了遗留的那套）——
+> 读这份文档前先看第 0 节。
 
 ---
 
-## 0. ★ 两套 hook 机制，别混用 ★
+## 0. ★ 只有一套 hook 机制 ★
 
-| | **A. 生命周期 hook（活的）** | **B. 工具链 hook（遗留）** |
-|---|---|---|
-| 接口 | `org.aethercode.hooks.Hook` | `org.aethercode.core.tool.ToolHook` |
-| 注册表 | `org.aethercode.hooks.HookRegistry` | `org.aethercode.core.tool.ToolHookRegistry` |
-| 所在模块 | `aethercode-hooks` | `aethercode-core` |
-| 触发点 | 引擎的**生命周期**（工具调用前后，以及若干引擎级事件） | **一次工具调用**的 pre / deny / post 三段 |
-| 装配位置 | `AetherCodeEngine` 构造器 → `Hooks.asPreBridge` / `asPostBridge` → `StreamingToolExecutor` | `AgentRunner`（评测链路）、`ToolTimeoutEnforcer` |
-| 用户配置 | `settings.json` 的 `hooks` 块（`SettingsHooks.loadFrom`） | 无 |
-| 失败策略 | **超时 5s + 默认 fail-closed**（`HookRegistry.timeoutMs` / `failClosed`） | 无（异常由调用方 catch） |
-| 内置 hook | `WriteExistingFileGuardHook`、`PhaseBudgetHook`、`EditErrorRecoveryHook` | **无** |
+| | |
+|---|---|
+| 接口 | `org.aethercode.hooks.Hook` |
+| 注册表 | `org.aethercode.hooks.HookRegistry` |
+| 所在模块 | `aethercode-hooks` |
+| 触发点 | 引擎的**生命周期**（工具调用前后，以及若干引擎级事件） |
+| 装配位置 | `AetherCodeEngine` 构造器 → `Hooks.asPreBridge` / `asPostBridge` → `StreamingToolExecutor` |
+| 用户配置 | `settings.json` 的 `hooks` 块（`SettingsHooks.loadFrom`） |
+| 失败策略 | **超时 5s + 默认 fail-closed**（`HookRegistry.timeoutMs` / `failClosed`） |
+| 内置 hook | `WriteExistingFileGuardHook`、`PhaseBudgetHook`、`EditErrorRecoveryHook` |
 
-★ **B 没有任何内置 hook** ★
+### ★ R419v：第二套机制已删除 ★
+
+本文档旧版第 0 节写的是「**两套并存的 hook 机制**」，B 是遗留的
+`core/tool/ToolHook`（接口 + `ToolHookRegistry` + `ToolTimeoutEnforcer`，住在 `aethercode-core`）。
+R419v 把它们删了 —— 回源核过，**B 的生产调用方为 0**：注册表只在它自己的单元测试里被构造，
+而执行工具的代码读的是 `StreamingToolExecutor.HookBridge`（上表那套的接缝），
+**B 从来没被任何生产路径读过**。留着它 = 仓库里有两套 hook 机制，其中一套是死的 ——
+而读者分不出哪套是真的。
+
+⇒ 现在仓库里**只有一套 hook 机制**。`HookMechanismUniquenessR419vTest` 钉住这一点：
+core 的主源码里不得再出现 `core.tool.ToolHook` / `ToolHookRegistry` / `ToolTimeoutEnforcer`。
+
+### ★ 随之丢掉的一个能力（如实记下，这是仍开着的缺口） ★
+
+被删的 `ToolTimeoutEnforcer` 里有一个**按工具名设置超时**的能力，外加
+`totalExecutions` / `totalTimeouts` / `timeoutRate` 三个计数。它**从未在生产里跑过**，
+而活的这套只有**按 hook** 的超时（`HookRegistry.timeoutMs`，默认 5s）。
+
+⇒ 「**一次工具调用挂住**」目前**全仓没有保护**：执行器用 `CompletableFuture.runAsync(...).join()`
+等工具结果，**没有超时**。这跟「hook 超时」是两件事（前者是工具本身，后者是 hook 回调）。
+**这是缺口，不是已修的项。**
+
+### ★ 内置 hook 只有三个 ★
+
 本文档旧版列过「7 个内置 hook」（`PathSanitizerHook` / `BashSafetyHook` / `PermissionCheckHook` /
 `AuditLoggingHook` / `TelemetryHook` / `RedactionHook` / `TruncationHook`）——
 **这七个类名在 `src/main` 里一个都不存在**，它们的测试类也不存在。
@@ -26,7 +49,7 @@
 
 ---
 
-## 1. 核心设计（A：生命周期 hook）
+## 1. 核心设计（生命周期 hook）
 
 ```java
 public interface Hook {
@@ -162,69 +185,52 @@ this.streamingToolExecutor.withPostHook(Hooks.asPostBridge(this.hookRegistry));
 
 ---
 
-## 5. ⚠️ 声明了但引擎不派发的 Kind（A10）
+## 5. ✅ 七个 Kind 全部在派发（R419j 起）
 
-`Hook.Kind` 声明 7 个，**引擎实际只派发 2 个**：
+`Hook.Kind` 声明 7 个，**现在七个全部由生产路径派发**：
 
-| Kind | 引擎是否通过 `HookRegistry` 派发 | 说明 |
+| Kind | 派发点 | 说明 |
 |---|---|---|
-| `PRE_TOOL_USE` | ✅ | `Hooks.asPreBridge` |
-| `POST_TOOL_USE` | ✅ | `Hooks.asPostBridge` |
-| `USER_PROMPT_SUBMIT` | ❌ | `SettingsHooks` 能注册，但没人触发 |
-| `STOP` | ❌ | 同上 |
-| `SESSION_IDLE` | ❌ | 引擎确实有「会话空闲」事件，但走的是 `AppState.fireSessionIdle` / `AppState.SessionIdleEvent`，**不是** `HookRegistry` ⇒ 注册一个 `SESSION_IDLE` 的 hook 不会收到任何东西 |
-| `PRE_MODEL_QUERY` | ❌ | 同上 |
-| `POST_STREAM_END` | ❌ | 同上 |
+| `PRE_TOOL_USE` | ✅ `Hooks.asPreBridge` | 工具调用前；**唯一**有「可拒绝的动作」的 kind |
+| `POST_TOOL_USE` | ✅ `Hooks.asPostBridge` | 工具调用后 |
+| `USER_PROMPT_SUBMIT` | ✅ 引擎（查询开始） | R419j 补的派发点 |
+| `STOP` | ✅ 引擎（流结束） | R419j 补的派发点 |
+| `SESSION_IDLE` | ✅ `AppState.onSessionIdle` 监听器 | R419j 把它接到引擎的会话空闲事件上 |
+| `PRE_MODEL_QUERY` | ✅ `HookedChatClient` 包装器 | 模型调用**之前**；包装器装在引擎与执行器拿到的 client 上 ⇒ **子 agent 的模型调用也走它** |
+| `POST_STREAM_END` | ✅ `HookedChatClient` 包装器 | 响应被消费**之后** |
 
-★ `Hook.Kind` 上那几段 javadoc 写着「fired by AetherCodeEngine after every
-StreamEvent.RunEnd」「fired by the engine just before the chat client is invoked」——
-**那是假的**。注释承诺 ≠ 代码兑现（R419j 已改正注释）。
-
-⇒ 用户在 `settings.json` 里声明 `UserPromptSubmit` / `Stop` / `SessionIdle` /
-`PreModelQuery` / `PostStreamEnd`，**目前不会触发任何东西**。
-`SettingsHooks` 允许注册它们，所以症状是「静默无效」而不是报错。
+★ 修之前的口径 ★ 本文档旧版这一节叫「**声明了但引擎不派发的 Kind**」，写的是「只派发 2 个」，
+并把 `Hook.Kind` 上那几段 javadoc（"fired by AetherCodeEngine after every StreamEvent.RunEnd"、
+"fired by the engine just before the chat client is invoked"）指为**假注释**。
+那是 R419j 之前的事实 —— 五个 kind 有声明、没有派发点 ⇒ 用户在 `settings.json` 里声明它们，
+症状是「**静默无效**」（不报错、不记日志、不发事件）。R419j 把派发点补齐了，注释也改正了。
 
 ---
 
-## 6. 遗留的 B：工具链 hook（`ToolHook`）
+## 6. ★ 遗留的那套已删除（R419v）★
 
-```java
-public interface ToolHook {
-    record Context(String toolName, Map<String, Object> input, Map<String, Object> attributes) {}
-    record Result(Object output, boolean isError) {
-        public static Result ok(Object o)   { return new Result(o, false); }
-        public static Result error(Object o){ return new Result(o, true); }
-    }
+本文档旧版第 6 节叫「**遗留的 B：工具链 hook（`ToolHook`）**」，里面抄了 `ToolHook` 的接口
+（`pre` / `deny` / `post` 三个回调）、`ToolHookRegistry` 的调度顺序（pre 正序 / deny 正序 /
+post 反序）与 `ToolTimeoutEnforcer` 的**按工具名设超时**。
 
-    default List<String> toolFilter() { return List.of(); }       // 空 = 全部
-    default Context pre(Context ctx)  { return ctx; }              // 前置
-    default Result post(Context ctx, Result result) { return result; }  // 后置
-    default Result deny(Context ctx)  { return null; }             // 拒绝 (短路径)
-}
-```
+**那三个类已在 R419v 删除**（连同两个单测）：`core.tool.ToolHook`、
+`core.tool.ToolHookRegistry`、`core.tool.ToolTimeoutEnforcer`。
 
-**3 个回调**：
-- `pre(ctx)` — 调用前，可改 ctx.input（返回新 Context）
-- `deny(ctx)` — 拒绝调用，返回非 null Result 即短路径，工具不跑
-- `post(ctx, result)` — 调用后，可改 result
+理由不是「它们旧」，而是**它们从未被任何生产路径读过**：注册表只在它自己的单元测试里被构造，
+而执行工具的代码读的是 `StreamingToolExecutor.HookBridge`（上面那套的接缝）。
+一个没人读的机制留在仓里 = 读者分不出哪套是真的 + bug 可以藏在死的那套里。
 
-**调度顺序**（`ToolHookRegistry`）：
+⇒ 删除之后**唯一**的 hook 机制是第 0 节那张表。旧版本节抄的那套语义
+（`pre` 改 ctx / `deny` 短路径 / `post` 反序 / 按工具名超时）**已随类一起消失**，
+**不要**把它当成当前行为来读本仓库。
 
-| 阶段 | 顺序 | 行为 |
-|---|---|---|
-| **pre** | 注册顺序 (FIFO) | 第一个 hook 先跑，后续看到前一个的 ctx 变化 |
-| **deny** | 注册顺序 (FIFO) | **第一个**非 null deny 短路径，工具不跑 |
-| **post** | **反序** (LIFO) | 最后注册的 hook 先看到 result |
-
-**2 个工厂 helper**：`denyIf(predicate, resultFor)`、`transformInput(fn)`。
-
-**约束**：
-- Hook 是**纯函数**（无 I/O），可干净组合
-- `Context.input` 不可变（构造时 copy），但可被 `pre` 返回新 Context 替换
-- `Context.attributes` 可变 — hook 间可传 facts
-
-**谁在用**：`AgentRunner`（评测链路，`aethercode-core/.../eval/AgentRunner`）、
-`ToolTimeoutEnforcer`（`aethercode-core/.../tool/ToolTimeoutEnforcer`，**生产零构造点**）。
+★ **随之丢掉的能力（如实记下，这是仍开着的缺口）** ★
+被删的 `ToolTimeoutEnforcer` 带**按工具名设置超时**的能力（外加 `totalExecutions` /
+`totalTimeouts` / `timeoutRate` 三个计数），它**从未在生产里跑过**；活的这套只有**按 hook**
+的超时（`HookRegistry.timeoutMs`，默认 5s）。
+⇒ **「一次工具调用挂住」目前全仓没有保护**：执行器用 `CompletableFuture.runAsync(...).join()`
+等工具结果，**没有超时**。这跟「hook 超时」是两件事（前者是工具本身，后者是 hook 回调）。
+**这是缺口，不是已修的项。**
 
 ---
 
@@ -240,8 +246,6 @@ public interface ToolHook {
 | `PhaseBudgetHook` | `aethercode-hooks/.../hooks/builtin/` | 阶段预算（PRE） |
 | `EditErrorRecoveryHook` | `aethercode-hooks/.../hooks/builtin/` | 编辑失败提示（POST） |
 | `TodoContinuationHook` | `aethercode-hooks/.../hooks/builtin/` | **不是 Hook**：独立的会话续跑器 |
-| `ToolHook` | `aethercode-core/.../core/tool/ToolHook.java` | 遗留工具链 hook 接口 |
-| `ToolHookRegistry` | `aethercode-core/.../core/tool/ToolHookRegistry.java` | 遗留工具链调度 |
 
 ---
 
@@ -251,7 +255,8 @@ public interface ToolHook {
 aethercode-hooks/src/test/.../HookRegistryR419gTest.java        (超时 + fail-closed)
 aethercode-hooks/src/test/.../SettingsHooksR419gTest.java       (settings.json 加载)
 aethercode-cli/src/test/.../MainSettingsHooksR419gTest.java     (装配到引擎)
-aethercode-core/src/test/.../tool/ToolHookRegistryTest.java     (pre/post 顺序 + filter + deny)
+aethercode-core/src/test/.../tool/HookMechanismUniquenessR419vTest.java
+                                   (仓库里只有一套 hook 机制 —— 反向不变量 + 扫描器自测)
 ```
 
 ---
@@ -260,20 +265,22 @@ aethercode-core/src/test/.../tool/ToolHookRegistryTest.java     (pre/post 顺序
 
 | 决策 | 优点 | 缺点 |
 |---|---|---|
-| Hook 纯函数（A 侧的 `Hook` 允许有 I/O，B 侧不允许） | 可重现，易测 | B 侧不能直接 I/O（要 outside 包装） |
-| pre 正序 / post 反序 | middleware onion | 调试栈深 |
+| Hook 可有 I/O | 守卫能查文件、读状态 | 单测要准备外部状态 |
+| 一个 kind 按注册顺序执行 | 可预测 | 后注册的 hook 看不到前一个的改写结果 |
+| `ContinueWithResult` 只取第一个 | 无歧义 | 多个 hook 想改写结果时只有先注册的那个生效 |
 | `CopyOnWriteArrayList` | 读无锁 | 写 O(N) 复制 |
-| `deny` 短路径 | 0 cost | 必须 `pre` 跑完才能 deny |
-| `attributes` mutable | 跨 hook 通信 | 易滥用（耦合） |
-| Hook 异常吞掉 | 不破循环 | 调试难 —— R419g 起 PRE 侧改为 fail-closed，不再吞 |
-| 一个 kind 只取第一个 `ContinueWithResult` | 无歧义 | 多个 hook 想改写结果时只有先注册的那个生效 |
+| `Block` 短路径 | 0 cost | 必须前面的 hook 跑完才轮得到拒绝 |
+| `HookContext` 可传 facts | 跨 hook 通信 | 易滥用（耦合） |
+| hook 异常吞掉 | 不破循环 | 调试难 —— R419g 起 PRE 侧改为 fail-closed，不再吞 |
 
 ---
 
 ## 10. 关键 round 引用
 
-- **R141**: 引入 `ToolHook` + `ToolHookRegistry`（B 侧）
+- **R141**: 引入 `ToolHook` + `ToolHookRegistry` —— ★ **已在 R419v 删除**（零生产调用方）
 - **R151**: RedactionHook + TruncationHook —— ★ **这两个类从未存在**，文档 R419j 已删
 - **R89**: `Hook.Kind` 加 `SESSION_IDLE`
 - **R419g**: `HookRegistry` 加超时与 fail-closed；`SettingsHooks` 接到引擎
 - **R419j**: 本文档重写 —— 删掉 7 个虚构的内置 hook，补上真实存在的两套机制
+- **R419v**: 遗留那套（`core.tool.ToolHook` 一族）**删除**；本文档改成「只有一套机制」；
+  §5 改成「七个 kind 全部在派发」；门禁 `HookMechanismUniquenessR419vTest` 钉住唯一性

@@ -299,8 +299,64 @@ so. Three changes, in three places:
 | | |
 |---|---|
 | **Claim** | the SDK's `Hook.Kind` declares seven kinds, but only `PRE_TOOL_USE` and `POST_TOOL_USE` are ever fired. Meanwhile `aethercode-code/.../hooks/` holds a complete second "Hooks v2" implementation with 13 typed events, a coordinator, config loading and a transcript store — entirely self-referential, so dead. |
-| **Verdict** | **[mined]** |
+| **Verdict** | **[mined]** — and the claim named only HALF of the problem. |
 | **Consequence** | two hook systems, one live-and-mostly-dead, one entirely dead. |
+
+**★ THE CLAIM MISSED A THIRD MECHANISM ★** the backlog found two
+hook systems; the repository carried **three**:
+
+| | System | Verdict |
+|---|---|---|
+| 1 | `aethercode-hooks`'s `org.aethercode.hooks.Hook` (7 kinds) | **live** — assembled in `AetherCodeEngine`, read by `StreamingToolExecutor` |
+| 2 | `core.tool.ToolHook` + `ToolHookRegistry` + `ToolTimeoutEnforcer` | **dead** — zero production callers (the registry was constructed only in its own unit tests; the executor reads `StreamingToolExecutor.HookBridge`, not that registry) |
+| 3 | `aethercode-code/.../hooks/` ("Hooks v2") | **dead** — the whole module has zero production dependencies |
+
+**Fixed in R419j (the seven kinds).** All seven `Hook.Kind`s are now
+dispatched in production: the two tool-lifecycle kinds through the
+executor, `USER_PROMPT_SUBMIT` / `STOP` by the engine, `SESSION_IDLE`
+on session idle, and `PRE_MODEL_QUERY` / `POST_STREAM_END` around the
+model call (by `HookedChatClient`, which the sub-agent's calls also
+pass through).
+
+**Fixed in R419v (the other two).**
+
+1. **The legacy core mechanism is deleted.** `core.tool.ToolHook`,
+   `core.tool.ToolHookRegistry` and `core.tool.ToolTimeoutEnforcer`
+   are gone, together with their two unit tests. The reason was not
+   "it is old": it had **zero production callers**, so the repository
+   carried a hook system that nothing reached — a second place for a
+   bug to hide, and a reader could not tell which mechanism was live.
+2. **The uniqueness is pinned by an INVERTED invariant** —
+   `HookMechanismUniquenessR419vTest` asserts that the legacy names
+   do **not** appear in core's main sources (and that the live seam,
+   `StreamingToolExecutor.HookBridge`, still does). Pinning "the live
+   one must exist" would only catch a rename; pinning "the dead one
+   must not come back" catches the real defect and tolerates every
+   spelling of the live one (Lesson 1237). The scan strips comments
+   and parses string literals, because a literal that merely LOOKS
+   like a comment (`"/**"`, `"https://…"`) must not be able to swallow
+   the code after it — a truncated extraction is the most expensive
+   kind of green (Lesson 1234). The scanner has its own self-test.
+3. **`aethercode-code` is labelled, not deleted.** The module is a
+   Java port of another codebase's `deepagents-code`: 274 source
+   files, 0 test files, **zero production dependencies**, and the same
+   generation of hook types present in two versions side by side. It
+   compiles, and it is somebody's work in progress — so it now carries
+   a README that says exactly what it is, instead of reading as a
+   second product capability.
+
+⇒ **What R419v LOST, stated plainly:** the deleted
+`ToolTimeoutEnforcer` carried a **per-tool-name timeout** (plus
+`totalExecutions` / `totalTimeouts` / `timeoutRate`). It never ran in
+production, and the live mechanism has only a **per-hook** timeout
+(`HookRegistry.timeoutMs`, 5s). ⇒ **A tool call that hangs is still
+unprotected anywhere in the repository** — the executor waits for the
+tool result with `CompletableFuture.runAsync(...).join()` and **no
+deadline**. That is a gap, not a closed item.
+
+⇒ **Still open in A10:** the "Hooks v2" module is not wired into the
+product (it is documented instead); and a hanging tool call has no
+protection.
 
 ---
 
@@ -695,7 +751,7 @@ starts from the truth):
 | 12 | **A9 + B8** (link-safe restore, the decomposition counters) | 13 | `d3245aaa` |
 | 13 | **B9** (a real multi-agent ensemble) | 14 | *this round* |
 | 14 | **A1** (the evaluation module off the production classpath) | 15 | `R419u` |
-| 15 | **A10 "Hooks v2"** (the whole second hook system is dead) | 16 | *next* |
+| 15 | **A10 "Hooks v2"** (the whole second hook system is dead) | 16 | `R419v` |
 
 **⇒ The order for the next round:** A1 is DONE (R419u — and the
 claim itself was corrected on the way: the evaluation LOOP was always
@@ -704,13 +760,28 @@ harness, which belongs off it). What R419u actually found was worse
 than the claim: the loop was on the classpath and could not judge
 anything — its cost was structurally zero, its cost cap could never
 fire, its judge lived in another process, and two of its checks
-reported success without observing anything. **Next is A10's "Hooks
-v2"** — the whole second hook system (`aethercode-code`'s
-`code/hooks`, 48 files) is dead: no module depends on
-`aethercode-code` at all. Either wire it or delete it; a second
-implementation that nothing reaches is a second place for a bug to
-hide. After that, the remaining register entries (the 130 the status
-document counts) one at a time, largest first.
+reported success without observing anything. **A10 is DONE too
+(R419v)** — and its claim was corrected the same way: it named
+**two** hook systems; the repository carried **three**, two of them
+dead. The dead core one (`core.tool.ToolHook` + `ToolHookRegistry` +
+`ToolTimeoutEnforcer`, zero production callers) is **deleted** and
+pinned by an inverted invariant; the `aethercode-code` port is
+**labelled** (README) rather than deleted — it is somebody's work in
+progress, and deleting it is not this repository's call. **After
+that, the remaining register entries (the 130 the status document
+counts) one at a time, largest first** — plus the evaluation-side
+leftovers R419u named (a confined tool pool for evals, the desktop
+panel, a CI score regression, one source of truth for the category
+catalog).
+
+**⇒ Wave 16 corrected the backlog's own count, not just the code**
+(R419v): the A10 entry claimed *two* hook systems; the tree had
+*three*. The third — `core.tool.ToolHook` — is the one the evaluation
+trace recorder was hanging on (R419u), so the two rounds are the same
+defect seen from two sides: **a mechanism nobody reads**. The
+backlog's "either wire it or delete it" was decided as: delete the
+one that can be deleted, label the one that is somebody's WIP, and
+pin the invariant so the dead one cannot come back.
 
 **⇒ Wave 14 also fixed a defect the backlog never had** (R419t): the
 memory order was decided by a random UUID when two memories scored the

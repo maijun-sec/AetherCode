@@ -149,6 +149,16 @@
 | **影响** | 桥接模块对生产不可见。 |
 | **建议** | 若这是有意的隔离，在模块 pom 注释里写明。 |
 
+### A12 · 三套 hook 机制，两套是死的
+
+| | |
+|---|---|
+| **现象** | **已修（R419v）** —— 仓库里有**三套** hook 机制，其中**两套从未被任何生产路径读过**：① `aethercode-hooks` 的 `org.aethercode.hooks.Hook`（7 个 kind，**活的那套**，R419j 起七个 kind 全部派发）；② `core.tool.ToolHook` + `ToolHookRegistry` + `ToolTimeoutEnforcer`（**零生产调用方**）；③ `aethercode-code/.../hooks/`（「Hooks v2」移植稿，**全仓零生产依赖**）。 |
+| **依据** | `aethercode/aethercode-core/src/main/java/org/aethercode/core/tool/ToolHookRegistry.java` → **修前**的构造点**只在**它自己的单元测试 `ToolHookRegistryTest` 里（该测试已随类一起删除）；而执行工具的代码读的是 `aethercode/aethercode-core/src/main/java/org/aethercode/core/engine/StreamingToolExecutor.java` → `HookBridge`。 |
+| **影响** | 读代码的人分不出哪套 hook 是活的，bug 可以藏在死的那套里 —— 评测的 trace 记录器就挂在死的那套上（见 B10）。 |
+| **建议** | 同 A5。 |
+| **现状（R419v）** | **已修**：遗留那套三个类**已删除**（连同两个单测），并用**反向不变量**门禁 `HookMechanismUniquenessR419vTest` 钉住 —— core 主源码里不得再出现这三个名字，且活的接缝 `StreamingToolExecutor.HookBridge` 仍须在（只钉「活的那套必须存在」只会抓改名；钉「死的那套不得回来」才抓真缺陷）。门禁的扫描**剥注释并解析字符串字面量**：`"/**"`、`"https://…"` 这类**看着像注释**的字面量不能把后面的代码吞掉（截断式提取是最贵的一种绿），且扫描器带**自测**。`aethercode-code` **不删** —— 它是别人的在途移植稿（274 个源文件 / 0 个测试文件 / 全仓零生产依赖，且同一代 hook 类型有两版并存），改写 `README.md` 写清它是移植稿、**不是**产品的 hook 能力。★ **随之丢掉的能力（如实记下）**：被删的 `ToolTimeoutEnforcer` 带**按工具名设超时**的能力（它从未在生产跑过），活的那套只有**按 hook** 的超时（`HookRegistry.timeoutMs` 5s）⇒ **「一次工具调用挂住」全仓仍无保护**（执行器用 `CompletableFuture.runAsync(...).join()` 等结果，**没有超时**）—— 这是**仍开着**的缺口，不是已修的项。 |
+
 ---
 
 ## B 类：机制在跑，但数据不来

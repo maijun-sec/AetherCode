@@ -30,8 +30,27 @@ import java.util.Map;
 import java.util.concurrent.CompletableFuture;
 
 /**
- * Lifecycle hook. Mirrors the TS hook system but for prior round we ship only the most common ones:
- * {@code PreToolUse} and {@code PostToolUse}.
+ * Lifecycle hook. Mirrors the TS hook system.
+ *
+ * <p>★ R419v: THE ENUM BELOW IS THE WHOLE STORY ★ this comment used
+ * to say "for prior round we ship only the most common ones:
+ * {@code PreToolUse} and {@code PostToolUse}". That was true when
+ * there were two kinds, and it stopped being true the moment the
+ * enum grew — a comment that describes a subset reads as a
+ * statement about the whole. All SEVEN kinds are dispatched in
+ * production today: {@link Kind#PRE_TOOL_USE} and
+ * {@link Kind#POST_TOOL_USE} around the tool call (via
+ * {@code Hooks.asPreBridge} / {@code asPostBridge}),
+ * {@link Kind#USER_PROMPT_SUBMIT} and {@link Kind#STOP} by the
+ * engine, {@link Kind#SESSION_IDLE} when the session goes idle, and
+ * {@link Kind#PRE_MODEL_QUERY} / {@link Kind#POST_STREAM_END} around
+ * the model call (by the hooked chat client).
+ *
+ * <p>★ AND THERE IS EXACTLY ONE HOOK MECHANISM ★ the legacy
+ * {@code core.tool.ToolHook} mechanism (interface + registry +
+ * timeout enforcer) was removed in R419v — it had zero production
+ * callers, so the repository carried a second hook system that
+ * nothing reached.
  *
  * <p>R89: extended the Kind enum with {@code SESSION_IDLE} (fired after the
  * model emits {@code run_end} but only when the engine believes the
