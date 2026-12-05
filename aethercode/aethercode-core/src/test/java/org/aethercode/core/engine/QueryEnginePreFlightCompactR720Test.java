@@ -71,11 +71,14 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
  *       declaring an off-band compactAt is honoured</li>
  * </ol>
  *
- * <p>The tests construct a registry whose only model has
- * a 200K window with a deliberately inflated 184K
- * compactAt (the legacy default) so a regression to the
- * old behaviour would surface as "l5Compacts never
- * increments" — i.e. the bug we are fixing.
+ * <p>R419m: the fixture's model does NOT declare a
+ * {@code compactAt}, so it inherits the tier default — and the
+ * tier default is now {@link
+ * org.aethercode.core.compact.CompactConfig#triggerFor(int)}
+ * (40% of the window). Before this round the tier default was
+ * {@code ctx - buffer} (92%), which was the SECOND band that
+ * made the whole trigger story a lie; the band is now one
+ * number, declared by the config and read by the engine.
  */
 class QueryEnginePreFlightCompactR720Test {
 
@@ -100,11 +103,12 @@ class QueryEnginePreFlightCompactR720Test {
         };
     }
 
-    /** Tiny registry with a single 200K model whose
-     *  legacy compactAt (184K) is the highest possible —
-     *  a regression to the old gate behaviour would never
-     *  reach the compactor, so any l5Compacts increment
-     *  in this test owes to the R720 fraction gate. */
+    /** Tiny registry with a single 200K model that does NOT
+     *  declare a compactAt — so it inherits the tier default
+     *  (R419m: 40% of the window = 80K). A regression to the
+     *  old 92% tier default would never reach the compactor,
+     *  so any l5Compacts increment in this test owes to the
+     *  tier default being the R720 fraction. */
     private static ProviderRegistry buildRegistry() {
         ProviderSpec only = new ProviderSpec(
                 "test", "openai-compat", "https://example.com/v1",
@@ -116,7 +120,7 @@ class QueryEnginePreFlightCompactR720Test {
                         200_000, 200_000, true,
                         new CompactSpec(
                                 200_000,   // contextWindow
-                                184_000,   // compactAt — legacy 92%
+                                null,      // compactAt — tier default
                                 4,
                                 "summary8"))),
                 null);
@@ -250,5 +254,44 @@ class QueryEnginePreFlightCompactR720Test {
         // throwing when env vars are unset.
         engine.runPreFlightCompact();
         // No assertion — just smoke.
+    }
+
+    /** R419m: a provider that DECLARES its own compactAt gets
+     *  exactly that band. The config owns the number — the
+     *  engine reads it instead of recomputing a second one.
+     *
+     *  <p>The counterpart (the tier default is 40% of the
+     *  window) is pinned by
+     *  {@code oversizeTranscript_firesCompactor} above, whose
+     *  fixture does not declare a compactAt. */
+    @Test
+    void aDeclaredCompactAtIsTheBand() {
+        RecordingCompactor comp = new RecordingCompactor();
+        AppState st = newState();
+        QueryEngine engine = buildEngine(comp, st);
+        // A provider that declares the old 92% band.
+        ProviderSpec only = new ProviderSpec(
+                "test", "openai-compat", "https://example.com/v1",
+                "TEST_R419M_NO_KEY",
+                "r419m-model",
+                List.of(new ModelSpec(
+                        "r419m-model",
+                        0.0, 0.0,
+                        200_000, 200_000, true,
+                        new CompactSpec(
+                                200_000,
+                                184_000,
+                                4,
+                                "summary8"))),
+                null);
+        engine.setCompactRegistry(
+                new ProviderRegistry(List.of(only)), "test", "r419m-model");
+        // 90K tokens — above the 40% default, below the
+        // declared 184K. The declared band wins, so nothing
+        // fires.
+        pumpTranscript(st, 360_000);
+        engine.runPreFlightCompact();
+        assertEquals(0, comp.callCount,
+                "a declared compactAt is the band — 90k tokens is below 184k");
     }
 }

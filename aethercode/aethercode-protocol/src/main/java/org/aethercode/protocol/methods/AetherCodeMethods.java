@@ -9955,14 +9955,22 @@ public class AetherCodeMethods {
         }
         try {
             int before = target.appState().transcript().size();
-            boolean didCompact = target.runPreFlightCompact();
+            // R419m: use the same path as compact/run, so the two
+            // manual triggers stop telling different stories.
+            org.aethercode.core.compact.CompactOutcome outcome =
+                    target.compactNow(false);
             int after = target.appState().transcript().size();
             Map<String, Object> resp = new java.util.LinkedHashMap<>();
             resp.put("ok", true);
             resp.put("compactedFrom", before);
             resp.put("compactedTo", after);
             resp.put("messagesCompacted", before - after);
-            resp.put("didCompact", didCompact);
+            resp.put("didCompact", outcome.compacted());
+            // R419m: say WHY nothing happened (below the trigger
+            // band / the summariser declined / no compactor).
+            resp.put("reason", outcome.reason());
+            resp.put("beforeTokens", outcome.beforeTokens());
+            resp.put("afterTokens", outcome.afterTokens());
             // Re-compute usage for the UI to update
             // the bar.
             int transcriptChars = 0;

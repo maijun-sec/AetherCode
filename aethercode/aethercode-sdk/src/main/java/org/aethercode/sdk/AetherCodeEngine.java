@@ -858,6 +858,15 @@ public class AetherCodeEngine implements Subagent.SubagentEngine {
                     new org.aethercode.compact.SlidingWindowCompactor(
                             primary,
                             ctx, buffer);
+            // R419m: the chain's trigger band is the compact
+            // config's number - not a second one of its own.
+            // Before this round the chain fired at
+            // ctx - buffer (168K on a 200K window) while the
+            // pre-flight gate fired at 40% (80K), so the
+            // effective trigger was the larger of the two and
+            // the declared band never applied.
+            sw.useTriggerTokens(
+                    org.aethercode.core.compact.CompactConfig.triggerFor(ctx));
             // R718-H: wire metrics into the primary compactor
             // when it's a StructuredCompactor8 (the v7 one
             // doesn't have a withMetricsCollector hook).
@@ -2591,6 +2600,33 @@ public class AetherCodeEngine implements Subagent.SubagentEngine {
                 + "before=" + before + ", after=" + after + ", didCompact=" + (after < before));
         return after < before;
     }
+    /** R419m: run a compaction NOW and report what actually
+     *  happened. {@code force} skips the trigger band (the
+     *  "compact now" button); without it the normal band
+     *  decides.
+     *
+     *  <p>This is what the {@code compact/run} RPC calls, so the
+     *  reply can carry real numbers instead of a fixed
+     *  {@code {ok:true, layer:0, beforeTokens:0, afterTokens:0}}. */
+    public org.aethercode.core.compact.CompactOutcome compactNow(boolean force) {
+        if (queryEngine == null) {
+            return org.aethercode.core.compact.CompactOutcome.skipped(
+                    org.aethercode.core.compact.CompactOutcome.REASON_NO_COMPACTOR,
+                    0, 0,
+                    org.aethercode.core.compact.CompactOutcome.STRATEGY_NONE);
+        }
+        try {
+            return queryEngine.compactNow(force);
+        } catch (RuntimeException ex) {
+            java.util.logging.Logger.getLogger(AetherCodeEngine.class.getName())
+                    .warning("R419m compactNow failed: " + ex.getMessage());
+            return org.aethercode.core.compact.CompactOutcome.skipped(
+                    org.aethercode.core.compact.CompactOutcome.REASON_DECLINED,
+                    appState == null ? 0 : appState.transcript().size(), 0,
+                    org.aethercode.core.compact.CompactOutcome.STRATEGY_NONE);
+        }
+    }
+
     /** per-process metrics collector. Returns counters and
      *  derived ratios (errorRate, cacheHitRate, etc.) for the
      *  current engine. */

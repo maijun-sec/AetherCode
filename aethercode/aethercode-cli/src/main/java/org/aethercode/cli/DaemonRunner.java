@@ -467,6 +467,13 @@ final class DaemonRunner {
                                 ? sdk.compactor()
                                 : null);
         compactRpcs.registerAll(server.dispatcher());
+        // R419m: the runner is what makes compact/run REAL. It
+        // reaches the engine, which owns the transcript; before
+        // this the method answered a fixed "ok" without ever
+        // compacting anything.
+        if (engine instanceof org.aethercode.sdk.AetherCodeEngine sdkCompact) {
+            compactRpcs.setCompactRunner(force -> sdkCompact.compactNow(force));
+        }
         LOG.info("R371: compact/* RPCs registered on stdio dispatcher (4 methods)");
 
         // R419: the memory-lifecycle wiring lives in ONE method so
@@ -768,6 +775,13 @@ final class DaemonRunner {
                                     ? sdkHttp.compactor()
                                     : null);
             http.setCompactMethods(httpCompactRpcs);
+            // R419m: same runner on the HTTP path — the desktop
+            // talks to the HTTP daemon, so a stdio-only wiring
+            // would leave the real trigger unreachable.
+            if (engine instanceof org.aethercode.sdk.AetherCodeEngine sdkHttpCompact) {
+                httpCompactRpcs.setCompactRunner(
+                        force -> sdkHttpCompact.compactNow(force));
+            }
             LOG.info("R371: compact/* (4) registered on http path");
         } catch (Exception memEx) {
             LOG.warn("R266d: memory store install failed on http path: {}",

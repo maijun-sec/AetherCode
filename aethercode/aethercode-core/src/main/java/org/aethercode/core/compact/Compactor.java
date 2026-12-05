@@ -69,4 +69,26 @@ public interface Compactor {
     default List<Message> summarizeNow(List<Message> messages) {
         return compact(messages);
     }
+
+    /**
+     * R419m: tell the compactor which token count is the
+     * CONTEXT trigger band.
+     *
+     * <p>The engine resolves the band once (from the compact
+     * config's {@code compactAt}) and hands the same number
+     * here, so the compactor chain cannot veto the gate with a
+     * second threshold of its own. Before this round the two
+     * disagreed — the gate fired at 40% of the window while the
+     * chain refused until 92% — and the effective trigger was
+     * the larger of the two.
+     *
+     * <p>The default implementation does nothing: a compactor
+     * with no threshold of its own (or one that only ever
+     * summarises on request) has nothing to align.
+     *
+     * @param tokens the trigger band, in tokens
+     */
+    default void useTriggerTokens(int tokens) {
+        // no threshold of its own — nothing to align.
+    }
 }

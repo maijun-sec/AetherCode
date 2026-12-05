@@ -781,10 +781,16 @@ public class QueryEngine {
     }
 
 /** pre-flight auto-compact. Run BEFORE the
-     *  The default 90% is generous (the user has some
-     *  room to keep typing) but tight enough to avoid
-     *  the "context exceeded, request too large" 400
-     *  from upstream APIs.
+     *  The trigger band is the compact config's
+     *  {@code compactAt} - ONE number for the whole engine
+     *  (R419m): the pre-flight gate reads it, the compactor
+     *  chain is handed it, and the tier default derives it
+     *  from {@link org.aethercode.core.compact.CompactConfig#triggerFor(int)}.
+     *
+     *  <p>The old wording ("the default 90%") described a
+     *  band nobody computed: the gate said 40% of the window
+     *  while the compactor chain refused until 92%, so the
+     *  effective trigger was the larger of two numbers.
      *
      *  <p>Idempotent — safe to call on every query().
      *  When the compactor is null or the circuit is
@@ -806,16 +812,34 @@ public class QueryEngine {
      *  <p>Env overrides:
      *  <ul>
      *    <li>{@code AETHERCODE_COMPACT_THRESHOLD} —
-     *        fraction override on the model's
-     *        {@code compactAt} (e.g. 0.7 to compact
-     *        earlier). Default 1.0 (use the model's
-     *        own value).</li>
-     *    <li>{@code AETHERCODE_COMPACT_TAIL} —
-     *        override the model's {@code preserveTail}.
-     *        Default 0 (use the model's own value).</li>
+     *        fraction of the context window to compact at
+     *        (e.g. 0.7 to compact earlier). Default: the
+     *        model's own {@code compactAt}.</li>
+     *    <li>{@code AETHERCODE_R720_COMPACT_FRACTION} —
+     *        same shape; kept for the R720 spelling.</li>
+     *    <li>{@code AETHERCODE_R720_USE_ABSOLUTE_GATE=1} —
+     *        use {@code compactAt} directly. R419m: that IS
+     *        the default now, so the flag is accepted and
+     *        changes nothing.</li>
      *  </ul>
      */
     public void runPreFlightCompact() {
+        compactNow(false);
+    }
+
+    /** R419m: run the pre-flight compaction and REPORT what
+     *  actually happened.
+     *
+     *  <p>{@code force} skips the trigger band (the "compact
+     *  now" button) but still refuses when there is no
+     *  compactor or the summariser declines.
+     *
+     *  <p>Before this round the method returned {@code void}
+     *  and the RPC layer reported a fixed {@code {ok:true,
+     *  layer:0, beforeTokens:0, afterTokens:0}} — so a caller
+     *  could not tell "below the band" from "the summariser
+     *  threw" from "it compacted 200 messages into 3". */
+    public org.aethercode.core.compact.CompactOutcome compactNow(boolean force) {
         // R720-trace: forced stderr log so we can confirm the
         // hot path is reached regardless of the daemon's
         // SLF4J / JUL config. Stays in production — the
@@ -827,7 +851,14 @@ public class QueryEngine {
                 + "compactor=" + (compactor == null ? "null" : compactor.getClass().getSimpleName())
                 + ", appState.contextWindow=" + appState.contextWindow()
                 + ", transcriptSize=" + appState.transcript().size());
-        if (compactor == null) return;
+        int beforeMessages = appState.transcript().size();
+        long beforeTokens = estimateTranscriptTokens();
+        if (compactor == null) {
+            return org.aethercode.core.compact.CompactOutcome.skipped(
+                    org.aethercode.core.compact.CompactOutcome.REASON_NO_COMPACTOR,
+                    beforeMessages, beforeTokens,
+                    org.aethercode.core.compact.CompactOutcome.STRATEGY_NONE);
+        }
         // R283: pull the per-model config. Falls back to
         // appState.contextWindow() (legacy boot path) when
         // the engine has no provider registry wired.
@@ -839,80 +870,69 @@ public class QueryEngine {
                     + currentModelId + ", appState.contextWindow="
                     + appState.contextWindow() + ", transcriptSize="
                     + appState.transcript().size() + ") — gate not engaged");
-            return;
+            return org.aethercode.core.compact.CompactOutcome.skipped(
+                    org.aethercode.core.compact.CompactOutcome.REASON_NO_COMPACTOR,
+                    beforeMessages, beforeTokens,
+                    org.aethercode.core.compact.CompactOutcome.STRATEGY_NONE);
         }
         int ctxWindow = cfg.contextWindow();
         if (ctxWindow <= 0) {
             LOG.warn("R720-debug: runPreFlightCompact: cfg.contextWindow="
                     + ctxWindow + " (provider=" + currentProviderName
                     + ", model=" + currentModelId + ") — gate not engaged");
-            return;
+            return org.aethercode.core.compact.CompactOutcome.skipped(
+                    org.aethercode.core.compact.CompactOutcome.REASON_NO_COMPACTOR,
+                    beforeMessages, beforeTokens,
+                    org.aethercode.core.compact.CompactOutcome.STRATEGY_NONE);
         }
-        // R720-A1: wire-side pre-flight gate UNIFICATION with
-        // {@link org.aethercode.compact.AutoCompact#shouldCompact()}.
+        // R419m: ONE trigger band, ONE owner.
         //
-        // Prior to this round, the pre-flight gate used the absolute
-        // value {@code cfg.compactAt()} (default 184_000 tokens =
-        // 92% of a 200K context window) while {@code AutoCompact}
-        // used {@code effectiveCap * compactAtFraction} (R719
-        // DEFAULT_COMPACT_AT = 0.4 → 80_000 tokens on a 200K window).
-        // The two trigger bands were ~2.3x apart, and {@code
-        // l5Compacts} stayed at 0 across 17 RAG-Day-2 turns even
-        // though every turn was well past the intended 80K-token gate:
-        // the pre-flight gate always returned false before the
-        // compactor's own threshold had a chance to fire.
+        // The band is {@code cfg.compactAt()} — the number the
+        // compact config declares (and the tier default derives
+        // from {@link org.aethercode.core.compact.CompactConfig#triggerFor(int)},
+        // 40% of the window). It used to be computed in THREE
+        // places with three different answers:
+        //   - this gate: 0.4 x ctxWindow (80K on a 200K window)
+        //   - the compactor chain: ctxWindow - buffer (168K),
+        //     because the engine builds the chain with
+        //     buffer = max(32K, min(64K, ctx/8))
+        //   - the tier default: ctxWindow - buffer (184K)
+        // The gate ANDed with the chain's threshold, so the
+        // EFFECTIVE trigger was 168K - the largest of the three,
+        // and nobody's declared value. That is why l5Compacts
+        // stayed at 0 across 17 RAG-Day-2 turns even though
+        // every turn was well past the intended 80K gate.
         //
-        // Default fraction = 0.4 (200K * 0.4 = 80K tokens). Env
+        // Now: the gate reads compactAt, the chain is HANDED
+        // the same number (useTriggerTokens), and the tier
+        // default derives compactAt from the same rule. Env
         // overrides (set before daemon boot):
-        //   AETHERCODE_COMPACT_THRESHOLD        — full fraction override
+        //   AETHERCODE_COMPACT_THRESHOLD        - full fraction override
         //                                         (e.g. 0.5 for "compact
         //                                         at 50% of context window")
-        //   AETHERCODE_R720_COMPACT_FRACTION   — same shape, R720 explicit
-        //                                         (so a future R-number
-        //                                         can change defaults
-        //                                         without breaking R283's
-        //                                         contract)
+        //   AETHERCODE_R720_COMPACT_FRACTION   - same shape, R720 explicit
         //   AETHERCODE_R720_USE_ABSOLUTE_GATE=1
-        //                                       — legacy behaviour
-        //                                         (use cfg.compactAt()
-        //                                         directly). Off by
-        //                                         default; flip on if
-        //                                         a provider.yaml
-        //                                         declares an
-        //                                         off-band compactAt
-        //                                         the user wants
-        //                                         honoured as-is.
-        long gate;
-        String envThreshold = System.getenv("AETHERCODE_COMPACT_THRESHOLD");
-        String envFraction = System.getenv("AETHERCODE_R720_COMPACT_FRACTION");
-        String useAbsolute = System.getenv("AETHERCODE_R720_USE_ABSOLUTE_GATE");
-        if ("1".equals(useAbsolute)) {
-            gate = cfg.compactAt();
-        } else if (envThreshold != null && !envThreshold.isBlank()) {
-            double threshold;
-            try { threshold = Double.parseDouble(envThreshold.trim()); }
-            catch (NumberFormatException ignored) { threshold = -1; }
-            if (threshold > 0) {
-                gate = (long) (ctxWindow * threshold);
-            } else {
-                gate = (long) (ctxWindow * 0.4);
-            }
-        } else if (envFraction != null && !envFraction.isBlank()) {
-            double fraction;
-            try { fraction = Double.parseDouble(envFraction.trim()); }
-            catch (NumberFormatException ignored) { fraction = 0.4; }
-            if (fraction <= 0) fraction = 0.4;
-            gate = (long) (ctxWindow * fraction);
-        } else {
-            // R720: default 0.4 = 80K tokens on a 200K window —
-            // matches AutoCompact.DEFAULT_COMPACT_AT (R719). Both
-            // backends fire at the same point now.
-            gate = (long) (ctxWindow * 0.4);
-        }
+        //                                       - use cfg.compactAt()
+        //                                         directly. R419m: that
+        //                                         IS the default now, so
+        //                                         the flag is accepted and
+        //                                         changes nothing.
+        long gate = resolveTriggerBand(cfg, ctxWindow);
         long current = estimateTranscriptTokens();
-        if (current < gate) return;
+        if (!force && current < gate) {
+            return org.aethercode.core.compact.CompactOutcome.skipped(
+                    org.aethercode.core.compact.CompactOutcome.REASON_BELOW_BAND,
+                    beforeMessages, current, cfg.strategy().wire());
+        }
         var messages = new java.util.ArrayList<>(appState.transcript());
-        if (!compactor.shouldCompact(messages)) return;
+        // R419m: hand the chain the SAME number, so its own
+        // threshold cannot veto the gate with a second band.
+        compactor.useTriggerTokens((int) Math.min(Integer.MAX_VALUE, gate));
+        if (!force && !compactor.shouldCompact(messages)) {
+            return org.aethercode.core.compact.CompactOutcome.skipped(
+                    org.aethercode.core.compact.CompactOutcome.REASON_DECLINED,
+                    beforeMessages, current, cfg.strategy().wire());
+        }
         // emit a structured user-role note so the
         // TUI transcript shows "compacting..." with
         // counts. We use messageSink (Consumer<Message>)
@@ -943,7 +963,19 @@ public class QueryEngine {
             // summarise.
             messageSink.accept(noteMsg);
         } catch (Exception ignored) {}
-        var spliced = compactor.compact(messages);
+        // R419m: the compactor's own threshold is a CHUNK-level
+        // guard, not a second context band. If it declines (it
+        // only summarises a head above its own floor), ask it to
+        // summarise anyway - otherwise the effective trigger
+        // would be the larger of two numbers again.
+        // A forced run skips the band entirely.
+        var spliced = force
+                ? compactor.summarizeNow(messages)
+                : compactor.compact(messages);
+        if (spliced == null && !force) {
+            spliced = compactor.summarizeNow(messages);
+        }
+        boolean installed = false;
         if (spliced != null && spliced != messages) {
             // R284: snapshot the pre-compaction context BEFORE
             // we mutate appState.transcript. We do this after
@@ -987,7 +1019,54 @@ public class QueryEngine {
                         java.util.Map.of("kind", "compaction-side-note"));
                 messageSink.accept(doneMsg);
             } catch (Exception ignored) {}
+            installed = true;
         }
+        int afterMessages = appState.transcript().size();
+        long afterTokens = estimateTranscriptTokens();
+        return new org.aethercode.core.compact.CompactOutcome(
+                installed,
+                beforeMessages,
+                afterMessages,
+                current,
+                afterTokens,
+                installed
+                        ? org.aethercode.core.compact.CompactOutcome.REASON_OK
+                        : org.aethercode.core.compact.CompactOutcome.REASON_DECLINED,
+                cfg.strategy().wire());
+    }
+
+    /** R419m: the trigger band, in tokens.
+     *
+     *  <p>ONE owner: the compact config's {@code compactAt}. The
+     *  env vars are OVERRIDES of that number, expressed as a
+     *  fraction of the context window:
+     *  <ul>
+     *    <li>{@code AETHERCODE_COMPACT_THRESHOLD}</li>
+     *    <li>{@code AETHERCODE_R720_COMPACT_FRACTION}</li>
+     *  </ul>
+     *  {@code AETHERCODE_R720_USE_ABSOLUTE_GATE=1} used to mean
+     *  "use compactAt directly"; since R419m that IS the
+     *  default, so the flag is accepted and changes nothing.
+     */
+    private long resolveTriggerBand(
+            org.aethercode.core.compact.CompactConfig cfg,
+            int ctxWindow) {
+        String envThreshold = System.getenv("AETHERCODE_COMPACT_THRESHOLD");
+        String envFraction = System.getenv("AETHERCODE_R720_COMPACT_FRACTION");
+        double fraction = -1;
+        if (envThreshold != null && !envThreshold.isBlank()) {
+            try { fraction = Double.parseDouble(envThreshold.trim()); }
+            catch (NumberFormatException ignored) { fraction = -1; }
+        }
+        if (fraction <= 0 && envFraction != null && !envFraction.isBlank()) {
+            try { fraction = Double.parseDouble(envFraction.trim()); }
+            catch (NumberFormatException ignored) { fraction = -1; }
+        }
+        if (fraction > 0) {
+            long gate = (long) (ctxWindow * fraction);
+            if (gate > 0) return gate;
+        }
+        return cfg.compactAt();
     }
 
     /**

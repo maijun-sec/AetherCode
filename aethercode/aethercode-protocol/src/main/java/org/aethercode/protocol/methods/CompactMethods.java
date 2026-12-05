@@ -37,6 +37,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.Objects;
 import java.util.concurrent.ConcurrentHashMap;
+import java.util.concurrent.atomic.AtomicInteger;
 import java.util.concurrent.atomic.AtomicLong;
 
 /**
@@ -87,6 +88,35 @@ public final class CompactMethods {
      *  rather than crash. */
     private volatile Compactor compactor;
 
+    /** R419m: the hook that actually RUNS a compaction.
+     *
+     *  <p>Before this round {@code compact/run} had no way to
+     *  reach the engine: it returned a fixed
+     *  {@code {ok:true, layer:0, beforeTokens:0, afterTokens:0}}
+     *  and never called {@code Compactor.compact}. The daemon
+     *  wires this to the engine's {@code compactNow(force)}, so
+     *  the reply carries the real before/after numbers — and
+     *  the circuit breaker below finally has a production
+     *  caller. */
+    private volatile CompactRunner runner;
+
+    /** R419m: per-session consecutive failure counter feeding
+     *  {@link #reportCompactFailure(String, int)}. */
+    private final Map<String, AtomicInteger> consecutiveFailures
+            = new ConcurrentHashMap<>();
+
+    /** R419m: what actually runs a compaction. Implemented by
+     *  the daemon (it owns the engine); kept as a functional
+     *  interface so this class does not depend on the engine's
+     *  API shape. */
+    public interface CompactRunner {
+        /**
+         * @param force true to compact regardless of the trigger band
+         * @return what the attempt did
+         */
+        org.aethercode.core.compact.CompactOutcome run(boolean force);
+    }
+
     /** Per-session autoCompactDisabled flag. Keyed by
      *  sessionId. T-142 / design.md §2.6. */
     private final Map<String, Boolean> autoCompactDisabled
@@ -112,6 +142,15 @@ public final class CompactMethods {
     }
 
     public Compactor compactor() { return compactor; }
+
+    /** R419m: install the hook that actually runs a compaction. */
+    public void setCompactRunner(CompactRunner r) {
+        this.runner = r;
+        LOG.info("compact: runner {}", r == null ? "cleared" : "installed");
+    }
+
+    /** R419m: the installed runner (may be null). */
+    public CompactRunner compactRunner() { return runner; }
 
     // ------------------------------------------------------------------
     //  Registration
@@ -156,38 +195,100 @@ public final class CompactMethods {
             Map<String, Object> r = eventToMap(ev);
             r.put("ok", false);
             r.put("skipped", true);
+            r.put("compacted", false);
+            r.put("reason", "auto_compact_disabled");
             return r;
         }
 
-        if (compactor == null) {
+        // R419m: run it for real. The runner is the engine; the
+        // reply carries the numbers the attempt actually produced.
+        CompactRunner compactRunner = runner;
+        if (compactRunner == null) {
             CompactEvent ev = new CompactEvent(
                     "skipped", sessionId, 0, 0, t0, "compactor not configured");
             recordEvent(ev);
             Map<String, Object> r = eventToMap(ev);
             r.put("ok", false);
             r.put("skipped", true);
+            r.put("compacted", false);
             r.put("reason", "compactor not configured");
             return r;
         }
 
-        // We don't have a live transcript here — the
-        // engine is the source of truth. The method
-        // returns a structured "ok=true, layer=0,
-        // beforeTokens=0" report and relies on the
-        // engine's own listener stream to surface the
-        // real result. The TUI pair-renders the
-        // run-trigger with the next stream_event.
+        org.aethercode.core.compact.CompactOutcome outcome;
+        try {
+            outcome = compactRunner.run(force);
+        } catch (Exception e) {
+            // R419m: a failed compaction feeds the circuit
+            // breaker - this is the production caller
+            // reportCompactFailure never had.
+            int failures = consecutiveFailures
+                    .computeIfAbsent(sessionId, k -> new AtomicInteger())
+                    .incrementAndGet();
+            reportCompactFailure(sessionId, failures);
+            long ms = System.currentTimeMillis() - t0;
+            CompactEvent ev = new CompactEvent(
+                    "failed", sessionId, 0, 0, ms,
+                    e.getMessage() == null ? e.toString() : e.getMessage());
+            recordEvent(ev);
+            Map<String, Object> r = eventToMap(ev);
+            r.put("ok", false);
+            r.put("compacted", false);
+            r.put("failed", true);
+            r.put("failureReason", ev.note());
+            return r;
+        }
+        if (outcome == null) {
+            CompactEvent ev = new CompactEvent(
+                    "failed", sessionId, 0, 0, System.currentTimeMillis() - t0,
+                    "the compaction returned no outcome");
+            recordEvent(ev);
+            Map<String, Object> r = eventToMap(ev);
+            r.put("ok", false);
+            r.put("compacted", false);
+            r.put("failed", true);
+            r.put("failureReason", ev.note());
+            return r;
+        }
+
+        if (outcome.compacted()) {
+            consecutiveFailures.remove(sessionId);
+        }
         long ms = System.currentTimeMillis() - t0;
         CompactEvent ev = new CompactEvent(
-                "requested", sessionId, 0, 0, ms,
-                force ? "forced" : "user-requested");
+                outcome.compacted() ? "compacted" : "skipped",
+                sessionId,
+                outcome.beforeTokens(),
+                outcome.afterTokens(),
+                ms,
+                outcome.reason());
         recordEvent(ev);
         Map<String, Object> r = eventToMap(ev);
-        r.put("ok", true);
-        r.put("layer", 0);
-        r.put("beforeTokens", 0);
-        r.put("afterTokens", 0);
+        r.put("ok", outcome.compacted());
+        r.put("compacted", outcome.compacted());
+        r.put("layer", layerOf(outcome.strategy()));
+        r.put("strategy", outcome.strategy());
+        r.put("beforeMessages", outcome.beforeMessages());
+        r.put("afterMessages", outcome.afterMessages());
+        r.put("reason", outcome.reason());
+        if (!outcome.compacted()) {
+            r.put("skipped", true);
+            r.put("failed", false);
+        }
         return r;
+    }
+
+    /** R419m: the TUI's {@code layer} is 1|2|3. Map the compact
+     *  strategy's wire name onto it: summary8 = 1 (the deepest
+     *  structured summary), summary7 = 2, sliding-window = 3
+     *  (no LLM round trip). */
+    private static int layerOf(String strategy) {
+        if (strategy == null) return 1;
+        switch (strategy) {
+            case "summary7": return 2;
+            case "summarySliding": return 3;
+            default: return 1;
+        }
     }
 
     // ------------------------------------------------------------------
@@ -235,6 +336,10 @@ public final class CompactMethods {
         String sessionId = p.get("sessionId") instanceof String s && !s.isBlank()
                 ? s : "default";
         boolean wasDisabled = autoCompactDisabled.remove(sessionId) != null;
+        // R419m: the reset also clears the consecutive-failure
+        // count, otherwise the next failure would trip the
+        // breaker immediately after the user reset it.
+        consecutiveFailures.remove(sessionId);
         Map<String, Object> r = new LinkedHashMap<>();
         r.put("ok", true);
         r.put("sessionId", sessionId);

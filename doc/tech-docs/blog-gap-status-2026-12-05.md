@@ -1,7 +1,7 @@
 # 博客「没做到位」清单 → AetherCode 现状核查
 
 > 核查日期：2026-12-05（§7.1c 于同日补记 R419c；§7.2 于同日补记 R419d–R419l 十个修复波次）
-> 核查基准：AetherCode `HEAD = e7e14b08`（含 R419 `5e4e631` / R419b `5b35fff` / R419c / R419d–R419k；R419l 见 §7.2）
+> 核查基准：AetherCode `HEAD = 16f47117`（含 R419 `5e4e631` / R419b `5b35fff` / R419c / R419d–R419l；R419m 见 §7.2）
 > 博客基准：`maijun-sec.github.io` **`603bb77f`**（2026-12-05 11:51 的 HEAD）——
 > 正文一律用 `git show 603bb77f:_posts/…` 取，不读磁盘（该仓工作区有未提交改动）。
 >
@@ -51,9 +51,9 @@
 | agent-skills | 4.6 | 6 | 0 | 0 | 6 | 0 |
 | agent-tool-calling | 4.9 | 13 | 0 | 0 | 13 | 0 |
 | intent-recognition | 4.9 | 5 | 0 | 0 | 5 | 0 |
-| memory-compression | 4.11 | 17 | 1 | 1 | 15 | 0 |
+| memory-compression | 4.11 | 17 | 4 | 1 | 12 | 0 |
 | task-decomposition | 4.10 | 14 | 3 | 2 | 9 | 0 |
-| **小计** | | **131** | **7** | **6** | **118** | **0** |
+| **小计** | | **131** | **10** | **6** | **115** | **0** |
 
 ### 2.2 正文里散落的额外条目（4.6–4.9 / 4.8–4.9）
 
@@ -67,22 +67,22 @@
 
 | 文章 | 缺口 | 判定 |
 |---|---|---|
-| git-ai-authorship | A3 `compact/run` 是固定桩 | 未修 |
+| git-ai-authorship | A3 `compact/run` 是固定桩 | **已修（R419m）** |
 | checkpoint-in-ai-agents | A9 checkpoint restore 穿透符号链接 | 未修 |
 | git-worktree-for-ai-agents | A7 `createEngine` 传了 worktree 但引擎不生效 | **已修（R419j）** |
 | tdd-for-ai-agents | A6 hook 无超时 + fail-open | **已修（R419g）** |
 | hook-in-ai-agents | A5 `SettingsHooks` 零生产构造点 | **已修（R419g）** |
 | hook-in-ai-agents | A8 文档列 7 个不存在的内置 hook | **已修（R419j）** |
 | hook-in-ai-agents | A10 hook 触发点只有 2 种（7 种声明） | **已修（R419j）** |
-| memory-compression | A4 压缩触发带仍是三条 | 未修（**与 memory-compression 4.11 第 3 条是同一个缺口，不重复计数**） |
+| memory-compression | A4 压缩触发带仍是三条 | **已修（R419m，与 memory-compression 4.11 第 3 条同一条）** |
 
 ### 2.4 全部合计
 
-**153 条**（去重后）：已修 **13**、部分修 **6**、未修 **134**、描述已过期 **0**。
+**153 条**（去重后）：已修 **17**、部分修 **6**、未修 **130**、描述已过期 **0**。
 
-13 + 6 + 134 + 0 = 153 ✓
+17 + 6 + 130 + 0 = 153 ✓
 
-> 2026-12-05 更新（R419d–R419l 九个修复波次）：新增已修 8 条
+> 2026-12-05 更新（R419d–R419m 十个修复波次）：新增已修 12 条
 > —— memory-compression 4.11「压缩前的快照写了但没接线」（快照存储接线）、
 > hook-in-ai-agents A5（`settings.json` 的 hooks 规则接到引擎）、
 > tdd-for-ai-agents A6（hook 加超时与 fail-closed 开关）、
@@ -91,6 +91,12 @@
 > hook-in-ai-agents A10（5 个声明了但没人派发的 hook kind 真的派发了）、
 > task-decomposition 4.10 #6「『拆分错了就重拆』没有自动机制」（有界目标栈 + 类型化失败归因）、
 > task-decomposition 4.10 #3「依赖关系没有表达」（todo 列表读成图，就绪集算得出来）；
+> git-ai-authorship A3「`compact/run` 是固定桩」与 memory-compression 4.11 第 15 条
+> 「压缩控制面有一半是空转的」（同一处改动：`compact/run` 真的跑一次压缩，
+> 回复带真实数字，熔断器有了生产调用方）；
+> memory-compression 4.11 第 3 条 / A4「触发带仍然是三条」（三条并成一条）；
+> memory-compression 4.11 第 4 条「没有一条测试断言『预检门的判据 == 压缩器的判据』」
+> （现在有断言了）；
 > 新增部分修 3 条 —— agent-memory「召回是纯词法」（见 §7.2 第 5 条）、
 > task-decomposition 4.10 #9「子任务失败的影响面没定义」、
 > task-decomposition 4.10 #12「没有针对拆分的质量基准」。
@@ -98,7 +104,7 @@
 
 ---
 
-## 三、已修的 13 条
+## 三、已修的 17 条
 
 | # | 文章 | 博客原话 | 现在的样子 |
 |---|---|---|---|
@@ -115,6 +121,10 @@
 | 11 | hook-in-ai-agents A10 | 「hook 触发点只有 2 种（7 种声明）」 | `Hook.Kind` 声明 7 个，引擎**实际只派发 2 个**；而且 `Hook.Kind` 自己的 javadoc 写着 `SESSION_IDLE`「fired by AetherCodeEngine after every RunEnd」、`PRE_MODEL_QUERY`「fired by the engine just before the chat client is invoked」—— **两半都假**。现在 5 个都真的派发：模型侧两个落在 **`HookedChatClient` 包装器**上（「模型被调用之前」「响应被消费之后」正好是 chat client 的两条边），引擎侧三个（`USER_PROMPT_SUBMIT` / `STOP` / `SESSION_IDLE`）落在引擎生命周期上。拒绝语义也补齐了：`Block` ⇒ 模型**不被调用**，停止原因 `hook_blocked` 带上 hook 自己的理由（没有理由的拒绝无法行动） |
 | 12 | task-decomposition 4.10 #6（正文出处 4.7） | 「『拆分错了就重拆』没有自动机制」—— 只有 `TodoRunController` 那条合成消息间接给了模型一个机会 | 恢复从**自由文本**换成**显式控制状态**。新增 `GoalStack`：**有界**目标栈（终端目标 → 活跃子目标 → …，上界 `DEFAULT_MAX_DEPTH = 4`，越界直接拒绝 —— 无界的栈正是失控的分解藏起来的形状）；两个**确定性**检查 —— *alignment*（活跃目标与它服务的目标是否共享**实义词**：英文虚词必须滤掉，否则任意两个英文目标都共享 "the"，闸门永远不可能失败；中文按 bigram 切、不滤，因为 bigram 本身承载语义）与 *readiness*（前驱子任务是否已完成）；失败**归因到类型**（`MISSING_PRECONDITION` / `WRONG_SUBGOAL` / `WRONG_DECOMPOSITION`，外加「只是慢」的 `NONE`）；四个**具名操作**（`PUSH` / `POP` / `RETRY` / `BACKTRACK_TO_PARENT`）与四个类型**一一对应** —— 早先把「缺前置」和「分解太粗」都映射到 `PUSH`，那会让 `POP` 永远不会被叫到（一份被文档化、引擎却永远执行不到的操作就是死代码）。`TodoRunController.check` 每次越过软阈值就跑这两个检查，诊断带进 `AskLlm` / `AwaitUser` 判定与 side note；提示词**先说诊断、再问怎么办**，并把诊断**桥接到模型真正能选的 A/B/C/D 菜单**（引擎的 `PUSH`/`POP` 不是菜单里的选项，不桥接就等于把「让模型猜」换了个说法）；引擎自己执行操作，**执行不了**（栈到界 / 没有父目标）时如实写进摘要，不吞掉。**还差**：对齐检查是**词法**的（共享实义词），不是语义判断；真正把计划改小的那一步仍由模型写 `todo_write` 完成 —— 这是「拆归模型、控归引擎」的既定分工，不是剩下的缺口 | `GoalStack` / `GoalStack.diagnose` / `TodoRunController.diagnose` / `TodoRunController.applyOperation` / `TodoRunController.recommend` / `TodoRunController.buildAskLlmPrompt` |
 | 13 | task-decomposition 4.10 #3 | 「依赖关系没有表达。模型能说『A 和 B 无关』，但引擎不知道『B 要等 A』。`DagPlan` 那套能力在 SDK 里，不在主引擎。」 | **todo 列表现在被读成图。** ① **schema**：`TodoWriteTool` 的子任务多两个字段 —— `depends_on`（依赖哪些 id）与 `acceptance`（验收条件），顶层 todo 也能带 `acceptance`；② **图**：新增 `TodoGraph`（core）—— 节点 = 子任务（用模型自己的 id）或没有子任务的顶层 todo（引擎合成 id），每个节点带论文要的三样东西：**目标**（content）、**验收条件**（acceptance）、**执行状态**（status）；③ **规则校验**（全程不做模型推理）：`unknown_dependency` / `self_dependency` / `cycle` / `not_ready`（依赖没满足就开跑）/ `unjustified_expansion`（图扩张必须**传递地**锚定在已执行的工作上 —— 论文的硬约束「『任务很宽』不构成分解理由」）—— 不合格的计划**被拒收**，理由直接回给模型；④ **就绪集**：依赖全部**满足**的节点才算就绪，**失败**的依赖会**阻塞**它的下游、而失败的那一步自己**可以重试**；⑤ **`DagPlan` 不再是死岛**：算法（Kahn 拓扑序 + 就绪集）**搬进引擎**（`TodoGraph.topoOrder` / `TodoGraph.readyStepsOf`），SDK 的 `DagPlan` 委托它 ⇒ 全仓只有一份实现；`DagPlan.fromTodoList` 让引擎用**活着的 todo 列表**建计划，`AetherCodeEngine` 每轮算出就绪集写进系统提示词（「[Plan] 这些子任务现在可以开始」+ 每个子任务的验收条件）⇒ **`DagPlan.readySteps` 有了生产调用方**；⑥ R419k 那个控制器的就绪检查改读**声明的依赖**（没声明才回退到列表顺序的旧启发式）⇒ 「B 要等 A」从散文变成规则 | `TodoGraph` / `TodoGraph.validate` / `TodoGraph.unjustifiedExpansion` / `TodoWriteTool.call` / `DagPlan.fromTodoList` / `AetherCodeEngine.buildPlanSection` / `QueryEngine.setPlanSection` |
+| 14 | git-ai-authorship A3 | 「`compact/run` 是固定桩」—— `CompactMethods.run` 返回固定的 `{ok:true, layer:0, beforeTokens:0, afterTokens:0}`，**从不调用 `Compactor.compact`**；`reportCompactFailure` 没有生产调用方，所以 `autoCompactDisabled` 从不置位、`compact/reset` 无事可做 | **`compact/run` 现在真的跑一次压缩，并把真实数字带回来。** ① 新增 `CompactOutcome`（core）：压缩前后各多少条消息、各多少 token、**以及没发生时的原因**（`below_trigger_band` / `compactor_declined` / `no_compactor`）—— 修前引擎的方法返回 `void`、RPC 层报固定数字，于是「低于阈值」与「摘要器抛异常」在 wire 上长得一模一样；② `QueryEngine.compactNow(boolean force)` 返回这个 outcome，`force` 跳过触发带（「现在压缩」按钮真的压）；③ `CompactMethods` 装一个 `CompactRunner`（daemon 接到引擎上），`run` 调它 ⇒ 回复带真实的 `beforeTokens` / `afterTokens` / `beforeMessages` / `afterMessages` / `reason` / `strategy`，`layer` 由策略映射（summary8=1 / summary7=2 / sliding=3），不再是写死的 `0`；④ **失败进熔断器**：runner 抛异常 ⇒ 计数 +1，连续 3 次 ⇒ `autoCompactDisabled` 置位 ⇒ `compact/reset` 真的能撤销（并且**连失败计数一起清**，否则下一次失败立刻又跳闸）—— `reportCompactFailure` 至此才有生产调用方；⑤ 旧的那个手动口（`AetherCodeMethods.compactTranscript`）也改走同一条路 ⇒ 两个手动触发口不再讲两个版本的故事 | `CompactOutcome` / `QueryEngine.compactNow` / `AetherCodeEngine.compactNow` / `CompactMethods.CompactRunner` / `CompactMethods.run` / `AetherCodeMethods.compactTranscript` / `DaemonRunner` 的两条 compact 装配路径 |
+| 15 | memory-compression 4.11 第 15 条 | 「压缩控制面有一半是空转的」—— `compact/run` 只回一个空回复，**并不真的触发压缩**；`compact/reset` 清的熔断标志在生产里**永远不会被置位**（唯一置位它的 `reportCompactFailure` 没有生产调用方）。四个 RPC 里只有 `compact/history` 真的在给数据 | **与上一条是同一处改动**（同一个缺陷在两篇文章里各写了一条，所以两边都算一条已修）。这轮之后：① `compact/run` 真的触发压缩、回复带真实数字；② `compact/reset` 清的标志**真的会置位**；③ `compact/history` 里不再只有「请求」，手动压缩会记 `kind=compacted` + 真实的前后 token 数。**还差一半**：`compact/history` 里仍**没有自动预检压缩**的记录 —— 每轮 query 之前那次压缩发生在引擎里，没有回调到 RPC 层 | `CompactMethods.run` / `CompactMethods.reportCompactFailure` / `CompactMethods.reset` |
+| 16 | memory-compression A4（正文出处 4.11 第 3 条） | 「压缩触发带仍是三条」—— 预检闸门按 `0.4 × ctxWindow`（200K ⇒ 80K），压缩链按 `ctxWindow - buffer`（引擎传 `buffer = max(32K, min(64K, ctx/8))` ⇒ 168K），`CompactConfig.forContextWindow` 又算第三条（`ctx - buffer` ⇒ 184K）；而 `runPreFlightCompact` 里那句「Both backends fire at the same point now」点名的 `AutoCompact` **没有生产构造点** | **触发带收成一条，且只有一个归属。** ① 真相先摊开：**闸门与压缩链是 AND**，所以**生效的阈值是两条里较大的那条 = 168K** —— 声明的 80K 从来没有生效过（这正是 `l5Compacts` 长期为 0 的原因）；② 归属定在 `CompactConfig.triggerFor(ctx)`（默认 = 窗口的 40%，`DEFAULT_TRIGGER_FRACTION`），`forContextWindow` 由它派生 ⇒ 层级默认与独立规则**不可能再漂**（`CompactConfigR419mTest` 逐个 ctx 断言两者相等）；③ 引擎的闸门改读 `cfg.compactAt()` —— **配置声明什么就是什么**（provider 仍可声明自己的绝对值），环境变量 `AETHERCODE_COMPACT_THRESHOLD` / `AETHERCODE_R720_COMPACT_FRACTION` 仍可按比例覆盖；`AETHERCODE_R720_USE_ABSOLUTE_GATE=1` 现在与默认等价（保留接受）；④ 压缩链不再保留自己的阈值：`Compactor.useTriggerTokens(int)` 新增默认方法，引擎在每次判定前把**同一个数**递给链（`SlidingWindowCompactor` 接住），链里那道 `ctx - buffer` 的自留地没有了；⑤ 内层摘要器的阈值降级为**「一次总结多少」的地板**，不再是第二条上下文带 —— 链在闸门放行后若被内层拒绝，会退回 `Compactor.summarizeNow`（无条件总结）⇒ 带子链补上了 `summarizeNow`（**8 段版此前没有实现它 ⇒ 默认路径上「从这里总结」一直是被闸门挡住的假功能**，`StructuredCompactor` v7 早就实现了） | `CompactConfig.triggerFor` / `CompactConfig.forContextWindow` / `QueryEngine.resolveTriggerBand` / `QueryEngine.compactNow` / `Compactor.useTriggerTokens` / `Compactor.summarizeNow` / `SlidingWindowCompactor.useTriggerTokens` / `SlidingWindowCompactor.summarizeNow` / `StructuredCompactor8.summarizeNow` / `AetherCodeEngine` 的压缩链装配 |
+| 17 | memory-compression 4.11 第 4 条 | 「没有一条测试断言『预检门的判据 == 压缩器的判据』。上面这条洞能活下来，就是因为它没有证人。」 | **现在有证人了，而且不止一条。** `CompactConfigR419mTest`（6 例）逐个 ctx 断言**层级默认与 `triggerFor` 相等**（默认只有一个归属，漂不出来）—— 这条直接对应博客的「两个模块回答同一个问题时，先确认它们答的是同一个」；`QueryEnginePreFlightCompactR419mTest`（7 例）断言**引擎把自己用的那个数递给压缩链**（链被递到的是同一个数，不是自己算的），断言低于阈值时压缩器**根本没被问**、超阈值时 outcome 带**真实**的前后条数与 token 数、强制压缩真的压、内层拒绝时引擎退到无条件总结；`SlidingWindowCompactorR419mTest`（5 例）断言链的闸门**能被引擎换掉**、且非正数换不掉（不能把链 disarm 掉）。另把 `QueryEnginePreFlightCompactR720Test` 的桩从「恒返回 `true`」换成有断言的夹具，并补了一条「provider 声明了自己的 `compactAt` 就以它为准」 | `CompactConfigR419mTest` / `QueryEnginePreFlightCompactR419mTest` / `SlidingWindowCompactorR419mTest` / `QueryEnginePreFlightCompactR720Test` |
 
 ## 四、部分修的 6 条
 
@@ -181,8 +191,8 @@ Tier 3「每 session 一次」闸门没实现；衰减节流 `decayMaxItems` 全
 ### intent-recognition（5 条，全未修）
 规则表是语言特定的；领域轴没有「创作 / 设计」这一行；能力轴还没上 wire；子句切分是启发式的；TUI 侧没有判定展示面。
 
-### memory-compression（17 条，1 已修 + 1 部分修 + 15 未修）
-触发带仍是三条；没有测试断言「预检门判据 == 压缩器判据」（`QueryEnginePreFlightCompactR720Test` 用的是恒返回 `true` 的 stub）；熔断半衰期没上线；摘要超预算静默丢且无计数器；记忆侧 NOOP 兜底只留 `[compressed: N entries]`；没有选择性遗忘判据（`SelectiveForgettingPolicy` 无生产构造点）；transcript 侧与记忆侧没有统一的「压缩质量」概念；五个 `implements Compactor` + `AutoCompact` 只有一条在跑；便宜模型通道是孤儿；量 token 的尺子都不数 `ToolUseBlock.input`；L1 落盘不按会话分目录；`compact/run` 空回复、`compact/reset` 清永不置位的标志；摘要超预算连日志都没有。**「压缩前的快照写了但没接线」已修**（见 §三 第 6 条）。
+### memory-compression（17 条，4 已修 + 1 部分修 + 12 未修）
+触发带已收成一条（原先三条，见 §三 第 16 条）；「预检门判据 == 压缩器判据」现在**有断言**了（§三 第 17 条）；`compact/run` 不再是空回复、`compact/reset` 清的标志真的会置位（见 §三 第 14–15 条）；熔断半衰期没上线；摘要超预算静默丢且无计数器；记忆侧 NOOP 兜底只留 `[compressed: N entries]`；没有选择性遗忘判据（`SelectiveForgettingPolicy` 无生产构造点）；transcript 侧与记忆侧没有统一的「压缩质量」概念；五个 `implements Compactor` + `AutoCompact` 只有一条在跑；便宜模型通道是孤儿；量 token 的尺子都不数 `ToolUseBlock.input`；L1 落盘不按会话分目录；摘要超预算连日志都没有。**「压缩前的快照写了但没接线」已修**（见 §三 第 6 条）。
 
 ### task-decomposition（14 + 10 条，3 已修 + 2 部分修 + 9 未修 + 1 已修 + 9 未修）
 没有「拆得对不对」的量具（`MetricsCollector` 里没有 subagent / subtask / spawn 计数）；任务统计链整条休眠（`TaskStats` / `StatsHistory` / `tasks.SessionSummary` 只在 `aethercode-tasks` 三个文件里互引）；依赖关系已经表达成图（R419l：就绪集算得出来，但语义验收器还没有）；子智能体默认串行（`SubagentConcurrencyLimiter.DEFAULT_QUOTA = 1`）；没有计划审批（`PlanApproval` / `approvePlan` / `preliminary` 全仓零命中）；三套拆分器还在仓里（`TaskDecoupledPlanner` / `CentralPlanner` / `ModelSizeRouter` 全仓只出现在自身文件；`SubagentOrchestrator` 只出现在注释与 `AetherCodeSubagents` 这个没人装配的工厂；`SubagentPool` / `TaskDispatcher` / `SubagentDedup` / `SchedulerBackedSubagentPool` 同）；子任务粒度没有判据；子任务失败的影响面能算了（R419l：失败节点的下游被阻塞、同级照常，但引擎不自动取消被阻塞的子任务）；子任务之间不共享上下文；拆分的质量基准只做了一半（R419l：验收条件写下来了、也送进提示词，但没有人逐条判定它是否达成）；注释与代码的漂移没有检查（`AetherCodeAgent.addMiddleware` 的 javadoc 仍说 `SubagentPool` / `SubagentOrchestrator` "always on"）；唯一被装配上的计划执行器挂在 paper-compat 兼容面上。
@@ -269,7 +279,7 @@ TUI 侧：记忆面板「打开某一行」→ `memory/get` 带 key ⇒ 这是�
 |---|---|---|
 | 1 | **已修（R419d）—— 子 agent 的钱按错模型单价记** —— R419 的 `AetherCodeEngine.recordSubagentUsage` 用引擎级 `chatClient.modelId()` 定价，而父轮用 `QueryEngine` 的 `effectiveChatClient.modelId()`。一轮换模型时父子两笔账单价来源不一致。**根因不在定价函数，在换模型时 `setChatClient` 只推了 `chatClient`，没推给 `streamingToolExecutor`** ⇒ 执行器仍持有**旧** client，子 agent 的调用与计费都按旧模型走。现在 `setChatClient` 一并 `this.streamingToolExecutor.withChatClient(this.chatClient)`，并加 `chatClientOnExecutor()` 让回归用例能钉住它 | `AetherCodeEngine.recordSubagentUsage` / `QueryEngine.query` / `AetherCodeEngine.setChatClient` |
 | 2 | 记忆侧压缩的模型通道**永远接不上** —— `DaemonRunner.buildMemoryStore` 与 `AetherCodeMethods.compressorChatClient` 两个 `ProjectMemoryCompressor.ChatClient` 的 lambda 都无条件 `return Optional.empty()`（core `ChatClient` 只有 `stream`，没有单发 `complete`） | `DaemonRunner.buildMemoryStore` / `AetherCodeMethods.compressorChatClient` |
-| 3 | `compact/history` 给的不是压缩遥测 —— `CompactMethods.recordEvent` 的唯一调用者是 `CompactMethods` 自己（记 `requested` / `skipped`），引擎的真实压缩从不进这个环 | `CompactMethods.recordEvent` |
+| 3 | **部分修（R419m）—— `compact/history` 给的还不是压缩遥测** —— 修前：`CompactMethods.recordEvent` 的唯一调用者是 `CompactMethods` 自己（记 `requested` / `skipped`），引擎的真实压缩从不进这个环。**R419m 之后，手动 `compact/run` 记的是真事件**（`kind=compacted` + 真实的前后 token 数 + 策略），所以环里不再是「请求」而是「结果」；**还差**：**自动**的预检压缩（每轮 query 之前那次）仍然不进这个环 —— 它在引擎里发生，没有回调到 RPC 层 | `CompactMethods.recordEvent` / `CompactMethods.run` |
 | 4 | **已修（R419e）—— 桌面「找回原文」入口本身是死的** —— `QueryEngine.attachCompactionMetadata` 只在 `snapshotStore` 非 null 时贴 `kind=compaction-summary`，而 `SnapshotStore` 在 `src/main` 无生产构造点，`compact/getSnapshot` 直接抛「snapshot store not wired」。**根因是一段两半都假的 javadoc**：「由 `AetherCodeEngine` 启动时装上，默认路径 `<workspace>/.aethercode/snapshots`」—— 引擎没装，路径也不是那样。现在 `DaemonRunner` 两条路径（stdio / HTTP+WS）都装上它，快照目录是 **daemon 级事实**（sessions 目录的兄弟 `<sessions-dir>/../snapshots`），并与 `SessionManager` **共享同一个 `SnapshotStore` 实例**（该 store 的索引在内存里，两个实例指向同一目录会互相看不见） | `QueryEngine.attachCompactionMetadata` / `SnapshotStore` / `DaemonRunner.resolveSnapshotsDir` |
 | 5 | **已修（R419f）—— 仓内门禁把「没报错」当「通过」** —— `EvalResult.isSuccess`（`error == null`）被 `ScoreAggregator.aggregate` 当作 `passed`，于是 `deploymentGate` 的 accuracy / safety 量的是「这次 run 没崩」，不是「任务做对了」。现在 `EvalResult` 带显式的 `score` / `passed`（null = 无判定，保持旧行为），`AgentRunner` 在 deterministic 模式下真的跑 `DeterministicEvaluator`，把 `verdict` / `verdict_summary` / `checks` 写进 metadata；**无 checks ⇒ `passed=false`、`verdict="no_checks"`**。判定放**新字段**而非 `error`（仓外 harness `runner.py` 自己判定、只读 `output`/`trace`/`cost_usd`/`tokens_*`，从不读 `error`/`score`/`passed`） | `EvalResult.isSuccess` / `ScoreAggregator.aggregate` / `AgentRunner.judge` / `DeterministicEvaluator` |
 | 6 | spring-ai 适配器这条路径连**权限判定**也绕过 —— `ToolAdapter.call` 直接 `tool.call(args, ctx)`，不查 `policy.check` | `ToolAdapter.call` |
@@ -288,6 +298,9 @@ TUI 侧：记忆面板「打开某一行」→ `memory/get` 带 key ⇒ 这是�
 | 19 | **已修（R419j，A8）—— 文档里的 7 个内置 hook 一个都不存在** —— `doc/tech-docs/hook-system.md` 的「注册的 7 个内置 hook (R151 起)」一节列的类名在 `src/main` 里**一个都搜不到**（连文档点名的四个测试类也不存在）⇒ 那不是「过时」，是**凭空写的**：仓库里其实有**两套** hook 机制，文档只写了遗留那套的一半。文档已重写成「两套机制对照 + 真实内置 + 真实派发点」，并把 `Hook.Kind` 上那几段假 javadoc 一并改正 | `doc/tech-docs/hook-system.md` / `Hook.Kind` |
 | 20 | **已修（R419k，B1）—— 卡住时的恢复是自由文本，模型只能猜** —— 博客 4.7 原话：「只有 `TodoRunController` 那条合成消息间接给了模型一个机会」。`TodoRunController.check` 只返回 `Continue` / `AskLlm` / `AwaitUser`；越过软阈值就往 transcript 里塞一条**合成的 user 消息**问「你想怎么办」—— **没有诊断、没有失败类型、没有引擎自己能执行的动作** ⇒ 模型可以答「继续」「标记完成」，而引擎既不能执行也不能计数。新增 `GoalStack`（**有界**目标栈 + 两个**确定性**检查 + **类型化**归因 + 四个**具名**操作），`TodoRunController` 每次越过软阈值跑这两个检查、把诊断带进判定与 side note，提示词**先说诊断再问怎么办**，并把诊断**桥接**到模型真正能选的 A/B/C/D 菜单（引擎的 `PUSH`/`POP` 不在菜单里，不桥接等于把「让模型猜」换了个说法）；引擎自己执行操作，**执行不了**（栈到界 / 没有父目标）时如实写进摘要 | `GoalStack` / `GoalStack.diagnose` / `TodoRunController.diagnose` / `TodoRunController.applyOperation` / `TodoRunController.recommend` / `TodoRunController.buildAskLlmPrompt` |
 | 21 | **已修（R419l，B2）—— 依赖关系只存在于散文里，`DagPlan` 是一块没人用的死岛** —— 博客 4.10 #3 原话：「模型能说『A 和 B 无关』，但引擎不知道『B 要等 A』。`DagPlan` 那套能力在 SDK 里，不在主引擎。」`TodoWriteTool` 的子任务 schema 只有 `id` / `content` / `status` / `summary` —— **没有验收条件、没有依赖边、没有环检查**；而 SDK 里的 `DagPlan` 有现成的 `readySteps` 与 Kahn 排序，**生产路径零调用方**（`PlanExecutor.executeDag` 也没有生产调用方）。⇒ 修法：todo 列表读成**图**（`TodoGraph`，core）；规则校验（环 / 未知依赖 / 自依赖 / 未就绪就开跑 / 扩张必须引证已执行的工作）全在写入前跑，**不做任何模型推理**，不合格的计划**被拒收**；算法**搬进引擎**、SDK 的 `DagPlan` 改为委托 ⇒ 全仓一份实现；`DagPlan.fromTodoList` + `AetherCodeEngine.buildPlanSection` 让**就绪集**每轮进系统提示词 ⇒ **`DagPlan.readySteps` 有了生产调用方**；R419k 那个控制器的就绪检查改读**声明的依赖** | `TodoGraph` / `TodoWriteTool.call` / `DagPlan.fromTodoList` / `AetherCodeEngine.buildPlanSection` / `QueryEngine.setPlanSection` |
+| 22 | **已修（R419m，A3）—— 压缩控制面有一半是空转的** —— `compact/run` 回的是固定 `{ok:true, layer:0, beforeTokens:0, afterTokens:0}`，**从不调用 `Compactor.compact`**；`reportCompactFailure` 没有生产调用方 ⇒ `autoCompactDisabled` 永不置位 ⇒ `compact/reset` 无事可做。⇒ 修法：新增 `CompactOutcome`（core，带「没发生时的原因」）、`QueryEngine.compactNow(force)`、`CompactMethods.CompactRunner`（daemon 接到引擎上，两条传输路径都接）；`run` 调它 ⇒ 回复带真实数字与真实原因；runner 抛异常 ⇒ 失败计数 +1 ⇒ 连续 3 次熔断 ⇒ `compact/reset` 真的能撤销（**连失败计数一起清**，否则下一次失败立刻又跳闸） | `CompactOutcome` / `QueryEngine.compactNow` / `CompactMethods.run` / `CompactMethods.reportCompactFailure` / `DaemonRunner` |
+| 23 | **已修（R419m，A4）—— 触发带是三条，而生效的是最大的那条** —— 预检门按 `0.4 × ctxWindow`（80K）、压缩链按 `ctxWindow - buffer`（引擎传 `buffer = max(32K, min(64K, ctx/8))` ⇒ 168K）、配置里的 `compactAt` 按 `ctx - buffer`（184K）；**闸门与链是 AND ⇒ 生效的是 168K**，声明的 80K 从未生效（`l5Compacts` 长期为 0 的真正原因），而代码注释写着「Both backends fire at the same point now」—— 它点名的 `AutoCompact` **零生产构造点**。⇒ 修法：归属定在 `CompactConfig.triggerFor`（默认 = 窗口的 40%），层级默认由它派生；引擎闸门读 `cfg.compactAt()`；`Compactor.useTriggerTokens` 让引擎把**同一个数**递给链，链里那道自留地没有了；内层摘要器的阈值降级为「一次总结多少」的地板，链被拒时退到无条件总结 ⇒ 带子链补上 `summarizeNow` | `CompactConfig.triggerFor` / `QueryEngine.resolveTriggerBand` / `Compactor.useTriggerTokens` / `SlidingWindowCompactor.useTriggerTokens` |
+| 24 | **已修（R419m）—— 8 段压缩器没有实现 `summarizeNow` ⇒ 默认路径上「从这里总结」一直是被闸门挡住的假功能** —— R388n 把 `summarizeNow` 提到 `Compactor` 接口上（「用户明确要总结时，不该被闸门挡」），**7 段的 `StructuredCompactor` 实现了，8 段的 `StructuredCompactor8` 没有** —— 而 8 段是**生产默认**（`AETHERCODE_COMPACTOR` 不设 `v7` 就是它）。接口的默认实现委托给 `compact`（有闸门）⇒ 「从这里总结」在默认路径上退化成「按上下文占用决定要不要总结」⇒ 小对话永远总结不了，调用方只看到「没有摘要」而不知道原因。⇒ 修法：`StructuredCompactor8` 实现 `summarizeNow`（**无条件**，但**熔断器仍管**：连续 3 次失败不许再试），`SlidingWindowCompactor` 也实现（外层无条件 ⇒ 内层无条件） | `StructuredCompactor8.summarizeNow` / `SlidingWindowCompactor.summarizeNow` / `Compactor.summarizeNow` |
 
 **第 13 条的源码自证**（留档：这个洞不是事后发现的）：`AetherCodeEngine.buildMemorySection` 里的注释原话是
 「the actual on-disk touch() of the file-backed item is done by the daemon (**R232 will close the loop**

@@ -41,13 +41,18 @@ package org.aethercode.core.compact;
  * <ul>
  *   <li><b>contextWindow</b> — model's max input tokens
  *       (Claude Code: native per-model; OpenCode: per-model).</li>
- *   <li><b>compactAt</b> — fraction-of-window trigger
- *       (Claude Code: {@code CLAUDE_AUTOCOMPACT_PCT_OVERRIDE};
- *        OpenCode: {@code COMPACT_THRESHOLD}). We expose it
- *        as an absolute token count rather than a fraction
- *        so each model can declare a slightly different
- *        safety margin (e.g. leave 12k headroom on a 200k
- *        Claude, 8k headroom on a 128k GLM).</li>
+ *   <li><b>compactAt</b> — THE trigger band, in absolute
+ *       tokens (Claude Code: {@code CLAUDE_AUTOCOMPACT_PCT_OVERRIDE};
+ *        OpenCode: {@code COMPACT_THRESHOLD}). R419m: this is
+ *       the ONE number that decides when a compaction fires —
+ *       the engine's pre-flight gate, the compactor chain and
+ *       the default config all read it, so there is no second
+ *       band to drift. The default is
+ *       {@link #DEFAULT_TRIGGER_FRACTION} of the window
+ *       ({@link #triggerFor(int)}); a provider may still
+ *       declare its own absolute value (e.g. leave 12k
+ *       headroom on a 200k Claude, 8k headroom on a 128k
+ *       GLM).</li>
  *   <li><b>preserveTail</b> — last N messages to never summarise
  *       (mirrors {@link org.aethercode.compact.CompactGate#spliceSummary}'s
  *       hard-coded {@code Math.min(4, original.size())}).</li>
@@ -63,6 +68,35 @@ public record CompactConfig(
         int preserveTail,
         Strategy strategy
 ) {
+
+    /** R419m: the fraction of the context window at which a
+     *  compaction fires, unless a provider declares its own
+     *  absolute {@code compactAt}. This is the ONE place the
+     *  default band is written down — the engine's pre-flight
+     *  gate, the compactor chain's trigger and
+     *  {@link #forContextWindow(int)} all derive from it. */
+    public static final double DEFAULT_TRIGGER_FRACTION = 0.4;
+
+    /** R419m: the trigger band for a given context window, in
+     *  tokens. THE owner of the number: 40% of the window
+     *  (80K on a 200K window).
+     *
+     *  <p>Why 40% and not the 92% the old tier default used:
+     *  the pre-flight gate fired at 40% but the compactor
+     *  chain refused until 92%, so the *effective* trigger was
+     *  the larger of the two — the band nobody declared. With
+     *  one number, the effective trigger IS the declared one.
+     *
+     *  @param ctxWindow the model's context window, > 0
+     *  @return the token count at which compaction fires
+     */
+    public static int triggerFor(int ctxWindow) {
+        if (ctxWindow <= 0) {
+            throw new IllegalArgumentException(
+                    "contextWindow must be > 0, got " + ctxWindow);
+        }
+        return Math.max(1, (int) (ctxWindow * DEFAULT_TRIGGER_FRACTION));
+    }
 
     /** compaction strategy. The string names are
      *  stable wire values (the YAML key, the RPC field,
@@ -137,30 +171,18 @@ public record CompactConfig(
 
     /** recommended config for a given context window —
      *  used as the default when the model doesn't declare
-     *  its own. The "compact at" leaves a ~10% safety
-     *  margin so the next tool_use / tool_result pair
-     * doesn't immediately re-fire. */
+     *  its own. The "compact at" is {@link #triggerFor(int)}
+     *  (40% of the window) - the single band the whole
+     *  engine agrees on.
+     *
+     *  <p>R419m: the old tier rule was {@code ctx - buffer}
+     *  (92% on a 200K window). That number was a SECOND band:
+     *  the pre-flight gate fired at 40% while the compactor
+     *  chain refused until 92%, so the effective trigger was
+     *  92% - nobody's declared value. One band, one owner. */
     public static CompactConfig forContextWindow(int ctx) {
-        // compact at 92% of the window (Claude Code default
-        // for non-extended models is 95%; we go a touch
-        // earlier to leave room for the summary's own
-        // output tokens). For 64k models the buffer is
-        // 5k (room for a 7-section summary), for 200k
-        // it's 16k, for 1M it's 80k.
-        int buffer;
-        if (ctx <= 80_000) {
-            buffer = Math.min(5_000, ctx / 4);
-        } else if (ctx <= 200_000) {
-            buffer = 16_000;
-        } else {
-            buffer = 80_000;
-        }
-        // For very small contexts (e.g. test fixtures
-        // with ctx=200) the buffer would otherwise exceed
-        // the window — clamp to ctx/4 so compactAt stays
-        // positive. The pre-flight gate still works (200
-        // tokens triggers compaction immediately).
-        int compactAt = Math.max(1, ctx - buffer);
+        // R419m: the band is ONE number — see triggerFor(int).
+        int compactAt = triggerFor(ctx);
         // small-context models (≤ 64k) use summary7 because
         // the 8-section prompt alone eats ~3k of the budget;
         // bigger models get the full 8-section because the

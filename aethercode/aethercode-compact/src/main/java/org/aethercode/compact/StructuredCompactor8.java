@@ -252,6 +252,33 @@ public final class StructuredCompactor8 implements Compactor {
     @Override
     public List<Message> compact(List<Message> messages) {
         if (!shouldCompact(messages)) return null;
+        return summariseInto(messages);
+    }
+
+    /** R419m: summarise NOW, unconditionally.
+     *
+     *  <p>The circuit breaker still applies — three consecutive
+     *  failures stop the chain from hammering the provider — but
+     *  the CONTEXT band does not: this method is asked "summarise
+     *  these", not "is the context over the limit".
+     *
+     *  <p>R388n put {@code summarizeNow} on the {@link
+     *  org.aethercode.core.compact.Compactor} interface and the
+     *  7-section compactor implements it — but the 8-section one
+     *  (the production default) did not, so on the default path
+     *  "summarise from here" fell back to the GATED
+     *  {@code compact} and refused. */
+    @Override
+    public List<Message> summarizeNow(List<Message> messages) {
+        if (messages == null || messages.isEmpty()) return null;
+        if (consecutiveFailures >= MAX_CONSECUTIVE_FAILURES) return null;
+        return summariseInto(messages);
+    }
+
+    /** the actual summarisation: one LLM call, one summary
+     *  message, optionally followed by the post-compact
+     *  re-injection block. */
+    private List<Message> summariseInto(List<Message> messages) {
         try {
             String summary = summarise(messages);
             consecutiveFailures = 0;

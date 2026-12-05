@@ -84,6 +84,15 @@ public final class SlidingWindowCompactor implements Compactor {
     private final int contextWindow;
     private final int bufferTokens;
     private final int keepRecent;
+    /** R419m: the CONTEXT trigger band, in tokens. Defaults to
+     *  {@code contextWindow - bufferTokens}; the engine hands it
+     *  the compact config's {@code compactAt} (see
+     *  {@link #useTriggerTokens(int)}) so the chain and the
+     *  pre-flight gate agree on ONE number. Before this round
+     *  the two disagreed — the gate fired at 40% of the window
+     *  while the chain refused until 92% — and the effective
+     *  trigger was the larger of the two. */
+    private int triggerTokens;
     /** chain of summary messages, oldest first. */
     private final List<Message> chain = new ArrayList<>();
     /** total chars summarised so far (cumulative). For
@@ -94,7 +103,10 @@ public final class SlidingWindowCompactor implements Compactor {
     /** build a compactor that delegates summarisation to
      *  {@code inner}, keeps the last {@link #DEFAULT_KEEP_RECENT}
      *  messages verbatim, and triggers when the transcript
-     *  exceeds {@code contextWindow - bufferTokens} chars. */
+     *  exceeds the trigger band. The band starts at
+     *  {@code contextWindow - bufferTokens} and is replaced by
+     *  {@link #useTriggerTokens(int)} once the engine resolves
+     *  the compact config's own number. */
     public SlidingWindowCompactor(Compactor summariser, int contextWindow, int bufferTokens) {
         this(summariser, contextWindow, bufferTokens, DEFAULT_KEEP_RECENT);
     }
@@ -105,6 +117,18 @@ public final class SlidingWindowCompactor implements Compactor {
         this.contextWindow = contextWindow;
         this.bufferTokens = bufferTokens;
         this.keepRecent = Math.max(0, keepRecent);
+        this.triggerTokens = Math.max(1, contextWindow - bufferTokens);
+    }
+
+    /** R419m: adopt the engine's trigger band. */
+    @Override
+    public void useTriggerTokens(int tokens) {
+        if (tokens > 0) this.triggerTokens = tokens;
+    }
+
+    /** R419m: the band this chain currently fires at. */
+    public int triggerTokens() {
+        return triggerTokens;
     }
 
     @Override
@@ -112,11 +136,11 @@ public final class SlidingWindowCompactor implements Compactor {
         if (messages == null) return false;
         if (messages.size() <= keepRecent) return false;
         // Estimate the transcript size and compare against the
-        // context window budget. Chars/4 is the same heuristic
+        // trigger band. Chars/4 is the same heuristic
         // AutoCompact uses.
         long chars = estimateChars(messages);
         long tokens = chars / 4;
-        return tokens > (contextWindow - bufferTokens);
+        return tokens > triggerTokens;
     }
 
     @Override
@@ -124,6 +148,27 @@ public final class SlidingWindowCompactor implements Compactor {
         if (messages == null || messages.isEmpty()) return null;
         if (messages.size() <= keepRecent) return null;
         if (!shouldCompact(messages)) return null;
+        return compactUngated(messages, false);
+    }
+
+    /** R419m: summarise WITHOUT consulting the trigger band.
+     *
+     *  <p>The band's job is to DECIDE when to compact, not to
+     *  veto a compaction that was asked for: the user's
+     *  explicit "compact now" and the engine's fallback (when
+     *  the inner summariser declined) both land here. */
+    @Override
+    public List<Message> summarizeNow(List<Message> messages) {
+        if (messages == null || messages.isEmpty()) return null;
+        if (messages.size() <= keepRecent) return null;
+        return compactUngated(messages, true);
+    }
+
+    /** the compaction itself: slice, summarise the head, keep the
+     *  tail, prepend to the chain. No band check — the callers
+     *  decide. {@code unconditional} asks the inner summariser
+     *  for a summary regardless of its own floor. */
+    private List<Message> compactUngated(List<Message> messages, boolean unconditional) {
         // Slice: head = everything except the last keepRecent;
         // tail = the last keepRecent messages, preserved verbatim.
         int splitAt = messages.size() - keepRecent;
@@ -135,10 +180,25 @@ public final class SlidingWindowCompactor implements Compactor {
         // the chain.
         List<Message> newSummary;
         try {
-            newSummary = summariser.compact(new ArrayList<>(head));
+            newSummary = unconditional
+                    ? summariser.summarizeNow(new ArrayList<>(head))
+                    : summariser.compact(new ArrayList<>(head));
         } catch (Exception e) {
             LOG.warn("summariser threw: {}", e.getMessage());
             return null;
+        }
+        if (newSummary == null || newSummary.isEmpty()) {
+            // R419m: the inner summariser's own threshold is a
+            // CHUNK-level floor (how much it will summarise in
+            // one go), not a second context band. Ask it to
+            // summarise anyway - otherwise the effective trigger
+            // would be the larger of two numbers again.
+            try {
+                newSummary = summariser.summarizeNow(new ArrayList<>(head));
+            } catch (Exception e) {
+                LOG.warn("summariser threw on the unconditional path: {}", e.getMessage());
+                return null;
+            }
         }
         if (newSummary == null || newSummary.isEmpty()) {
             LOG.debug("summariser returned no summary, skipping");
