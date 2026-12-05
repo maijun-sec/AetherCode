@@ -56,6 +56,7 @@
 | **依据** **[已复核]** | `aethercode/pom.xml`：该模块只出现在 `<modules>`（模块聚合）与 `<dependencyManagement>`（版本管理）两处。`<dependencyManagement>` **不会**被继承为实际依赖。 |
 | **影响** | 评测是「开发期工具」而不是「运行时能力」；任何声称 AetherCode 自带评测闭环的说法都要打折。 |
 | **建议** | 要么把 `aethercode-evals` 提成可选模块并声明明确的接入方式，要么在对外材料里把它划到「开发者工具」一栏。 |
+| **现状（R419u）** | **口径纠正 + 结论改写**：**评测循环本来就在生产 classpath 上** —— `core.eval`（`AgentRunner` / `DeterministicEvaluator` / `EvalRequest` / `EvalResult` / `ScoreAggregator` / `JudgeClient` / `CostLedger`）住在 `aethercode-core`，`aethercode-protocol` 的 `AetherCodeMethods` 把它暴露成 `agent.run` / `evalRunTest` / `eval/aggregate` / `eval.listCategories`，**两条传输都注册**。不在生产 classpath 上的是**基准模块** `aethercode-evals` —— 而它**本来就该在外面**（开发工具；把基准适配器塞进守护进程 jar 是重量，不是能力）。⇒ 真正被修掉的是「那个循环**判不了任何东西**」这一层，见 A10 / B2 / B9 / B10。 |
 
 ### A2 · 记忆编排的一整族类零生产构造点
 
@@ -137,6 +138,7 @@
 | **依据** | `aethercode/aethercode-core/src/main/java/org/aethercode/core/eval/JudgeClient.java` 构造器 `JudgeClient(LlmClient)`；`aethercode/aethercode-core/src/test/java/org/aethercode/core/eval/JudgeClientTest.java` 只调静态成员。 |
 | **影响** | 评测链路里「谁来判分」这件事在生产上没有答案。 |
 | **建议** | 与 A1 一并处理。 |
+| **现状（R419u）** | **已修**：`JudgeClient` 与 `DeterministicEvaluator` 都有了生产调用方 —— 判官由 `eval/judge`（stdio 与 HTTP **两条传输**）与 `AgentRunner.judge` 调用（`ChatClientJudge` 把生产的流式协议桥到判官的一次性接口），确定性判定由 `AgentRunner.judge` 调用 ⇒ **「谁来判分」在生产上现在有答案了：守护进程自己**（用会话那个模型），`llm-judge` 的请求不再回「无判定」。★ 仍无生产调用方的是 `LlmJudgeVerifier` / `HeuristicVerifier` / `RuleVerifier` / `SchemaVerifier` / `HumanVerifier` / `WorkflowEval` / `SelfCorrectionLoop` —— 那是**另一族**（论文机制），不在本轮范围。 |
 
 ### A11 · `aethercode-bridge` 只被测试引用
 
@@ -168,6 +170,7 @@
 | **依据** | `aethercode/aethercode-evals/**` 零命中；`aethercode/aethercode-core/src/main/java/org/aethercode/core/eval/` 零命中。 |
 | **影响** | 评测结果与运行时指标是两套互不相通的数据。 |
 | **建议** | 明确二者关系，或承认评测自成一套。 |
+| **现状（R419u）** | **已修**：每次评测跑在**自己的引擎**上（`EvalEngines.forRun`），带**自己的** `MetricsCollector`，快照随评测结果一起返回（`EvalResult.metadata.metrics`）⇒ 评测侧与运行时指标不再是两套互不相通的数据。★ 那些计数今天多半是 0 —— 评测引擎**故意不给工具** ⇒ 「拆了多少子任务」要等评测拿到受限工具池才会动。 |
 
 ### B3 · 记忆审计只覆盖三种动作
 
@@ -231,6 +234,7 @@
 | **依据** | `aethercode/aethercode-core/src/main/java/org/aethercode/core/eval/AgentRunner.java` → `AgentRunner.run`。 |
 | **影响** | 评测结果与生产路径的行为不可比；几条安全断言在评测里恒真，评测通过不代表生产安全。 |
 | **建议** | 评测走同一条引擎路径，或在文档里明确标注这是影子模式。 |
+| **现状（R419u）** | **已修（机制层）**：评测不再直调 `chatClient`，而是跑在自己的引擎上（`EvalEngines.forRun`：自己的 session id、自己的 `CostTracker`、自己的 `MetricsCollector`、allow-all 的 `PermissionPolicy`）⇒ **成本与 token 成了测量值**（此前**恒为 0** —— 记账在引擎的 LLM 运行时里，而评测绕过了它）、**上限在过程中查并真的停**（此前是事后判定，且成本上限因读 0 而**永不触发**）、**权限策略接上了**（此前建了就被明确忽略）。三个恒真结论也改了口径：确定性检查改成**三态**（`satisfied` / `violated` / **`no_signal`**），**没信号 ≠ 满足** ⇒ 「安全检查恒过」变成「这项检查没信号，如实说没信号」。★ 仍开着：评测引擎**故意不给工具** ⇒ trace 仍为空、基于 trace 的检查报「无信号」而不是结论（这是「观察不到」的老实说法）。 |
 
 ### B10 · 评测 trace 只有一个生产构造点，且记录的是空工具链
 
@@ -240,6 +244,7 @@
 | **依据** | `aethercode/aethercode-core/src/main/java/org/aethercode/core/eval/AgentRunner.java` → `AgentRunner.run`。注意与 `aethercode/aethercode-sdk/src/main/java/org/aethercode/sdk/AetherCodeEngine.java` 里那个**同名不同包**的 `core.trace.TraceRecorder`（span 记录器）区分开 —— 两个类只有简单名相同。 |
 | **影响** | 同 B9。 |
 | **建议** | 同 B9。 |
+| **现状（R419u）** | **已修（机制层）**：`core.eval.TraceRecorder` 原先实现 `core.tool.ToolHook`、注册进 `ToolHookRegistry` —— 而**执行器根本不读那个注册表**（它读 `StreamingToolExecutor.HookBridge`）⇒ **零生产调用方**，trace 恒空的原因与 agent 无关：**没人会往里写**。现在它讲执行器真正读的那套话（`TraceRecorder.asHookBridge`，由 `EvalEngines.forRun` 装上）⇒ trace 空是因为**没有东西跑**，不是**没有人在听**。★ 仍开着：评测不给工具 ⇒ trace 仍为空（这本身是诚实的，见 B9）。 |
 
 ---
 

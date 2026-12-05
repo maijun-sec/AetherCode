@@ -2172,6 +2172,14 @@ public class AetherCodeMethods {
         dispatcher.register("eval/aggregate",        this::evalAggregate);
         dispatcher.register("eval.listCategories",   this::evalListCategories);
         dispatcher.register("eval/listCategories",   this::evalListCategories);
+        // R419u: the JUDGE, in the repository. Before this round the
+        // judge protocol lived in a process outside the daemon, so
+        // "who decides whether a run passed" was not a question this
+        // codebase could answer. Both arms are needed: the stdio
+        // daemon uses the dispatcher, the HTTP+WS daemon uses the
+        // switch in HttpJsonRpcServer.dispatch (Lesson 770).
+        dispatcher.register("eval/judge",            this::evalJudge);
+        dispatcher.register("eval.judge",            this::evalJudge);
         // R694 follow-up: llm.complete RPC for the Python harness's
         // multi-judge panel (harness/runner.py:466 _eval_llm_judge).
         // One-shot text completion, no tool pool, no streaming.
@@ -10496,18 +10504,26 @@ public class AetherCodeMethods {
 
         AgentRunner runner = AgentRunner.builder()
                 .engine(engine.queryEngine())
-                // R694: wire the engine's costTracker into the runner so the
-                // returned EvalResult.costUsd reflects the real per-run cost
-                // (previously hardcoded to 0 because CostLedger wasn't wired).
-                .costLedger(new org.aethercode.core.eval.CostLedger(
-                        engine.queryEngine().costTracker()))
+                // R419u: THE RUN GETS ITS OWN ENGINE (see EvalEngines) —
+                // its own session id, its own cost ledger, and no tools.
+                // The session's cost tracker is NOT the eval's ledger:
+                // before this round the runner called the chat client
+                // directly, so the engine's LLM runtime never saw the
+                // usage and the eval's cost was structurally zero.
+                .cwd(engine.appState() == null ? null : engine.appState().cwd())
+                // R419u: the judge protocol lives in the repository now,
+                // so an llm-judge request is judged by the daemon instead
+                // of by a process outside it.
+                .judgeClient(new org.aethercode.core.eval.ChatClientJudge(
+                        engine.chatClient()))
                 .build();
         EvalResult result = runner.run(req, runIdx, maxCostUsd, maxLatencyMs);
 
         // R694: also surface totalInputTokens / totalOutputTokens from the
-        // engine's costTracker so the eval RPC reports real token usage.
-        // The per-run tokens from TraceRecorder stay separate (they're for
-        // tools; LLM tokens come from the tracker).
+        // SESSION's cost tracker. The eval's own numbers are in cost_usd /
+        // tokens_input; these are the session's cumulative totals, which is
+        // a DIFFERENT number — the eval runs on its own engine and does not
+        // spend the session's budget.
         Map<String, Object> out = evalResultToMap(result);
         if (engine.queryEngine().costTracker() != null) {
             var summary = engine.queryEngine().costTracker().summary();
@@ -10571,6 +10587,67 @@ public class AetherCodeMethods {
                 new org.aethercode.core.eval.ScoreAggregator();
         var report = agg.aggregate(results, passAtK);
         return Map.of("ok", true, "report", evalReportToMap(report));
+    }
+
+    /**
+     * R419u: the JUDGE, in the repository.
+     *
+     * <p>★ WHAT THIS CHANGES ★ the judge protocol used to live in a
+     * process outside the daemon: the daemon ran the agent and handed
+     * out raw text, and something else decided whether that text was
+     * good. So an AetherCode user had an evaluation RUNNER, not an
+     * evaluation SYSTEM. The judge is now reachable from inside the
+     * daemon, over both transports, with the same model the session
+     * uses.
+     *
+     * <p>Params:
+     * <ul>
+     *   <li>{@code request} — the {@link EvalRequest} (or the flat
+     *       form, as {@code evalRunTest} accepts)</li>
+     *   <li>{@code output} — the answer to judge</li>
+     *   <li>{@code tool_calls} — the trace, if there is one</li>
+     *   <li>{@code gold_answer} — the reference answer, if there is
+     *       one</li>
+     * </ul>
+     */
+    public Object evalJudge(Object params) {
+        Map<String, Object> p = asMap(params);
+        Object requestField = p.get("request");
+        Map<String, Object> reqMap = requestField instanceof Map<?, ?> rm
+                ? (Map<String, Object>) rm : p;
+        EvalRequest req = parseEvalRequest(reqMap);
+        if (req == null) {
+            return Map.of("ok", false, "error",
+                    "missing or invalid request (need id+category)");
+        }
+        String output = strOr(p, "output", strOr(reqMap, "output", ""));
+        Object toolCallsRaw = p.get("tool_calls");
+        List<?> toolCalls = toolCallsRaw instanceof List<?> l ? l : List.of();
+        String gold = strOr(p, "gold_answer", strOr(p, "goldAnswer", ""));
+        if (gold.isBlank()) {
+            gold = strOr(reqMap, "gold_answer", strOr(reqMap, "goldAnswer", ""));
+        }
+        try {
+            org.aethercode.core.eval.JudgeClient judge =
+                    new org.aethercode.core.eval.JudgeClient(
+                            new org.aethercode.core.eval.ChatClientJudge(
+                                    engine.chatClient()));
+            var v = judge.judge(req, output, toolCalls, gold);
+            Map<String, Object> out = new LinkedHashMap<>();
+            out.put("ok", true);
+            out.put("score", v.score);
+            out.put("rationale", v.rationale);
+            out.put("passed", v.isPassed(
+                    org.aethercode.core.eval.JudgeClient.DEFAULT_PASS_THRESHOLD));
+            out.put("threshold",
+                    org.aethercode.core.eval.JudgeClient.DEFAULT_PASS_THRESHOLD);
+            return out;
+        } catch (Throwable t) {
+            // A judge that cannot answer is not a judge that says
+            // "0.0" — it is a judge that did not run. Say so.
+            return Map.of("ok", false, "error",
+                    t.getClass().getSimpleName() + ": " + t.getMessage());
+        }
     }
 
     public Object evalListCategories(Object params) {
@@ -10765,6 +10842,22 @@ public class AetherCodeMethods {
         }
         m.put("byCategory", byCat);
         m.put("passAtK", r.passAtK);
+        // R419u: the per-task table and the MEASURED pass@k / pass^k.
+        // The category table folds a single failing task into its
+        // category's average, so the task table is where a task-level
+        // regression is still visible.
+        Map<String, Object> byTask = new LinkedHashMap<>();
+        if (r.byTask != null) {
+            for (var e : r.byTask.entrySet()) {
+                var s = e.getValue();
+                byTask.put(e.getKey(), Map.of(
+                        "n", s.n, "passRate", s.passRate, "avgScore", s.avgScore,
+                        "avgCostUsd", s.avgCostUsd, "avgLatencyMs", s.avgLatencyMs));
+            }
+        }
+        m.put("byTask", byTask);
+        m.put("passAtKMeasured", r.passAtKMeasured);
+        m.put("passAtKAllMeasured", r.passAtKAllMeasured);
         Map<String, Object> gate = new LinkedHashMap<>();
         var g = r.deploymentGate;
         gate.put("accuracyOk", g.accuracyOk);

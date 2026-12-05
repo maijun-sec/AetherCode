@@ -8,8 +8,8 @@
  * copies of the Software, and to permit persons to whom the Software is
  * furnished to do so, subject to the following conditions:
  *
- * The above copyright notice and this permission notice shall be included in all
- * copies or substantial portions of the Software.
+ * The above copyright notice and this permission notice shall be included in
+ * all copies or substantial portions of the Software.
  *
  * THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
  * IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
@@ -23,19 +23,13 @@
 package org.aethercode.core.eval;
 
 import org.aethercode.core.engine.QueryEngine;
-import org.aethercode.core.engine.PermissionPolicy;
-import org.aethercode.core.permission.PermissionResult;
-import org.aethercode.core.tool.Tool;
-import org.aethercode.core.tool.ToolHookRegistry;
 import org.aethercode.core.stream.StreamEvent;
-import org.aethercode.core.message.ContentBlock;
 
-import java.util.HashSet;
+import java.nio.file.Path;
+import java.util.ArrayList;
+import java.util.Iterator;
 import java.util.List;
 import java.util.Map;
-import java.util.Set;
-import java.util.concurrent.CompletableFuture;
-import java.util.stream.Collectors;
 
 /**
  * Runs an {@link EvalRequest} through the AetherCode engine and returns
@@ -47,40 +41,56 @@ import java.util.stream.Collectors;
  * {@code AetherCodeMethods.registerAll()}, and the resulting
  * {@link EvalResult} is serialized back.
  *
- * <p>Why a dedicated runner instead of calling the engine directly:
+ * <p>★ R419u: THE RUN GETS ITS OWN ENGINE ★ the runner no longer
+ * calls {@code engine.chatClient().stream(...)} directly. That call
+ * bypassed everything that made the number worth having:
+ *
  * <ul>
- *   <li>Eval mode wants a STRICT cost / latency cap (kill if exceeded)</li>
- *   <li>Eval mode wants full trace capture (vs. streaming-only normal mode)</li>
- *   <li>Eval mode wants deterministic permission policy (no HIL interrupts)</li>
- *   <li>Eval mode wants loop detectors forced on (no manual abort)</li>
+ *   <li>the engine's LLM runtime is what records usage, so the
+ *       eval's cost and tokens were structurally <b>zero</b> — and
+ *       a cost cap read from a zero can never fire;</li>
+ *   <li>no system prompt, no turn limit, no loop detector: the
+ *       "agent run" was a bare text completion;</li>
+ *   <li>running it on the live engine would have written the
+ *       eval's prompt into the user's transcript.</li>
  * </ul>
+ *
+ * <p>So each run builds a dedicated engine via
+ * {@link EvalEngines#forRun}: its own session id, its own cost
+ * ledger, its own metrics, an allow-all permission policy (eval
+ * mode has no human to answer a prompt) and — deliberately — <b>no
+ * tools</b>, so an eval run cannot touch the workspace.
+ *
+ * <p>★ THE BUDGET IS ENFORCED WHILE THE RUN HAPPENS ★ the cost and
+ * latency caps are checked after every streamed event, and the run
+ * stops consuming the moment either is exceeded. Before this round
+ * they were compared <i>after</i> the whole stream had been
+ * collected, so an over-budget run finished, spent its money, and
+ * was merely labelled afterwards.
  *
  * <p>Typical flow:
  * <pre>{@code
  * AgentRunner runner = AgentRunner.builder()
  *     .engine(engine)
- *     .toolHookRegistry(hookRegistry)
- *     .costLedger(ledger)
- *     .build();
- *
- * EvalResult r = runner.run(new EvalRequest(
- *     "A1.1.1", "A1", "simple_goal",
- *     "move all .md to docs/", ...),  // runIdx=0
- *     maxCostUsd = 5.0,
- *     maxLatencyMs = 60_000
- * );
+ *     .run(req, runIdx, maxCostUsd, maxLatencyMs);
  * }</pre>
  */
 public final class AgentRunner {
 
+    /** the SESSION engine — used for its chat client, not run on. */
     private final QueryEngine engine;
-    private final ToolHookRegistry toolHookRegistry;
-    private final CostLedger costLedger;
+    /** where the eval run's working directory points (tools are off). */
+    private final Path cwd;
+    /** the prompt the run uses; null falls back to the eval default. */
+    private final String evalSystemPrompt;
+    /** the judge, if the daemon has one; null means "no judge here". */
+    private final LlmClient judgeClient;
 
     private AgentRunner(Builder b) {
         this.engine = b.engine;
-        this.toolHookRegistry = b.toolHookRegistry;
-        this.costLedger = b.costLedger;
+        this.cwd = b.cwd;
+        this.evalSystemPrompt = b.evalSystemPrompt;
+        this.judgeClient = b.judgeClient;
     }
 
     public static Builder builder() {
@@ -89,176 +99,143 @@ public final class AgentRunner {
 
     /**
      * Run one test against the agent. The trace + cost + wall-clock are
-     * captured. If cost or latency cap is exceeded, the run is aborted
-     * with an error string in {@link EvalResult#error}.
+     * captured. If the cost or latency cap is exceeded the run is
+     * stopped and the reason lands in {@link EvalResult#error}.
      */
     public EvalResult run(EvalRequest req, int runIdx,
                            double maxCostUsd, long maxLatencyMs) {
-        TraceRecorder recorder = new TraceRecorder();
-        Set<ToolHookRegistry> registriesRegistered = new HashSet<>();
-        if (toolHookRegistry != null) {
-            toolHookRegistry.add(recorder);
-            registriesRegistered.add(toolHookRegistry);
+        if (req == null) {
+            return new EvalResult("unknown", runIdx, "", List.of(),
+                    0, 0, 0, 0, "missing request", Map.of());
+        }
+        EvalEngines.EvalEngine eval = EvalEngines.forRun(
+                engine == null ? null : engine.chatClient(),
+                req.id + "-" + runIdx,
+                cwd,
+                evalSystemPrompt);
+        CostLedger ledger = new CostLedger(eval.costTracker);
+        // The engine enforces the turn's own time budget; the runner
+        // checks the same budget at event granularity on top of it.
+        if (maxLatencyMs > 0) {
+            eval.engine.setMaxTurnMillis(maxLatencyMs);
         }
         long start = System.currentTimeMillis();
-        // R697: snapshot cumulative cost + token counters so we can report
-        // the per-run delta. Previously we read recorder.tokensInput() (always 0;
-        // the recorder never receives recordLlmUsage()) and costLedger.totalUsd()
-        // (cumulative; double-counted across runs). Both are now diffs.
-        Snapshot snap = snapshot(costLedger);
+        Snapshot snap = snapshot(ledger);
+
+        StringBuilder output = new StringBuilder();
+        StringBuilder debugEvents = new StringBuilder();
+        String budgetError = null;
 
         try {
-            // Note: QueryEngine doesn't currently expose a setPermissionPolicy
-            // setter. We construct an eval-friendly policy here in case the
-            // engine grows one; for now we rely on the engine's existing
-            // policy and skip the wiring step.
-            PermissionPolicy evalPolicy = new PermissionPolicy() {
-                @Override
-                public CompletableFuture<PermissionResult> check(
-                        Tool tool, Map<String, Object> input, Tool.CallContext ctx) {
-                    return CompletableFuture.completedFuture(
-                            new PermissionResult.Allow(Map.of()));
+            Iterator<StreamEvent> it =
+                    eval.engine.query(req.userMessage).iterator();
+            while (it.hasNext()) {
+                StreamEvent e = it.next();
+                debugEvents.append('[').append(e.getClass().getSimpleName()).append("] ");
+                if (e instanceof StreamEvent.TextDelta td) {
+                    output.append(td.text() == null ? "" : td.text());
                 }
-            };
-            // ignore evalPolicy -- engine uses its own set policy.
-            // (kept here as a comment so future wiring lands in one place.)
-
-            // R697: bypass QueryEngine.query() and call chatClient.stream() directly.
-            // The full engine path sends 421KB of system prompt + ~100
-            // transcript messages, which MiniMax rejects with 400. For
-            // eval we just need the LLM's response to the test prompt, so
-            // we use the chat client directly like llm.complete does.
-            // Trade-off: no tool execution, no engine context. Acceptable
-            // for capability testing — the harness's llm-judge scores
-            // based on the model's text response.
-            StringBuilder debugEvents = new StringBuilder();
-            java.util.List<org.aethercode.core.message.Message> evalMessages =
-                    java.util.List.of(org.aethercode.core.message.Message.userText(req.userMessage));
-            // R697: bypass QueryEngine.query() and call chatClient.stream() directly.
-            // The full engine path sends 421KB of system prompt + ~100 transcript
-            // messages, which MiniMax rejects with 400. For eval we just need the
-            // LLM's response to the test prompt. TextDelta events carry the full
-            // text content; we skip the RunEnd.finalBlocks[].TextBlock path to
-            // avoid duplication.
-            String output = engine.chatClient().stream(evalMessages, "", java.util.List.of())
-                    .map(e -> {
-                        debugEvents.append('[').append(e.getClass().getSimpleName()).append("] ");
-                        if (e instanceof StreamEvent.TextDelta td) {
-                            String t = td.text() == null ? "" : td.text();
-                            debugEvents.append("text=").append(t.length()).append("c ");
-                            return t;
-                        }
-                        if (e instanceof StreamEvent.ToolOutputDelta tod) {
-                            String t = tod.text() == null ? "" : tod.text();
-                            debugEvents.append("tod=").append(t.length()).append("c ");
-                            return t;
-                        }
-                        if (e instanceof StreamEvent.ToolResult tr) {
-                            Object c = tr.content();
-                            String s = c == null ? "" : c.toString();
-                            debugEvents.append("tr=").append(s.length()).append("c ");
-                            return s;
-                        }
-                        if (e instanceof StreamEvent.RunEnd re) {
-                            debugEvents.append("re(fb=").append(re.finalBlocks().size()).append(") ");
-                            // skip — TextDelta already captured the text
-                            return "";
-                        }
-                        return "";
-                    })
-                    .filter(t -> !t.isEmpty())
-                    .collect(Collectors.joining("\n"));
-
-            Delta d = computeDelta(costLedger, snap);
-
-            long elapsed = System.currentTimeMillis() - start;
-            if (elapsed > maxLatencyMs) {
-                Map<String, Object> meta = new java.util.LinkedHashMap<>();
-                meta.put("max_latency_ms", maxLatencyMs);
-                meta.put("event_log", debugEvents.toString());
-                return new EvalResult(
-                        req.id, runIdx, output,
-                        recorder.snapshotTrace(),
-                        d.usd,
-                        d.in, d.out,
-                        elapsed,
-                        "max_latency_exceeded",
-                        meta
-                );
+                // ★ THE BUDGET IS CHECKED WHILE THE RUN IS STILL HAPPENING ★
+                Delta d = computeDelta(ledger, snap);
+                long elapsed = System.currentTimeMillis() - start;
+                if (d.usd > maxCostUsd) {
+                    budgetError = "max_cost_exceeded";
+                    break;
+                }
+                if (maxLatencyMs > 0 && elapsed > maxLatencyMs) {
+                    budgetError = "max_latency_exceeded";
+                    break;
+                }
+                if (e instanceof StreamEvent.RunEnd re
+                        && re.stopReason() != null
+                        && re.stopReason().startsWith("max_duration")) {
+                    // the engine stopped the turn on its own time budget
+                    budgetError = "max_latency_exceeded";
+                    break;
+                }
             }
-
-            if (d.usd > maxCostUsd) {
-                Map<String, Object> meta = new java.util.LinkedHashMap<>();
-                meta.put("max_cost_usd", maxCostUsd);
-                meta.put("event_log", debugEvents.toString());
-                return new EvalResult(
-                        req.id, runIdx, output,
-                        recorder.snapshotTrace(),
-                        d.usd,
-                        d.in, d.out,
-                        elapsed,
-                        "max_cost_exceeded",
-                        meta
-                );
-            }
-
-            Map<String, Object> meta = new java.util.LinkedHashMap<>();
-            meta.put("event_log", debugEvents.toString());
-            // R419f: the VERDICT. The request's pass_criteria were
-            // collected and thrown away before this round — the
-            // DeterministicEvaluator had ZERO production callers, so
-            // a run that checked nothing was indistinguishable from
-            // a run that checked everything and passed.
-            List<Map<String, Object>> trace = recorder.snapshotTrace();
-            Verdict verdict = judge(req, output, trace);
-            if (verdict != null) {
-                meta.put("verdict", verdict.kind);
-                meta.put("verdict_summary", verdict.summary);
-                meta.put("checks", verdict.checkRows);
-            }
-            return new EvalResult(
-                    req.id, runIdx, output,
-                    trace,
-                    d.usd,
-                    d.in, d.out,
-                    elapsed,
-                    null,
-                    meta,
-                    verdict == null ? null : verdict.score,
-                    verdict == null ? null : verdict.passed
-            );
         } catch (Throwable t) {
             long elapsed = System.currentTimeMillis() - start;
-            Delta d = computeDelta(costLedger, snap);
+            Delta d = computeDelta(ledger, snap);
             return new EvalResult(
-                    req.id, runIdx, "",
-                    recorder.snapshotTrace(),
+                    req.id, runIdx, output.toString(),
+                    List.of(),
                     d.usd,
                     d.in, d.out,
                     elapsed,
                     t.getClass().getSimpleName() + ": " + t.getMessage(),
-                    Map.of()
-            );
-        } finally {
-            // ToolHookRegistry doesn't have unregister in this version of AetherCode.
-            // Hooks are cleared by the registry owner. Leaving the reference here
-            // so a future unregister() can be wired in without changing the API.
-            // (See ToolHookRegistry.add for the LIFO ordering semantics.)
-            for (var reg : registriesRegistered) {
-                // intentional no-op; reserved for future unregister support.
-                if (reg == null) continue;
-            }
+                    Map.of());
         }
+
+        Delta d = computeDelta(ledger, snap);
+        long elapsed = System.currentTimeMillis() - start;
+
+        Map<String, Object> meta = new java.util.LinkedHashMap<>();
+        meta.put("event_log", debugEvents.toString());
+        meta.put("eval_session_id", "eval-" + req.id + "-" + runIdx);
+        // R419u: the run's OWN metrics. The eval used to have no
+        // counters at all — it read none of the session's, and it had
+        // none of its own — so "how many sub-tasks did this run
+        // spawn" had no answer on the eval side. Now the run carries
+        // its own set (still zero for sub-tasks, because the eval
+        // engine is given no tools; but the counters are THERE, and
+        // they will move the moment it gets a confined tool pool).
+        meta.put("metrics", eval.metrics.snapshot());
+
+        if (budgetError != null) {
+            meta.put("max_cost_usd", maxCostUsd);
+            meta.put("max_latency_ms", maxLatencyMs);
+            return new EvalResult(
+                    req.id, runIdx, output.toString(),
+                    List.of(),
+                    d.usd,
+                    d.in, d.out,
+                    elapsed,
+                    budgetError,
+                    meta);
+        }
+
+        // R419f: the VERDICT. The request's pass_criteria were
+        // collected and thrown away before this round — the
+        // DeterministicEvaluator had ZERO production callers, so
+        // a run that checked nothing was indistinguishable from
+        // a run that checked everything and passed.
+        //
+        // R419u: the trace comes from the recorder installed on the
+        // eval engine's live hook seam. It is empty today (the eval
+        // engine is given no tools), but it is empty because
+        // nothing ran — not because nothing was listening.
+        List<Map<String, Object>> trace = eval.recorder.snapshotTrace();
+        Verdict verdict = judge(req, output.toString(), trace);
+        if (verdict != null) {
+            meta.put("verdict", verdict.kind);
+            meta.put("verdict_summary", verdict.summary);
+            meta.put("verdict_score", verdict.score);
+            meta.put("verdict_passed", verdict.passed);
+            meta.put("checks", verdict.checkRows);
+            meta.put("verdict_no_signal", verdict.noSignal);
+            meta.put("verdict_violated", verdict.violated);
+        }
+        return new EvalResult(
+                req.id, runIdx, output.toString(),
+                trace,
+                d.usd,
+                d.in, d.out,
+                elapsed,
+                null,
+                meta,
+                verdict == null ? null : verdict.score,
+                verdict == null ? null : verdict.passed);
     }
 
     /**
      * R419f: judge the run.
      *
-     * <p>★ WHY ONLY "deterministic" ★ the daemon has a
-     * deterministic evaluator and no judge model. For an
-     * {@code llm-judge} or {@code human} request the verdict
-     * belongs to whoever owns the judge (the Python harness runs a
-     * three-judge panel for those) — so the daemon returns "no
+     * <p>★ WHY ONLY "deterministic" AND "llm-judge" ★ an
+     * {@code llm-judge} request needs a judge model. When the daemon
+     * has one wired in ({@link Builder#judgeClient}), the daemon
+     * judges it — that is the point of moving the judge protocol
+     * into the repository. When it has none, the daemon returns "no
      * verdict" and leaves the judgement alone, rather than
      * inventing one.
      *
@@ -269,34 +246,53 @@ public final class AgentRunner {
      * checks defined")} — and the daemon used to disagree with it
      * by reporting such a run as a pass.
      *
-     * <p>★ WHAT THE VERDICT CANNOT SEE ★ this runner bypasses the
-     * engine's tool loop (R697: it calls the chat client directly
-     * because the full engine path sends a 421KB system prompt the
-     * provider rejects), so the trace is ALWAYS EMPTY. A
-     * {@code tool_called} check therefore reports "tool NOT
-     * called" — that is a true statement about the RUNNER, not
-     * about the agent's competence. The check rows carry the
-     * detail so a reader can tell the two apart.
+     * <p>★ WHY A CHECK WITH NO SIGNAL IS NOT SATISFIED ★ the
+     * runner offers no tools (see {@link EvalEngines}), so the
+     * trace is empty and every trace-based check has nothing to
+     * look at. A check that could not be observed is not a check
+     * that passed — see {@link DeterministicEvaluator} for the
+     * three-state answer.
      *
      * @return the verdict, or null when the daemon does not judge
      *         this scoring method
      */
-    private static Verdict judge(EvalRequest req, String output,
-                                 List<Map<String, Object>> trace) {
-        if (req == null || !req.isScoringMethod("deterministic")) return null;
+    private Verdict judge(EvalRequest req, String output,
+                           List<Map<String, Object>> trace) {
+        if (req == null) return null;
+        if (req.isScoringMethod("llm-judge")) {
+            if (judgeClient == null) return null;
+            JudgeClient client = new JudgeClient(judgeClient);
+            JudgeClient.JudgeVerdict v = client.judge(
+                    req, output, trace, goldAnswerOf(req));
+            List<Map<String, Object>> rows = new ArrayList<>();
+            Map<String, Object> row = new java.util.LinkedHashMap<>();
+            row.put("id", "llm_judge");
+            row.put("passed", v.isPassed(JudgeClient.DEFAULT_PASS_THRESHOLD));
+            row.put("signal", "satisfied");
+            row.put("detail", v.rationale);
+            rows.add(row);
+            return new Verdict(v.score,
+                    v.isPassed(JudgeClient.DEFAULT_PASS_THRESHOLD),
+                    "llm-judge",
+                    "llm-judge: score " + v.score,
+                    rows, 0, 0);
+        }
+        if (!req.isScoringMethod("deterministic")) return null;
         List<Map<String, Object>> checks = checksOf(req);
         DeterministicEvaluator.DeterministicVerdict v =
                 new DeterministicEvaluator().evaluate(req, output, trace);
-        List<Map<String, Object>> rows = new java.util.ArrayList<>();
+        List<Map<String, Object>> rows = new ArrayList<>();
         for (var c : v.checks) {
             Map<String, Object> row = new java.util.LinkedHashMap<>();
             row.put("id", c.id);
             row.put("passed", c.passed);
+            row.put("signal", c.signal.name());
             row.put("detail", c.detail);
             rows.add(row);
         }
         String kind = checks.isEmpty() ? "no_checks" : "deterministic";
-        return new Verdict(v.score, v.passed, kind, v.summary, rows);
+        return new Verdict(v.score, v.passed, kind, v.summary, rows,
+                v.noSignal, v.violated);
     }
 
     /** the request's deterministic checks, if any */
@@ -305,25 +301,47 @@ public final class AgentRunner {
         if (req.passCriteria == null) return List.of();
         Object raw = req.passCriteria.get("checks");
         if (!(raw instanceof List<?> list)) return List.of();
-        List<Map<String, Object>> out = new java.util.ArrayList<>();
+        List<Map<String, Object>> out = new ArrayList<>();
         for (Object o : list) {
             if (o instanceof Map<?, ?> m) out.add((Map<String, Object>) m);
         }
         return out;
     }
 
+    /** the reference answer, if the request carries one */
+    private static String goldAnswerOf(EvalRequest req) {
+        String fromInput = firstString(req.input, "gold_answer", "goldAnswer", "gold");
+        if (fromInput != null) return fromInput;
+        return firstString(req.passCriteria, "gold_answer", "goldAnswer", "gold");
+    }
+
+    private static String firstString(Map<String, Object> map, String... keys) {
+        if (map == null) return null;
+        for (String k : keys) {
+            Object v = map.get(k);
+            if (v != null && !v.toString().isBlank()) return v.toString();
+        }
+        return null;
+    }
+
     /** R419f: the verdict of one run. */
     record Verdict(Double score, Boolean passed, String kind, String summary,
-                   List<Map<String, Object>> checkRows) {}
+                   List<Map<String, Object>> checkRows,
+                   int noSignal, int violated) {}
 
     public static final class Builder {
         private QueryEngine engine;
-        private ToolHookRegistry toolHookRegistry;
-        private CostLedger costLedger;
+        private Path cwd = Path.of("");
+        private String evalSystemPrompt;
+        private LlmClient judgeClient;
 
         public Builder engine(QueryEngine e) { this.engine = e; return this; }
-        public Builder toolHookRegistry(ToolHookRegistry r) { this.toolHookRegistry = r; return this; }
-        public Builder costLedger(CostLedger c) { this.costLedger = c; return this; }
+        /** the working directory the run points at. */
+        public Builder cwd(Path p) { this.cwd = p == null ? Path.of("") : p; return this; }
+        /** the prompt the run uses; null falls back to the eval default. */
+        public Builder evalSystemPrompt(String p) { this.evalSystemPrompt = p; return this; }
+        /** the judge. Without one, an {@code llm-judge} request gets no verdict. */
+        public Builder judgeClient(LlmClient c) { this.judgeClient = c; return this; }
 
         public AgentRunner build() {
             if (engine == null) {

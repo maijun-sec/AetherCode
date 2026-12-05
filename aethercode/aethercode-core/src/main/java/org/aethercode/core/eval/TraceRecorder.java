@@ -8,8 +8,8 @@
  * copies of the Software, and to permit persons to whom the Software is
  * furnished to do so, subject to the following conditions:
  *
- * The above copyright notice and this permission notice shall be included in all
- * copies or substantial portions of the Software.
+ * The above copyright notice and this permission notice shall be included in
+ * all copies or substantial portions of the Software.
  *
  * THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
  * IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
@@ -22,7 +22,8 @@
 
 package org.aethercode.core.eval;
 
-import org.aethercode.core.tool.ToolHook;
+import org.aethercode.core.engine.StreamingToolExecutor;
+import org.aethercode.core.tool.Tool;
 
 import java.util.ArrayList;
 import java.util.LinkedHashMap;
@@ -31,26 +32,31 @@ import java.util.Map;
 import java.util.concurrent.atomic.AtomicLong;
 
 /**
- * Records the complete tool-call trace + token usage of one agent run.
+ * Records the tool-call trace of one eval run.
  *
- * <p>Implements {@link ToolHook} (the real interface in
- * {@code org.aethercode.core.tool.ToolHook}) using the
- * {@code pre} / {@code post} / {@code deny} lifecycle. Captures every
- * tool invocation with name, args, result excerpt, and wall-clock
- * per call. Also tracks cumulative input/output tokens via
- * {@link #recordLlmUsage} called from the LLM runtime.
+ * <p>★ R419u: IT NOW LISTENS TO THE LIVE SEAM ★ this class used to
+ * implement {@code org.aethercode.core.tool.ToolHook} and to be
+ * registered into a {@code ToolHookRegistry}. <b>Nothing consults that
+ * registry during tool execution</b> — the executor reads
+ * {@link StreamingToolExecutor.HookBridge} — so the recorder was a
+ * class with zero production callers, and the eval's trace was empty
+ * for a reason that had nothing to do with the agent: <b>nothing was
+ * ever going to write to it.</b>
  *
- * <p>Returned alongside {@link EvalResult} to the Python harness.
- * The harness correlates trace entries with deterministic checks
- * (e.g., {@code tool_called:mv_or_equivalent}).
+ * <p>So the recorder now speaks the seam the executor actually reads
+ * ({@link #asHookBridge()}), and the eval engine installs it. The
+ * trace is still empty today — the eval engine is deliberately given
+ * no tools — but the plumbing is real, and the moment the eval gets a
+ * confined tool pool the trace fills in without another rewrite.
  *
- * <p>Memory: each recorded entry holds name + first 400 chars of
- * args + first 200 chars of result. That's enough for judge-LLM
- * context without blowing up payload size.
+ * <p>Each entry holds the tool name, the first 400 characters of its
+ * arguments, the first 200 characters of its result, and the
+ * wall-clock of the call. That is enough for a judge's context
+ * without blowing up the payload.
  *
- * <p>Thread-safe: agent may invoke tools from any executor thread.
+ * <p>Thread-safe: the agent may invoke tools from any executor thread.
  */
-public final class TraceRecorder implements ToolHook {
+public final class TraceRecorder {
 
     private final List<Map<String, Object>> trace = new ArrayList<>();
     private final AtomicLong tokensInput = new AtomicLong(0);
@@ -60,35 +66,49 @@ public final class TraceRecorder implements ToolHook {
     /** Per-tool-call timing (started in pre, finished in post). */
     private final Map<String, Long> callStartNanos = new LinkedHashMap<>();
 
-    @Override
-    public Context pre(Context ctx) {
-        callStartNanos.put(ctx.toolName(), System.nanoTime());
-        return ctx;
+    /**
+     * R419u: the bridge the tool executor actually calls.
+     *
+     * <p>Returns {@code true} for both phases: a recorder observes,
+     * it never blocks a call. A refusal would change the run's
+     * behaviour, and a recorder that changes what it measures is a
+     * different kind of instrument.
+     */
+    public StreamingToolExecutor.HookBridge asHookBridge() {
+        return (phase, tool, id, input, result, appState) -> {
+            if (phase == StreamingToolExecutor.HookBridge.Phase.PRE) {
+                String key = callKey(tool, id);
+                callStartNanos.put(key, System.nanoTime());
+                return true;
+            }
+            String key = callKey(tool, id);
+            long elapsedNs = System.nanoTime()
+                    - callStartNanos.getOrDefault(key, System.nanoTime());
+            callStartNanos.remove(key);
+
+            Map<String, Object> entry = new LinkedHashMap<>();
+            entry.put("name", tool == null ? "" : tool.name());
+            entry.put("args", truncate(toJson(input), 400));
+            entry.put("result", truncate(
+                    result == null || result.output() == null
+                            ? "null"
+                            : result.output().toString(),
+                    200));
+            entry.put("wall_clock_ms", elapsedNs / 1_000_000L);
+            if (result != null && result.isError()) {
+                entry.put("error", "true");
+            }
+            synchronized (trace) {
+                trace.add(entry);
+            }
+            return true;
+        };
     }
 
-    @Override
-    public Result post(Context ctx, Result result) {
-        long elapsedNs = System.nanoTime() -
-                callStartNanos.getOrDefault(ctx.toolName(), System.nanoTime());
-        long wallClockMs = elapsedNs / 1_000_000L;
-        callStartNanos.remove(ctx.toolName());
-
-        Map<String, Object> entry = new LinkedHashMap<>();
-        entry.put("name", ctx.toolName());
-        entry.put("args", truncate(toJson(ctx.input()), 400));
-        entry.put("result", truncate(
-                result == null || result.output() == null
-                        ? "null"
-                        : result.output().toString(),
-                200));
-        entry.put("wall_clock_ms", wallClockMs);
-        if (result != null && result.isError()) {
-            entry.put("error", "true");
-        }
-        synchronized (trace) {
-            trace.add(entry);
-        }
-        return result;
+    /** the call's identity: the tool name plus the call id, so two
+     *  calls of the same tool do not share a timer. */
+    private static String callKey(Tool tool, String id) {
+        return (tool == null ? "" : tool.name()) + "#" + (id == null ? "" : id);
     }
 
     public synchronized void recordLlmUsage(long inputTokens, long outputTokens) {

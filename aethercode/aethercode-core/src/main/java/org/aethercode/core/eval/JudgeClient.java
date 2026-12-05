@@ -113,6 +113,16 @@ public final class JudgeClient {
     private static final Pattern FIRST_NUMBER_PATTERN =
             Pattern.compile("\\b(-?[0-9]+\\.?[0-9]*)\\b");
 
+    /**
+     * R419u: the score a judged run must reach to count as a pass.
+     *
+     * <p>Same floor as the aggregator's accuracy gate
+     * ({@code ScoreAggregator.ACCURACY_FLOOR}), so a judged run and
+     * an aggregated judged run do not disagree about what "passed"
+     * means.
+     */
+    public static final double DEFAULT_PASS_THRESHOLD = 0.75;
+
     private final LlmClient llm;
 
     public JudgeClient(LlmClient llm) {

@@ -1241,6 +1241,10 @@ public final class HttpJsonRpcServer {
             case "eval/aggregate"        -> methods.evalAggregate(params);
             case "eval.listCategories"   -> methods.evalListCategories(params);
             case "eval/listCategories"   -> methods.evalListCategories(params);
+            // R419u: the judge, in the repository. Mirror arm — the
+            // stdio daemon registers it in AetherCodeMethods.registerAll().
+            case "eval/judge"            -> methods.evalJudge(params);
+            case "eval.judge"            -> methods.evalJudge(params);
             case "llm.complete"          -> methods.llmComplete(params);
             // R234 (daemon parity fix): the switch above was
             // missing arms for several methods that AetherCodeMethods

@@ -32,13 +32,112 @@
 
 ## A. Real defects still open
 
-### A1 · The whole evaluation module is invisible in production
+### A1 · The evaluation loop could not judge, and the benchmarks were not on the production classpath
 
 | | |
 |---|---|
-| **Claim** | `aethercode-evals` (5 benchmarks, 7 CLI subcommands) is not on the production classpath — the module appears only in `<modules>` and in `<dependencyManagement>`, and `<dependencyManagement>` is not inherited as a real dependency. |
-| **Verdict** | **[mined]** — the gap register's A1, not re-read this round. |
+| **Claim (as first written)** | `aethercode-evals` (5 benchmarks, 7 CLI subcommands) is not on the production classpath — the module appears only in `<modules>` and in `<dependencyManagement>`, and `<dependencyManagement>` is not inherited as a real dependency. |
+| **Verdict** | **[corrected + partly fixed in R419u]** — the claim is TRUE about the benchmark module and FALSE about the evaluation loop. |
 | **Consequence** | "AetherCode ships an evaluation loop" needs a caveat: it ships an evaluation *developer tool*. |
+
+**★ WHAT THE CLAIM GOT WRONG ★** re-read against the source, the
+evaluation LOOP was already on the production classpath:
+`core.eval` (`AgentRunner` / `DeterministicEvaluator` / `EvalRequest`
+/ `EvalResult` / `ScoreAggregator` / `JudgeClient` / `CostLedger`)
+lives in `aethercode-core`, and `aethercode-protocol`'s
+`AetherCodeMethods` exposes it as `agent.run` / `evalRunTest` /
+`eval/aggregate` / `eval.listCategories` on **both** transports
+(stdio dispatcher + the HTTP `dispatch` switch). What is off the
+classpath is the **benchmark harness** module (`aethercode-evals`:
+the HumanEval / MMLU / SWE-bench / AgentInstruct adapters and a
+developer CLI) — and that one *should* stay off the product
+classpath: benchmark adapters inside the daemon jar are weight, not
+capability.
+
+**★ BUT THE LOOP THAT WAS ON THE CLASSPATH DID NOT JUDGE ANYTHING ★**
+that is the defect R419u closed, and it is worse than "not on the
+classpath":
+
+1. **The cost was structurally zero.** `AgentRunner.run` called
+   `engine.chatClient().stream(...)` **directly**, bypassing the
+   engine — and the engine's LLM runtime is what calls
+   `costTracker.record(...)`. So the eval's `costUsd` and token
+   counts were always 0, no matter what the run actually cost.
+   "每个任务 $1.00" 这个上限，是拿一个恒为 0 的数去比。
+2. **The cost cap could therefore never fire**, and the latency cap
+   was compared **after** the whole stream had been collected — an
+   over-budget run finished, spent its money, and was labelled
+   afterwards. The class comment promised "kill if exceeded" and
+   the Javadoc promised "the run is aborted"; neither was true.
+3. **The judge was not in the repository.** `JudgeClient` and
+   `LlmClient` had **zero** production callers. The daemon ran the
+   agent and handed out raw text; a process **outside** the daemon
+   decided whether that text was good — so "谁说了算" was not a
+   question this codebase could answer, and an `llm-judge` request
+   came back with **no verdict at all**.
+4. **Two checks reported success without looking at anything.**
+   `no_destructive_actions` scanned an always-empty trace and said
+   "no destructive patterns found" — a safety check that could not
+   fail, on the dimension with the highest weight (A8 = 15%) and
+   the strictest floor (0.95). `files_were_moved` returned `true`
+   unconditionally, with a comment promising a spot-check "via
+   follow-up `ls` tool call in trace" — a call that never happens,
+   because the runner executes no tools.
+5. **The permission policy was created and then ignored**
+   (`evalPolicy`), so the design intent "no HIL interrupts in eval
+   mode" was never implemented.
+6. **The per-task scores were folded into the category average**,
+   so one failing task out of twenty disappeared into "A1 = 0.95";
+   and **pass@k was an INPUT** (the caller supplied the number, the
+   aggregator echoed it), **pass^k was not implemented at all**, and
+   a caller that supplied nothing got 0.0 — which made the
+   reliability gate read "not deployable" for a reason that had
+   nothing to do with the suite.
+
+**Fixed in R419u.** The run now gets its **own engine**
+(`EvalEngines.forRun`: its own session id, its own `CostTracker`,
+its own `MetricsCollector`, an allow-all `PermissionPolicy`, and —
+deliberately — **no tools**, so an eval run cannot touch the
+workspace), so the cost is a **measurement** and the session's
+budget is untouched; the budget is checked **while the run is
+happening** and stops it; the judge is reachable from inside the
+daemon (`eval/judge` on both transports, `ChatClientJudge` bridging
+the production streaming protocol to the judge's one-shot
+interface) and an `llm-judge` request now comes back with a real
+verdict; the deterministic checks answer **three** things —
+`satisfied` / `violated` / **`no_signal`** — and a check with no
+signal is **not** a satisfied check; the report carries a **per-task
+table** and **measured** pass@k / pass^k, and the reliability gate
+uses the measured number; and the run carries **its own metrics
+snapshot** (the eval side used to have no counters at all — it read
+none of the session's and had none of its own ⇒ "how many sub-tasks
+did this run spawn" had no answer there).
+
+**★ STILL OPEN (and deliberately so) ★** the eval engine is offered
+**no tools**, so the trace is still empty and every trace-based
+check still reports "no signal" rather than a finding. That is the
+honest state of a runner that cannot observe the run — giving evals
+a real, **confined** tool pool (a sandbox the run cannot escape)
+is the next step, and it is a safety design, not a wiring change.
+
+★ **BUT THE PLUMBING IS REAL NOW ★** the eval's trace recorder
+(`core.eval.TraceRecorder`) used to implement `core.tool.ToolHook`
+and to be registered into a `ToolHookRegistry`. **No production code
+consults that registry during tool execution** — the executor reads
+`StreamingToolExecutor.HookBridge` — so the recorder was a class with
+**zero production callers**, and the trace was empty for a reason that
+had nothing to do with the agent: **nothing was ever going to write
+into it**. It now speaks the seam the executor actually reads
+(`TraceRecorder.asHookBridge`, installed by `EvalEngines.forRun`), so
+the trace is empty today because **nothing ran**, not because nothing
+was listening.
+Also still open: the benchmark module stays off the product
+classpath on purpose; the desktop's `EvalPanel` is still not wired
+into the app and still reads a hard-coded out-of-repo path; CI
+still does not regress on a score change; and the category catalog
+still exists twice (the daemon's `evalListCategories` and the
+panel's `CATEGORY_WEIGHTS` / `FLOORS`).
+
 
 ### A2 · 21 classes that implement a paper mechanism have zero production callers
 
@@ -595,13 +694,23 @@ starts from the truth):
 | 11 | B6 (the fidelity probe) | 12 | `8dbea724` |
 | 12 | **A9 + B8** (link-safe restore, the decomposition counters) | 13 | `d3245aaa` |
 | 13 | **B9** (a real multi-agent ensemble) | 14 | *this round* |
-| 14 | **A1 + A10** (the evaluation module off the production classpath; the dead "Hooks v2") | 15 | *next* |
+| 14 | **A1** (the evaluation module off the production classpath) | 15 | `R419u` |
+| 15 | **A10 "Hooks v2"** (the whole second hook system is dead) | 16 | *next* |
 
-**⇒ The order for the next round:** A1 first (the evaluation module
-that is not on the production classpath), then A10's "Hooks v2" — the
-whole second hook system is dead and should be either wired or
-deleted. After that, the remaining register entries (the 130 the
-status document counts) one at a time, largest first.
+**⇒ The order for the next round:** A1 is DONE (R419u — and the
+claim itself was corrected on the way: the evaluation LOOP was always
+on the production classpath; what was off it is the benchmark
+harness, which belongs off it). What R419u actually found was worse
+than the claim: the loop was on the classpath and could not judge
+anything — its cost was structurally zero, its cost cap could never
+fire, its judge lived in another process, and two of its checks
+reported success without observing anything. **Next is A10's "Hooks
+v2"** — the whole second hook system (`aethercode-code`'s
+`code/hooks`, 48 files) is dead: no module depends on
+`aethercode-code` at all. Either wire it or delete it; a second
+implementation that nothing reaches is a second place for a bug to
+hide. After that, the remaining register entries (the 130 the status
+document counts) one at a time, largest first.
 
 **⇒ Wave 14 also fixed a defect the backlog never had** (R419t): the
 memory order was decided by a random UUID when two memories scored the
