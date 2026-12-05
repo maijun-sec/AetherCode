@@ -54,7 +54,7 @@
 | | |
 |---|---|
 | **现象** | 下列 11 个类在 `src/main` 的生产构造点均为 **0**：`MemoryPromptBuilder`、`MemoryTools`、`MemorySnapshotSync`、`SelectiveForgettingPolicy`、`MemoryCriticAgent`、`GraphMemoryStore`、`DynamicLinker`、`MemoryShare`、`TeamMemorySync`、`TaskMemoryStore`、`HeuristicExtractor`。 |
-| **依据** | `aethercode/aethercode-memory/src/main/java/org/aethercode/memory/` 下各类的构造点扫描；`MemoryTools` 只有自身定义。有生产调用方的是 `WorkingMemoryTools`（`aethercode/aethercode-cli/src/main/java/org/aethercode/cli/Main.java` 的 `pool.addAll(WorkingMemoryTools.all())`）。 |
+| **依据** **[已复核]** | `aethercode/aethercode-memory/src/main/java/org/aethercode/memory/` 下各类的构造点扫描（`new <类名>(` 计数，排除 `src/test`）：这 11 个类**全部为 0**。`MemoryTools` 只有自身定义。有生产调用方的是 `WorkingMemoryTools`（`aethercode/aethercode-cli/src/main/java/org/aethercode/cli/Main.java` 的 `pool.addAll(WorkingMemoryTools.all())`）。 |
 | **影响** | 记忆的「7 类分层 / 4 阶编排」里，真正跑起来的主要是 Tier 0 转发与工作记忆工具；策略抽取、图记忆、跨 agent 共享这些都停在类这一层。 |
 | **建议** | 按「四阶编排」逐阶核对生产接线，把未接线的那几阶明确降级或补线。 |
 
