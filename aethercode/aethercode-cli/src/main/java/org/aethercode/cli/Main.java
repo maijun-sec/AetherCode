@@ -925,12 +925,16 @@ public class Main implements Callable<Integer> {
         }
         // R-paper-batch7-papercompat-engine: include the 8 paper-compat
         // tools (architecture / saturation / redflag / byzantine / voting
-        // / plan) on top of the standard 18. A real business process
+        // / plan) on top of the standard pool. A real business process
         // needs the full set; the LLM can decide at runtime whether to
         // call them based on the user's prompt. We compose the pool
         // here (in aethercode-cli) instead of inside StandardTools
         // because adding a tools → orchestration dependency would
         // create a module cycle.
+        // ★ NO COUNT IN THIS COMMENT ★ the standard pool's size moves
+        // whenever a tool is added; a number written here is a claim
+        // that goes stale, and this comment is where the daemon's tool
+        // count is read from. The count lives in StandardTools.all().
         List<Tool> pool = new ArrayList<>(StandardTools.all());
         pool.addAll(new org.aethercode.orchestration.papercompat.PaperCompatTools().buildAll());
         // working-memory tools. The prior round created the
