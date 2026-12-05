@@ -26,6 +26,7 @@ import org.aethercode.core.app.AppState;
 import org.aethercode.core.message.ContentBlock;
 import org.aethercode.core.stream.StreamEvent.DecisionOption;
 
+import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
 
@@ -105,11 +106,31 @@ public final class TodoRunController {
         record Continue() implements Verdict {}
         /** Soft threshold hit. Engine should inject the LLM
          *  "decide what to do" message and bump the threshold.
-         *  The {@code summary} is for the side note. */
-        record AskLlm(String summary, int newSoftThreshold) implements Verdict {}
+         *  The {@code summary} is for the side note.
+         *
+         *  <p>R419k (B1): the verdict now also carries the
+         *  {@link GoalStack.Diagnosis} — a TYPED failure plus the
+         *  operation that addresses it. The prompt used to ask the
+         *  model "what do you want to do?" with no diagnosis at
+         *  all; recovery expressed as free text cannot be acted on
+         *  and cannot be counted. */
+        record AskLlm(String summary, int newSoftThreshold,
+                      GoalStack.Diagnosis diagnosis) implements Verdict {
+            /** the pre-R419k shape — a verdict with no diagnosis. */
+            public AskLlm(String summary, int newSoftThreshold) {
+                this(summary, newSoftThreshold, null);
+            }
+        }
         /** Max bumps reached. Engine should stop the run and
-         *  surface an {@code AwaitUserDecision} event. */
-        record AwaitUser(String summary) implements Verdict {}
+         *  surface an {@code AwaitUserDecision} event.
+         *
+         *  <p>R419k (B1): carries the same typed diagnosis. */
+        record AwaitUser(String summary, GoalStack.Diagnosis diagnosis) implements Verdict {
+            /** the pre-R419k shape — a verdict with no diagnosis. */
+            public AwaitUser(String summary) {
+                this(summary, null);
+            }
+        }
     }
 
     private int initialSoftThreshold;
@@ -127,11 +148,31 @@ public final class TodoRunController {
      *  whenever the todo changes. */
     private int currentTodoStepCount;
 
+    /**
+     * R419k (B1): the bounded goal stack.
+     *
+     * <p>★ THE PLAN IS THE MODEL'S; THE STACK IS THE ENGINE'S ★ the
+     * todo list says <i>which</i> goal is active — the model owns
+     * that. What the stack adds is the <b>history</b>: how deep the
+     * chain went (and the bound that refuses to let it run away) and
+     * how many times the current goal has already been retried.
+     * The retry count is what makes
+     * {@link GoalStack.FailureType#WRONG_DECOMPOSITION} detectable:
+     * "the same goal, retried again and again" is a statement about
+     * state, not about prose.
+     */
+    private final GoalStack goalStack;
+
     public TodoRunController() {
         this(DEFAULT_SOFT_THRESHOLD, DEFAULT_BUMP_INCREMENT, DEFAULT_MAX_BUMPS_BEFORE_USER);
     }
 
     public TodoRunController(int initialSoftThreshold, int bumpIncrement, int maxBumpsBeforeUser) {
+        this(initialSoftThreshold, bumpIncrement, maxBumpsBeforeUser, new GoalStack());
+    }
+
+    public TodoRunController(int initialSoftThreshold, int bumpIncrement, int maxBumpsBeforeUser,
+                             GoalStack goalStack) {
         if (initialSoftThreshold < 1) throw new IllegalArgumentException("initialSoftThreshold must be >= 1");
         if (bumpIncrement < 1) throw new IllegalArgumentException("bumpIncrement must be >= 1");
         if (maxBumpsBeforeUser < 1) throw new IllegalArgumentException("maxBumpsBeforeUser must be >= 1");
@@ -139,6 +180,12 @@ public final class TodoRunController {
         this.bumpIncrement = bumpIncrement;
         this.maxBumpsBeforeUser = maxBumpsBeforeUser;
         this.softThreshold = initialSoftThreshold;
+        this.goalStack = goalStack == null ? new GoalStack() : goalStack;
+    }
+
+    /** the engine's goal stack — the bounded chain of active goals. */
+    public GoalStack goalStack() {
+        return goalStack;
     }
 
     /** Initialise for a fresh user query. Resets bumps + the
@@ -151,6 +198,7 @@ public final class TodoRunController {
         this.bumpsIssued = 0;
         this.currentTodoKey = null;
         this.currentTodoStepCount = 0;
+        this.goalStack.clear();
     }
 
     /** Override the configured thresholds at runtime. The next
@@ -176,9 +224,10 @@ public final class TodoRunController {
                          List<String> toolNamesInBatch,
                          int batchErrors,
                          AppState appState) {
-        // Identify the current in_progress todo.
-        String newKey = findInProgressKey(appState);
-        if (newKey == null) {
+        // Identify the current in_progress todo — and, R419k (B1), the
+        // goal it serves plus the predecessors that are not done yet.
+        ActiveGoal goal = findActiveGoal(appState);
+        if (goal == null) {
             // No todo list, or nothing in_progress. The TodoWrite
             // tool hasn't been called yet, or all todos are done.
             // We don't enforce a step cap when there's no todo
@@ -186,13 +235,16 @@ public final class TodoRunController {
             // the per-todo counter and Continue.
             currentTodoKey = null;
             currentTodoStepCount = 0;
+            goalStack.clear();
             return new Verdict.Continue();
         }
-        if (!newKey.equals(currentTodoKey)) {
+        if (!goal.key().equals(currentTodoKey)) {
             // The in_progress todo changed. Reset the step
             // counter for the new todo.
-            currentTodoKey = newKey;
+            currentTodoKey = goal.key();
             currentTodoStepCount = 0;
+            // R419k (B1): the goal stack follows the active goal.
+            goalStack.sync(goal.activeGoal(), goal.terminalGoal());
         }
         currentTodoStepCount++;
 
@@ -204,12 +256,78 @@ public final class TodoRunController {
         // LLM or escalate to the user.
         String summary = buildSummary(currentTodoKey, currentTodoStepCount, softThreshold,
                 toolNamesInBatch, batchErrors);
+        // R419k (B1): THE TYPED DIAGNOSIS ★ two checks, a typed
+        // failure, and the operation that addresses it — all
+        // computed from the engine's own state instead of asking
+        // the model to guess why it is stuck.
+        GoalStack.Diagnosis diagnosis = diagnose(goal);
         if (bumpsIssued >= maxBumpsBeforeUser) {
-            return new Verdict.AwaitUser(summary);
+            return new Verdict.AwaitUser(summary, diagnosis);
         }
         bumpsIssued++;
         softThreshold += bumpIncrement;
-        return new Verdict.AskLlm(summary, softThreshold);
+        // ★ AN OPERATION THE ENGINE CANNOT CARRY OUT IS REPORTED ★
+        // the stack may refuse a push (the bound is reached), or there
+        // may be no parent to go back to. Swallowing that would make
+        // the summary claim a recovery that did not happen.
+        String operationNote = applyOperation(diagnosis, goal);
+        if (operationNote != null) {
+            summary = summary + " " + operationNote;
+        }
+        return new Verdict.AskLlm(summary, softThreshold, diagnosis);
+    }
+
+    /**
+     * R419k (B1): run the two checks and turn their verdicts into a
+     * typed failure plus an operation.
+     */
+    private GoalStack.Diagnosis diagnose(ActiveGoal goal) {
+        GoalStack.Alignment alignment =
+                GoalStack.alignment(goal.activeGoal(), goal.terminalGoal());
+        GoalStack.Readiness readiness =
+                GoalStack.readiness(goal.unmetPreconditions());
+        return GoalStack.diagnose(alignment, readiness, goalStack.retriesOnCurrent());
+    }
+
+    /**
+     * R419k (B1): apply the diagnosed operation to the goal stack.
+     *
+     * <p>★ THE STACK IS WHAT THE ENGINE CONTROLS ★ the model owns the
+     * plan; the engine owns the stack. {@code PUSH} and {@code POP}
+     * are the two the engine can carry out on its own — it knows which
+     * predecessor is missing, and it knows how deep the chain got.
+     *
+     * @return a note when the operation could NOT be carried out, or
+     *         null when it was. The note goes into the summary so the
+     *         side note never claims a recovery that did not happen.
+     */
+    private String applyOperation(GoalStack.Diagnosis diagnosis, ActiveGoal goal) {
+        if (diagnosis == null) return null;
+        switch (diagnosis.operation()) {
+            case RETRY -> goalStack.retry();
+            case PUSH -> {
+                List<String> unmet = goal.unmetPreconditions();
+                String next = unmet.isEmpty() ? goal.activeGoal() : unmet.get(0);
+                // The bound may refuse the push — that refusal IS the
+                // signal (the decomposition is running away), so it is
+                // reported rather than swallowed.
+                if (!goalStack.push(next, goal.terminalGoal())) {
+                    return "The goal stack is already at its bound ("
+                            + goalStack.depth() + " levels) — the decomposition refused to go deeper.";
+                }
+            }
+            case POP -> {
+                if (goalStack.pop() == null) {
+                    return "There is no sub-goal to drop — only the terminal goal is left.";
+                }
+            }
+            case BACKTRACK_TO_PARENT -> {
+                if (!goalStack.backtrackToParent()) {
+                    return "There is no parent goal to go back to.";
+                }
+            }
+        }
+        return null;
     }
 
     /** Build the synthetic user message that gets injected when
@@ -220,12 +338,49 @@ public final class TodoRunController {
      *  text acknowledgement that it will continue. */
     public static String buildAskLlmPrompt(String todoKey, int stepCount, int oldThreshold,
                                             int newThreshold) {
+        return buildAskLlmPrompt(todoKey, stepCount, oldThreshold, newThreshold, null);
+    }
+
+    /**
+     * R419k (B1): the prompt now LEADS WITH THE DIAGNOSIS.
+     *
+     * <p>★ WHY THE ORDER MATTERS ★ the old prompt asked the model to
+     * pick an action without saying why the engine thinks it is
+     * stuck. The model had to guess the reason from the step count
+     * alone — and a model that guesses wrong picks the wrong action.
+     * The diagnosis is computed by the engine from its own state, so
+     * it goes first.
+     */
+    public static String buildAskLlmPrompt(String todoKey, int stepCount, int oldThreshold,
+                                            int newThreshold, GoalStack.Diagnosis diagnosis) {
         StringBuilder sb = new StringBuilder();
         sb.append("[Engine] The current in-progress todo item\n");
         sb.append("\n  > ").append(todoKey).append("\n\n");
         sb.append("has now taken ").append(stepCount).append(" tool-call / turn steps\n");
         sb.append("(previous soft threshold was ").append(oldThreshold)
           .append(", bumped to ").append(newThreshold).append(").\n\n");
+        if (diagnosis != null) {
+            sb.append("Diagnosis: ").append(diagnosis.type())
+              .append(" — engine action: ").append(diagnosis.operation());
+            if (!diagnosis.reason().isEmpty()) {
+                sb.append("\n  because ").append(diagnosis.reason());
+            }
+            // ★ THE DIAGNOSIS MUST POINT AT ONE OF THE CHOICES ★ the
+            // operation names are the ENGINE's vocabulary (it owns the
+            // stack); the model's choice is one of A/B/C/D. Without
+            // this bridge the model is told "recommended action: POP"
+            // and then asked to pick from a menu that has no POP —
+            // the very guessing the typed diagnosis was meant to
+            // remove.
+            Recommendation rec = recommend(diagnosis.type());
+            DecisionOption opt = optionByLetter(rec.letter());
+            sb.append("\n  Recommended option: (").append(rec.letter()).append(")");
+            if (opt != null) {
+                sb.append(" ").append(opt.label());
+            }
+            sb.append(" — ").append(rec.instruction());
+            sb.append("\n\n");
+        }
         sb.append("Decide what to do — pick ONE and act on it this turn:\n");
         // Render the same options that {@link #defaultDecisionOptions()}
         // exposes to the UI, so LLM and user see identical wording
@@ -269,6 +424,62 @@ public final class TodoRunController {
         );
     }
 
+    /**
+     * The option letter the diagnosis recommends, plus the one-line
+     * instruction that tells the model what to DO with it.
+     */
+    private record Recommendation(String letter, String instruction) {}
+
+    /**
+     * ★ THE BRIDGE FROM THE TYPED FAILURE TO THE MENU ★
+     *
+     * <p>The diagnosis names an operation the ENGINE performs on its
+     * goal stack; the model is asked to pick one of the A/B/C/D
+     * options. Those are two different vocabularies, and a model told
+     * "recommended action: BACKTRACK_TO_PARENT" and then shown a menu
+     * with no such option has to guess — which is exactly the guess
+     * the typed diagnosis exists to remove.
+     *
+     * <p>So each failure type maps to the option that actually
+     * addresses it:
+     * <ul>
+     *   <li>missing precondition → <b>B</b> (revise the plan: the
+     *       unfinished predecessor goes first);</li>
+     *   <li>wrong sub-goal → <b>B</b> (revise the plan: this item
+     *       must be replaced by one that serves the goal);</li>
+     *   <li>wrong decomposition → <b>B</b> (revise the plan: split
+     *       the too-coarse item into smaller ones — B's own wording);</li>
+     *   <li>nothing wrong → <b>C</b> (acknowledge: the strategy is
+     *       right and the extra steps are needed).</li>
+     * </ul>
+     * <p>★ WHAT THIS BUYS ★ the letter is not the interesting part —
+     * three of them are B. The value is that it RULES OUT the wrong
+     * answers: "A. Mark complete" on a drifted sub-goal (marking a
+     * wrong item done) and "D. Abort" on a goal that is merely slow
+     * are both real mistakes, and the diagnosis now rules them out
+     * before the model is asked to choose.
+     */
+    private static Recommendation recommend(GoalStack.FailureType type) {
+        return switch (type == null ? GoalStack.FailureType.NONE : type) {
+            case MISSING_PRECONDITION -> new Recommendation("B",
+                    "a predecessor of this item is not done yet — do that one first.");
+            case WRONG_SUBGOAL -> new Recommendation("B",
+                    "this item no longer contributes to the goal it serves — replace it with one that does.");
+            case WRONG_DECOMPOSITION -> new Recommendation("B",
+                    "this item is too coarse — split it into smaller items.");
+            case NONE -> new Recommendation("C",
+                    "the strategy is right — it is simply taking longer than expected.");
+        };
+    }
+
+    /** the menu option with this letter, or null when there is none. */
+    private static DecisionOption optionByLetter(String letter) {
+        for (DecisionOption o : defaultDecisionOptions()) {
+            if (o.letter().equals(letter)) return o;
+        }
+        return null;
+    }
+
     /** Build the summary string for {@link Verdict.AskLlm#summary()}
      *  and {@link Verdict.AwaitUser#summary()}. Public so tests
      *  can exercise it. */
@@ -286,7 +497,30 @@ public final class TodoRunController {
         return sb.toString();
     }
 
-    private static String findInProgressKey(AppState appState) {
+    /**
+     * R419k (B1): the active goal and the context it needs to be
+     * judged against.
+     *
+     * @param key               the tracking key ("sub:" + content for a
+     *                          sub-task, the content for a top-level
+     *                          todo) — the pre-R419k format, kept
+     *                          because the engine renders it
+     * @param activeGoal        the goal being worked on
+     * @param terminalGoal      the goal it serves
+     * @param unmetPreconditions predecessors of the active goal that
+     *                          are not finished yet
+     */
+    private record ActiveGoal(String key, String activeGoal, String terminalGoal,
+                              List<String> unmetPreconditions) {}
+
+    /**
+     * Find the active goal in the todo list.
+     *
+     * <p>A sub-task in progress is the active goal and its parent
+     * todo is the terminal goal; a top-level todo in progress (the
+     * legacy plan shape, no {@code subtasks[]}) is both.
+     */
+    private static ActiveGoal findActiveGoal(AppState appState) {
         if (appState == null) return null;
         List<Map<String, Object>> todos = appState.todoList();
         if (todos == null || todos.isEmpty()) return null;
@@ -298,17 +532,34 @@ public final class TodoRunController {
         // care about the prefix.
         for (Map<String, Object> t : todos) {
             Object subs = t.get("subtasks");
-            if (subs instanceof List<?> subList) {
-                for (Object se : subList) {
-                    if (se instanceof Map<?, ?> sm) {
-                        Object status = sm.get("status");
-                        Object content = sm.get("content");
-                        if ("in_progress".equals(status) && content != null) {
-                            return "sub:" + content.toString();
-                        }
-                    }
-                }
+            if (!(subs instanceof List<?> subList)) continue;
+            Object parentContent = t.get("content");
+            String parent = parentContent == null ? "" : parentContent.toString();
+            // the active sub-task is the first one in progress
+            int activeIdx = -1;
+            String active = null;
+            for (int i = 0; i < subList.size(); i++) {
+                Object se = subList.get(i);
+                if (!(se instanceof Map<?, ?> sm)) continue;
+                if (!"in_progress".equals(sm.get("status"))) continue;
+                Object content = sm.get("content");
+                if (content == null) continue;
+                active = content.toString();
+                activeIdx = i;
+                break;
             }
+            if (active == null) continue;
+            // the predecessors that are not done yet — these are the
+            // missing preconditions the readiness check looks at.
+            List<String> unmet = new ArrayList<>();
+            for (int i = 0; i < activeIdx; i++) {
+                Object se = subList.get(i);
+                if (!(se instanceof Map<?, ?> sm)) continue;
+                Object content = sm.get("content");
+                if (content == null) continue;
+                if (!isDone(sm.get("status"))) unmet.add(content.toString());
+            }
+            return new ActiveGoal("sub:" + active, active, parent, unmet);
         }
         // Fallback: top-level in_progress todo. Keeps legacy
         // TodoWriteTool calls (no subtasks[]) working.
@@ -316,10 +567,18 @@ public final class TodoRunController {
             Object status = t.get("status");
             Object content = t.get("content");
             if ("in_progress".equals(status) && content != null) {
-                return content.toString();
+                String c = content.toString();
+                return new ActiveGoal(c, c, c, List.of());
             }
         }
         return null;
+    }
+
+    /** is this sub-task status a finished one? */
+    private static boolean isDone(Object status) {
+        if (status == null) return true;
+        String s = status.toString();
+        return "completed".equals(s) || "skipped".equals(s) || "cancelled".equals(s);
     }
 
     private static String truncate(String s, int max) {

@@ -1,7 +1,7 @@
 # 博客「没做到位」清单 → AetherCode 现状核查
 
-> 核查日期：2026-12-05（§7.1c 于同日补记 R419c；§7.2 于同日补记 R419d–R419j 七个修复波次）
-> 核查基准：AetherCode `HEAD = 4dc34852`（含 R419 `5e4e631` / R419b `5b35fff` / R419c / R419d–R419i；R419j 见 §7.2）
+> 核查日期：2026-12-05（§7.1c 于同日补记 R419c；§7.2 于同日补记 R419d–R419k 八个修复波次）
+> 核查基准：AetherCode `HEAD = 8004b35a`（含 R419 `5e4e631` / R419b `5b35fff` / R419c / R419d–R419j；R419k 见 §7.2）
 > 博客基准：`maijun-sec.github.io` **`603bb77f`**（2026-12-05 11:51 的 HEAD）——
 > 正文一律用 `git show 603bb77f:_posts/…` 取，不读磁盘（该仓工作区有未提交改动）。
 >
@@ -52,8 +52,8 @@
 | agent-tool-calling | 4.9 | 13 | 0 | 0 | 13 | 0 |
 | intent-recognition | 4.9 | 5 | 0 | 0 | 5 | 0 |
 | memory-compression | 4.11 | 17 | 1 | 1 | 15 | 0 |
-| task-decomposition | 4.10 | 14 | 1 | 0 | 13 | 0 |
-| **小计** | | **131** | **5** | **4** | **122** | **0** |
+| task-decomposition | 4.10 | 14 | 2 | 0 | 12 | 0 |
+| **小计** | | **131** | **6** | **4** | **121** | **0** |
 
 ### 2.2 正文里散落的额外条目（4.6–4.9 / 4.8–4.9）
 
@@ -78,23 +78,24 @@
 
 ### 2.4 全部合计
 
-**153 条**（去重后）：已修 **11**、部分修 **4**、未修 **138**、描述已过期 **0**。
+**153 条**（去重后）：已修 **12**、部分修 **4**、未修 **137**、描述已过期 **0**。
 
-11 + 4 + 138 + 0 = 153 ✓
+12 + 4 + 137 + 0 = 153 ✓
 
-> 2026-12-05 更新（R419d–R419j 七个修复波次）：新增已修 6 条
+> 2026-12-05 更新（R419d–R419k 八个修复波次）：新增已修 7 条
 > —— memory-compression 4.11「压缩前的快照写了但没接线」（快照存储接线）、
 > hook-in-ai-agents A5（`settings.json` 的 hooks 规则接到引擎）、
 > tdd-for-ai-agents A6（hook 加超时与 fail-closed 开关）、
 > git-worktree-for-ai-agents A7（工作树真的绑到会话上）、
 > hook-in-ai-agents A8（hook 文档按真实实现重写）、
-> hook-in-ai-agents A10（5 个声明了但没人派发的 hook kind 真的派发了）；
+> hook-in-ai-agents A10（5 个声明了但没人派发的 hook kind 真的派发了）、
+> task-decomposition 4.10 #6「『拆分错了就重拆』没有自动机制」（有界目标栈 + 类型化失败归因）；
 > 新增部分修 1 条 —— agent-memory「召回是纯词法」（见 §7.2 第 5 条）。
 > 另：§2.1 的「描述已过期」列原为 1，是 §5 那条翻转前的旧数，已按 §5 的结论归零。
 
 ---
 
-## 三、已修的 11 条
+## 三、已修的 12 条
 
 | # | 文章 | 博客原话 | 现在的样子 |
 |---|---|---|---|
@@ -109,6 +110,7 @@
 | 9 | git-worktree-for-ai-agents A7 | 「`createEngine` 传了 worktree 但引擎不生效」 | 两处断点：① 桌面端发的是**工作树名字**（`listWorktrees` 返回的那个），名字进到 `SessionSpec` 后被 `Main.buildEngineForSession` 里一个**空分支**丢掉（注释写着「the git-worktree integration is out of scope for R361」）—— 会话实际跑在守护进程的 cwd 里；② 名字根本不是路径。现在名字在**协议层**解析成真实目录（`AetherCodeMethods.resolveWorktreeCwd`：已登记的 → git 已有的 → 都没有就建桩目录），再作为 cwd 交给引擎；`Main.buildEngineForSession` 也不再丢工作树路径（路径不存在时**说破**，不静默换地方） |
 | 10 | hook-in-ai-agents A8 | 「文档列了 7 个不存在的内置 hook」 | `doc/tech-docs/hook-system.md` 的「注册的 7 个内置 hook」一节列的 `PathSanitizerHook` / `BashSafetyHook` / `PermissionCheckHook` / `AuditLoggingHook` / `TelemetryHook` / `RedactionHook` / `TruncationHook` **在 `src/main` 里一个都不存在**（连文档 §9 点名的四个测试类也不存在）—— 那不是「过时」，是凭空写的。文档已重写：先说清仓库里其实有**两套** hook 机制（遗留的 `core/tool/ToolHook` 与在跑的 `hooks/Hook`），再列真正存在的内置（`WriteExistingFileGuardHook` / `PhaseBudgetHook` / `EditErrorRecoveryHook`）与真实派发点，并删掉虚构的 `RedactionHook` / `TruncationHook` 的历史引用 |
 | 11 | hook-in-ai-agents A10 | 「hook 触发点只有 2 种（7 种声明）」 | `Hook.Kind` 声明 7 个，引擎**实际只派发 2 个**；而且 `Hook.Kind` 自己的 javadoc 写着 `SESSION_IDLE`「fired by AetherCodeEngine after every RunEnd」、`PRE_MODEL_QUERY`「fired by the engine just before the chat client is invoked」—— **两半都假**。现在 5 个都真的派发：模型侧两个落在 **`HookedChatClient` 包装器**上（「模型被调用之前」「响应被消费之后」正好是 chat client 的两条边），引擎侧三个（`USER_PROMPT_SUBMIT` / `STOP` / `SESSION_IDLE`）落在引擎生命周期上。拒绝语义也补齐了：`Block` ⇒ 模型**不被调用**，停止原因 `hook_blocked` 带上 hook 自己的理由（没有理由的拒绝无法行动） |
+| 12 | task-decomposition 4.10 #6（正文出处 4.7） | 「『拆分错了就重拆』没有自动机制」—— 只有 `TodoRunController` 那条合成消息间接给了模型一个机会 | 恢复从**自由文本**换成**显式控制状态**。新增 `GoalStack`：**有界**目标栈（终端目标 → 活跃子目标 → …，上界 `DEFAULT_MAX_DEPTH = 4`，越界直接拒绝 —— 无界的栈正是失控的分解藏起来的形状）；两个**确定性**检查 —— *alignment*（活跃目标与它服务的目标是否共享**实义词**：英文虚词必须滤掉，否则任意两个英文目标都共享 "the"，闸门永远不可能失败；中文按 bigram 切、不滤，因为 bigram 本身承载语义）与 *readiness*（前驱子任务是否已完成）；失败**归因到类型**（`MISSING_PRECONDITION` / `WRONG_SUBGOAL` / `WRONG_DECOMPOSITION`，外加「只是慢」的 `NONE`）；四个**具名操作**（`PUSH` / `POP` / `RETRY` / `BACKTRACK_TO_PARENT`）与四个类型**一一对应** —— 早先把「缺前置」和「分解太粗」都映射到 `PUSH`，那会让 `POP` 永远不会被叫到（一份被文档化、引擎却永远执行不到的操作就是死代码）。`TodoRunController.check` 每次越过软阈值就跑这两个检查，诊断带进 `AskLlm` / `AwaitUser` 判定与 side note；提示词**先说诊断、再问怎么办**，并把诊断**桥接到模型真正能选的 A/B/C/D 菜单**（引擎的 `PUSH`/`POP` 不是菜单里的选项，不桥接就等于把「让模型猜」换了个说法）；引擎自己执行操作，**执行不了**（栈到界 / 没有父目标）时如实写进摘要，不吞掉。**还差**：对齐检查是**词法**的（共享实义词），不是语义判断；真正把计划改小的那一步仍由模型写 `todo_write` 完成 —— 这是「拆归模型、控归引擎」的既定分工，不是剩下的缺口 | `GoalStack` / `GoalStack.diagnose` / `TodoRunController.diagnose` / `TodoRunController.applyOperation` / `TodoRunController.recommend` / `TodoRunController.buildAskLlmPrompt` |
 
 ## 四、部分修的 4 条
 
@@ -176,8 +178,8 @@ Tier 3「每 session 一次」闸门没实现；衰减节流 `decayMaxItems` 全
 ### memory-compression（17 条，1 已修 + 1 部分修 + 15 未修）
 触发带仍是三条；没有测试断言「预检门判据 == 压缩器判据」（`QueryEnginePreFlightCompactR720Test` 用的是恒返回 `true` 的 stub）；熔断半衰期没上线；摘要超预算静默丢且无计数器；记忆侧 NOOP 兜底只留 `[compressed: N entries]`；没有选择性遗忘判据（`SelectiveForgettingPolicy` 无生产构造点）；transcript 侧与记忆侧没有统一的「压缩质量」概念；五个 `implements Compactor` + `AutoCompact` 只有一条在跑；便宜模型通道是孤儿；量 token 的尺子都不数 `ToolUseBlock.input`；L1 落盘不按会话分目录；`compact/run` 空回复、`compact/reset` 清永不置位的标志；摘要超预算连日志都没有。**「压缩前的快照写了但没接线」已修**（见 §三 第 6 条）。
 
-### task-decomposition（14 + 10 条，1 已修 + 13 未修 + 9 未修）
-没有「拆得对不对」的量具（`MetricsCollector` 里没有 subagent / subtask / spawn 计数）；任务统计链整条休眠（`TaskStats` / `StatsHistory` / `tasks.SessionSummary` 只在 `aethercode-tasks` 三个文件里互引）；依赖关系没表达；子智能体默认串行（`SubagentConcurrencyLimiter.DEFAULT_QUOTA = 1`）；没有计划审批（`PlanApproval` / `approvePlan` / `preliminary` 全仓零命中）；「拆分错了就重拆」没有自动机制（`SelfCorrectionLoop` 一族无生产调用方）；三套拆分器还在仓里（`TaskDecoupledPlanner` / `CentralPlanner` / `ModelSizeRouter` 全仓只出现在自身文件；`SubagentOrchestrator` 只出现在注释与 `AetherCodeSubagents` 这个没人装配的工厂；`SubagentPool` / `TaskDispatcher` / `SubagentDedup` / `SchedulerBackedSubagentPool` 同）；子任务粒度没有判据；子任务失败的影响面没定义；子任务之间不共享上下文；没有针对拆分的质量基准；注释与代码的漂移没有检查（`AetherCodeAgent.addMiddleware` 的 javadoc 仍说 `SubagentPool` / `SubagentOrchestrator` "always on"）；唯一被装配上的计划执行器挂在 paper-compat 兼容面上。
+### task-decomposition（14 + 10 条，2 已修 + 12 未修 + 9 未修）
+没有「拆得对不对」的量具（`MetricsCollector` 里没有 subagent / subtask / spawn 计数）；任务统计链整条休眠（`TaskStats` / `StatsHistory` / `tasks.SessionSummary` 只在 `aethercode-tasks` 三个文件里互引）；依赖关系没表达；子智能体默认串行（`SubagentConcurrencyLimiter.DEFAULT_QUOTA = 1`）；没有计划审批（`PlanApproval` / `approvePlan` / `preliminary` 全仓零命中）；三套拆分器还在仓里（`TaskDecoupledPlanner` / `CentralPlanner` / `ModelSizeRouter` 全仓只出现在自身文件；`SubagentOrchestrator` 只出现在注释与 `AetherCodeSubagents` 这个没人装配的工厂；`SubagentPool` / `TaskDispatcher` / `SubagentDedup` / `SchedulerBackedSubagentPool` 同）；子任务粒度没有判据；子任务失败的影响面没定义；子任务之间不共享上下文；没有针对拆分的质量基准；注释与代码的漂移没有检查（`AetherCodeAgent.addMiddleware` 的 javadoc 仍说 `SubagentPool` / `SubagentOrchestrator` "always on"）；唯一被装配上的计划执行器挂在 paper-compat 兼容面上。
 
 ---
 
@@ -278,6 +280,7 @@ TUI 侧：记忆面板「打开某一行」→ `memory/get` 带 key ⇒ 这是�
 | 17 | **已修（R419j，A10）—— 声明了但没人派发的 hook kind** —— `Hook.Kind` 声明 7 个，引擎**实际只派发 2 个**（`PRE_TOOL_USE` / `POST_TOOL_USE`）。更糟的是 `Hook.Kind` 自己的 javadoc 写着 `SESSION_IDLE`「fired by AetherCodeEngine after every StreamEvent.RunEnd」、`PRE_MODEL_QUERY`「fired by the engine just before the chat client is invoked」—— **两半都假**：引擎确实有会话空闲事件（`AppState.fireSessionIdle`），但它**没有**走到 hook 注册表；模型调用前后的两个 kind 则根本没有派发点。⇒ 用户在 `settings.json` 里声明这 5 个 kind，**症状是「静默无效」**：没有报错、没有日志、没有事件。修法：模型侧两个落在 **`HookedChatClient` 包装器**上（「模型被调用之前」「响应被消费之后」正好是 chat client 的两条边，包装器装在 `AetherCodeEngine` 与 `StreamingToolExecutor` 拿到的 client 上，所以子 agent 的模型调用也走它），引擎侧三个落在引擎生命周期上（`USER_PROMPT_SUBMIT` 在查询开始、`STOP` 在流结束、`SESSION_IDLE` 走 `AppState.onSessionIdle` 监听器）。拒绝语义一并补齐：`Block` ⇒ 模型**不被调用**，停止原因 `hook_blocked` 带 hook 自己的理由；`hook_blocked` 进 `StreamEvent.isErrorOutcomeOf` / `isDeterministicHardStopOf`（拒绝是「故意停」，不能自动续跑） | `HookedChatClient` / `AetherCodeEngine.hookedClient` / `AetherCodeEngine.fireHook` / `HookRegistry.hasActionToRefuse` / `StreamEvent.isErrorOutcomeOf` |
 | 18 | **已修（R419j，A7）—— 工作树的名字被丢掉，桌面端的承诺是假的** —— 桌面的 WorktreePanel 承诺「下一个新会话绑定到 …」，桌面端也真的发 `createEngine({worktree: "<名字>"})`；但那个**名字**（`listWorktrees` 返回的，不是路径）进到 `SessionSpec` 后，被 `Main.buildEngineForSession` 里一个**空分支**丢掉了（那段注释写着「the git-worktree integration is out of scope for R361」）⇒ 会话实际跑在守护进程的 cwd 里。两处都改了：名字在**协议层**解析成真实目录（`AetherCodeMethods.resolveWorktreeCwd`：已登记的 → git 已有的 → 都没有就建桩目录），再作为 cwd 交给引擎；`Main.buildEngineForSession` 也不再丢工作树路径（路径不存在时**说破**，不静默换地方） | `AetherCodeMethods.resolveWorktreeCwd` / `AetherCodeMethods.createEngine` / `Main.buildEngineForSession` |
 | 19 | **已修（R419j，A8）—— 文档里的 7 个内置 hook 一个都不存在** —— `doc/tech-docs/hook-system.md` 的「注册的 7 个内置 hook (R151 起)」一节列的类名在 `src/main` 里**一个都搜不到**（连文档点名的四个测试类也不存在）⇒ 那不是「过时」，是**凭空写的**：仓库里其实有**两套** hook 机制，文档只写了遗留那套的一半。文档已重写成「两套机制对照 + 真实内置 + 真实派发点」，并把 `Hook.Kind` 上那几段假 javadoc 一并改正 | `doc/tech-docs/hook-system.md` / `Hook.Kind` |
+| 20 | **已修（R419k，B1）—— 卡住时的恢复是自由文本，模型只能猜** —— 博客 4.7 原话：「只有 `TodoRunController` 那条合成消息间接给了模型一个机会」。`TodoRunController.check` 只返回 `Continue` / `AskLlm` / `AwaitUser`；越过软阈值就往 transcript 里塞一条**合成的 user 消息**问「你想怎么办」—— **没有诊断、没有失败类型、没有引擎自己能执行的动作** ⇒ 模型可以答「继续」「标记完成」，而引擎既不能执行也不能计数。新增 `GoalStack`（**有界**目标栈 + 两个**确定性**检查 + **类型化**归因 + 四个**具名**操作），`TodoRunController` 每次越过软阈值跑这两个检查、把诊断带进判定与 side note，提示词**先说诊断再问怎么办**，并把诊断**桥接**到模型真正能选的 A/B/C/D 菜单（引擎的 `PUSH`/`POP` 不在菜单里，不桥接等于把「让模型猜」换了个说法）；引擎自己执行操作，**执行不了**（栈到界 / 没有父目标）时如实写进摘要 | `GoalStack` / `GoalStack.diagnose` / `TodoRunController.diagnose` / `TodoRunController.applyOperation` / `TodoRunController.recommend` / `TodoRunController.buildAskLlmPrompt` |
 
 **第 13 条的源码自证**（留档：这个洞不是事后发现的）：`AetherCodeEngine.buildMemorySection` 里的注释原话是
 「the actual on-disk touch() of the file-backed item is done by the daemon (**R232 will close the loop**

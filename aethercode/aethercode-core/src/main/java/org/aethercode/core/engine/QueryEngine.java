@@ -3725,15 +3725,21 @@ private Stream<StreamEvent> currentLlmStream;
                     TodoRunController.Verdict verdict = todoController.check(
                             batch, toolNames, batchErrors, appState);
                     if (verdict instanceof TodoRunController.Verdict.AskLlm ask) {
+                        // R419k (B1): the TYPED DIAGNOSIS rides along ★
+                        // the side note is where the user sees why the
+                        // engine thinks the model is stuck.
+                        String diag = ask.diagnosis() == null
+                                ? "" : " [" + ask.diagnosis().describe() + "]";
                         emit(new StreamEvent.SideNote("todo-step-bump",
-                                ask.summary() + " (threshold now " + ask.newSoftThreshold() + ")"));
+                                ask.summary() + " (threshold now " + ask.newSoftThreshold() + ")" + diag));
                         // Inject the ask prompt as a real user message so the
                         // LLM sees it on the next turn.
                         String prompt = TodoRunController.buildAskLlmPrompt(
                                 todoController.currentTodoKey(),
                                 todoController.currentTodoStepCount(),
                                 ask.newSoftThreshold() - todoController.bumpIncrement(),
-                                ask.newSoftThreshold());
+                                ask.newSoftThreshold(),
+                                ask.diagnosis());
                         Message askMsg = Message.userText(prompt);
                         appState.appendMessage(askMsg);
                         messageSink.accept(askMsg);
@@ -3741,8 +3747,10 @@ private Stream<StreamEvent> currentLlmStream;
                     } else if (verdict instanceof TodoRunController.Verdict.AwaitUser au) {
                         stopReason = "awaiting_user_decision";
                         finished = true;
+                        String diag = au.diagnosis() == null
+                                ? "" : " [" + au.diagnosis().describe() + "]";
                         emit(new StreamEvent.SideNote("todo-await-user",
-                                au.summary() + " (after " + todoController.bumpsIssued() + " LLM bumps)"));
+                                au.summary() + " (after " + todoController.bumpsIssued() + " LLM bumps)" + diag));
                         emit(new StreamEvent.AwaitUserDecision(
                                 au.summary(),
                                 todoController.currentTodoStepCount(),
