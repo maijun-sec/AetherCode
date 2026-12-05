@@ -210,11 +210,22 @@ TUI 侧：记忆面板「打开某一行」→ `memory/get` 带 key ⇒ 这是�
 | 10 | TUI 侧连覆盖入口都没有 —— `setProfile` 只在桌面端被调用，TUI 无对应 RPC 包装 | `aethercode-desktop/src/lib/methods.ts` 的 `setProfile` |
 | 11 | 衰减节流缺失有第二条触发路径 —— `MemoryLifecycle.onQueryStart` 除周期任务外还会顺带调 `runPeriodicDecay()`；由于 `decayMaxItems` 从不生效，每次查询都可能对全量条目重算分数 | `MemoryLifecycle.onQueryStart` |
 | 12 | 能力轴的逃生口要求用户明说落点 —— `IntentClassifier.PERSIST_MARKERS` 必须命中「保存到 / 写入 / 落盘 / save to」才放行，所以「帮我写一份 X 的设计稿」既不进任何领域类、又拿不到写通道，落 `navigator` 只读 | `IntentClassifier.PERSIST_MARKERS` / `ProfileRegistry.PRODUCER` |
-| 13 | **被打分的记忆与真正进 prompt 的记忆，是同一个目录里两个不相交的文件集合，分界线就是 `MEMORY.md` 这个文件名** —— `MemoryPaths.entrypoint(dir)` 把 `FileBackedMemory` 的条目写进 `MEMORY.md`（`LayeredMemoryStore.userStore` / `projectStore` 都是 `new FileBackedMemory(MemoryPaths.entrypoint(dir))`）；引擎注入 prompt 的路（`AetherCodeEngine.buildMemorySection` → `MemoryRecall.recall` → `MemoryRecall.scan`）**扫的就是同一个目录**，但 `MemoryRecall.scan` 按文件名把 `MEMORY.md` 跳过 ⇒ **FileBackedMemory 的条目一次也没进过 prompt**。根因是**名字被两种格式约定同时占用**：`MemoryPromptBuilder` 按「markdown 索引」读它，`FileBackedMemory` 按「JSON 条目集合」写它。而唯一读 `MEMORY.md` 的 `MemoryPromptBuilder` **零生产调用方**，`docs/R3-CAPABILITY-EXPANSION.md` 却写着它「Wired into the system prompt」——**文档比实现强** | `MemoryPaths.entrypoint` / `MemoryRecall.scan` / `MemoryPromptBuilder` / `AetherCodeEngine.buildMemorySection` |
+| 13 | **遗忘链的三段里，第三段「作用对象」还断着** —— 一条完整的遗忘链要三段接上：**判定（分数算对）→ 执行（真的删）→ 作用对象（删的是会被召回的那批）**。前两段 R419 已通（`ForgettingPolicy.score` 读真实 `accessCount`、`runDecayPass` 调 `store.tombstone`），第三段仍断：**被软删的是 `FileBackedMemory` 的条目（JSON，落在 `MEMORY.md`），被召回进 prompt 的是记忆目录下的其它 `.md` 文件，而 `MemoryRecall.scan` 对 `MEMORY.md` 是 `if (fn.equals(MemoryPaths.ENTRYPOINT_NAME)) continue;` —— 明确跳过。** 引擎扫的就是 `MEMORY.md` 所在的同一个目录（`MemoryPaths.entrypoint`），只是它被文件名挡在门外 ⇒ **被打分的那批与进 prompt 的那批，从不重叠**。根因是**名字被两种格式约定同时占用**：`MemoryPromptBuilder` 按「markdown 索引」读它，`FileBackedMemory` 按「JSON 条目集合」写它。而唯一读 `MEMORY.md` 的 `MemoryPromptBuilder` **零生产调用方**，`docs/R3-CAPABILITY-EXPANSION.md` 却写着它「Wired into the system prompt」——**文档比实现强** | `ForgettingPolicy.score` / `ForgettingPolicy.runDecayPass` / `MemoryPaths.entrypoint` / `MemoryRecall.scan` / `MemoryPromptBuilder` / `AetherCodeEngine.buildMemorySection` |
 
 **第 13 条的源码自证**：这个洞不是事后发现的 —— `AetherCodeEngine.buildMemorySection` 里的注释原话是
 「the actual on-disk touch() of the file-backed item is done by the daemon (**R232 will close the loop**
 with a proper FileBackedMemory handle wired in)」。
+
+**修起来工程上可行，管道都是通的**：`AetherCodeEngine.memoryLifecycle.store()` →
+`LayeredMemoryStore.userStore()` / `projectStore(cwd)` → `FileBackedMemory`（`all()` / `byScope` /
+`touch(id)`）；打分侧 `ForgettingPolicy.score(item, maxAccessCount, now)` 是 public 的。
+⇒ 可以在 `AetherCodeEngine.buildMemorySection` 里**按同一套分数取 top-K 的条目注入**，
+让「被打分的那批」与「进 prompt 的那批」是同一批。
+
+**但有一个设计选择需要人定**：注入时**要不要 `touch(id)`**。
+要 ⇒ `accessCount` 才真正表示「模型真的用到过」，但会形成
+「用得多的更容易被注入 → 注入又让它 `accessCount` 更高」的反馈环（新条目可能被饿死）；
+不要 ⇒ `accessCount` 只剩客户端按条读这一个来源，对「模型用到什么」仍零信息量。
 
 ---
 
