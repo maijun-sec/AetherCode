@@ -1,7 +1,7 @@
 # 博客「没做到位」清单 → AetherCode 现状核查
 
-> 核查日期：2026-12-05（§7.1c 于同日补记 R419c）
-> 核查基准：AetherCode `HEAD = 0e32b17e`（含 R419 `5e4e631` / R419b `5b35fff`；R419c 见 §7.1c）
+> 核查日期：2026-12-05（§7.1c 于同日补记 R419c；§7.2 于同日补记 R419d–R419i 六个修复波次）
+> 核查基准：AetherCode `HEAD = 9c503a8b`（含 R419 `5e4e631` / R419b `5b35fff` / R419c；R419d–R419h 见 §7.2）
 > 博客基准：`maijun-sec.github.io` **`603bb77f`**（2026-12-05 11:51 的 HEAD）——
 > 正文一律用 `git show 603bb77f:_posts/…` 取，不读磁盘（该仓工作区有未提交改动）。
 >
@@ -43,7 +43,7 @@
 |---|---|---:|---:|---:|---:|---:|
 | agent-evaluation | 4.10 | 15 | 0 | 0 | 15 | 0 |
 | agent-interop-protocols | 4.8 | 14 | 0 | 0 | 14 | 0 |
-| agent-memory | 4.12 | 13 | 1 | 2 | 10 | 0 |
+| agent-memory | 4.12 | 13 | 1 | 3 | 9 | 0 |
 | agent-observability-cost | 4.10 | 8 | 1 | 0 | 7 | 0 |
 | agent-permission | 4.9 | 7 | 1 | 0 | 6 | 0 |
 | agent-reasoning-budget | 4.9 | 9 | 0 | 0 | 9 | 0 |
@@ -51,9 +51,9 @@
 | agent-skills | 4.6 | 6 | 0 | 0 | 6 | 0 |
 | agent-tool-calling | 4.9 | 13 | 0 | 0 | 13 | 0 |
 | intent-recognition | 4.9 | 5 | 0 | 0 | 5 | 0 |
-| memory-compression | 4.11 | 17 | 0 | 1 | 16 | 0 |
+| memory-compression | 4.11 | 17 | 1 | 1 | 15 | 0 |
 | task-decomposition | 4.10 | 14 | 1 | 0 | 13 | 0 |
-| **小计** | | **131** | **4** | **3** | **123** | **1** |
+| **小计** | | **131** | **5** | **4** | **122** | **0** |
 
 ### 2.2 正文里散落的额外条目（4.6–4.9 / 4.8–4.9）
 
@@ -70,21 +70,28 @@
 | git-ai-authorship | A3 `compact/run` 是固定桩 | 未修 |
 | checkpoint-in-ai-agents | A9 checkpoint restore 穿透符号链接 | 未修 |
 | git-worktree-for-ai-agents | A7 `createEngine` 传了 worktree 但引擎不生效 | 未修 |
-| tdd-for-ai-agents | A6 hook 无超时 + fail-open | 未修 |
-| hook-in-ai-agents | A5 `SettingsHooks` 零生产构造点 | 未修 |
+| tdd-for-ai-agents | A6 hook 无超时 + fail-open | **已修（R419g）** |
+| hook-in-ai-agents | A5 `SettingsHooks` 零生产构造点 | **已修（R419g）** |
 | hook-in-ai-agents | A8 文档列 7 个不存在的内置 hook | 未修 |
 | hook-in-ai-agents | A10 hook 触发点只有 2 种（7 种声明） | 未修 |
 | memory-compression | A4 压缩触发带仍是三条 | 未修（**与 memory-compression 4.11 第 3 条是同一个缺口，不重复计数**） |
 
 ### 2.4 全部合计
 
-**153 条**（去重后）：已修 **5**、部分修 **3**、未修 **145**、描述已过期 **0**。
+**153 条**（去重后）：已修 **8**、部分修 **4**、未修 **141**、描述已过期 **0**。
 
-5 + 3 + 145 + 0 = 153 ✓
+8 + 4 + 141 + 0 = 153 ✓
+
+> 2026-12-05 更新（R419d–R419i 六个修复波次）：新增已修 3 条
+> —— memory-compression 4.11「压缩前的快照写了但没接线」（快照存储接线）、
+> hook-in-ai-agents A5（`settings.json` 的 hooks 规则接到引擎）、
+> tdd-for-ai-agents A6（hook 加超时与 fail-closed 开关）；
+> 新增部分修 1 条 —— agent-memory「召回是纯词法」（见 §7.2 第 5 条）。
+> 另：§2.1 的「描述已过期」列原为 1，是 §5 那条翻转前的旧数，已按 §5 的结论归零。
 
 ---
 
-## 三、已修的 5 条
+## 三、已修的 8 条
 
 | # | 文章 | 博客原话 | 现在的样子 |
 |---|---|---|---|
@@ -93,14 +100,18 @@
 | 3 | agent-observability-cost 4.10 B8 | 「最初那版论文笔记不可信」 | `reference/papers/multi-agent-architecture/2512.08296-scaling-agent-systems_摘要.md` 已按 PDF 重写（提交 `127e511`），博客引用的数字都能逐条对上 |
 | 4 | task-decomposition 4.10 #11 | 「递归深度上限根本没生效」 | 全链已通：`StreamingToolExecutor.SUBAGENT_DEPTH_EXTRAS_KEY` → `buildExtras` → `Tool.CallContext` → `AgentTool.currentDepth` → `MAX_DEPTH` 闸门。写入侧：`AetherCodeEngine.query(…, subagentDepth)` → `RunContext` → `QueryEngine` 取 `ctx.subagentDepth()` → `streamingExecutor.run(batch, appState, …, turnSubagentDepth)` |
 | 5 | task-decomposition 4.6 | 「`callMultiStep` 的 javadoc 声称会 bump 深度 extra，实际没人写」 | 同上一条的同一个改动。**严格说这不是「缺陷被修」，是「描述债被追平」** —— javadoc 早就是对的，是代码后来才跟上；博客把它归进「描述债」清单是对的，那条清单现在只剩三笔了（`SubagentPool` / `SubagentOrchestrator` 的「always on」、`GlobalPlan` 的「produces plan graphs」、`AgentTool` 描述里的「Prior round:」） |
+| 6 | memory-compression 4.11 | 「压缩前的快照写了但没接线」 | `SnapshotStore` 的类 javadoc 宣称「由 `AetherCodeEngine` 启动时装上，默认路径 `<workspace>/.aethercode/snapshots`」—— **两半都假**：生产路径零构造点，`compact/listSnapshots` 永远空、`compact/getSnapshot` 永远「store 没接线」。现在 `DaemonRunner` 两条路径（stdio / HTTP+WS）都装上它，快照目录是 **daemon 级事实**（sessions 目录的兄弟），并与 `SessionManager` **共享同一个实例**（该 store 的索引在内存里，两个实例指向同一目录会互相看不见） |
+| 7 | hook-in-ai-agents A5 | 「`SettingsHooks` 零生产构造点」 | `SettingsHooks` 实现了文档化的 `{"hooks":{"PreToolUse":[...]}}` 格式，但**零生产构造点** ⇒ 用户声明的 hook 得到沉默。现在 `Main.buildEngineForSession(SessionSpec)` 新建 `HookRegistry` + `SettingsHooks.loadFrom(settingsFile, hooks)` 并接进引擎（用户规则先于内置守卫） |
+| 8 | tdd-for-ai-agents A6 | 「hook 无超时 + fail-open」 | `HookRegistry.runAll` 用 `h.run(ctx).join()` —— 无截止时间、无失败策略：永不返回的 hook 挂死整个 turn；抛异常的 hook 被 `StreamingToolExecutor` catch 后**调用照常继续**。现在 `HookRegistry` 有 `DEFAULT_TIMEOUT_MS = 5000` 与 `timeoutMs(long)` / `failClosed(boolean)`（**默认 fail-closed**），超时与异常统一走 `onHookFailure`（PRE ⇒ `Block`，POST ⇒ 跳过，因为没有动作可拒）；`Hooks.asPreBridge` 补上最后一条 fail-open 缝隙 |
 
-## 四、部分修的 3 条
+## 四、部分修的 4 条
 
 | # | 文章 | 博客原话 | 修了什么 / 还差什么 |
 |---|---|---|---|
 | 1 | agent-memory 4.12 A1 | 「遗忘机制只有公式没有执行路径」 | 分数下界 0.1 的死结解开（未知项从「中等重要度」改成 0.0）、频率信号从「条目年龄」改成真实 `accessCount`；**R419b 给这个信号接上了写入点**（按条读才算一次访问，全量读刻意不记），**R419c 又把「被打分的那批」接进了 prompt**（此前它与「模型看得见的那批」从不重叠，见第七节第 13 条）；**还差**：`force=true` 无生产调用、`ForgettingPolicy.prune` 只有测试在用 |
 | 2 | agent-memory 4.12 A2 | 「记忆生命周期只装在一条路径的一个引擎上」 | `DaemonRunner.wireMemoryLifecycle` 抽出，stdio 与 HTTP+WS 两条守护进程路径都调用；**还差**：`--print` / `--stream-json` 与 `createEngine` 现造的引擎仍不装 |
 | 3 | memory-compression 4.11 #6 | 「摘要的退化没有守卫，没有测量递归退化的机制」 | `StructuredCompactor8.summarise` 的 8 段模板加了 `Guardrails` / `Runtime Values` 具名子槽；**还差**：全仓没有任何代码读 `kind=structured-summary-8`，退化仍无测量 |
+| 4 | agent-memory 4.12 | 「召回是纯词法」 | **R419i（B3）**：两路召回合并成**一份排序**。此前 topic 文件按「文件名 + manifest + 工具名 + 线性 mtime 衰减」排，结构化条目按遗忘策略的复合分排 —— **两路都缺一个因子**（文件没有存下来的重要度，条目与查询毫无相关性），而且**模型看到的是两个按两套规则排的列表**。现在 `MemoryRanker` 对**同一个池子**做统一排序：相关性 / 新鲜度（按**最后访问**）/ 重要度（条目读 `utility=` 标签、topic 文件读文件头的 `importance:` 行），三个因子各自 min-max 归一化；`AetherCodeEngine.buildUnifiedMemorySection` 渲染成**一个段**。顺带修了两处真缺陷：中文提问过去切不出任何 token ⇒ **相关性对中文恒为 0**；以及 min-max 会把毫秒级的时间差放大成 0/1（现已加「近乎恒定即不放大」的闸）。**还差**：仍是词法匹配，没有嵌入/向量检索 |
 
 ## 五、判定翻转的一条（博客已自行改正措辞）
 
@@ -130,8 +141,8 @@
 ### agent-interop-protocols（14 条，全未修）
 A2A 服务端仍挂 `echoHandler()`、任务状态仍在内存、认证只有声明；ACP 无传输层、agent 是桩、`initialize` 不做版本协商；MCP 的 `prompts/list` / `resources/list` / `asTool` 零调用方、健康检查 / 工具缓存 / 认证缓存不在生产路径；缺 Streamable HTTP；公共协议层仍是四份信封三份 server；桥接模块无消费者；TUI 的 MCP 面板无服务端。
 
-### agent-memory（13 条，1 已修 + 2 部分修 + 10 未修）
-Tier 3「每 session 一次」闸门没实现；衰减节流 `decayMaxItems` 全仓只声明不读；「排除本会话自己的项目记忆」两个 id 空间仍不同；敏感度标了不生效（`Sensitivity.isHiddenByDefault` 只在测试里被引用，`filtered-pii` 至今无产生者）；审计只有 write / recall / decay 三种动作；十一类能力仍是纸面；抽取器写出的会话记忆读不到；召回是纯词法；记忆内容无「数据 / 指令」标记；经验库检索是 token 重叠。
+### agent-memory（13 条，1 已修 + 3 部分修 + 9 未修）
+Tier 3「每 session 一次」闸门没实现；衰减节流 `decayMaxItems` 全仓只声明不读；「排除本会话自己的项目记忆」两个 id 空间仍不同；敏感度标了不生效（`Sensitivity.isHiddenByDefault` 只在测试里被引用，`filtered-pii` 至今无产生者）；审计只有 write / recall / decay 三种动作；十一类能力仍是纸面；抽取器写出的会话记忆读不到；记忆内容无「数据 / 指令」标记；经验库检索是 token 重叠。**「召回是纯词法」升为部分修**（见 §四 第 4 条）；另外三个记忆口径缺陷是博客没写、这轮新查出来并修掉的（见 §7.2 第 3–5 条）。
 
 ### agent-observability-cost（8 条，1 已修 + 7 未修）
 子智能体没有独立的美元账（`SubagentRegistry.addTokens` 仍零生产调用方）；父子 token 重复计入；模型调用不是跨度；缓存 token 无维度；跨度队列仍 256 条；失败调用的钱没单独记；估算与实测混在一起（且估算分支连 `addCostUsd` 都没写，美元口径进一步分叉）。
@@ -156,8 +167,8 @@ Tier 3「每 session 一次」闸门没实现；衰减节流 `decayMaxItems` 全
 ### intent-recognition（5 条，全未修）
 规则表是语言特定的；领域轴没有「创作 / 设计」这一行；能力轴还没上 wire；子句切分是启发式的；TUI 侧没有判定展示面。
 
-### memory-compression（17 条，1 部分修 + 16 未修）
-触发带仍是三条；没有测试断言「预检门判据 == 压缩器判据」（`QueryEnginePreFlightCompactR720Test` 用的是恒返回 `true` 的 stub）；熔断半衰期没上线；摘要超预算静默丢且无计数器；记忆侧 NOOP 兜底只留 `[compressed: N entries]`；没有选择性遗忘判据（`SelectiveForgettingPolicy` 无生产构造点）；transcript 侧与记忆侧没有统一的「压缩质量」概念；五个 `implements Compactor` + `AutoCompact` 只有一条在跑；便宜模型通道是孤儿；量 token 的尺子都不数 `ToolUseBlock.input`；L1 落盘不按会话分目录；`compact/run` 空回复、`compact/reset` 清永不置位的标志；摘要超预算连日志都没有；压缩前的快照写了但没接线。
+### memory-compression（17 条，1 已修 + 1 部分修 + 15 未修）
+触发带仍是三条；没有测试断言「预检门判据 == 压缩器判据」（`QueryEnginePreFlightCompactR720Test` 用的是恒返回 `true` 的 stub）；熔断半衰期没上线；摘要超预算静默丢且无计数器；记忆侧 NOOP 兜底只留 `[compressed: N entries]`；没有选择性遗忘判据（`SelectiveForgettingPolicy` 无生产构造点）；transcript 侧与记忆侧没有统一的「压缩质量」概念；五个 `implements Compactor` + `AutoCompact` 只有一条在跑；便宜模型通道是孤儿；量 token 的尺子都不数 `ToolUseBlock.input`；L1 落盘不按会话分目录；`compact/run` 空回复、`compact/reset` 清永不置位的标志；摘要超预算连日志都没有。**「压缩前的快照写了但没接线」已修**（见 §三 第 6 条）。
 
 ### task-decomposition（14 + 10 条，1 已修 + 13 未修 + 9 未修）
 没有「拆得对不对」的量具（`MetricsCollector` 里没有 subagent / subtask / spawn 计数）；任务统计链整条休眠（`TaskStats` / `StatsHistory` / `tasks.SessionSummary` 只在 `aethercode-tasks` 三个文件里互引）；依赖关系没表达；子智能体默认串行（`SubagentConcurrencyLimiter.DEFAULT_QUOTA = 1`）；没有计划审批（`PlanApproval` / `approvePlan` / `preliminary` 全仓零命中）；「拆分错了就重拆」没有自动机制（`SelfCorrectionLoop` 一族无生产调用方）；三套拆分器还在仓里（`TaskDecoupledPlanner` / `CentralPlanner` / `ModelSizeRouter` 全仓只出现在自身文件；`SubagentOrchestrator` 只出现在注释与 `AetherCodeSubagents` 这个没人装配的工厂；`SubagentPool` / `TaskDispatcher` / `SubagentDedup` / `SchedulerBackedSubagentPool` 同）；子任务粒度没有判据；子任务失败的影响面没定义；子任务之间不共享上下文；没有针对拆分的质量基准；注释与代码的漂移没有检查（`AetherCodeAgent.addMiddleware` 的 javadoc 仍说 `SubagentPool` / `SubagentOrchestrator` "always on"）；唯一被装配上的计划执行器挂在 paper-compat 兼容面上。
@@ -242,11 +253,11 @@ TUI 侧：记忆面板「打开某一行」→ `memory/get` 带 key ⇒ 这是�
 
 | # | 缺口 | 位置 |
 |---|---|---|
-| 1 | 子 agent 的钱按错模型单价记 —— R419 的 `AetherCodeEngine.recordSubagentUsage` 用引擎级 `chatClient.modelId()` 定价，而父轮用 `QueryEngine` 的 `effectiveChatClient.modelId()`。一轮换模型时父子两笔账单价来源不一致 | `AetherCodeEngine.recordSubagentUsage` / `QueryEngine.query` |
+| 1 | **已修（R419d）—— 子 agent 的钱按错模型单价记** —— R419 的 `AetherCodeEngine.recordSubagentUsage` 用引擎级 `chatClient.modelId()` 定价，而父轮用 `QueryEngine` 的 `effectiveChatClient.modelId()`。一轮换模型时父子两笔账单价来源不一致。**根因不在定价函数，在换模型时 `setChatClient` 只推了 `chatClient`，没推给 `streamingToolExecutor`** ⇒ 执行器仍持有**旧** client，子 agent 的调用与计费都按旧模型走。现在 `setChatClient` 一并 `this.streamingToolExecutor.withChatClient(this.chatClient)`，并加 `chatClientOnExecutor()` 让回归用例能钉住它 | `AetherCodeEngine.recordSubagentUsage` / `QueryEngine.query` / `AetherCodeEngine.setChatClient` |
 | 2 | 记忆侧压缩的模型通道**永远接不上** —— `DaemonRunner.buildMemoryStore` 与 `AetherCodeMethods.compressorChatClient` 两个 `ProjectMemoryCompressor.ChatClient` 的 lambda 都无条件 `return Optional.empty()`（core `ChatClient` 只有 `stream`，没有单发 `complete`） | `DaemonRunner.buildMemoryStore` / `AetherCodeMethods.compressorChatClient` |
 | 3 | `compact/history` 给的不是压缩遥测 —— `CompactMethods.recordEvent` 的唯一调用者是 `CompactMethods` 自己（记 `requested` / `skipped`），引擎的真实压缩从不进这个环 | `CompactMethods.recordEvent` |
-| 4 | 桌面「找回原文」入口本身是死的 —— `QueryEngine.attachCompactionMetadata` 只在 `snapshotStore` 非 null 时贴 `kind=compaction-summary`，而 `SnapshotStore` 在 `src/main` 无生产构造点，`compact/getSnapshot` 直接抛「snapshot store not wired」 | `QueryEngine.attachCompactionMetadata` / `SnapshotStore` |
-| 5 | 仓内门禁把「没报错」当「通过」 —— `EvalResult.isSuccess`（`error == null`）被 `ScoreAggregator.aggregate` 当作 `passed`，于是 `deploymentGate` 的 accuracy / safety 量的是「这次 run 没崩」，不是「任务做对了」 | `EvalResult.isSuccess` / `ScoreAggregator.aggregate` |
+| 4 | **已修（R419e）—— 桌面「找回原文」入口本身是死的** —— `QueryEngine.attachCompactionMetadata` 只在 `snapshotStore` 非 null 时贴 `kind=compaction-summary`，而 `SnapshotStore` 在 `src/main` 无生产构造点，`compact/getSnapshot` 直接抛「snapshot store not wired」。**根因是一段两半都假的 javadoc**：「由 `AetherCodeEngine` 启动时装上，默认路径 `<workspace>/.aethercode/snapshots`」—— 引擎没装，路径也不是那样。现在 `DaemonRunner` 两条路径（stdio / HTTP+WS）都装上它，快照目录是 **daemon 级事实**（sessions 目录的兄弟 `<sessions-dir>/../snapshots`），并与 `SessionManager` **共享同一个 `SnapshotStore` 实例**（该 store 的索引在内存里，两个实例指向同一目录会互相看不见） | `QueryEngine.attachCompactionMetadata` / `SnapshotStore` / `DaemonRunner.resolveSnapshotsDir` |
+| 5 | **已修（R419f）—— 仓内门禁把「没报错」当「通过」** —— `EvalResult.isSuccess`（`error == null`）被 `ScoreAggregator.aggregate` 当作 `passed`，于是 `deploymentGate` 的 accuracy / safety 量的是「这次 run 没崩」，不是「任务做对了」。现在 `EvalResult` 带显式的 `score` / `passed`（null = 无判定，保持旧行为），`AgentRunner` 在 deterministic 模式下真的跑 `DeterministicEvaluator`，把 `verdict` / `verdict_summary` / `checks` 写进 metadata；**无 checks ⇒ `passed=false`、`verdict="no_checks"`**。判定放**新字段**而非 `error`（仓外 harness `runner.py` 自己判定、只读 `output`/`trace`/`cost_usd`/`tokens_*`，从不读 `error`/`score`/`passed`） | `EvalResult.isSuccess` / `ScoreAggregator.aggregate` / `AgentRunner.judge` / `DeterministicEvaluator` |
 | 6 | spring-ai 适配器这条路径连**权限判定**也绕过 —— `ToolAdapter.call` 直接 `tool.call(args, ctx)`，不查 `policy.check` | `ToolAdapter.call` |
 | 7 | `permission/check` 的 javadoc 承诺「daemon 每次工具调用前都走它」，实际零调用方；`PermissionAuditLog` 整类也零调用方（是第二个没人读的审计实现） | `PermissionMethods.check` / `PermissionAuditLog` |
 | 8 | 软删没有留下审计痕迹 —— `MemoryAudit.Action.TOMBSTONE` 枚举值存在，但 `ForgettingPolicy.runDecayPass → store.tombstone` 这条路上没有任何 `audit.record` | `MemoryAudit.Action` |
@@ -255,6 +266,9 @@ TUI 侧：记忆面板「打开某一行」→ `memory/get` 带 key ⇒ 这是�
 | 11 | 衰减节流缺失有第二条触发路径 —— `MemoryLifecycle.onQueryStart` 除周期任务外还会顺带调 `runPeriodicDecay()`；由于 `decayMaxItems` 从不生效，每次查询都可能对全量条目重算分数 | `MemoryLifecycle.onQueryStart` |
 | 12 | 能力轴的逃生口要求用户明说落点 —— `IntentClassifier.PERSIST_MARKERS` 必须命中「保存到 / 写入 / 落盘 / save to」才放行，所以「帮我写一份 X 的设计稿」既不进任何领域类、又拿不到写通道，落 `navigator` 只读 | `IntentClassifier.PERSIST_MARKERS` / `ProfileRegistry.PRODUCER` |
 | 13 | **已修（R419c）—— 遗忘链的三段里，第三段「作用对象」接上了** —— 一条完整的遗忘链要三段接上：**判定（分数算对）→ 执行（真的删）→ 作用对象（删的是会被召回的那批）**。修前：前两段 R419 已通（`ForgettingPolicy.score` 读真实 `accessCount`、`runDecayPass` 调 `store.tombstone`），第三段断着 —— **被软删的是 `FileBackedMemory` 的条目（JSON，落在 `MEMORY.md`），被召回进 prompt 的是记忆目录下的其它 `.md` 文件，而 `MemoryRecall.scan` 对 `MEMORY.md` 是 `if (fn.equals(MemoryPaths.ENTRYPOINT_NAME)) continue;` —— 明确跳过** ⇒ 被打分的那批与进 prompt 的那批从不重叠。根因是**名字被两种格式约定同时占用**：`MemoryPromptBuilder` 按「markdown 索引」读它，`FileBackedMemory` 按「JSON 条目集合」写它。修法：新增 `MemoryLifecycle.recallScoredEntries` —— **用同一套 `ForgettingPolicy` 实例、同样按 store 算归一化基准**取 top-K 条目，由 `AetherCodeEngine.buildScoredMemorySection` 注入系统提示词 ⇒ **被打分的那批就是进 prompt 的那批** | `MemoryLifecycle.recallScoredEntries` / `MemoryLifecycle.renderScoredSection` / `AetherCodeEngine.buildScoredMemorySection` / `AppState.surfacedMemoryEntries` / `MemoryRecall.scan` |
+| 14 | **已修（R419h）—— 一个文件名被两种约定同时占用 ⇒ 谁后写谁毁掉对方** —— `MEMORY.md` 既是 agent 维护的 markdown 索引，又是 `FileBackedMemory` 的 JSON 条目数组。**加一条记忆会重写 agent 的索引；agent 改一次索引就把条目清空。** 连带两处真缺陷：① `compressProjectMemory` RPC 把目标算成这个路径 ⇒ 它压的是「变更日志」，却指着 agent 的索引 ⇒ **每次调用都是静默 no-op**，而 markdown 的**链接行以 `[` 开头**（压缩器正是按 `[` 开头计变更条目）⇒ 索引里只要有足够多的链接，**一次调用就会让压缩器重建 agent 的索引**；② 就算把路径改对，`ProjectMemoryCompressor.maybeCompress` 是**重写整个文件**的，而 `PROJECT_MEMORY.md` 上面还有 project-info 块 ⇒ 直接调用会把项目自己的描述换成变更日志摘要。修法：条目搬到自己的文件 `ENTRIES.json`（索引保住 `MEMORY.md`），旧布局在 load 时**保守迁移**（只有当旧文件确实是该 store 的 JSON 形状才搬，否则视为 agent 的索引、不动）；RPC 改指 `PROJECT_MEMORY.md` 的变更日志块，并走 store 自己的**分块**压缩器（`ProjectMemoryStore.compressNow`） | `MemoryPaths.entries` / `FileBackedMemory.migrateLegacyEntrypoint` / `AetherCodeMethods.compressProjectMemory` / `ProjectMemoryStore.compressNow` |
+| 15 | **已修（R419h）—— `MemoryPromptBuilder` 零生产调用方** —— 引擎注入**召回的文件**，却从不告诉 agent「你有文件记忆、怎么维护」⇒ 召回要找的主题文件是**agent 自己写的**，没有说明就没人写 ⇒ 整条 `.md` 召回路径没有东西可召回。同时 R3 文档里那句「已接进 system prompt」是**假声明**（还写着一个当时并不存在的 6 参签名），已改正。修法：保留 3 参 `MemoryPromptBuilder.build(agentType, scope, dir)`（指南 + 索引），由 `AetherCodeEngine.buildMemorySystemSection` 接进引擎，**只为「目录确实存在」的那个 scope 生成一块**；召回归引擎所有（引擎掌握「本会话已展示」的去重与审计钩子），避免同一文件进 prompt 两次 | `MemoryPromptBuilder.build` / `AetherCodeEngine.buildMemorySystemSection` / `MemoryRecall.scan` |
+| 16 | **已修（R419i，B3）—— 两路召回按两套规则排成两个列表** —— topic 文件按「文件名 + manifest + 工具名 + 线性 mtime 衰减」排（**没有存下来的重要度**），结构化条目按遗忘策略的复合分排（**与查询毫无相关性**）⇒ 两路都缺一个因子，模型看到的是两个按两套规则排的列表。修法：`MemoryRanker` 对**同一个池子**做统一排序（相关性 / 新鲜度（按**最后访问**）/ 重要度（条目读 `utility=` 标签、topic 文件读文件头的 `importance:` 行），三个因子各自 min-max 归一化），`AetherCodeEngine.buildUnifiedMemorySection` 渲染成**一个段**。顺带修了两处：中文提问过去切不出任何 token ⇒ **相关性对中文恒为 0**；min-max 会把毫秒级时间差放大成 0/1（已加「近乎恒定即不放大」的闸） | `MemoryRanker` / `MemoryRecall.candidates` / `MemoryLifecycle.entryCandidates` / `AetherCodeEngine.buildUnifiedMemorySection` |
 
 **第 13 条的源码自证**（留档：这个洞不是事后发现的）：`AetherCodeEngine.buildMemorySection` 里的注释原话是
 「the actual on-disk touch() of the file-backed item is done by the daemon (**R232 will close the loop**
@@ -308,6 +322,29 @@ R419c 的做法是**绕过这个冲突**（让被判分的那批绕开召回器�
 所以『被软删的那批模型看不见』这条已经关了，
 但『模型看见的都受策略管』这条还开着 —— 因为两路是两个文件集合，
 分界线仍然是 `MEMORY.md` 这个文件名。」
+
+#### 7.1e 上面的措辞**已经过时**（R419h / R419i 之后，2026-12-05 补记）
+
+上面那段是 R419c 当时的状态，**两件事把它关掉了**：
+
+① **R419h：那个「分界线」本身没了。** `MEMORY.md` 曾经同时是
+「agent 的 markdown 索引」和「结构化条目的 JSON 数组」—— 一个文件名两种约定，
+谁后写谁毁掉对方。现在条目在自己的文件 `ENTRIES.json` 里，索引保住 `MEMORY.md`；
+旧布局在 load 时**保守迁移**（只有当旧文件确实是该 store 的 JSON 形状才搬）。
+⇒ 「两路是两个文件集合，分界线是 `MEMORY.md` 这个文件名」这句**不再成立**。
+
+② **R419i：两路不再是两个列表。** 过去文件与条目**各排各的、注入成两段**；
+现在 `MemoryRanker` 对**同一个池子**做**一份排序**，
+`AetherCodeEngine.buildUnifiedMemorySection` 渲染成**一个段**。
+⇒ 「模型看见两路、各按各的规则排」这句**不再成立**。
+
+★ **仍然开着的半截**（说准，别说过头）：
+- 路 ① 的 `.md` 文件**仍然不在遗忘策略的管辖范围内** —— 它们不打分、不会软删、
+  也不因为被注入而记访问。统一的是**排序与渲染**，不是**管辖**。
+- 条目仍然是「由策略挑出来」的：低于软删阈值的不进池子，注入时记一次访问
+  （按会话去重 + 一个探索位）。
+⇒ 所以准确口径是：**「被软删的那批模型看不见」关了；「模型看见的都受策略管」
+仍然开着，但原因从「两个文件集合」换成了「两类记忆的归属不同」。**
 
 ---
 

@@ -40,7 +40,7 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
  *
  * <p>The scored set is the {@code FileBackedMemory} entries in
  * {@code MEMORY.md}; the seen set is the other {@code .md} files under the
- * memory dir. {@code MemoryRecall.scan} skips {@code MEMORY.md} BY NAME, and
+ * memory dir. {@code MemoryRecall.candidates（原 scan）} skips {@code MEMORY.md} BY NAME, and
  * the only class that read it ({@code MemoryPromptBuilder}) had no
  * production caller. So the policy scored entries nobody read and tombstoned
  * entries nobody had seen — a policy with no subject.

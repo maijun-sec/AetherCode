@@ -79,7 +79,12 @@ public final class MemoryPromptBuilder {
         sb.append("## How to save\n");
         sb.append("1. Write each memory to its own file `").append(memoryDir).append("/<topic>.md`.\n");
         sb.append("2. Add a single-line index entry in `MEMORY.md` with a short description.\n");
-        sb.append("3. To recall, use the `file_read` tool on the topic file.\n\n");
+        // R419i (B3): the importance factor needs a source, and only the
+        // agent can write one — the topic files are the agent's own.
+        sb.append("3. Start the file with `importance: <0..1>` — how much it matters.\n");
+        sb.append("   The recall ranks memories by relevance, recency and this score,\n");
+        sb.append("   so a file without one is treated as \"not scored\", not as \"trivial\".\n");
+        sb.append("4. To recall, use the `file_read` tool on the topic file.\n\n");
 
         sb.append("## Current scope\n");
         sb.append("agent: ").append(agentType).append("\n");

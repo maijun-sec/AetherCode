@@ -34,9 +34,11 @@ import org.slf4j.LoggerFactory;
 import java.io.IOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.time.Instant;
 import java.util.ArrayList;
-import java.util.Comparator;
 import java.util.List;
+import java.util.regex.Matcher;
+import java.util.regex.Pattern;
 import java.util.stream.Stream;
 
 /**
@@ -47,8 +49,10 @@ import java.util.stream.Stream;
  * <ol>
  *   <li>Scan the memory directory for {@code *.md} files (excluding the entrypoint itself)</li>
  *   <li>Read each file's first 5 lines as a "manifest" (filename + short description)</li>
- *   <li>Score each candidate by a cheap lexical match against the current user input
- *       and recent tool activity</li>
+ *   <li>Score each candidate by the THREE-FACTOR ranking of {@link MemoryRanker}:
+ *       relevance to the current input, recency, and the importance the file
+ *       records — the topic files and the structured entries are ranked by the
+ *       same rule</li>
  *   <li>Keep at most {@link #MAX_RECALL} files; defer to a side-query LLM call to pick
  *       the final top N if there are too many candidates</li>
  *   <li>Read the chosen files and return their full text</li>
@@ -96,6 +100,11 @@ public class MemoryRecall {
     /**
      * Choose up to {@link #MAX_RECALL} memory files relevant to the current turn.
      *
+     * <p>R419i (B3): the ordering is now the THREE-FACTOR ranking of
+     * {@link MemoryRanker} — relevance, recency, and the importance the
+     * file records — so a topic file is judged by the same rules as a
+     * structured entry.
+     *
      * @param memoryDir     the memory directory (user / project / local)
      * @param currentInput  the user's current input
      * @param recentTools   names of tools the user has used recently
@@ -103,35 +112,50 @@ public class MemoryRecall {
      */
     public List<RecalledFile> recall(Path memoryDir, String currentInput,
                                     List<String> recentTools, List<Path> alreadySurfaced) {
-        if (memoryDir == null || !Files.isDirectory(memoryDir)) return List.of();
-        List<Candidate> candidates = scan(memoryDir, alreadySurfaced);
-        if (candidates.isEmpty()) return List.of();
-        candidates.forEach(c -> c.score = score(c, currentInput, recentTools));
-        candidates.sort(Comparator.comparingDouble((Candidate c) -> c.score).reversed());
+        return recall(memoryDir, "user", currentInput, recentTools, alreadySurfaced);
+    }
 
-        if (candidates.size() <= MAX_RECALL) {
-            return candidates.stream().map(MemoryRecall::load).toList();
+    /** as {@link #recall(Path, String, List, List)}, with an explicit scope label. */
+    public List<RecalledFile> recall(Path memoryDir, String scope, String currentInput,
+                                    List<String> recentTools, List<Path> alreadySurfaced) {
+        List<MemoryRanker.Candidate> pool = candidates(memoryDir, scope, alreadySurfaced);
+        if (pool.isEmpty()) return List.of();
+        List<MemoryRanker.Ranked> ranked = MemoryRanker.rank(pool, currentInput, recentTools);
+
+        if (ranked.size() <= MAX_RECALL) {
+            return ranked.stream().map(MemoryRecall::load).toList();
         }
-        if (candidates.size() <= CANDIDATE_THRESHOLD || sideClient == null) {
-            return candidates.subList(0, MAX_RECALL).stream().map(MemoryRecall::load).toList();
+        if (ranked.size() <= CANDIDATE_THRESHOLD || sideClient == null) {
+            return ranked.subList(0, MAX_RECALL).stream().map(MemoryRecall::load).toList();
         }
         // Disambiguate via side query.
-        List<String> chosen = disambiguate(candidates);
+        List<String> chosen = disambiguate(ranked);
         if (chosen.isEmpty()) {
-            return candidates.subList(0, MAX_RECALL).stream().map(MemoryRecall::load).toList();
+            return ranked.subList(0, MAX_RECALL).stream().map(MemoryRecall::load).toList();
         }
         List<RecalledFile> out = new ArrayList<>();
         for (String name : chosen) {
-            candidates.stream().filter(c -> c.name.equals(name)).findFirst()
-                    .ifPresent(c -> out.add(load(c)));
+            ranked.stream().filter(r -> r.candidate().title().equals(name)).findFirst()
+                    .ifPresent(r -> out.add(load(r)));
         }
         return out;
     }
 
-    private List<Candidate> scan(Path memoryDir, List<Path> alreadySurfaced) {
-        List<Candidate> out = new ArrayList<>();
+    /**
+     * Collect the topic-file candidates under a memory directory.
+     *
+     * <p>R419i: this is the COLLECTOR half of the unified ranking. The
+     * engine pools these candidates with the structured entries and
+     * ranks them together, so a file and an entry compete in one list
+     * instead of two lists ordered by two different rules.
+     *
+     * @param scope the scope label to carry on the candidates
+     */
+    public static List<MemoryRanker.Candidate> candidates(Path memoryDir, String scope,
+                                                          List<Path> alreadySurfaced) {
+        List<MemoryRanker.Candidate> out = new ArrayList<>();
+        if (memoryDir == null || !Files.isDirectory(memoryDir)) return out;
         try (Stream<Path> stream = Files.list(memoryDir)) {
-            Iterable<Path> it = stream::iterator;
             for (Path p : (Iterable<Path>) () -> stream.iterator()) {
                 String fn = p.getFileName().toString();
                 if (!fn.endsWith(".md")) continue;
@@ -144,12 +168,50 @@ public class MemoryRecall {
                 if (fn.equals(ProjectMemoryStore.FILENAME)) continue;
                 if (alreadySurfaced != null && alreadySurfaced.contains(p.toAbsolutePath())) continue;
                 String manifest = readManifest(p);
-                out.add(new Candidate(p, fn, manifest, 0.0));
+                Instant stamp = null;
+                try {
+                    stamp = Files.getLastModifiedTime(p).toInstant();
+                } catch (IOException ignored) {}
+                out.add(new MemoryRanker.Candidate(
+                        MemoryRanker.Kind.FILE,
+                        p.toAbsolutePath().toString(),
+                        scope, fn, manifest, stamp,
+                        parseImportance(manifest), "",
+                        // -1 = this candidate has NO access signal at all.
+                        // A topic file is not "never accessed" — it is
+                        // not something the access counter counts.
+                        -1));
             }
         } catch (IOException e) {
             LOG.warn("memory scan failed: {}", e.getMessage());
         }
         return out;
+    }
+
+    /**
+     * R419i: the importance a topic file records at its head.
+     *
+     * <p>The format is one line, e.g. {@code importance: 0.8}. It is what
+     * gives the importance factor a real source on the FILE side: the
+     * topic files are written BY THE AGENT, so the agent can say how
+     * important a memory is. An absent line means "not recorded", not
+     * "unimportant" — see {@link MemoryRanker} for why the two are not
+     * the same thing on the retrieval path.
+     */
+    private static final Pattern IMPORTANCE = Pattern.compile(
+            "(?im)^[ \\t]*(?:importance|utility)[ \\t]*[:=][ \\t]*([0-9]*\\.?[0-9]+)[ \\t]*$");
+
+    private static Double parseImportance(String manifest) {
+        if (manifest == null) return null;
+        Matcher m = IMPORTANCE.matcher(manifest);
+        if (!m.find()) return null;
+        try {
+            double v = Double.parseDouble(m.group(1));
+            if (v < 0) return 0.0;
+            return v > 1 ? 1.0 : v;
+        } catch (NumberFormatException e) {
+            return null;
+        }
     }
 
     private static String readManifest(Path p) {
@@ -164,37 +226,35 @@ public class MemoryRecall {
         }
     }
 
-    private static double score(Candidate c, String currentInput, List<String> recentTools) {
-        double s = 0.0;
-        if (currentInput == null) currentInput = "";
-        String lowerInput = currentInput.toLowerCase();
-        String lowerName = c.name.toLowerCase();
-        // filename match
-        for (String tok : lowerInput.split("\\W+")) {
-            if (tok.length() < 3) continue;
-            if (lowerName.contains(tok)) s += 2.0;
+    /** true iff a side-query client is wired (the LLM disambiguation can run). */
+    public boolean hasSideClient() { return sideClient != null; }
+
+    /**
+     * R419i: let the side-query LLM pick the memory FILES that matter.
+     *
+     * <p>★ WHY THIS IS STILL HERE ★ the unified ranking replaced the old
+     * file path as the production path, and with it went the side-query
+     * disambiguation — a capability that would otherwise have become
+     * "implemented, registered, and called by nobody". The engine calls
+     * this when the pool is large enough to be worth asking about.
+     *
+     * @param question the user's current input
+     * @param ranked   the ranked candidates (the FILE ones are shown to
+     *                 the side query)
+     * @return the titles the side query picked; empty when it could not
+     *         decide
+     */
+    public List<String> pickFiles(String question, List<MemoryRanker.Ranked> ranked) {
+        if (sideClient == null || ranked == null || ranked.isEmpty()) return List.of();
+        List<MemoryRanker.Ranked> files = new ArrayList<>();
+        for (MemoryRanker.Ranked r : ranked) {
+            if (r.candidate().kind() == MemoryRanker.Kind.FILE) files.add(r);
         }
-        // manifest match
-        String lowerManifest = c.manifest.toLowerCase();
-        for (String tok : lowerInput.split("\\W+")) {
-            if (tok.length() < 3) continue;
-            if (lowerManifest.contains(tok)) s += 1.0;
-        }
-        // tool match — tool names appearing in the manifest are a strong signal
-        if (recentTools != null) {
-            for (String t : recentTools) {
-                if (lowerManifest.contains(t.toLowerCase())) s += 1.5;
-            }
-        }
-        // prefer recently modified (mtime is in the candidate — added lazily)
-        try {
-            double ageDays = (System.currentTimeMillis() - Files.getLastModifiedTime(c.path).toMillis()) / 86_400_000.0;
-            s += Math.max(0, 1.0 - ageDays / 30.0); // decay over 30 days
-        } catch (IOException ignored) {}
-        return s;
+        if (files.isEmpty()) return List.of();
+        return disambiguate(files);
     }
 
-    private List<String> disambiguate(List<Candidate> candidates) {
+    private List<String> disambiguate(List<MemoryRanker.Ranked> ranked) {
         // Side query: ask the LLM to pick the most relevant files given the current input.
         // Falls back to "first 5 by score" if the side query times out.
         StringBuilder prompt = new StringBuilder();
@@ -202,8 +262,9 @@ public class MemoryRecall {
         prompt.append("Return a JSON object: {\"files\": [\"name1.md\", \"name2.md\", ...]}. ");
         prompt.append("Only include files that are actually relevant. If none are relevant, return {\"files\": []}.\n\n");
         prompt.append("Question: ").append("<see manifest below>").append("\n\nFiles:\n");
-        for (Candidate c : candidates) {
-            prompt.append("- ").append(c.name).append(" — ").append(c.manifest.replace("\n", " ")).append('\n');
+        for (MemoryRanker.Ranked r : ranked) {
+            MemoryRanker.Candidate c = r.candidate();
+            prompt.append("- ").append(c.title()).append(" — ").append(c.text().replace("\n", " ")).append('\n');
         }
         List<Message> req = new ArrayList<>();
         req.add(Message.userText(prompt.toString()));
@@ -231,17 +292,18 @@ public class MemoryRecall {
         }
     }
 
-    private static RecalledFile load(Candidate c) {
+    private static RecalledFile load(MemoryRanker.Ranked r) {
+        MemoryRanker.Candidate c = r.candidate();
         String content;
         try {
-            content = Files.readString(c.path);
+            content = Files.readString(Path.of(c.id()));
         } catch (IOException e) {
-            content = c.manifest;
+            content = c.text();
         }
         if (content.length() > MAX_FILE_CHARS) {
             content = content.substring(0, MAX_FILE_CHARS) + "\n… (truncated)";
         }
-        return new RecalledFile(c.path, c.name, c.manifest, content, c.score);
+        return new RecalledFile(Path.of(c.id()), c.title(), c.text(), content, r.factors().total());
     }
 
     /** Format the recall as a system-prompt section the model can read. */
@@ -254,13 +316,5 @@ public class MemoryRecall {
             sb.append(f.content).append("\n");
         }
         return sb.toString();
-    }
-
-    private static final class Candidate {
-        final Path path;
-        final String name;
-        final String manifest;
-        double score;
-        Candidate(Path p, String n, String m, double s) { path = p; name = n; manifest = m; score = s; }
     }
 }

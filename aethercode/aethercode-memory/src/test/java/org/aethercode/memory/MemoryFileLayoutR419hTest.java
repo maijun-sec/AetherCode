@@ -43,7 +43,7 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
  * structured entries). Whichever wrote last destroyed the other: adding
  * one memory entry rewrote the agent's index, and the agent's index
  * rewrite wiped the entries. The same name was also why the scored set
- * and the seen set could never overlap — {@code MemoryRecall.scan}
+ * and the seen set could never overlap — {@code MemoryRecall.candidates（原 scan）}
  * skips {@code MEMORY.md} by name.
  *
  * <p>These tests pin the layout that ends the collision:

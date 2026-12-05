@@ -4478,11 +4478,12 @@ public class AetherCodeEngine implements Subagent.SubagentEngine {
             }
         }
         String projectMemorySection = buildProjectMemorySection();
-        String memorySection = buildMemorySection(userInput);
-        // R419c: the scored entries — the ones the forgetting policy
-        // judges — go in front of the model too. Before this the scored
-        // set and the seen set never overlapped.
-        String scoredMemorySection = buildScoredMemorySection();
+        // R419i (B3): ONE ranking for every kind of memory. The topic
+        // files and the structured entries are pooled and ranked
+        // together by relevance, recency and importance — before this
+        // they were TWO lists ordered by TWO different rules, and
+        // neither list had all three factors.
+        String memorySection = buildUnifiedMemorySection(userInput);
         // also recall top-K experience records (prior round) and
         // render them as a separate system-prompt section. This closes
         // the R231 "write but never read" gap. Hits bump utility so
@@ -4498,7 +4499,7 @@ public class AetherCodeEngine implements Subagent.SubagentEngine {
         // already knows its own work via the transcript)".
         String top    = projectMemorySection;
         String middle = combineThreeSections(
-                combineSections(memorySection, scoredMemorySection),
+                memorySection,
                 experienceSection, sessionKvSection);
         // R419h: the memory GUIDANCE — how to save, what not to save,
         // and the live entrypoint index — sits right after the project
@@ -4603,23 +4604,28 @@ public class AetherCodeEngine implements Subagent.SubagentEngine {
         }, false);
     }
 
-    /** run MemoryRecall against USER, PROJECT, and LOCAL scopes for
-     *  the current query and return a single system-prompt section. Empty
-     *  string if no memory is relevant. Surfaced paths are marked so
-     *  subsequent turns in the same session don't re-inject the same
-     *  memory. Errors are swallowed (memory is a best-effort
-     *  optimisation, not a correctness requirement).
+    /**
+     * R419i (B3): the ONE memory section.
      *
-     *  <p>prior round: dedup is now O(n) via a {@link java.util.HashSet}
-     *  keyed on the recalled file path, instead of the previous
-     *  O(n²) {@code stream().anyMatch} scan. With 3 scopes × N
-     *  files each, that turned a 9×N² into a 9×N loop. */
-    private String buildMemorySection(String userInput) {
-        if (memoryRecall == null) return "";
-        List<org.aethercode.memory.MemoryRecall.RecalledFile> all = new ArrayList<>();
-        // O(n) dedup key. The first scope to surface a given
-        // path wins (USER > PROJECT > LOCAL).
-        java.util.Set<java.nio.file.Path> seen = new java.util.HashSet<>();
+     * <p>★ BEFORE THIS THERE WERE TWO SECTIONS ORDERED BY TWO DIFFERENT
+     * RULES ★ the topic files were ordered by a lexical score with a
+     * linear mtime decay (no stored importance), and the structured
+     * entries by the forgetting policy's composite (no relevance to the
+     * query at all). Two lists, two rules, and the model saw both.
+     *
+     * <p>Now there is ONE pool and ONE ranking: the topic files and the
+     * structured entries are candidates in the same list, scored by
+     * {@link org.aethercode.memory.MemoryRanker} on three
+     * min-max-normalised factors — relevance to the current input,
+     * recency, and the importance stored with the memory.
+     *
+     * <p>Surfaced paths are marked so subsequent turns in the same
+     * session don't re-inject the same memory. Errors are swallowed
+     * (memory is a best-effort optimisation, not a correctness
+     * requirement).
+     */
+    private String buildUnifiedMemorySection(String userInput) {
+        if (memoryRecall == null || memoryLifecycle == null) return "";
         try {
             // The "agent type" is the model id by default. The same memory
             // file is shared across all models of the same family.
@@ -4627,33 +4633,60 @@ public class AetherCodeEngine implements Subagent.SubagentEngine {
                     ? "default" : appState.mainLoopModel();
             java.util.List<java.nio.file.Path> surfaced = new ArrayList<>(
                     appState.surfacedMemories());
+            List<org.aethercode.memory.MemoryRanker.Candidate> pool = new ArrayList<>();
             for (org.aethercode.memory.MemoryScope scope : org.aethercode.memory.MemoryScope.values()) {
+                // AUTO resolves to USER / PROJECT, so it would duplicate
+                // one of them; SESSION lives in the daemon's SQLite, not
+                // in a directory.
+                if (scope == org.aethercode.memory.MemoryScope.AUTO
+                        || scope == org.aethercode.memory.MemoryScope.SESSION) {
+                    continue;
+                }
                 java.nio.file.Path dir = org.aethercode.memory.MemoryPaths.agentMemoryDir(
                         agentType, scope, appState.cwd());
-                List<org.aethercode.memory.MemoryRecall.RecalledFile> recalled =
-                        memoryRecall.recall(dir, userInput, recentToolNames(), surfaced);
-                for (var f : recalled) {
-                    if (!seen.add(f.path)) continue;
-                    all.add(f);
-                    appState.markMemorySurfaced(f.path.toAbsolutePath());
-                    // notify the lifecycle that this scope hit
-                    // a memory file. The lifecycle audits + bumps its
-                    // recallHits counter; the actual on-disk touch() of
-                    // the file-backed item is done by the daemon (R232
-                    // will close the loop with a proper FileBackedMemory
-                    // handle wired in).
-                    if (memoryLifecycle != null) {
-                        memoryLifecycle.onMemoryRecallHit(
-                                scope.name(), f.name, f.path.toString());
-                    }
+                pool.addAll(org.aethercode.memory.MemoryRecall.candidates(
+                        dir, scope.name().toLowerCase(java.util.Locale.ROOT), surfaced));
+            }
+            // the structured entries join the SAME pool — they compete
+            // with the files instead of sitting in a list of their own.
+            pool.addAll(memoryLifecycle.entryCandidates());
+            if (pool.isEmpty()) return "";
+            List<org.aethercode.memory.MemoryRanker.Ranked> ranked =
+                    org.aethercode.memory.MemoryRanker.rank(pool, userInput, recentToolNames());
+            // R419i: when the pool is large, let the side-query LLM pick
+            // the memories that matter. The old file path had this; the
+            // unified path must not lose it — otherwise it becomes
+            // "implemented, registered, and called by nobody".
+            if (pool.size() > org.aethercode.memory.MemoryRecall.CANDIDATE_THRESHOLD
+                    && memoryRecall.hasSideClient()) {
+                List<String> picked = memoryRecall.pickFiles(userInput, ranked);
+                if (!picked.isEmpty()) {
+                    ranked = org.aethercode.memory.MemoryRanker.promote(ranked, picked);
                 }
             }
+            List<org.aethercode.memory.MemoryRanker.Ranked> selected =
+                    memoryLifecycle.selectAndTouch(ranked,
+                            org.aethercode.memory.MemoryLifecycle.DEFAULT_SCORED_ENTRIES,
+                            appState.surfacedMemoryEntries());
+            for (org.aethercode.memory.MemoryRanker.Ranked r : selected) {
+                var c = r.candidate();
+                if (c.kind() == org.aethercode.memory.MemoryRanker.Kind.FILE) {
+                    appState.markMemorySurfaced(java.nio.file.Path.of(c.id()));
+                    // the lifecycle audits the hit; the entry-side touch is
+                    // done by selectAndTouch above.
+                    memoryLifecycle.onMemoryRecallHit(c.scope(), c.title(), c.id());
+                } else {
+                    // R419c: the entry reached the model — remember that,
+                    // so the next turn does not count it AGAIN. The
+                    // counter must count SURFACINGS, not turns.
+                    appState.markMemoryEntrySurfaced(c.id());
+                }
+            }
+            return org.aethercode.memory.MemoryRanker.render(selected);
         } catch (Exception e) {
-            LOG.warn("memory recall failed: {}", e.getMessage());
+            LOG.warn("unified memory recall failed: {}", e.getMessage());
             return "";
         }
-        if (all.isEmpty()) return "";
-        return org.aethercode.memory.MemoryRecall.render(all);
     }
     /**
      * R419h: the memory SYSTEM guidance — how to save, what not to
@@ -4700,44 +4733,6 @@ public class AetherCodeEngine implements Subagent.SubagentEngine {
             return out.toString();
         } catch (Exception e) {
             LOG.warn("memory system section failed: {}", e.getMessage());
-            return "";
-        }
-    }
-
-    /**
-     * R419c: put the entries the forgetting policy scores in front of the
-     * model.
-     *
-     * <p>Until this, the set the policy scored and the set the model
-     * actually saw never overlapped. The scored set is the
-     * {@code FileBackedMemory} entries in {@code MEMORY.md}; the seen set is
-     * the other {@code .md} files under the memory dir — and
-     * {@code MemoryRecall.scan} skips {@code MEMORY.md} BY NAME. The only
-     * class that read it ({@code MemoryPromptBuilder}) had no production
-     * caller. So the policy scored a set nobody read and deleted a set
-     * nobody had seen: a forgetting policy with no subject. Now the scored
-     * set IS the injected set.
-     *
-     * <p>The entries are picked with the SAME {@code ForgettingPolicy}
-     * instance the decay pass judges by, and the ones put in front of the
-     * model for the first time in this session get their access counter
-     * bumped — so the counter finally means "the model actually saw this".
-     */
-    private String buildScoredMemorySection() {
-        if (memoryLifecycle == null) return "";
-        try {
-            java.util.Set<String> alreadySurfaced = appState == null
-                    ? java.util.Set.of()
-                    : appState.surfacedMemoryEntries();
-            var hits = memoryLifecycle.recallScoredEntries(alreadySurfaced,
-                    org.aethercode.memory.MemoryLifecycle.DEFAULT_SCORED_ENTRIES);
-            if (hits.isEmpty()) return "";
-            if (appState != null) {
-                for (var h : hits) appState.markMemoryEntrySurfaced(h.item().id());
-            }
-            return org.aethercode.memory.MemoryLifecycle.renderScoredSection(hits);
-        } catch (Exception e) {
-            LOG.warn("scored memory recall failed: {}", e.getMessage());
             return "";
         }
     }

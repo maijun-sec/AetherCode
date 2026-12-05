@@ -953,7 +953,7 @@ public final class MemoryLifecycle {
      * <p>Until this, the set the policy scored and the set the model actually
      * saw never overlapped. The scored set is the {@code FileBackedMemory}
      * entries in {@code MEMORY.md}; the seen set is the other {@code .md}
-     * files under the memory dir — and {@code MemoryRecall.scan} skips
+     * files under the memory dir — and {@code MemoryRecall.candidates（原 scan）} skips
      * {@code MEMORY.md} BY NAME. The only class that read it
      * ({@code MemoryPromptBuilder}) had no production caller. A forgetting
      * policy with no subject is a policy that cannot work: it scored a set
@@ -996,49 +996,54 @@ public final class MemoryLifecycle {
     public List<ScoredEntry> recallScoredEntries(Set<String> alreadySurfacedIds, int k) {
         List<ScoredEntry> out = new ArrayList<>();
         if (store == null || k <= 0 || !config.enabled) return out;
-        Instant now = Instant.now();
-        List<Scored> pool = new ArrayList<>();
-        collectScored(store.userStore(), "user", pool, now);
-        if (currentProjectCwd != null) {
-            FileBackedMemory projectStore = store.publicProjectStore(currentProjectCwd);
-            if (projectStore != null) collectScored(projectStore, "project", pool, now);
-        }
+        // R419i: the entries-only view of the unified ranking. The
+        // engine ranks the POOLED candidates (topic files + entries)
+        // together; this method stays for callers that want only the
+        // entries, and it uses the SAME selection rule so the two
+        // cannot drift apart.
+        List<MemoryRanker.Candidate> pool = entryCandidates();
         if (pool.isEmpty()) return out;
-
-        pool.sort(Comparator.comparingDouble((Scored s) -> s.score).reversed()
-                .thenComparing(s -> s.item.id()));
-
-        List<Scored> selected = new ArrayList<>();
-        Set<String> selectedIds = new HashSet<>();
-        int ranked = Math.max(0, k - 1);   // one slot reserved for exploration
-        for (Scored s : pool) {
-            if (selected.size() >= ranked) break;
-            selected.add(s);
-            selectedIds.add(s.item.id());
-        }
-        for (Scored s : pool) {
-            if (selected.size() >= k) break;
-            if (s.item.accessCount() != 0) continue;
-            if (!selectedIds.add(s.item.id())) continue;   // already in the ranked slots
-            selected.add(s);
-        }
-
-        for (Scored s : selected) {
-            String id = s.item.id();
-            if (alreadySurfacedIds != null && alreadySurfacedIds.contains(id)) continue;
-            s.store.touch(id);
-        }
-        for (Scored s : selected) {
-            out.add(new ScoredEntry(s.item, s.scope, s.score));
+        List<MemoryRanker.Ranked> ranked = MemoryRanker.rank(pool, "", List.of());
+        for (MemoryRanker.Ranked r : selectAndTouch(ranked, k, alreadySurfacedIds)) {
+            MemoryRanker.Candidate c = r.candidate();
+            FileBackedMemory.MemoryItem item = findItem(c.scope(), c.id());
+            if (item != null) out.add(new ScoredEntry(item, c.scope(), r.factors().total()));
         }
         return out;
     }
 
     /**
-     * Score one store's entries and add the ones worth showing to the pool.
+     * R419i (B3): the structured entries as ranking candidates.
+     *
+     * <p>These are pooled with the topic files and ranked by the SAME
+     * three-factor rule, so an entry competes with a file in one list
+     * instead of sitting in a list ordered by a different rule.
+     *
+     * <p>★ THE SOFT-DELETE FLOOR STILL GATES ★ an entry the forgetting
+     * policy is about to forget is not a candidate at all: the policy
+     * judges what to keep, the ranking decides what to show.
+     *
+     * <p>★ WHERE THE FREQUENCY SIGNAL WENT ★ the forgetting policy's
+     * frequency term is not a retrieval factor, but it is not lost
+     * either: being surfaced calls {@code touch()}, which refreshes the
+     * entry's {@code updatedAt} — so a memory that keeps being used
+     * keeps its recency factor high. Frequency reaches the retrieval
+     * path through recency.
      */
-    private void collectScored(FileBackedMemory mem, String scope,
-                               List<Scored> pool, Instant now) {
+    public List<MemoryRanker.Candidate> entryCandidates() {
+        List<MemoryRanker.Candidate> out = new ArrayList<>();
+        if (store == null) return out;
+        Instant now = Instant.now();
+        collectEntryCandidates(store.userStore(), "user", out, now);
+        if (currentProjectCwd != null) {
+            FileBackedMemory projectStore = store.publicProjectStore(currentProjectCwd);
+            if (projectStore != null) collectEntryCandidates(projectStore, "project", out, now);
+        }
+        return out;
+    }
+
+    private void collectEntryCandidates(FileBackedMemory mem, String scope,
+                                       List<MemoryRanker.Candidate> out, Instant now) {
         if (mem == null) return;
         List<FileBackedMemory.MemoryItem> items = mem.all();
         if (items.isEmpty()) return;
@@ -1054,8 +1059,110 @@ public final class MemoryLifecycle {
         for (FileBackedMemory.MemoryItem it : items) {
             double score = forgettingPolicy.score(it, base, now);
             if (score < floor) continue;
-            pool.add(new Scored(mem, scope, it, score));
+            double utility = forgettingPolicy.components(it, base, now).utility();
+            // R419i: recency is measured on the LAST ACCESS (the paper's
+            // "recency (last access)"), not on the last edit. A memory
+            // that keeps being used keeps its recency; one that is only
+            // edited does not.
+            Instant stamp = it.lastAccessedAt() != null ? it.lastAccessedAt()
+                    : (it.updatedAt() != null ? it.updatedAt() : it.createdAt());
+            String content = it.content() == null ? "" : it.content();
+            out.add(new MemoryRanker.Candidate(
+                    MemoryRanker.Kind.ENTRY,
+                    it.id(), scope,
+                    firstLine(content),
+                    searchableText(it),
+                    stamp,
+                    // the stored importance (the "utility=" tag). Absent
+                    // means "not recorded", not "zero" — see MemoryRanker.
+                    utility > 0 ? utility : null,
+                    content,
+                    (int) Math.min(Integer.MAX_VALUE, it.accessCount())));
         }
+    }
+
+    /**
+     * R419i: pick the candidates to put in front of the model, and record
+     * the access.
+     *
+     * <p>★ THE EXPLORATION SLOT ★ one slot is reserved for the best
+     * candidate the model has never seen — an entry whose
+     * {@code accessCount == 0}. Without it a new memory can never beat
+     * the ones surfaced before it (their access count is already
+     * higher), so it would be forgotten without ever having been used.
+     *
+     * <p>★ THE TOUCH ★ an entry that reaches the model for the FIRST
+     * time in this session gets its counter bumped, so the counter
+     * means "the model actually saw this" and not just "a client read
+     * this". Entries already surfaced in this session are NOT bumped
+     * again — the section is a fixed always-on block, and bumping once
+     * per turn would inflate the counter with turn count.
+     *
+     * @param ranked            the ranked candidates (already sorted)
+     * @param k                 how many to return at most
+     * @param alreadySurfacedIds ids already shown to the model this session
+     */
+    public List<MemoryRanker.Ranked> selectAndTouch(List<MemoryRanker.Ranked> ranked, int k,
+                                                     Set<String> alreadySurfacedIds) {
+        List<MemoryRanker.Ranked> out = new ArrayList<>();
+        if (ranked == null || k <= 0) return out;
+        List<MemoryRanker.Ranked> selected = new ArrayList<>();
+        Set<String> selectedIds = new HashSet<>();
+        int rankedSlots = Math.max(0, k - 1);   // one slot reserved for exploration
+        for (MemoryRanker.Ranked r : ranked) {
+            if (selected.size() >= rankedSlots) break;
+            selected.add(r);
+            selectedIds.add(r.candidate().id());
+        }
+        for (MemoryRanker.Ranked r : ranked) {
+            if (selected.size() >= k) break;
+            MemoryRanker.Candidate c = r.candidate();
+            if (c.kind() != MemoryRanker.Kind.ENTRY) continue;
+            if (c.accessCount() != 0) continue;
+            if (!selectedIds.add(c.id())) continue;   // already in the ranked slots
+            selected.add(r);
+        }
+        for (MemoryRanker.Ranked r : selected) {
+            MemoryRanker.Candidate c = r.candidate();
+            if (c.kind() != MemoryRanker.Kind.ENTRY) continue;
+            if (alreadySurfacedIds != null && alreadySurfacedIds.contains(c.id())) continue;
+            FileBackedMemory mem = storeFor(c.scope());
+            if (mem != null) mem.touch(c.id());
+        }
+        out.addAll(selected);
+        return out;
+    }
+
+    /** the store a scope label refers to. */
+    private FileBackedMemory storeFor(String scope) {
+        if (store == null) return null;
+        if ("project".equals(scope)) {
+            return currentProjectCwd == null ? null : store.publicProjectStore(currentProjectCwd);
+        }
+        return store.userStore();
+    }
+
+    private FileBackedMemory.MemoryItem findItem(String scope, String id) {
+        FileBackedMemory mem = storeFor(scope);
+        if (mem == null || id == null) return null;
+        return mem.get(id).orElse(null);
+    }
+
+    private static String firstLine(String s) {
+        if (s == null) return "";
+        int nl = s.indexOf('\n');
+        String line = nl < 0 ? s : s.substring(0, nl);
+        return line.length() > 80 ? line.substring(0, 80) : line;
+    }
+
+    /** the text the relevance factor matches against: the content plus the tags. */
+    private static String searchableText(FileBackedMemory.MemoryItem it) {
+        StringBuilder sb = new StringBuilder();
+        sb.append(it.content() == null ? "" : it.content());
+        if (it.tags() != null) {
+            for (String t : it.tags()) sb.append('\n').append(t == null ? "" : t);
+        }
+        return sb.toString();
     }
 
     /**
@@ -1079,21 +1186,6 @@ public final class MemoryLifecycle {
             sb.append(content).append("\n");
         }
         return sb.toString();
-    }
-
-    /** internal: an entry plus the store it came from and its score. */
-    private static final class Scored {
-        final FileBackedMemory store;
-        final String scope;
-        final FileBackedMemory.MemoryItem item;
-        final double score;
-        Scored(FileBackedMemory store, String scope,
-               FileBackedMemory.MemoryItem item, double score) {
-            this.store = store;
-            this.scope = scope;
-            this.item = item;
-            this.score = score;
-        }
     }
 
     // ----------------------------------------------------------------

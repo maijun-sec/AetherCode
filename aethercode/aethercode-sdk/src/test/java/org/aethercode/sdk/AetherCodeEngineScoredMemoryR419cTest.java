@@ -55,7 +55,7 @@ import static org.assertj.core.api.Assertions.assertThat;
  * <p>Until R419c the two sets never overlapped. The scored set is the
  * {@code FileBackedMemory} entries in {@code MEMORY.md}; the seen set is the
  * other {@code .md} files under the memory dir — and
- * {@code MemoryRecall.scan} skips {@code MEMORY.md} BY NAME, while the only
+ * {@code MemoryRecall.candidates（原 scan）} skips {@code MEMORY.md} BY NAME, while the only
  * class that read it ({@code MemoryPromptBuilder}) had no production caller.
  * So the policy scored a set nobody read and tombstoned a set nobody had
  * seen: a forgetting policy with no subject.
