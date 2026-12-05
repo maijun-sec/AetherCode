@@ -1047,19 +1047,19 @@ public final class MemoryLifecycle {
         if (mem == null) return;
         List<FileBackedMemory.MemoryItem> items = mem.all();
         if (items.isEmpty()) return;
-        long maxAccess = 0;
-        for (FileBackedMemory.MemoryItem it : items) {
-            maxAccess = Math.max(maxAccess, it.accessCount());
-        }
         // The decay pass computes its normalisation base per store too
         // (ForgettingPolicy.runDecayPass), so scoring per store keeps the
         // injected ranking identical to the one the policy judges by.
-        int base = (int) Math.min(Integer.MAX_VALUE, Math.max(1L, maxAccess));
+        // R419p: the basis carries the "is the frequency signal flat
+        // across this store?" answer too — the same yardstick, not just
+        // the same divisor.
+        org.aethercode.memory.ForgettingPolicy.Basis basis =
+                org.aethercode.memory.ForgettingPolicy.basisFor(items);
         double floor = forgettingPolicy.tombstoneThreshold();
         for (FileBackedMemory.MemoryItem it : items) {
-            double score = forgettingPolicy.score(it, base, now);
+            double score = forgettingPolicy.score(it, basis, now);
             if (score < floor) continue;
-            double utility = forgettingPolicy.components(it, base, now).utility();
+            double utility = forgettingPolicy.components(it, basis, now).utility();
             // R419i: recency is measured on the LAST ACCESS (the paper's
             // "recency (last access)"), not on the last edit. A memory
             // that keeps being used keeps its recency; one that is only

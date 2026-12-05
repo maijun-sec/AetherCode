@@ -64,6 +64,26 @@ import java.util.Objects;
  * make the default path decay four times faster than before, which
  * is a silent behaviour change on the majority of real memories.
  *
+ * <p>★ R419p: A FLAT SIGNAL MUST NOT BECOME A FLOOR ★ the frequency
+ * term is a RATIO ({@code log(1+c)/log(1+max)}), so when every item
+ * in the judged set has the SAME access count the ratio comes out as
+ * 1.0 for all of them ⇒ each item gets the same {@code 0.3 × 1.0 =
+ * 0.3} floor ⇒ the composite score can never fall below 0.3 ⇒ the
+ * soft-delete threshold (0.05) is <b>unreachable for that whole
+ * set</b>. The judged set's basis is therefore computed ONCE per pass
+ * ({@link Basis}) and a flat frequency falls back to the ABSOLUTE
+ * amount of use ({@link #absoluteFrequency(int)}) — never to the
+ * normalised maximum, and never to zero (zeroing it would take away
+ * the protection of a genuinely heavily used item, which is a set of
+ * one).
+ *
+ * <p>★ AND ONLY THE RATIO IS GUARDED ★ recency and utility are
+ * absolute quantities: "0.72 for everyone, because they are all ten
+ * days old" is a true statement about that set, so they are left
+ * alone. A RANKING may normalise a flat factor — a constant added to
+ * everybody changes no order; a THRESHOLD may not, because a
+ * constant positive contribution lifts the whole set above it.
+ *
  * <p>Decisions:
  * <ul>
  *   <li>Default weights are (recency 0.5, frequency 0.3, utility 0.2).</li>
@@ -97,6 +117,18 @@ public final class ForgettingPolicy {
      * the global default.
      */
     public static final double DEFAULT_MIN_TAU_FACTOR = 0.25;
+    /**
+     * R419p: the half-point of the frequency saturation curve
+     * {@code c / (c + K)}.
+     *
+     * <p>Ten accesses earn half of the frequency component, twenty
+     * earn two thirds, a hundred earn 0.91 — and <b>no access count
+     * ever reads as the maximum</b>, which is exactly what the
+     * set-relative ratio did: it handed out 1.0 to whoever happened
+     * to be the largest, including the case where EVERYBODY was
+     * equally large.
+     */
+    public static final double DEFAULT_FREQUENCY_SATURATION = 10.0;
     /** Below this FS, a stale item becomes a tombstone candidate. */
     public static final double DEFAULT_TOMBSTONE_THRESHOLD = 0.05;
     /** Below this FS, an item is hard-deletable. */
@@ -207,8 +239,130 @@ public final class ForgettingPolicy {
         return Math.max(1, scaled);
     }
 
+    /**
+     * R419p: the judged set's normalisation basis, computed ONCE per
+     * pass.
+     *
+     * <p>★ WHY A BASIS EXISTS ★ the frequency term is a RATIO
+     * ({@code log(1+c)/log(1+max)}), so when every item in the set has
+     * the SAME access count the ratio comes out as <b>1.0 for
+     * everyone</b> — the normalisation turns "no discrimination" into
+     * "maximum signal". Every item then gets the same
+     * {@code 0.3 × 1.0 = 0.3} floor, the composite score can never
+     * fall below 0.3, and the soft-delete threshold (0.05) becomes
+     * <b>unreachable for that whole set</b>.
+     *
+     * <p>⇒ A ratio-normalised component that is FLAT across the set
+     * falls back to the <b>absolute</b> amount of use, not to its
+     * normalised maximum and not to zero: the ratio says nothing
+     * there, but an item that was really used a lot still deserves
+     * its protection, and an item that was merely touched once must
+     * not get a floor it never earned. See
+     * {@link #absoluteFrequency(int)}.
+     *
+     * <p>★ AND WHY ONLY FREQUENCY ★ the other two components are
+     * ABSOLUTE, not ratios: recency is {@code exp(-Δ/τ)} and utility
+     * is the number written in the tag. If every item is 10 days old,
+     * "0.72 for everyone" is a real statement about that set (they are
+     * all equally stale) and zeroing it would throw away the age
+     * information; if every item was explicitly marked
+     * {@code utility=0.9}, that is a real statement too. Only the
+     * ratio-normalised frequency can turn "no signal" into "full
+     * signal", so only it is guarded.
+     *
+     * @param maxAccessCount the largest access count in the set
+     * @param frequencyFlat  whether every item has the same access
+     *   count (⇒ the ratio carries no information)
+     */
+    public record Basis(int maxAccessCount, boolean frequencyFlat) {
+        public Basis {
+            if (maxAccessCount < 0) maxAccessCount = 0;
+        }
+    }
+
+    /**
+     * R419p: the normalisation basis for a set of items.
+     *
+     * <p>An empty set is flat by definition (there is nothing to
+     * discriminate).
+     */
+    public static Basis basisFor(java.util.List<FileBackedMemory.MemoryItem> items) {
+        if (items == null || items.isEmpty()) return new Basis(0, true);
+        int max = 0;
+        int min = Integer.MAX_VALUE;
+        for (FileBackedMemory.MemoryItem it : items) {
+            if (it == null) continue;
+            int a = estimateAccesses(it);
+            if (a > max) max = a;
+            if (a < min) min = a;
+        }
+        if (min == Integer.MAX_VALUE) return new Basis(0, true);
+        return new Basis(max, max - min < 1);
+    }
+
+    /**
+     * R419p: the frequency of an item read as an ABSOLUTE amount of
+     * use — no set-relative normalisation.
+     *
+     * <p>★ WHY THIS EXISTS ★ the frequency term is a RATIO
+     * ({@code log(1+c)/log(1+max)}). When every item in the judged set
+     * has the SAME access count the ratio comes out as <b>1.0 for
+     * everyone</b> — the normalisation turns "no discrimination" into
+     * "maximum signal". Every item then gets the same
+     * {@code 0.3 × 1.0 = 0.3} floor, the composite score can never
+     * fall below 0.3, and the soft-delete threshold (0.05) becomes
+     * <b>unreachable for that whole set</b>. A store whose entries
+     * have all been touched once — the common shape, because
+     * injection touches every entry it shows — could never forget
+     * anything.
+     *
+     * <p>⇒ When the ratio has nothing to say, this absolute curve
+     * says what can still be said: an item that was really used a lot
+     * keeps its protection, an item that was merely touched once does
+     * not get a floor it never earned.
+     *
+     * <p>★ AND WHY NOT ZERO ★ zeroing the component would break a
+     * real contract along the way: R419 pins that "an item that is
+     * used a lot must not be forgotten", and a single heavily used
+     * item is a set of ONE — hence flat — hence would lose exactly
+     * the protection that contract asks for. The defect is that the
+     * ratio <b>manufactures</b> a signal; it is not that an
+     * un-discriminating set deserves no protection at all.
+     */
+    public static double absoluteFrequency(int accessCount) {
+        if (accessCount <= 0) return 0.0;
+        return (double) accessCount / (accessCount + DEFAULT_FREQUENCY_SATURATION);
+    }
+
+    /** Compute the per-signal components for one item against a basis.
+     *
+     *  <p>R419p: a FLAT frequency falls back to the absolute amount of
+     *  use (see {@link #absoluteFrequency(int)}); the other two
+     *  components are absolute and are reported as they are. */
+    public Components components(FileBackedMemory.MemoryItem item, Basis basis, Instant now) {
+        Objects.requireNonNull(item, "item");
+        Objects.requireNonNull(basis, "basis");
+        Components raw = rawComponents(item, basis.maxAccessCount(), now);
+        if (!basis.frequencyFlat()) return raw;
+        return new Components(raw.recency(),
+                absoluteFrequency(estimateAccesses(item)),
+                raw.utility());
+    }
+
+    /** Composite forgetting score against a basis. Higher = should be kept. */
+    public double score(FileBackedMemory.MemoryItem item, Basis basis, Instant now) {
+        Components c = components(item, basis, now);
+        return weightRecency * c.recency()
+             + weightFrequency * c.frequency()
+             + weightUtility * c.utility();
+    }
+
     /** Compute the per-signal components for an item. All values ∈ [0, 1]. */
     public Components components(FileBackedMemory.MemoryItem item, int maxAccessCount, Instant now) {
+        return rawComponents(item, maxAccessCount, now);
+    }
+
+    private Components rawComponents(FileBackedMemory.MemoryItem item, int maxAccessCount, Instant now) {
         Objects.requireNonNull(item, "item");
         Objects.requireNonNull(now, "now");
         // Recency: from updatedAt (or createdAt if no updates)
@@ -382,17 +536,16 @@ public final class ForgettingPolicy {
         if (store == null) return new Report(0, 0, 0, 0);
         var items = store.all();
         if (items.isEmpty()) return new Report(0, 0, 0, 0);
-        int maxAccess = 0;
-        for (var it : items) {
-            int est = estimateAccesses(it);
-            if (est > maxAccess) maxAccess = est;
-        }
+        // R419p: the normalisation basis is computed ONCE for the whole
+        // set — that is the only place where "does this signal
+        // discriminate between the items?" can be answered.
+        Basis basis = basisFor(items);
         int decayed = 0;
         int tombstoned = 0;
         double effectiveTomb = force ? Math.max(pruneThreshold, tombstoneThreshold * 0.5)
                                      : tombstoneThreshold;
         for (var it : items) {
-            double s = score(it, Math.max(1, maxAccess), now);
+            double s = score(it, basis, now);
             boolean below = s < effectiveTomb;
             // R419: honour tombstoneDays. The field was documented
             // ("items below the threshold for AT LEAST tombstoneDays
@@ -435,14 +588,13 @@ public final class ForgettingPolicy {
         if (store == null) return new Report(0, 0, 0, 0);
         var items = store.all();
         if (items.isEmpty()) return new Report(0, 0, 0, 0);
-        int maxAccess = 0;
-        for (var it : items) {
-            int est = estimateAccesses(it);
-            if (est > maxAccess) maxAccess = est;
-        }
+        // R419p: same basis as the decay pass — the two must judge
+        // with the same yardstick, or an item can be pruned by one and
+        // kept by the other.
+        Basis basis = basisFor(items);
         int pruned = 0;
         for (var it : items) {
-            double s = score(it, Math.max(1, maxAccess), now);
+            double s = score(it, basis, now);
             if (shouldPrune(s)) {
                 if (store.remove(it.id())) pruned++;
             }

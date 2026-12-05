@@ -301,6 +301,81 @@ The "written but not wired" finding, listed here as a capability
 because the capability is *user recoverability of dropped content* —
 the user can look at what the compaction removed.
 
+### B11 · The forgetting chain's third link: the judged set and the seen set are scored by two different scorers
+
+**Shape:** a memory chain has three links — **judge** (the score is
+right) → **execute** (the delete really happens) → **object of the
+action** (the set that is judged is the set the model actually sees).
+The first two are wired; **the third is broken again**.
+
+**Why it broke (R419i undid R419c's fix):** R419c made the injected
+entries rank with the *same* `ForgettingPolicy` instance and the *same*
+normalisation basis as the one that judges them, via
+`MemoryLifecycle.recallScoredEntries` + `AetherCodeEngine.buildScoredMemorySection`.
+R419i then merged the topic files and the structured entries into ONE
+pool and ONE ranking (`MemoryRanker.rank` over
+`MemoryRecall.candidates` + `MemoryLifecycle.entryCandidates`), and
+`buildScoredMemorySection` went away with it.
+
+⇒ `MemoryLifecycle.recallScoredEntries` and
+`MemoryLifecycle.renderScoredSection` now have **zero production
+callers** — the path that made "the judged set = the seen set" true is
+dead code.
+
+⇒ **Two scorers now decide different things.** `ForgettingPolicy.score`
+decides what gets soft-deleted; `MemoryRanker.rank` decides what the
+model sees. An entry the policy judges "worth keeping" is not
+guaranteed to be in the seen set, and an entry `MemoryRanker` puts in
+front of the model may be one the policy is about to tombstone.
+
+⇒ **And the seen set's ranking is written by its own output.**
+`MemoryLifecycle.selectAndTouch` calls `FileBackedMemory.touch(id)` on
+what it selects, and `touch` bumps `accessCount` and refreshes
+`lastAccessedAt` — the two fields `MemoryRanker` reads for its
+frequency and recency factors. The measured quantity is part of the
+control input: an entry surfaced once looks fresh and frequently used
+forever, so it keeps winning its own selection. That is a ratchet, not
+a decay.
+
+⇒ **A second, smaller split:** `LayeredMemoryStore.userStore()`
+resolves under the store's own `memoryBase` (the daemon passes
+`~/.aethercode`), while `MemoryPaths.agentMemoryDir(...)` resolves
+under `MemoryPaths.memoryBase()` (`AETHERCODE_MEMORY_DIR`, else
+`~/.aethercode`). Set the env var and the USER-scope structured
+entries and the USER-scope topic files land in **two different
+directories** — the agent is pointed at one, its entries live in the
+other. PROJECT scope agrees (both use `cwd/.aethercode`).
+
+**Decide first:** what does `accessCount` mean — "how often it was
+surfaced" (reinforcement; the ratchet is accepted) or "how often the
+model really used it" (then the ranking must not read the fields the
+ranking itself writes)?
+
+**Partly fixed in R419p — the JUDGE side, not the ratchet.** The
+judge's own normalisation was one of the ways the two sets came
+apart: the frequency term is a ratio
+(`log(1+c)/log(1+maxAccessCount)`), so when every entry in a scope has
+the same access count — the common shape, because injection touches
+every entry it shows — the ratio is **1.0 for all of them**, every
+entry gets the same `0.3 × 1.0 = 0.3` floor, and the soft-delete
+threshold (0.05) is **unreachable for that whole scope**. The judged
+set's basis is now computed once per pass (`ForgettingPolicy.Basis`)
+and a flat frequency falls back to the **absolute** amount of use
+(`c / (c + 10)`) — the threshold is reachable again, and a heavily
+used item keeps its protection, because the fallback is absolute and
+**not zero** (zeroing it would kill R419's "an item that is used a lot
+must not be forgotten": a single heavily used item IS a set of one,
+hence flat).
+
+⇒ **Still open in B11:**
+1. the **ratchet** — the semantics of `accessCount` (a decision for
+   the user, not for the code);
+2. the **two scorers** — `ForgettingPolicy` decides survival,
+   `MemoryRanker` decides order. That split is deliberate, but "the
+   entry the ranker puts first may be one the policy is about to
+   tombstone" is still possible;
+3. the **USER-scope directory split** described above.
+
 ---
 
 ## C. Deliberately out of scope
