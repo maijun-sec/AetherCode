@@ -125,11 +125,27 @@ public final class ForgettingPolicy {
         // Frequency: log-scaled access count. R419: this is the
         // item's REAL access counter, maintained by
         // FileBackedMemory.touch(). The old implementation derived
-        // "accesses" from the createdAt->updatedAt AGE, which made
-        // an item that was never touched look like the most-accessed
-        // item in the store (older = "more accesses") — the signal
-        // was inverted, so stale items scored HIGHEST and nothing
-        // was ever forgotten.
+        // "accesses" from the span between creation and the last
+        // revision (updatedAt - createdAt, in days) — a crude proxy
+        // for "was this item revised after it was created". Note
+        // what it did NOT do: an item that was never touched has
+        // updatedAt == createdAt, so the span is 0 and it scored
+        // the LOWEST frequency, not the highest. The old signal was
+        // therefore never inverted; it was just unmeaningful (a
+        // "usage" measure that counted days).
+        //
+        // R419b: the counter this reads now has a write side. Until
+        // this round `FileBackedMemory.touch()` had zero callers in
+        // src/main, so `accessCount` was 0 in production and the
+        // frequency term was structurally 0.0 for every item — the
+        // weight it carries never influenced a score. The write side
+        // is a single-item read: `LayeredMemoryStore.touchUser` /
+        // `touchProject`, reached from the memory RPC's per-item
+        // fetch. A scope-wide read deliberately does NOT count —
+        // touching every item of a scope would give them identical
+        // counts and turn the normalised frequency into a constant
+        // 1.0, which would put the soft-delete threshold out of
+        // reach again.
         int accesses = estimateAccesses(item);
         double frequency;
         if (maxAccessCount <= 0) {
@@ -195,12 +211,17 @@ public final class ForgettingPolicy {
 
     /** the item's real access count.
      *
-     *  <p>R419: this used to return the item's AGE in days
-     *  (updatedAt - createdAt), capped at the store's maximum. That
-     *  made the frequency signal point the wrong way — the oldest
-     *  untouched item looked like the most-used one. The store has
-     *  tracked real accesses all along ({@code MemoryItem.accessCount()},
-     *  bumped by {@code FileBackedMemory.touch()}), so read that. */
+     *  <p>R419: this used to return the SPAN between creation and the
+     *  last revision (updatedAt - createdAt, in days), capped at the
+     *  store's maximum. That was a crude "days" measure, not a usage
+     *  count — and it was never inverted: an untouched item has
+     *  updatedAt == createdAt, so it scored 0, the lowest. The store
+     *  has tracked real accesses all along ({@code MemoryItem.accessCount()},
+     *  bumped by {@code FileBackedMemory.touch()}), so read that.
+     *
+     *  <p>R419b: {@code touch()} had no caller until this round, so
+     *  this returned 0 in production. See the note in
+     *  {@link #components} for why a per-item read is the write side. */
     private static int estimateAccesses(FileBackedMemory.MemoryItem item) {
         long n = item.accessCount();
         if (n < 0) return 0;

@@ -5011,6 +5011,41 @@ const App: React.FC<{
   }
 
   /**
+   * R419b — opening a memory row performs a PER-ITEM read.
+   *
+   * The scope-wide `memory/list` deliberately does NOT count as an
+   * access on the daemon side: it hands out every item of the scope,
+   * so counting them all would give them identical counts and turn
+   * the forgetting policy's normalised frequency into a constant 1.0
+   * — which adds 0.3 to every score and puts the soft-delete
+   * threshold (0.05) out of reach again. A single-item read is the
+   * event that counts, and it is the write side of the store's
+   * `accessCount` (which otherwise had no writer at all).
+   */
+  async function readMemoryEntry(scope: MemoryScopeId, entry: { id: string }): Promise<void> {
+    try {
+      const r = (await client.request("memory/get", {
+        scope: MEMORY_WIRE_SCOPE[scope],
+        key: entry.id,
+        sessionId: state.sessionId,
+      } as RpcValue)) as Record<string, unknown> | null | undefined;
+      const envErr = envelopeError(r);
+      if (envErr) {
+        setPanelError(envErr);
+        return;
+      }
+      const rows = Array.isArray(r?.entries) ? r.entries : [];
+      setNotice(
+        rows.length > 0
+          ? `read memory entry ${entry.id} — ${rows.length} row(s) returned`
+          : `memory entry ${entry.id} not found`,
+      );
+    } catch (e) {
+      setPanelError(`memory read failed: ${errMsg(e)}`);
+    }
+  }
+
+  /**
    * The open panel's body. Each branch owns its own props and its
    * own action wiring; the surrounding chrome (frame, title, hint,
    * pending / error row, Esc) comes from `PanelShell`.
@@ -5040,9 +5075,7 @@ const App: React.FC<{
             onTabChange={(tab) => dispatch({ type: "setMemoryTab", tab })}
             now={state.panelOpenedAt || Date.now()}
             width={panelContentWidth}
-            onEditFact={() =>
-              setNotice("editing a memory entry is not wired up — /memory is read-only for now")
-            }
+            onEditFact={(scope, entry) => void readMemoryEntry(scope, entry)}
             onCompact={() => void compactProjectMemory()}
             compactProgress={progress}
             onClose={closePanel}

@@ -37,6 +37,7 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
+import java.util.Optional;
 
 /**
  * T-500 / design.md §1.6 + §5.4: registers the six
@@ -181,7 +182,28 @@ public final class MemoryMethods {
         }
         switch (scope) {
             case USER: {
-                List<FileBackedMemory.MemoryItem> items = memoryStore.listUser();
+                // R419b: an optional `key` narrows this to ONE item.
+                // A single-item read IS an access, so it counts — this
+                // is the write side of the USER store's `accessCount`,
+                // which had no writer at all.
+                //
+                // A scope-wide read deliberately does NOT count. It
+                // hands out every item of the scope, so touching them
+                // all would give them identical counts, and the
+                // normalised frequency would become
+                // log(1+c)/log(1+c) = 1.0 for every item — a constant,
+                // which is WORSE than the zero it replaced: it adds
+                // 0.3 to every score and puts the soft-delete
+                // threshold (0.05) out of reach again.
+                String key = p.get("key") instanceof String s && !s.isBlank() ? s : null;
+                List<FileBackedMemory.MemoryItem> items;
+                if (key != null) {
+                    FileBackedMemory.MemoryItem one = memoryStore.getUser(key).orElse(null);
+                    items = one == null ? List.of() : List.of(one);
+                    if (one != null) memoryStore.touchUser(key);
+                } else {
+                    items = memoryStore.listUser();
+                }
                 List<Map<String, Object>> entries = new ArrayList<>();
                 long totalTokens = 0;
                 for (FileBackedMemory.MemoryItem i : items) {
@@ -200,8 +222,17 @@ public final class MemoryMethods {
             case PROJECT: {
                 String cwd = p.get("cwd") instanceof String s && !s.isBlank()
                         ? s : System.getProperty("user.dir");
-                List<FileBackedMemory.MemoryItem> items =
-                        memoryStore.listProject(cwd);
+                // R419b: same single-item rule as the USER branch.
+                String key = p.get("key") instanceof String s && !s.isBlank() ? s : null;
+                List<FileBackedMemory.MemoryItem> items;
+                if (key != null) {
+                    FileBackedMemory.MemoryItem one =
+                            memoryStore.getProject(cwd, key).orElse(null);
+                    items = one == null ? List.of() : List.of(one);
+                    if (one != null) memoryStore.touchProject(cwd, key);
+                } else {
+                    items = memoryStore.listProject(cwd);
+                }
                 List<Map<String, Object>> entries = new ArrayList<>();
                 long totalTokens = 0;
                 for (FileBackedMemory.MemoryItem i : items) {
@@ -224,8 +255,20 @@ public final class MemoryMethods {
                 if (sid == null) {
                     return Map.of("ok", false, "reason", "sessionId required for SESSION scope");
                 }
-                List<SessionMemoryStore.MemoryEntry> items =
-                        memoryStore.listSession(sid);
+                // R419b: same `key` narrowing as the USER / PROJECT
+                // branches, so one wire parameter means one thing
+                // across scopes. The session store keeps its entries in
+                // SQLite, not in a FileBackedMemory, so it has no
+                // `accessCount` to bump — nothing to count here.
+                String key = p.get("key") instanceof String s && !s.isBlank() ? s : null;
+                List<SessionMemoryStore.MemoryEntry> items;
+                if (key != null) {
+                    Optional<SessionMemoryStore.MemoryEntry> one =
+                            memoryStore.getSession(sid, key);
+                    items = one.isPresent() ? List.of(one.get()) : List.of();
+                } else {
+                    items = memoryStore.listSession(sid);
+                }
                 List<Map<String, Object>> entries = new ArrayList<>();
                 long totalTokens = 0;
                 for (SessionMemoryStore.MemoryEntry e : items) {

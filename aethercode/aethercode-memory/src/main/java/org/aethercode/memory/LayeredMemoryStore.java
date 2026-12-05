@@ -127,6 +127,38 @@ public final class LayeredMemoryStore {
         return userStore().get(key);
     }
 
+    /**
+     * R419b: record an access to a USER-scope item.
+     *
+     * <p>The USER store's {@code accessCount} had no writer at all, so
+     * the forgetting policy's frequency term was structurally zero and
+     * the weight it carries never influenced a score. This is the
+     * write side of that counter.
+     *
+     * <p><b>Only call this for a SINGLE item that was actually
+     * fetched.</b> Touching every item of a scope would give them all
+     * the same count, which makes the normalised frequency
+     * {@code log(1+c)/log(1+c)} = 1.0 for every item — a constant,
+     * which is worse than the zero it replaced: it would add 0.3 to
+     * every score and put the soft-delete threshold (0.05) out of
+     * reach again.
+     */
+    public boolean touchUser(String key) {
+        if (key == null || key.isBlank()) return false;
+        FileBackedMemory s = userStore();
+        return s != null && s.touch(key).isPresent();
+    }
+
+    /**
+     * R419b: record an access to a PROJECT-scope item. Same
+     * single-item rule as {@link #touchUser(String)}.
+     */
+    public boolean touchProject(String cwd, String key) {
+        if (key == null || key.isBlank()) return false;
+        FileBackedMemory s = publicProjectStore(cwd);
+        return s != null && s.touch(key).isPresent();
+    }
+
     public FileBackedMemory.MemoryItem putUser(String content, List<String> tags) {
         return userStore().add(content, "user", tags);
     }

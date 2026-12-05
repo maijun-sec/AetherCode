@@ -65,6 +65,14 @@ import { JsonRpcClient, RpcCallError } from "./jsonrpc.js";
 export type MemoryGetParams = {
   scope: "global" | "project" | "session" | string;
   sessionId?: string;
+  /**
+   * R419b: narrow the read to ONE entry. A single-item read is an
+   * access, so the daemon counts it (that is the write side of the
+   * store's `accessCount`). A scope-wide read deliberately does NOT
+   * count — it would give every item of the scope the same count and
+   * flatten the forgetting policy's frequency signal into a constant.
+   */
+  key?: string;
 };
 
 /** `memory/appendProjectChange` parameters. */

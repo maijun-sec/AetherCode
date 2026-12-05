@@ -7727,7 +7727,17 @@ public class AetherCodeMethods {
             if (key == null) {
                 return Map.of("ok", false, "reason", "key required");
             }
-            return memoryStore.getUser(key)
+            // R419b: a single-item fetch IS an access — count it.
+            // This is the write side of the USER store's
+            // `accessCount`, which had no writer at all, so the
+            // forgetting policy's frequency term was structurally
+            // zero. Only a per-item read counts: touching a whole
+            // scope would give every item the same count and turn
+            // the normalised frequency into a constant 1.0.
+            java.util.Optional<org.aethercode.memory.FileBackedMemory.MemoryItem> gotUser =
+                    memoryStore.getUser(key);
+            if (gotUser.isPresent()) memoryStore.touchUser(key);
+            return gotUser
                     .map(i -> Map.of("ok", true, "scope", "USER",
                             "key", i.id(),
                             "content", i.content(),
@@ -7743,7 +7753,11 @@ public class AetherCodeMethods {
             if (key == null) {
                 return Map.of("ok", false, "reason", "key required");
             }
-            return memoryStore.getProject(cwd.toString(), key)
+            // R419b: same single-item rule as the USER branch.
+            java.util.Optional<org.aethercode.memory.FileBackedMemory.MemoryItem> gotProject =
+                    memoryStore.getProject(cwd.toString(), key);
+            if (gotProject.isPresent()) memoryStore.touchProject(cwd.toString(), key);
+            return gotProject
                     .map(i -> Map.of("ok", true, "scope", "PROJECT",
                             "cwd", cwd.toString(),
                             "key", i.id(),
