@@ -200,12 +200,105 @@ public final class CodeCheckpointStore implements FileTouchRecorder {
         }
     }
 
+    /**
+     * ★ R419r (A9): WHAT KIND OF LINK A PATH IS ★
+     *
+     * <p>Two links, two different corruption shapes:
+     *
+     * <ul>
+     *   <li><b>{@link #SYMLINK}</b> — the path is a POINTER to another
+     *       file. Writing "the file's old content" through it writes to
+     *       the TARGET, and the target is usually OUTSIDE the tree the
+     *       session was working in — a dotfile manager links the
+     *       project's config to {@code ~/.config}. The restore would
+     *       silently change a file the user never pointed the session
+     *       at, and the change is invisible in the report.</li>
+     *   <li><b>{@link #HARDLINK}</b> — the path is another NAME for a
+     *       file that has names elsewhere (pnpm's content-addressed
+     *       store is the canonical case). Writing through it rewrites
+     *       the shared inode, so "restoring" one project changes every
+     *       other project that uses the same package.</li>
+     * </ul>
+     *
+     * <p>★ BOTH ARE SKIPPED, AND THE SKIP IS NAMED ★ The checkpoint
+     * post's blind-spot list says Claude Code skips these paths and
+     * says "skipped N files". We do the same: the restore refuses the
+     * path and reports it, because a restore that quietly writes
+     * through a link is the silent-degradation shape.
+     */
+    public enum LinkKind {
+        /** a symbolic link — the path points at another file. */
+        SYMLINK,
+        /** a hard link — the path is another name for a shared file. */
+        HARDLINK;
+
+        /** the spelling the wire uses ("symlink" / "hardlink"). */
+        public String wire() {
+            return name().toLowerCase(java.util.Locale.ROOT);
+        }
+    }
+
+    /**
+     * ★ R419r (A9): A PATH THE RESTORE REFUSED TO TOUCH ★
+     *
+     * @param label the file's label — the name the restore report shows
+     * @param kind why the restore refused it
+     */
+    public record LinkRefusal(String label, LinkKind kind) { }
+
+    /**
+     * ★ R419r (A9): THE ONE QUESTION THE STORE ASKS ABOUT A PATH ★
+     *
+     * <p>★ WHY A SEAM ★ The hard-link rule needs the platform's link
+     * count, and the JDK exposes that only on Unix (through the
+     * {@code unix:nlink} view). So the question sits behind an
+     * interface: the tests can ask it the way production asks it, on a
+     * platform whose JDK cannot answer it — and the store's BEHAVIOUR
+     * (skip the path, name it in the report) is verified everywhere.
+     *
+     * <p>★ "I CANNOT ANSWER" IS NOT "IT IS A LINK" ★ A probe that
+     * cannot tell must NOT make the restore skip every file — that
+     * would turn "we cannot check" into "the feature is broken". So
+     * the answer is either a kind or null, and null means "not a link
+     * (as far as we can tell)".
+     */
+    @FunctionalInterface
+    public interface LinkProbe {
+        /**
+         * @param path the path to judge
+         * @return the kind of link, or null when the path is a plain
+         *         file (or when the platform cannot say)
+         */
+        LinkKind kindOf(Path path);
+    }
+
     /** The outcome of a restore. */
     public record RestoreResult(
             List<String> restored,
             List<String> deleted,
             List<String> skipped,
-            List<String> failed) {
+            List<String> failed,
+            /**
+             * ★ R419r (A9): THE PATHS THE RESTORE REFUSED ★
+             *
+             * <p>Kept apart from {@code skipped} because "we never
+             * captured this file's content" and "we will not write
+             * through this link" are DIFFERENT facts, and a report that
+             * merges them cannot tell the user which one happened.
+             */
+            List<LinkRefusal> links) {
+
+        /**
+         * The pre-R419r shape — a restore that never met a link.
+         *
+         * <p>Kept so the callers that do not care about links stay
+         * unchanged, the way the {@link Checkpoint} record kept its
+         * pre-R403 shape.
+         */
+        public RestoreResult(List<String> restored, List<String> deleted,
+                List<String> skipped, List<String> failed) {
+            this(restored, deleted, skipped, failed, List.of());
+        }
 
         public boolean isComplete() {
             return failed.isEmpty();
@@ -213,6 +306,21 @@ public final class CodeCheckpointStore implements FileTouchRecorder {
 
         public int changed() {
             return restored.size() + deleted.size();
+        }
+
+        /**
+         * ★ R419r (A9): HOW MANY FILES THE RESTORE DID NOT PUT BACK ★
+         *
+         * <p>★ THE COUNT THE USER ACTUALLY ASKS FOR ★ "Restored the
+         * code, but skipped N files" — N is the files the restore did
+         * NOT restore, whatever the reason. A renderer that counts
+         * only {@link #skipped()} would report 0 for a session whose
+         * only unrestored file was a symlink, which reads as "nothing
+         * was skipped" — the exact lie the checkpoint post's blind
+         * spot warns about.
+         */
+        public int skippedTotal() {
+            return skipped.size() + links.size();
         }
     }
 
@@ -280,6 +388,79 @@ public final class CodeCheckpointStore implements FileTouchRecorder {
     private final CheckpointDiskStore disk;
 
     /**
+     * ★ R419r (A9): HOW THE STORE ASKS "IS THIS A LINK?" ★
+     *
+     * <p>A field rather than a static call, so a test can inject a
+     * probe on a platform whose JDK cannot report a link count.
+     */
+    private final LinkProbe linkProbe;
+
+    /**
+     * The default probe: the platform's own answers.
+     *
+     * <p>★ THE SYMLINK ANSWER IS ALWAYS AVAILABLE ★ a symbolic link is
+     * a link whether or not it points at anything, and every platform
+     * can say so.
+     *
+     * <p>★ THE HARD-LINK ANSWER IS NOT ★ the JDK exposes the link count
+     * through the {@code unix} view ({@code unix:nlink}), which exists
+     * on Linux and macOS and NOT on Windows. There the count is
+     * unknown — and an unknown count is NOT "this file has one name".
+     */
+    private static final LinkProbe DEFAULT_LINK_PROBE = CodeCheckpointStore::detectLink;
+
+    /** the platform's own answer to "what kind of link is this path?". */
+    static LinkKind detectLink(Path p) {
+        if (p == null) return null;
+        if (Files.isSymbolicLink(p)) return LinkKind.SYMLINK;
+        // ★ A DIRECTORY IS NOT A HARD LINK ★ on Unix a directory's link
+        // count is "2 + the number of sub-directories" — so it is 2 or
+        // more for EVERY directory, and reading it as a link count would
+        // make every directory a "hard link". The hard-link rule is
+        // about a FILE that has more names than one.
+        if (!Files.isRegularFile(p)) return null;
+        int names = platformLinkCount(p);
+        if (names > 1) return LinkKind.HARDLINK;
+        return null;
+    }
+
+    /** the platform's link count, or -1 when the platform cannot say. */
+    private static int platformLinkCount(Path p) {
+        try {
+            Object v = Files.getAttribute(p, "unix:nlink");
+            if (v instanceof Number n) return n.intValue();
+        } catch (IOException | RuntimeException ignored) {
+            // Windows has no "unix" view; a missing file has no link
+            // count; a path we cannot stat has none either. All three
+            // mean "cannot answer", which is -1.
+        }
+        return -1;
+    }
+
+    /**
+     * ★ R419r (A9): IS THIS PATH A LINK? ★
+     *
+     * @param p the path to judge
+     * @return the kind of link, or null when the path is a plain file
+     */
+    static LinkKind linkKind(Path p) {
+        return linkKind(p, DEFAULT_LINK_PROBE);
+    }
+
+    /** the probe-injectable form of {@link #linkKind(Path)}. */
+    static LinkKind linkKind(Path p, LinkProbe probe) {
+        if (p == null || probe == null) return null;
+        try {
+            return probe.kindOf(p);
+        } catch (RuntimeException ignored) {
+            // A probe that throws knows nothing — and a probe that
+            // knows nothing must not make the restore skip a file it
+            // could have restored.
+        }
+        return null;
+    }
+
+    /**
      * A store with persistence OFF — the pre-R403 behaviour, kept for
      * the CLI path and for the tests that only care about the snapshot
      * semantics.
@@ -295,7 +476,24 @@ public final class CodeCheckpointStore implements FileTouchRecorder {
      *                or null to keep everything in memory
      */
     public CodeCheckpointStore(Path diskDir) {
+        this(diskDir, DEFAULT_LINK_PROBE);
+    }
+
+    /**
+     * ★ R419r (A9): THE PROBE-INJECTABLE FORM ★
+     *
+     * <p>The hard-link rule needs the platform's link count, and the
+     * JDK exposes that only on Unix. So the rule sits behind a seam:
+     * the tests can ask the question the production code asks, on a
+     * platform whose JDK cannot answer it.
+     *
+     * @param diskDir the directory that holds this session's checkpoints,
+     *                or null to keep everything in memory
+     * @param probe how the store asks "what kind of link is this path?"
+     */
+    CodeCheckpointStore(Path diskDir, LinkProbe probe) {
         this.disk = diskDir == null ? null : new CheckpointDiskStore(diskDir);
+        this.linkProbe = probe == null ? DEFAULT_LINK_PROBE : probe;
         if (disk != null) {
             // The eviction counter is a property of the DIRECTORY's
             // history, not of this instance's lifetime — a restart that
@@ -474,6 +672,16 @@ public final class CodeCheckpointStore implements FileTouchRecorder {
      */
     private FileState captureState(Path p) {
         try {
+            // ★ R419r (A9): THE LINK CHECK COMES FIRST ★ a BROKEN
+            // symlink does not "exist" as far as Files.exists is
+            // concerned, so checking existence first would record it
+            // as "created" — and the restore would then DELETE the
+            // user's link. A link is also not the file it points at:
+            // its content is the TARGET's content, and putting that
+            // back would write the target's bytes somewhere else.
+            if (linkKind(p, linkProbe) != null) {
+                return new FileState(p, null, false);
+            }
             if (!Files.exists(p)) return new FileState(p, null, true);
             if (!Files.isRegularFile(p)) return new FileState(p, null, false);
             byte[] bytes = Files.readAllBytes(p);
@@ -603,7 +811,15 @@ public final class CodeCheckpointStore implements FileTouchRecorder {
         List<FileState> files = new ArrayList<>();
         for (Path p : touchedFiles(transcript, cwd)) {
             try {
-                if (!Files.exists(p)) {
+                // ★ R419r (A9): NEVER SNAPSHOT THROUGH A LINK ★ the
+                // content behind a symlink belongs to the TARGET, and
+                // the target is usually outside the tree — so a
+                // snapshot that holds the target's bytes is a promise
+                // the restore cannot keep. The path is recorded as
+                // "not restorable" and the restore says so.
+                if (linkKind(p, linkProbe) != null) {
+                    files.add(new FileState(p, null, false));
+                } else if (!Files.exists(p)) {
                     // The file does not exist YET — the tool call that
                     // names it is in the transcript but the write may
                     // not have happened (a denied call, a failed edit).
@@ -728,8 +944,29 @@ public final class CodeCheckpointStore implements FileTouchRecorder {
         List<String> deleted = new ArrayList<>();
         List<String> skipped = new ArrayList<>();
         List<String> failed = new ArrayList<>();
+        List<LinkRefusal> links = new ArrayList<>();
         for (FileState fs : cp.files()) {
             try {
+                // ★ R419r (A9): A LINK IS NOT TOUCHED ★ The check is
+                // FIRST, before both the delete and the write:
+                //
+                //  - writing through a symlink writes to its TARGET,
+                //    which is usually outside the tree (a dotfile
+                //    manager's link), so the restore would change a
+                //    file the session never touched;
+                //  - writing through a hard link rewrites a shared
+                //    inode, so the restore of one project would change
+                //    every other project that uses the same package;
+                //  - deleting a path that has BECOME a link would
+                //    remove the user's link, not the session's file.
+                //
+                // So the link is refused and NAMED — the report says
+                // which path was left alone and why.
+                LinkKind kind = linkKind(fs.path(), linkProbe);
+                if (kind != null) {
+                    links.add(new LinkRefusal(fs.label(), kind));
+                    continue;
+                }
                 if (fs.created()) {
                     if (Files.exists(fs.path())) {
                         Files.delete(fs.path());
@@ -748,7 +985,7 @@ public final class CodeCheckpointStore implements FileTouchRecorder {
                 failed.add(fs.label() + ": " + e.getMessage());
             }
         }
-        return new RestoreResult(restored, deleted, skipped, failed);
+        return new RestoreResult(restored, deleted, skipped, failed, links);
     }
 
     /**
@@ -794,6 +1031,14 @@ public final class CodeCheckpointStore implements FileTouchRecorder {
      * @return the preview
      */
     private FilePreview previewOne(FileState fs) {
+        // ★ R419r (A9): THE PREVIEW MUST NOT PROMISSE A RESTORE THAT
+        // WILL NOT HAPPEN ★ a link is skipped by the restore, so "how
+        // many lines would change" is not a fact about this path —
+        // the answer is "the restore will not touch it".
+        LinkKind kind = linkKind(fs.path(), linkProbe);
+        if (kind != null) {
+            return FilePreview.unknown(fs.label(), "skipped: " + kind.wire());
+        }
         if (fs.created()) {
             // The session CREATED it, so it did not exist before. If it
             // exists now, restoring DELETES it — which is a change, and

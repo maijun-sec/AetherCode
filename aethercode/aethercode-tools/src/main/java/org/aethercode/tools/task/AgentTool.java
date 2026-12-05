@@ -235,6 +235,16 @@ public class AgentTool {
         Task parent = currentParentTask(ctx);
         Task child = registry.create(TaskType.AGENT, prompt, parent == null ? null : parent.id());
         registry.updateStatus(child.id(), TaskStatus.RUNNING);
+        // ★ R419r (B8): COUNT THE SPAWN WHERE THE SPAWN HAPPENS ★
+        // the child task exists from here on — this is the moment a
+        // sub-agent was really created. Counting the tool CALL would
+        // count attempts (the depth gate refuses some of them before
+        // this line), and an attempt that never became a child is not
+        // a sub-agent. The collector arrives through the call context's
+        // extras; absent (tests, legacy path) it counts nothing.
+        org.aethercode.core.metrics.MetricsCollector metrics =
+                ctx.extra(org.aethercode.core.metrics.MetricsCollector.EXTRAS_KEY);
+        if (metrics != null) metrics.incSubAgentSpawned();
         LOG.info("subagent {} started, parent={}, multi_step={}, background={}, role={}, agent={}, depth={}/{}",
                 child.id(), parent == null ? "(root)" : parent.id(), multiStep, background,
                 role.name(), agentName == null ? "(none)" : agentName, currentDepth + 1, MAX_DEPTH);

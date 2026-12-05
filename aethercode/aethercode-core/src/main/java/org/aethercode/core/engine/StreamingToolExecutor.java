@@ -440,6 +440,15 @@ public class StreamingToolExecutor {
         if (shellWriteDetector != null) {
             extras.put(org.aethercode.core.scope.ShellWriteDetector.EXTRAS_KEY, shellWriteDetector);
         }
+        // ★ R419r (B8): THE METRICS COLLECTOR ★ the spawn counter can
+        // only be honest if it is bumped where the spawn HAPPENS, and
+        // the spawn happens inside the spawn_agent tool — which lives
+        // in another module. So the collector travels through the same
+        // extras seam the sub-agent depth uses. Null is fine: the tool
+        // then simply counts nothing.
+        if (metricsCollector != null) {
+            extras.put(org.aethercode.core.metrics.MetricsCollector.EXTRAS_KEY, metricsCollector);
+        }
         // working memory buffer (boxed as Object to avoid a
         // hard dep on the memory module). Stash it under the key the
         // wm_* tools look up.

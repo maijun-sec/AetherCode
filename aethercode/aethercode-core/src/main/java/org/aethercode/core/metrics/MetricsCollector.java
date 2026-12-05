@@ -137,6 +137,37 @@ public final class MetricsCollector {
      *  counter is an integer; the snapshot divides it back). */
     private final AtomicLong lastFidelityScore          = new AtomicLong();
 
+    /** R419r (B8): how many sub-tasks the engine has STARTED — one
+     *  per sub-task the model put in the plan, counted on the FIRST
+     *  sight of it (a re-worded item re-announces itself, and must not
+     *  count twice). */
+    private final AtomicLong subTasksStarted             = new AtomicLong();
+    /** R419r (B8): how many sub-tasks reached a TERMINAL status
+     *  (completed / failed / skipped) — counted once per sub-task, on
+     *  the transition into the terminal state. */
+    private final AtomicLong subTasksEnded               = new AtomicLong();
+    /** R419r (B8): how many sub-agents were actually SPAWNED — a
+     *  child task really created, not a {@code spawn_agent} tool call
+     *  that was refused (depth limit) or never ran. */
+    private final AtomicLong subAgentsSpawned            = new AtomicLong();
+
+    /**
+     * ★ R419r (B8): THE KEY THE COLLECTOR TRAVELS UNDER ★
+     *
+     * <p>★ WHY A TOOL NEEDS IT ★ The spawn counter can only be honest
+     * if it is bumped where the spawn HAPPENS — and the spawn happens
+     * inside the {@code spawn_agent} tool, which lives in another
+     * module. So the engine publishes the collector through the tool
+     * context's extras (the same seam the sub-agent depth uses), and
+     * the tool bumps the counter itself.
+     *
+     * <p>★ WHY THE ENGINE DOES NOT COUNT THE TOOL CALL ★ A tool call
+     * named {@code spawn_agent} is an ATTEMPT. The depth gate refuses
+     * some of them, and the tool can fail before the child exists —
+     * so counting the call would count spawns that never happened.
+     */
+    public static final String EXTRAS_KEY = "aethercode.metrics";
+
     // Cost is tracked as a double because cents precision isn't needed.
     private final java.util.concurrent.atomic.AtomicReference<Double> costUsd =
         new java.util.concurrent.atomic.AtomicReference<>(0.0);
@@ -223,6 +254,19 @@ public final class MetricsCollector {
     public long fidelityProbes() { return fidelityProbes.get(); }
     /** R419q (B6): the last probe's score ∈ [0,1] (0 when none ran). */
     public double lastFidelityScore() { return lastFidelityScore.get() / 1000.0; }
+
+    /** R419r (B8): one sub-task entered the plan. */
+    public void incSubTaskStarted() { subTasksStarted.incrementAndGet(); }
+    /** R419r (B8): one sub-task reached a terminal status. */
+    public void incSubTaskEnded()   { subTasksEnded.incrementAndGet(); }
+    /** R419r (B8): one sub-agent was spawned. */
+    public void incSubAgentSpawned(){ subAgentsSpawned.incrementAndGet(); }
+    /** R419r (B8): how many sub-tasks the engine has started. */
+    public long subTasksStarted()   { return subTasksStarted.get(); }
+    /** R419r (B8): how many sub-tasks reached a terminal status. */
+    public long subTasksEnded()     { return subTasksEnded.get(); }
+    /** R419r (B8): how many sub-agents were spawned. */
+    public long subAgentsSpawned()  { return subAgentsSpawned.get(); }
 
     /** R727: protocol-layer entry point for idle-turn
      *  detection. The {@code AetherCodeMethods.query()} and
@@ -371,6 +415,14 @@ public final class MetricsCollector {
         // value with BYPASS_PERMISSIONS mode is expected; a
         // high value in ASK_BEFORE_TOOL mode is a bug.
         m.put("permissionAutoApprovals", permissionAutoApprovals.get());
+        // R419r (B8): the decomposition gauge. The task-decomposition
+        // post's closing line is "whether the decomposition is right,
+        // you cannot see" — so the shape of the plan is now a number:
+        // how many sub-tasks were started, how many of them finished,
+        // and how many sub-agents the model actually spawned.
+        m.put("subTasksStarted",   subTasksStarted.get());
+        m.put("subTasksEnded",     subTasksEnded.get());
+        m.put("subAgentsSpawned",  subAgentsSpawned.get());
         return m;
     }
 

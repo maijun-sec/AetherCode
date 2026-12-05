@@ -1715,7 +1715,14 @@ export class AetherCodeRpc {
     scope?: string;
     restored?: string[];
     deleted?: string[];
+    // ★ R419r (A9): `skipped` IS EVERY FILE THE RESTORE DID NOT PUT
+    // BACK ★ — the files whose content was never captured AND the
+    // links the restore refused to write through. `links` says which
+    // of them were links and what kind, so a client that wants the
+    // reason does not have to re-derive it from the names.
     skipped?: string[];
+    links?: Array<{ name: string; kind: 'symlink' | 'hardlink' | string }>;
+    skippedCount?: number;
     failed?: string[];
     changed?: number;
     conversation?: Record<string, unknown>;

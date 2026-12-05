@@ -148,6 +148,17 @@ public final class CheckpointDiskStore {
         }
         Files.createDirectories(dir);
         Path blobDir = dir.resolve(cp.id());
+        // ★ R419r (A9): A SYMLINKED CHECKPOINT DIRECTORY IS NOT OURS ★
+        // The check is BEFORE createDirectories, because a symlink to a
+        // directory "exists" as far as createDirectories is concerned —
+        // so without this the whole point would be written into
+        // whatever the link points at. Note that this only looks at
+        // the checkpoint's OWN directory: the sessions directory above
+        // it may legitimately be a link (that is a normal setup), and
+        // refusing that would break persistence for those users.
+        if (Files.isSymbolicLink(blobDir)) {
+            throw new IOException("checkpoint directory is a symbolic link: " + blobDir);
+        }
         Files.createDirectories(blobDir);
 
         ArrayNode files = mapper.createArrayNode();
@@ -165,8 +176,7 @@ public final class CheckpointDiskStore {
             f.put("restorable", restorable);
             if (fs.content() != null) {
                 String blobName = index + ".txt";
-                Files.writeString(blobDir.resolve(blobName), fs.content(),
-                        StandardCharsets.UTF_8);
+                writeBlobNoFollow(blobDir.resolve(blobName), fs.content());
                 f.put("blob", blobName);
             } else {
                 f.putNull("blob");
@@ -284,12 +294,15 @@ public final class CheckpointDiskStore {
                     if (blob != null && !blob.isBlank()) {
                         Path blobFile = dir.resolve(id).resolve(blob);
                         try {
-                            content = Files.readString(blobFile, StandardCharsets.UTF_8);
+                            content = readBlobNoFollow(blobFile);
                         } catch (IOException ioe) {
                             // ★ THE BLOB IS GONE ★ The metadata says this
                             // file had content; the content is not there.
                             // The honest state is "not restorable" — NOT
                             // "restores to an empty file".
+                            // (R419r: a blob that is a SYMLINK lands here
+                            // too — reading it would pull in whatever it
+                            // points at, so it is refused the same way.)
                             LOG.warn("R403: checkpoint {} is missing blob {}: {}",
                                     id, blob, ioe.getMessage());
                             content = null;
@@ -409,6 +422,49 @@ public final class CheckpointDiskStore {
                     StandardCharsets.UTF_8);
         } catch (IOException | RuntimeException e) {
             LOG.warn("R403: cannot write the eviction counter: {}", e.getMessage());
+        }
+    }
+
+    /**
+     * ★ R419r (A9): WRITE A BLOB WITHOUT FOLLOWING A LINK ★
+     *
+     * <p>{@code Files.writeString} follows a symbolic link, so a link
+     * planted at the blob's path would redirect the write to wherever
+     * it points — outside the session's own directory. The
+     * {@code NOFOLLOW_LINKS} option makes the open FAIL instead, and
+     * the failure is already handled as "this point could not be
+     * persisted" (the in-memory point still works).
+     *
+     * @param target the blob's path
+     * @param content the text to store
+     */
+    private static void writeBlobNoFollow(Path target, String content) throws IOException {
+        try (java.nio.channels.SeekableByteChannel ch = Files.newByteChannel(target,
+                java.util.Set.of(java.nio.file.StandardOpenOption.CREATE,
+                        java.nio.file.StandardOpenOption.WRITE,
+                        java.nio.file.StandardOpenOption.TRUNCATE_EXISTING,
+                        java.nio.file.LinkOption.NOFOLLOW_LINKS))) {
+            ch.write(java.nio.ByteBuffer.wrap(content.getBytes(StandardCharsets.UTF_8)));
+        }
+    }
+
+    /**
+     * ★ R419r (A9): READ A BLOB WITHOUT FOLLOWING A LINK ★
+     *
+     * <p>The mirror of {@link #writeBlobNoFollow}: a blob that is a
+     * link would otherwise pull an arbitrary file's bytes into the
+     * checkpoint — and the restore would then write those bytes into
+     * the user's file.
+     *
+     * @param target the blob's path
+     * @return the blob's text
+     */
+    private static String readBlobNoFollow(Path target) throws IOException {
+        try (java.nio.channels.SeekableByteChannel ch = Files.newByteChannel(target,
+                java.util.Set.of(java.nio.file.StandardOpenOption.READ,
+                        java.nio.file.LinkOption.NOFOLLOW_LINKS))) {
+            java.io.InputStream in = java.nio.channels.Channels.newInputStream(ch);
+            return new String(in.readAllBytes(), StandardCharsets.UTF_8);
         }
     }
 

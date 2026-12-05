@@ -1856,6 +1856,11 @@ public class QueryEngine {
                     if (parts.length == 2) {
                         try {
                             int tIdx = Integer.parseInt(parts[0]);
+                            // ★ R419r (B8): A CLEARED PLAN ENDS THE
+                            // SUB-TASK ★ but only if it had not
+                            // already ended — the counter counts
+                            // endings, not events.
+                            if (!isTerminalSubTaskStatus(e.getValue())) bumpSubTaskEnded();
                             action.accept(new StreamEvent.SubTaskEnd(
                                     tIdx, parts[1], "skipped", "todo list cleared"));
                         } catch (NumberFormatException ignored) {}
@@ -1946,6 +1951,8 @@ public class QueryEngine {
             if (parts.length != 2) continue;
             try {
                 int tIdx = Integer.parseInt(parts[0]);
+                // ★ R419r (B8): A REMOVED SUB-TASK ENDS ★ once.
+                if (!isTerminalSubTaskStatus(e.getValue())) bumpSubTaskEnded();
                 action.accept(new StreamEvent.SubTaskEnd(tIdx, parts[1], "skipped",
                         "sub-task removed from todo list"));
             } catch (NumberFormatException ignored) {}
@@ -2001,8 +2008,14 @@ public class QueryEngine {
             // card; if the initial status is already terminal, follow
             // up with an End so the renderer shows the summary card
             // right away.
+            // ★ R419r (B8): COUNT THE SUB-TASK ONCE ★ the first
+            // sight is the sub-task entering the plan — the re-announce
+            // below (a re-worded item) is the SAME sub-task, so it must
+            // not count twice.
+            bumpSubTaskStarted();
             action.accept(new StreamEvent.SubTaskStart(taskIdx, subTaskId, content, status));
             if (isTerminal) {
+                bumpSubTaskEnded();
                 action.accept(new StreamEvent.SubTaskEnd(taskIdx, subTaskId, status, summary));
             }
         } else {
@@ -2032,6 +2045,11 @@ public class QueryEngine {
                     // lastSubTaskStatus so subsequent transitions are
                     // correct, but no event fires.
                     if (isTerminal) {
+                        // ★ R419r (B8): THE END IS COUNTED ON THE
+                        // TRANSITION ★ a sub-task that was already
+                        // terminal and is re-announced must not count
+                        // twice.
+                        if (!isTerminalSubTaskStatus(prev)) bumpSubTaskEnded();
                         action.accept(new StreamEvent.SubTaskEnd(taskIdx, subTaskId, status, summary));
                     } else if ("in_progress".equals(status)) {
                         action.accept(new StreamEvent.SubTaskStart(taskIdx, subTaskId, content, status));
@@ -2041,6 +2059,34 @@ public class QueryEngine {
         }
         lastSubTaskStatus.put(key, status);
         lastSubTaskContent.put(key, content);
+    }
+
+    /**
+     * ★ R419r (B8): IS THIS SUB-TASK STATUS A FINAL ONE? ★
+     *
+     * <p>★ ONE LIST, THREE PLACES ★ the same three statuses are
+     * recognised in {@link #emitSubTaskTransitionsFor} and in the two
+     * branches that close a sub-task outside the normal path (a cleared
+     * plan, a removed item). Spelling them three times is three lists
+     * that drift — and a drift here means the counter double-counts or
+     * misses an ending.
+     *
+     * @param status the status (may be null)
+     * @return true when the sub-task is finished
+     */
+    private static boolean isTerminalSubTaskStatus(String status) {
+        return "completed".equals(status) || "failed".equals(status)
+                || "skipped".equals(status);
+    }
+
+    /** R419r (B8): one sub-task entered the plan. */
+    private void bumpSubTaskStarted() {
+        if (metricsCollector != null) metricsCollector.incSubTaskStarted();
+    }
+
+    /** R419r (B8): one sub-task reached a terminal status. */
+    private void bumpSubTaskEnded() {
+        if (metricsCollector != null) metricsCollector.incSubTaskEnded();
     }
 
     /** forward {@link #currentSubTaskKey} to the streaming

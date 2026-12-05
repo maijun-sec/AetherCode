@@ -151,6 +151,50 @@ stop.
 | **Claim** | neither `CodeCheckpointStore` nor `CheckpointDiskStore` checks `isSymbolicLink` or uses `NOFOLLOW_LINKS`; the only symlink-aware code in the tree is `FilesystemBackend`, which the checkpoint path does not use. A restore that writes through a link is a silent, unrecoverable corruption — and the restore report counts neither skips nor links. |
 | **Verdict** | **[mined]** |
 
+**Fixed in R419r.** The restore now refuses to touch a link, and says
+so. Three changes, in three places:
+
+1. **`CodeCheckpointStore` never writes through a link.** The link
+   check runs FIRST — before the delete and before the write — so a
+   path that has become a link is left alone rather than having the
+   link's target overwritten (symbolic link: the target is usually
+   outside the tree, e.g. a dotfile manager's link) or its shared
+   inode rewritten (hard link: pnpm's content-addressed store).
+   The snapshot does not take a link's content either: a link's bytes
+   are the TARGET's bytes, and holding them would be a promise the
+   restore cannot keep.
+2. **The report names it.** `RestoreResult` gained a `links` component
+   (`label` + `kind`: `symlink` / `hardlink`) next to `skipped`, plus
+   `skippedTotal()` — because "we never captured this file's content"
+   and "we will not write through this link" are different facts, and
+   the count the user reads ("skipped N files") must include both. On
+   the wire, `skipped` is that union and `links` carries the reason.
+3. **`CheckpointDiskStore` writes and reads blobs with
+   `NOFOLLOW_LINKS`**, and refuses a checkpoint directory that is
+   itself a symbolic link — so a link planted at a blob's path cannot
+   redirect the write, and a link planted at a blob's path cannot
+   pull an arbitrary file into the checkpoint.
+
+⇒ **Still open in A9 (stated, not hidden):**
+- **A symlinked PARENT directory is not detected.** The check is on
+  the path itself. Walking the ancestors was rejected on purpose: the
+  whole project tree can legitimately sit under a symlink (macOS
+  `/tmp` → `/private/tmp`, a symlinked home), and an ancestor check
+  would then skip every file — turning "we cannot check" into "the
+  feature is broken".
+- **Hard links are detectable only where the JDK exposes the link
+  count** (`unix:nlink`: Linux and macOS). On Windows the count is
+  unavailable, so a hard link is not detected there. The rule sits
+  behind a probe seam (`CodeCheckpointStore.LinkProbe`) so the
+  behaviour is verified on every platform, but the platform limit
+  itself is real.
+- **The tests that need a real symbolic link skip themselves on
+  Windows without Developer Mode** (the platform refuses an
+  unprivileged `createSymbolicLink`). The store's behaviour for a
+  link is covered everywhere through the injected probe; what is not
+  covered on such a machine is the JDK's own `isSymbolicLink`
+  answering `true`.
+
 ### A10 · The lifecycle hook points are mostly untriggered
 
 | | |
@@ -302,6 +346,33 @@ mechanism needs the hook, and the hook is about ten lines.
 `SubTaskEnd`, so the events exist to count. `MetricsCollector` has no
 sub-task, sub-agent or spawn counter at all.
 
+**Fixed in R419r.** The shape of a plan is now a number, in
+`MetricsCollector` (`subTasksStarted`, `subTasksEnded`,
+`subAgentsSpawned`, all on the metrics snapshot):
+
+- **started** — one per sub-task, on the FIRST sight of it. A
+  re-worded item re-announces itself (R391), and that is the SAME
+  sub-task: counting the re-announce would inflate the plan.
+- **ended** — one per sub-task, on the transition into a terminal
+  status (completed / failed / skipped). The two paths that close a
+  sub-task outside the normal transition — a cleared plan and an item
+  removed from the list — count it too, and a sub-task that is closed
+  twice counts once. The three terminal statuses are recognised by
+  ONE helper (`QueryEngine.isTerminalSubTaskStatus`), because three
+  spellings of the same list is three lists that drift.
+- **spawned** — counted where the spawn HAPPENS, not where it is
+  asked for: the child task is created inside `AgentTool`, so the
+  tool bumps the counter through the call context's extras
+  (`MetricsCollector.EXTRAS_KEY`). A `spawn_agent` call the depth
+  gate refuses never becomes a child, and it is not counted.
+
+⇒ **Still open in B8:** the counters have no renderer. They are on the
+metrics snapshot, so a panel can show them, but neither the TUI nor
+the desktop does yet — "you cannot see whether the decomposition is
+right" is now *measurable*, not yet *visible*. And a count is a shape,
+not a verdict: it says how big the plan was and how much of it
+finished, not whether the decomposition was any good.
+
 ### B9 · A real multi-agent ensemble
 
 **Paper:** arXiv:2608.05791 (TIPEX).
@@ -436,3 +507,30 @@ time for more than one wave:
    scoring first, then the time constant, then the bandit.
 8. **B6** — the fidelity probe, once there is a compression policy
    worth measuring.
+
+**What the order actually was** (the list above was written before the
+waves ran; this is the record of what happened, so the next round
+starts from the truth):
+
+| # | Item | Wave | Commit |
+|---|---|---|---|
+| 1 | A2's two cheapest wins (`SnapshotStore`, `DeterministicEvaluator`) | 1a / 1b | `7cfd1b6c` / `56a7180a` |
+| 2 | A5 + A6 (the hook layer) | 2 | `5f7bb7ca` |
+| 3 | B3 (the recall scoring) | 4 | `4dc34852` |
+| 4 | A8 + A10 + A7 (hooks, worktrees) | 5 | `8004b35a` |
+| 5 | B1 (the goal stack) | 6 | `e7e14b08` |
+| 6 | B2 (acceptance criteria + dependencies) | 7 | `16f47117` |
+| 7 | A3 + A4 (one compaction trigger band) | 8 | `ab3c2a1e` |
+| 8 | B7 (the red-flag resample) | 9 | `0c5a6db9` |
+| 9 | B4 + B5 (retention + the bandit) | 10 | `2711f178` / `cca90848` |
+| 10 | B11's judge side (the flat-frequency floor) | 11 | `700579f8` |
+| 11 | B6 (the fidelity probe) | 12 | `8dbea724` |
+| 12 | **A9 + B8** (link-safe restore, the decomposition counters) | 13 | *this round* |
+| 13 | **B9** (a real multi-agent ensemble) | 14 | *next* |
+
+**⇒ The order for the next round:** B9 first (it is the last unwired
+mechanism of its size in this backlog), then A1 (the evaluation module
+that is not on the production classpath), then A10's "Hooks v2" — the
+whole second hook system is dead and should be either wired or
+deleted. After that, the remaining register entries (the 130 the
+status document counts) one at a time, largest first.

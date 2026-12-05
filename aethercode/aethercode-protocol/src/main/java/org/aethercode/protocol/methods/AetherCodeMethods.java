@@ -9445,10 +9445,11 @@ public class AetherCodeMethods {
      *
      * <p>The answer reports WHAT HAPPENED: the files restored, the
      * files deleted (the session created them, so they go), the files
-     * skipped (binary / unreadable), the files that failed, and how
-     * many messages the conversation rollback removed. A restore that
-     * claims success while silently leaving a file modified is the
-     * silent-degradation shape.
+     * skipped (binary / unreadable / links the restore refused to write
+     * through — the {@code links} field says which of them were links
+     * and what kind), the files that failed, and how many messages the
+     * conversation rollback removed. A restore that claims success while
+     * silently leaving a file modified is the silent-degradation shape.
      */
     public Object checkpointsRestore(Object params) {
         Map<String, Object> p = asMap(params);
@@ -9478,7 +9479,25 @@ public class AetherCodeMethods {
                 var result = target.restoreCodeCheckpoint(id);
                 out.put("restored", result.restored());
                 out.put("deleted", result.deleted());
-                out.put("skipped", result.skipped());
+                // ★ R419r (A9): THE COUNT THE USER ASKS FOR ★ the
+                // question behind a restore is "how many files did you
+                // NOT put back?" — so the wire's `skipped` is the UNION
+                // of "we never captured its content" and "it is a link
+                // and we refused to write through it". A renderer that
+                // only reads `skipped` still gets the right COUNT; a
+                // renderer that wants the reason reads `links`.
+                java.util.List<String> notRestored = new java.util.ArrayList<>(result.skipped());
+                java.util.List<java.util.Map<String, Object>> linkDetails = new java.util.ArrayList<>();
+                for (var l : result.links()) {
+                    notRestored.add(l.label());
+                    java.util.Map<String, Object> d = new java.util.LinkedHashMap<>();
+                    d.put("name", l.label());
+                    d.put("kind", l.kind().wire());
+                    linkDetails.add(d);
+                }
+                out.put("skipped", notRestored);
+                out.put("links", linkDetails);
+                out.put("skippedCount", result.skippedTotal());
                 out.put("failed", result.failed());
                 out.put("changed", result.changed());
                 // ★ R406: THE RESTORE IS SCOPED TO WHAT IT COVERED ★
