@@ -230,6 +230,12 @@ public class AetherCodeEngine implements Subagent.SubagentEngine {
      *  (the daemon builds the engine before the memory store is
      *  ready, so it must swap the lifecycle in later). */
     private volatile org.aethercode.memory.MemoryLifecycle memoryLifecycle;
+    /** R419o (B5): the retrieval bandit — it picks the retrieval
+     *  strategy for each recall episode and learns from the outcome.
+     *  {@code null} ⇒ no bandit (the unified ranking is always used),
+     *  which is what the tests and the opt-out path want. */
+    private volatile org.aethercode.memory.RetrievalPolicyBandit retrievalBandit =
+            new org.aethercode.memory.RetrievalPolicyBandit();
     /** optional multi-session store. When wired, every
      *  {@code appState.appendMessage} is mirrored to a per-session
      *  JSONL file under the store's directory, and the engine
@@ -4419,6 +4425,20 @@ public class AetherCodeEngine implements Subagent.SubagentEngine {
     /** accessor for tests + the daemon shutdown path. */
     public org.aethercode.memory.MemoryLifecycle memoryLifecycle() { return memoryLifecycle; }
 
+    /**
+     * R419o (B5): install (or remove) the retrieval bandit.
+     *
+     * <p>Pass {@code null} to switch the bandit off — the recall path
+     * then always uses the unified ranking. The daemon leaves it on;
+     * tests that want a deterministic memory order turn it off.
+     */
+    public void setRetrievalBandit(org.aethercode.memory.RetrievalPolicyBandit bandit) {
+        this.retrievalBandit = bandit;
+    }
+
+    /** R419o (B5): the installed retrieval bandit (may be null). */
+    public org.aethercode.memory.RetrievalPolicyBandit retrievalBandit() { return retrievalBandit; }
+
     @Override
     public Stream<StreamEvent> query(String userInput) {
         return query(userInput, null);
@@ -4810,23 +4830,54 @@ public class AetherCodeEngine implements Subagent.SubagentEngine {
             // with the files instead of sitting in a list of their own.
             pool.addAll(memoryLifecycle.entryCandidates());
             if (pool.isEmpty()) return "";
-            List<org.aethercode.memory.MemoryRanker.Ranked> ranked =
-                    org.aethercode.memory.MemoryRanker.rank(pool, userInput, recentToolNames());
+            // R419o (B5): THE BANDIT PICKS THE RETRIEVAL STRATEGY ★
+            // `RetrievalBandit` implemented the AEL loop exactly but had
+            // ZERO production construction sites — it could pick an arm,
+            // and nothing ever asked it which arm to use. Now the recall
+            // episode goes through it: the bandit samples an arm
+            // (Thompson), the arm ranks the pool, and the outcome of
+            // the episode updates the posterior.
+            //
+            // ★ THE INCUMBENT IS ONE OF THE ARMS ★ the arm pool contains
+            // the unified ranking itself, so a bandit that converges on
+            // "lexical" cannot silently drop the recency / frequency /
+            // importance factors R419i added.
+            org.aethercode.memory.RetrievalPolicyBandit.Selection selection = null;
+            List<org.aethercode.memory.MemoryRanker.Ranked> ranked;
+            if (retrievalBandit != null) {
+                selection = retrievalBandit.rank(pool, userInput, recentToolNames(),
+                        this::pickSideQueryMemories);
+                ranked = selection.ranked();
+            } else {
+                ranked = org.aethercode.memory.MemoryRanker.rank(pool, userInput, recentToolNames());
+            }
             // R419i: when the pool is large, let the side-query LLM pick
             // the memories that matter. The old file path had this; the
             // unified path must not lose it — otherwise it becomes
             // "implemented, registered, and called by nobody".
-            if (pool.size() > org.aethercode.memory.MemoryRecall.CANDIDATE_THRESHOLD
-                    && memoryRecall.hasSideClient()) {
-                List<String> picked = memoryRecall.pickFiles(userInput, ranked);
-                if (!picked.isEmpty()) {
-                    ranked = org.aethercode.memory.MemoryRanker.promote(ranked, picked);
+            //
+            // R419o: with the bandit armed the side query is ONE ARM
+            // (`SIDE_QUERY`), not an unconditional step — that is the
+            // point of the bandit. Without the bandit (tests, callers
+            // that opted out) the old unconditional behaviour stays.
+            if (selection == null) {
+                if (pool.size() > org.aethercode.memory.MemoryRecall.CANDIDATE_THRESHOLD
+                        && memoryRecall.hasSideClient()) {
+                    List<String> picked = memoryRecall.pickFiles(userInput, ranked);
+                    if (!picked.isEmpty()) {
+                        ranked = org.aethercode.memory.MemoryRanker.promote(ranked, picked);
+                    }
                 }
             }
             List<org.aethercode.memory.MemoryRanker.Ranked> selected =
                     memoryLifecycle.selectAndTouch(ranked,
                             org.aethercode.memory.MemoryLifecycle.DEFAULT_SCORED_ENTRIES,
                             appState.surfacedMemoryEntries());
+            // R419o: the reward is measured on the selection the model
+            // ACTUALLY saw — not on the arm's own ranking.
+            if (selection != null) {
+                retrievalBandit.observe(selection, selected, userInput, recentToolNames());
+            }
             for (org.aethercode.memory.MemoryRanker.Ranked r : selected) {
                 var c = r.candidate();
                 if (c.kind() == org.aethercode.memory.MemoryRanker.Kind.FILE) {
@@ -4847,6 +4898,25 @@ public class AetherCodeEngine implements Subagent.SubagentEngine {
             return "";
         }
     }
+    /**
+     * R419o (B5): the side-query disambiguator the {@code SIDE_QUERY}
+     * arm uses. It only asks the LLM when the pool is big enough to be
+     * worth asking about and a side client is wired — otherwise it
+     * returns nothing and the arm keeps its own ranking.
+     */
+    private List<String> pickSideQueryMemories(String query, List<org.aethercode.memory.MemoryRanker.Ranked> ranked) {
+        if (memoryRecall == null || ranked == null || ranked.isEmpty()) return List.of();
+        if (!memoryRecall.hasSideClient()) return List.of();
+        if (ranked.size() <= org.aethercode.memory.MemoryRecall.CANDIDATE_THRESHOLD) return List.of();
+        try {
+            List<String> picked = memoryRecall.pickFiles(query, ranked);
+            return picked == null ? List.of() : picked;
+        } catch (Exception e) {
+            LOG.debug("R419o side query failed: {}", e.getMessage());
+            return List.of();
+        }
+    }
+
     /**
      * R419h: the memory SYSTEM guidance — how to save, what not to
      *  save, and the live entrypoint index.
