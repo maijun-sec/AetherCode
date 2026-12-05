@@ -340,6 +340,22 @@ final class DaemonRunner {
         paperCompat.register(server.dispatcher());
         LOG.info("Tier-3 RPCs registered (8 methods: architecture / saturation / redflag / byzantine / voting / plan)");
 
+        // R419s (B9): the multi-agent ensemble, RUNNING.
+        //
+        // ★ WHY IT IS WIRED HERE ★ the coordination strategies
+        // (independent / vote / debate / critique / hybrid) existed and
+        // were never executed: the only production reference built a
+        // strategy object and returned it unexecuted. This is the
+        // entry point that actually runs them — the same one the HTTP
+        // transport gets (see the http path below), because a method
+        // that means two different things on two transports is the
+        // R720 memory/* shape again.
+        org.aethercode.orchestration.multiagent.EnsembleRpc ensemble =
+                new org.aethercode.orchestration.multiagent.EnsembleRpc(
+                        ensembleChatClients(engine, sessionManager));
+        ensemble.register(server.dispatcher());
+        LOG.info("ensemble/run registered (multi-agent ensemble: independent / vote / debate / critique / hybrid)");
+
         // wire a SessionStore if the engine doesn't
         // already have one. legacy, the daemon's
         // createSession / loadSession / listSessions / etc.
@@ -812,6 +828,20 @@ final class DaemonRunner {
             LOG.warn("R266d: memory store install failed on http path: {}",
                     memEx.getMessage());
         }
+        // R419s (B9): the multi-agent ensemble on the HTTP path too.
+        //
+        // ★ OUTSIDE THE MEMORY try/catch, ON PURPOSE ★ the block above
+        // installs the memory store, and a failing memory install must
+        // not take the ensemble with it — a capability that dies with an
+        // unrelated feature is the half-wired shape again, in a new
+        // place.
+        //
+        // The desktop talks to the HTTP daemon, so a stdio-only
+        // registration would be another desktop-only -32601 — the exact
+        // shape of R720's memory/* and R367's permission/grants.
+        http.setEnsembleRunner(new org.aethercode.orchestration.multiagent.EnsembleRpc(
+                ensembleChatClients(engine, sessionManager)));
+        LOG.info("R419s: ensemble/run registered on http path");
         // R343: wire the provider registry via the two-tier
         // cascade (install-dir/providers.yaml + cwd/.aethercode/
         // providers.yaml) instead of the pre-R343 flat
@@ -1617,6 +1647,35 @@ final class DaemonRunner {
      */
     static void ensureSessionStore(AetherCodeEngine engine, String pathHint) {
         ensureSessionStore(engine, null, pathHint);
+    }
+
+    /**
+     * R419s (B9): the chat client the ensemble runs on.
+     *
+     * <p>★ THE SESSION DECIDES THE MODEL ★ a blank session id means
+     * "the active session", a named one means that session — the same
+     * routing the engine's own RPCs use. Returning null means "no such
+     * session", and the ensemble says so instead of running on some
+     * other session's model.
+     *
+     * @param engine the daemon's default engine
+     * @param sessionManager the multi-session manager (null in legacy
+     *        single-engine mode)
+     * @return the resolver
+     */
+    static java.util.function.Function<String, org.aethercode.core.llm.ChatClient>
+            ensembleChatClients(AetherCodeEngine engine,
+                                org.aethercode.sdk.SessionManager sessionManager) {
+        return sessionId -> {
+            if (engine == null) return null;
+            if (sessionManager == null) return engine.chatClient();
+            org.aethercode.sdk.SessionManager.EngineHandle h =
+                    (sessionId == null || sessionId.isBlank())
+                            ? sessionManager.active()
+                            : sessionManager.get(sessionId);
+            if (h == null) return null;
+            return h.engine.chatClient();
+        };
     }
 
     /** same as the 2-arg form, but also

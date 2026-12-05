@@ -180,7 +180,12 @@ public class MemoryRecall {
                         // -1 = this candidate has NO access signal at all.
                         // A topic file is not "never accessed" — it is
                         // not something the access counter counts.
-                        -1));
+                        -1,
+                        // ★ THE TEXT IS UNKNOWN WHEN THE READ FAILED ★
+                        // not "the file is empty" — the ranker imputes
+                        // that instead of scoring the memory as
+                        // irrelevant.
+                        manifest != null));
             }
         } catch (IOException e) {
             LOG.warn("memory scan failed: {}", e.getMessage());
@@ -214,16 +219,48 @@ public class MemoryRecall {
         }
     }
 
+    /**
+     * Read the file's manifest — the first {@link #MANIFEST_HEADER_LINES}
+     * lines.
+     *
+     * <p>★ A FAILED READ IS "UNKNOWN", NOT "EMPTY" ★ the old version
+     * caught the IOException and returned {@code ""}, which made the
+     * file look like a memory with no content at all: no relevance, no
+     * importance — the WORST candidate in the pool, decided by a
+     * technicality. A file that could not be read right now is a memory
+     * whose relevance is UNKNOWN, and the ranker imputes that (see
+     * {@link MemoryRanker#relevance}). The failure is also LOGGED —
+     * a swallowed read error is invisible, and an invisible one is
+     * mistaken for "the file is empty".
+     *
+     * <p>★ ONE RETRY ★ a read that fails on a file we just wrote is
+     * usually a transient lock (Windows share modes, an indexer); it
+     * clears immediately, so one retry recovers the real signal.
+     *
+     * @return the manifest, or {@code null} when the file could not be read
+     */
     private static String readManifest(Path p) {
-        try {
-            List<String> lines = Files.readAllLines(p);
-            int n = Math.min(MANIFEST_HEADER_LINES, lines.size());
-            StringBuilder sb = new StringBuilder();
-            for (int i = 0; i < n; i++) sb.append(lines.get(i)).append('\n');
-            return sb.toString().trim();
-        } catch (IOException e) {
-            return "";
+        IOException first = null;
+        for (int attempt = 0; attempt < 2; attempt++) {
+            try {
+                List<String> lines = Files.readAllLines(p);
+                int n = Math.min(MANIFEST_HEADER_LINES, lines.size());
+                StringBuilder sb = new StringBuilder();
+                for (int i = 0; i < n; i++) sb.append(lines.get(i)).append('\n');
+                return sb.toString().trim();
+            } catch (IOException e) {
+                if (first == null) first = e;
+                if (attempt == 1) break;   // no more tries — do not sleep
+                // a transient lock clears on its own — one more try
+                try { Thread.sleep(5); } catch (InterruptedException ie) {
+                    Thread.currentThread().interrupt();
+                    break;
+                }
+            }
         }
+        LOG.warn("memory file could not be read — its relevance is UNKNOWN, "
+                + "not zero: {} ({})", p, first == null ? "unknown" : first.toString());
+        return null;
     }
 
     /** true iff a side-query client is wired (the LLM disambiguation can run). */

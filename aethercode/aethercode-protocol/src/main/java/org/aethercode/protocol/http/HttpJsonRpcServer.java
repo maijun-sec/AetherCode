@@ -200,6 +200,47 @@ public final class HttpJsonRpcServer {
         this.grantMethods = gm;
     }
 
+    // ------------------------------------------------------------------
+    //  R419s (B9) — ensemble/run, second transport.
+    //
+    //  The R720 memory/* lesson, one round later: a method that is
+    //  reachable on stdio and missing here is served by one daemon and
+    //  dead in the other. The ensemble's strategies live in
+    //  aethercode-orchestration, and orchestration depends on protocol
+    //  — so this switch cannot call them directly. It routes through
+    //  the one-method contract, and DaemonRunner installs the
+    //  orchestration-backed implementation (the SAME instance the stdio
+    //  path registers, so the method means one thing on both
+    //  transports).
+    //
+    //  Unwired ⇒ a loud error. A silent "no such method" would read as
+    //  "this daemon cannot do ensembles", which is a different claim
+    //  from "this daemon forgot to wire them".
+    // ------------------------------------------------------------------
+
+    private volatile org.aethercode.protocol.methods.EnsembleRunner ensembleRunner;
+
+    public void setEnsembleRunner(org.aethercode.protocol.methods.EnsembleRunner r) {
+        this.ensembleRunner = r;
+    }
+
+    public org.aethercode.protocol.methods.EnsembleRunner ensembleRunner() {
+        return ensembleRunner;
+    }
+
+    /** Route an ensemble RPC, or fail loudly when unwired. */
+    private Object routeEnsemble(Object params) {
+        org.aethercode.protocol.methods.EnsembleRunner r = ensembleRunner;
+        if (r == null) {
+            throw new JsonRpcProtocolException(
+                    "ensemble/* not configured on this daemon",
+                    JsonRpcError.of(JsonRpcError.INTERNAL_ERROR,
+                            "ensemble/* not configured — the daemon did not wire the "
+                                    + "multi-agent ensemble into its HTTP transport"));
+        }
+        return r.run(params);
+    }
+
     /** Route a permission/* RPC, or fail loudly when unwired. */
     private <T> T routePermission(
             java.util.function.Function<
@@ -1255,6 +1296,13 @@ public final class HttpJsonRpcServer {
             case "memory/readProjectMemory"      -> routeMemory(m -> m.readProjectMemory(params));
             case "memory/compact"                -> routeMemory(m -> m.compact(params));
             case "memory/switchProject"          -> routeMemory(m -> m.switchProject(params));
+
+            // --- R419s (B9): ensemble/run over HTTP+WS ----------------------
+            // Wired by DaemonRunner alongside the stdio registration. The
+            // R720 memory/* shape again: registered on one transport and
+            // missing on the other is a method that works in one daemon
+            // and 404s in the other.
+            case "ensemble/run"                   -> routeEnsemble(params);
 
             // --- R367: permission/* + grants/* over HTTP+WS ---------------
             // Wired by DaemonRunner alongside the stdio `registerAll`

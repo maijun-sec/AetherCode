@@ -384,6 +384,74 @@ reference is `AgentArchitectureSelector.buildStrategy`, which builds a
 strategy object and **returns it unexecuted**. The coordination
 strategies have never run.
 
+**Fixed in R419s.** The strategies now run against a model, over the
+daemon's own wire. One RPC, `ensemble/run`:
+
+```
+ensemble/run {
+  prompt:    "what should we do about X?",
+  agents:    [ {name, systemPrompt?}, ... ],   // 2..5
+  strategy:  "independent" | "vote" | "debate" | "critique" | "hybrid",
+  voteMode:  "plurality" | "majority" | "unanimous",   // vote only
+  rounds:    1..3,                                // debate only
+  sessionId: "..."                                // whose model to call
+}
+```
+
+1. **A member is a real model call.** `ChatClientAgent` implements
+   `AgentFn<String>`: a name, a system prompt, and the session's
+   `ChatClient`. `ChatClientAgent.callOnce` is the ONE model-call loop
+   in the package — the ensemble member and the judge (the critic /
+   verifier that scores the members) share it, because two copies of
+   that loop are two copies of the error handling, and the error
+   handling is what decides whether a failed call is reported or
+   swallowed. A call whose stream ends in an error stop reason throws;
+   an empty answer throws (an empty answer is not an answer). The
+   failure is recorded on the member and rethrown.
+2. **The strategies are the ones that already existed.** The five
+   names map onto `IndependentStrategy` / `VoteStrategy` /
+   `DebateStrategy` / `CritiqueStrategy` / `HybridStrategy` — there is
+   no second copy of a strategy. The judge's words are read
+   deterministically (`parseScore` takes the first number in [0,10];
+   `parseVerdict` reads PASS / FAIL / INCONCLUSIVE) — a judge that
+   cannot be parsed scores 0 and says so, never "the model rated this
+   a 0".
+3. **The bounds are part of the contract.** Every member is a model
+   call, and a debate round is one call PER member — so an unbounded
+   request is an unbounded bill. `MIN_AGENTS = 2`, `MAX_AGENTS = 5`,
+   `MAX_ROUNDS = 3`, and an over-limit request is REFUSED with a
+   reason: a caller that asked for 50 members and got 5 would be
+   reading a different experiment than the one it asked for.
+4. **A broken member is named.** The strategies contain a failing
+   member (sentinel `<<agent-failed:name:Exception>>`) — but
+   `IndependentStrategy` had NO containment of its own, so one failed
+   member sank the whole run. It now has the same containment as the
+   other four, and the report carries `failedAgents`: "one member
+   broke" is a fact the caller has to be told, not swallowed.
+5. **Both transports, one implementation.** The stdio path registers
+   the method on the dispatcher; the HTTP path routes it through
+   `HttpJsonRpcServer`. The RPC lives in orchestration (the layer that
+   owns the strategies) and protocol keeps only a single-method
+   contract (`EnsembleRunner`) — protocol cannot depend on
+   orchestration without a cycle. The HTTP registration sits OUTSIDE
+   the memory-install `try/catch`, so a failing memory install cannot
+   take the ensemble down with it.
+
+⇒ **What this does NOT claim:** the members differ by their SYSTEM
+PROMPT (the role), not by their model — the daemon has one provider
+configuration per session, and pretending otherwise would be a claim
+the wire cannot back. A vote over the same model is a
+self-consistency ensemble, not a model-diversity ensemble; the
+scaling paper's numbers are about the latter.
+
+⇒ **Still open in B9:** the ensemble is reachable and callable, but
+nothing in the product USES it yet — no planner hands a decomposed
+task to `ensemble/run`, no renderer shows the members' answers, and
+`AgentArchitectureSelector.buildStrategy` (which maps a *recommendation*
+to a strategy) still has no production caller — the RPC takes the
+strategy by name, so the two mappings are separate lists that can
+drift. The capability is now real; it is not yet part of a flow.
+
 ### B10 · The pre-compaction snapshot (see A2)
 
 **Paper:** arXiv:2611.25123 and the memory-compression post.
@@ -525,12 +593,18 @@ starts from the truth):
 | 9 | B4 + B5 (retention + the bandit) | 10 | `2711f178` / `cca90848` |
 | 10 | B11's judge side (the flat-frequency floor) | 11 | `700579f8` |
 | 11 | B6 (the fidelity probe) | 12 | `8dbea724` |
-| 12 | **A9 + B8** (link-safe restore, the decomposition counters) | 13 | *this round* |
-| 13 | **B9** (a real multi-agent ensemble) | 14 | *next* |
+| 12 | **A9 + B8** (link-safe restore, the decomposition counters) | 13 | `d3245aaa` |
+| 13 | **B9** (a real multi-agent ensemble) | 14 | *this round* |
+| 14 | **A1 + A10** (the evaluation module off the production classpath; the dead "Hooks v2") | 15 | *next* |
 
-**⇒ The order for the next round:** B9 first (it is the last unwired
-mechanism of its size in this backlog), then A1 (the evaluation module
+**⇒ The order for the next round:** A1 first (the evaluation module
 that is not on the production classpath), then A10's "Hooks v2" — the
 whole second hook system is dead and should be either wired or
 deleted. After that, the remaining register entries (the 130 the
 status document counts) one at a time, largest first.
+
+**⇒ Wave 14 also fixed a defect the backlog never had** (R419t): the
+memory order was decided by a random UUID when two memories scored the
+same, and a topic file whose text could not be read was silently scored
+as "irrelevant". It was found by the reactor, not by a blog — see
+§7.2 entry 32 of `blog-gap-status-2026-12-05.md`.

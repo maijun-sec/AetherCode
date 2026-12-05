@@ -88,7 +88,7 @@ public final class IndependentStrategy<T>
         List<MultiAgentOrchestrator.EnsembleResult.AgentOutput<T>> perAgent =
                 new ArrayList<>(agents.size());
         for (AgentFn<T> a : agents) {
-            T out = a.respond(prompt, List.of()); // peers always empty: no communication
+            T out = safeRespond(a, prompt); // peers always empty: no communication
             perAgent.add(new MultiAgentOrchestrator.EnsembleResult.AgentOutput<>(
                     a.name(), out));
         }
@@ -107,5 +107,33 @@ public final class IndependentStrategy<T>
         meta.put("winnerIndex", idx);
         meta.put("agents", perAgent.size());
         return MultiAgentOrchestrator.EnsembleResult.of(winner, perAgent, meta);
+    }
+
+    /**
+     * R419s (B9): crash containment — the OTHER THREE strategies have
+     * it, and this one did not.
+     *
+     * <p>★ WHY THIS WAS A REAL GAP ★ one member's failure killed the
+     * whole ensemble here, while {@code VoteStrategy} /
+     * {@code DebateStrategy} / {@code CritiqueStrategy} substituted a
+     * sentinel and carried on. Same intent, four spellings — and the
+     * odd one out was the strategy the ensemble RPC leans on for the
+     * simplest case.
+     *
+     * <p>★ THE SENTINEL FORMAT IS THE OTHER STRATEGIES' FORMAT ★
+     * {@code <<agent-failed:name:Exception>>} — one shape, so a reader
+     * (or a test) does not have to know which strategy produced it.
+     */
+    @SuppressWarnings("unchecked")
+    private static <T> T safeRespond(AgentFn<T> agent, String prompt) {
+        try {
+            T out = agent.respond(prompt, List.of());
+            if (out == null) {
+                throw new IllegalStateException("agent " + agent.name() + " returned null");
+            }
+            return out;
+        } catch (RuntimeException ex) {
+            return (T) ("<<agent-failed:" + agent.name() + ":" + ex.getClass().getSimpleName() + ">>");
+        }
     }
 }

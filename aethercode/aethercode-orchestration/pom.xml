@@ -31,6 +31,20 @@
             <groupId>org.aethercode</groupId>
             <artifactId>aethercode-protocol</artifactId>
         </dependency>
+        <!--
+            R419s (B9): the multi-agent ensemble calls a REAL model, so
+            it needs core's ChatClient / Message / StreamEvent. They
+            were already on the classpath THROUGH aethercode-protocol
+            (which depends on core) — but a class that imports another
+            module's types must name that module, or the day protocol
+            stops depending on core the ensemble stops compiling with a
+            confusing "cannot find symbol" instead of a clear
+            "missing dependency".
+        -->
+        <dependency>
+            <groupId>org.aethercode</groupId>
+            <artifactId>aethercode-core</artifactId>
+        </dependency>
         <dependency>
             <groupId>org.slf4j</groupId>
             <artifactId>slf4j-api</artifactId>

@@ -143,6 +143,10 @@ public final class MemoryRanker {
      *                    means the candidate has NO access signal at all
      *                    (a topic file), which is not the same as "never
      *                    accessed" ({@code 0})
+     * @param textKnown   {@code false} when the candidate's TEXT COULD NOT
+     *                    BE READ (a locked file, a vanished path). Then
+     *                    the relevance is UNKNOWN, not zero — see
+     *                    {@link #relevance}.
      */
     public record Candidate(
             Kind kind,
@@ -153,7 +157,8 @@ public final class MemoryRanker {
             Instant stamp,
             Double importance,
             String payload,
-            int accessCount) {
+            int accessCount,
+            boolean textKnown) {
 
         public Candidate {
             if (kind == null) kind = Kind.FILE;
@@ -162,6 +167,18 @@ public final class MemoryRanker {
             if (title == null) title = "";
             if (text == null) text = "";
             if (payload == null) payload = "";
+        }
+
+        /**
+         * The 9-component form: the text is known.
+         *
+         * <p>Kept so the existing call sites (and any caller outside this
+         * package) keep compiling — a candidate that carries a text is
+         * readable by definition.
+         */
+        public Candidate(Kind kind, String id, String scope, String title, String text,
+                         Instant stamp, Double importance, String payload, int accessCount) {
+            this(kind, id, scope, title, text, stamp, importance, payload, accessCount, true);
         }
     }
 
@@ -186,8 +203,17 @@ public final class MemoryRanker {
 
     /**
      * Rank the pool. The returned list is sorted by the weighted total,
-     * descending; ties break on the candidate id so the order is
-     * stable across turns.
+     * descending.
+     *
+     * <p>★ TIES BREAK ON THE TITLE, NOT ON THE ID ★ the id of a
+     * structured entry is a random UUID
+     * ({@code FileBackedMemory.add} mints one), so an id tie-break
+     * decides the order of two equally-scored memories by comparing a
+     * path with a random string — a coin flip that changes with every
+     * new memory. The title is the memory's own name, it does not
+     * change between turns, and it means something to a reader. The
+     * sort is stable, so two memories with the same title keep the
+     * order they had in the pool.
      */
     public static List<Ranked> rank(List<Candidate> pool, String query, List<String> recentTools,
                                     double wRelevance, double wRecency,
@@ -220,7 +246,11 @@ public final class MemoryRanker {
         }
         // relevance, recency and frequency are always present; importance
         // may be missing, and a missing value is imputed, not zero.
-        double[] rel = minMax(relRaw, false);
+        // ★ RELEVANCE MAY BE MISSING TOO ★ a candidate whose text could
+        // not be read scores NaN — imputed with the mean, so a locked
+        // file is not pushed to the bottom of the list as if it were
+        // about something else entirely.
+        double[] rel = minMax(relRaw, true);
         double[] rec = minMax(recRaw, false);
         double[] freq = minMax(freqRaw, true);
         double[] imp = minMax(impRaw, true);
@@ -236,7 +266,7 @@ public final class MemoryRanker {
                     new Factors(rel[i], rec[i], freq[i], imp[i], total)));
         }
         out.sort(Comparator.comparingDouble((Ranked r) -> r.factors().total()).reversed()
-                .thenComparing(r -> r.candidate().id()));
+                .thenComparing(r -> r.candidate().title() == null ? "" : r.candidate().title()));
         return out;
     }
 
@@ -358,8 +388,18 @@ public final class MemoryRanker {
     /**
      * Relevance: how much of the query (and the recent tool names) shows
      * up in the candidate's own text.
+     *
+     * <p>★ AN UNREADABLE TEXT IS UNKNOWN, NOT IRRELEVANT ★ a topic file
+     * whose text could not be read (a transient lock, a vanished path)
+     * must not be scored as "this memory has nothing to do with the
+     * question" — that is a claim the engine cannot make. It returns
+     * NaN, which the normaliser IMPUTES with the mean of the candidates
+     * that could be read, exactly like a missing importance.
      */
     static double relevance(Candidate c, String query, List<String> recentTools) {
+        if (!c.textKnown()) {
+            return Double.NaN;
+        }
         StringBuilder hay = new StringBuilder();
         hay.append(c.title()).append('\n').append(c.text());
         String lowerHay = hay.toString().toLowerCase();
