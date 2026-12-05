@@ -31,6 +31,8 @@ import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 
+import java.util.Arrays;
+import java.util.List;
 import java.util.Map;
 import java.util.concurrent.CopyOnWriteArrayList;
 
@@ -123,10 +125,23 @@ class JsonRpcDispatcherTest {
 
     @Test
     void multipleRequests_handledInParallel() throws Exception {
-        // Each handler sleeps; if the dispatcher were single-threaded the
-        // total time would be 200ms+; in parallel it should be ~100ms.
+        // ★ THE PROPERTY IS "THEY OVERLAP", NOT "IT WAS FAST" ★ a
+        // wall-clock budget measures the MACHINE, not the dispatcher:
+        // on a loaded box both handlers can start half a second late
+        // and still be perfectly parallel — the old budget (250ms for
+        // two 100ms sleeps) could not tell "serialised" from "slow",
+        // because serialised would be 200ms. It flaked red on a busy
+        // machine and passed on an idle one.
+        //
+        // So record when each handler ran and assert the intervals
+        // OVERLAP. That is the property, and it is what a serial
+        // dispatcher cannot fake.
+        List<long[]> spans = new CopyOnWriteArrayList<>();
         dispatcher.register("slow", (m, p) -> {
-            Thread.sleep(100L);
+            long start = System.currentTimeMillis();
+            Thread.sleep(200L);
+            long end = System.currentTimeMillis();
+            spans.add(new long[]{start, end});
             return Map.of("ok", true);
         });
         long t0 = System.currentTimeMillis();
@@ -135,7 +150,13 @@ class JsonRpcDispatcherTest {
         for (int i = 0; i < 100 && outbox.size() < 2; i++) Thread.sleep(20);
         long elapsed = System.currentTimeMillis() - t0;
         assertEquals(2, outbox.size());
-        assertTrue(elapsed < 250, "should run in parallel, took " + elapsed + "ms");
+        assertEquals(2, spans.size(), "both handlers must have run");
+        long[] a = spans.get(0);
+        long[] b = spans.get(1);
+        boolean overlap = a[0] < b[1] && b[0] < a[1];
+        assertTrue(overlap,
+                "the two handlers must overlap in time — they ran at " + Arrays.toString(a)
+                        + " and " + Arrays.toString(b) + " (total " + elapsed + "ms)");
     }
 
     @Test

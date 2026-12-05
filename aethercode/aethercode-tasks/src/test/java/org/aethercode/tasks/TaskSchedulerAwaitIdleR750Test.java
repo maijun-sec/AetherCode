@@ -251,8 +251,17 @@ class TaskSchedulerAwaitIdleR750Test {
         assertFalse(watcherDone.await(300, TimeUnit.MILLISECONDS),
                 "watcher exited early, meaning outstanding reached 0 while a body was parked");
 
-        release.countDown();
+        // ★ STOP THE WATCHER BEFORE THE RELEASE ★ the test releases
+        // the parked body and then lets the scheduler drain — and a
+        // drained scheduler legitimately reads outstanding == 0. The
+        // watcher was still running at that point, so it could record
+        // a "violation" for the scheduler doing exactly the right
+        // thing. The order of these two lines is the whole difference
+        // between a real bug and a flaky test.
         stop.set(true);
+        // give the watcher a moment to notice the flag
+        watcherDone.await(1, TimeUnit.SECONDS);
+        release.countDown();
         assertTrue(sched.awaitIdle(10000));
 
         assertEquals(0, violations.get(),
