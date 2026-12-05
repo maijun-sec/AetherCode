@@ -357,6 +357,12 @@ final class DaemonRunner {
         // (createSession({cwd}) → createEngine) pick it
         // up automatically.
         ensureSessionStore(engine, sessionManager, "stdio");
+        // R419e: the pre-compaction snapshot store. Installed
+        // BEFORE restoreActiveSession so the restored session's
+        // snapshots are attributed to the right session id, and
+        // SHARED with the manager so the engines it
+        // materialises later write into the same index.
+        ensureSnapshotStore(engine, sessionManager, "stdio");
 
         // R398: put the user back in the session they were in, so a
         // daemon restart does not drop them on the startup session
@@ -664,6 +670,11 @@ final class DaemonRunner {
         // share the store with the SessionManager so
         // factory-built engines pick it up.
         ensureSessionStore(engine, sessionManager, "http");
+        // R419e: same wiring on the HTTP path — the desktop's
+        // "View original" chip lives on the HTTP daemon, so the
+        // stdio-only wiring would have left the feature dead in
+        // the renderer that uses it.
+        ensureSnapshotStore(engine, sessionManager, "http");
         // R398: put the user back in the session they were in. The
         // HTTP+WS daemon is what the desktop talks to, and the
         // desktop ADOPTS the daemon's current session on start (and
@@ -1548,6 +1559,132 @@ final class DaemonRunner {
             cwd = System.getProperty("user.home");
         }
         return java.nio.file.Path.of(cwd).resolve(".aethercode").resolve("sessions");
+    }
+
+    /**
+     * R419e: resolve the directory the pre-compaction
+     * snapshots live in.
+     *
+     * <p>★ WHY IT IS A SIBLING OF THE SESSIONS DIRECTORY ★ a
+     * snapshot is the pre-compaction transcript of ONE session —
+     * the same kind of thing the transcript store holds. The
+     * sessions directory is a DAEMON-level fact (the daemon
+     * started in project A holds the transcripts of sessions
+     * whose cwd is project B), so the snapshot directory has to
+     * be daemon-level too: a per-session-cwd directory would
+     * strand every snapshot the moment the daemon and the
+     * session disagreed about where they were.
+     *
+     * <p>With the default sessions directory
+     * ({@code <cwd>/.aethercode/sessions}) the sibling is
+     * {@code <cwd>/.aethercode/snapshots}.
+     */
+    static java.nio.file.Path resolveSnapshotsDir() {
+        return resolveSnapshotsDir(resolveSessionsDir());
+    }
+
+    /** the snapshot directory for a KNOWN sessions directory —
+     *  the seam a test needs (the environment cannot be set
+     *  from a test, so the production path delegates here
+     *  and the two cannot disagree). */
+    static java.nio.file.Path resolveSnapshotsDir(java.nio.file.Path sessionsDir) {
+        if (sessionsDir == null) return null;
+        java.nio.file.Path parent = sessionsDir.toAbsolutePath().normalize().getParent();
+        if (parent == null) {
+            return sessionsDir.toAbsolutePath().normalize().resolve("snapshots");
+        }
+        return parent.resolve("snapshots").toAbsolutePath().normalize();
+    }
+
+    /**
+     * R419e: install the pre-compaction {@code SnapshotStore}
+     * on the engine and SHARE it with the SessionManager.
+     *
+     * <p>★ WHAT WAS BROKEN ★ the store existed, the RPCs
+     * existed, the compact path wrote through it — but NOTHING
+     * ever installed one on a production engine. The
+     * {@code SnapshotStore} class even carried a javadoc
+     * claiming it was "wired up by {@code AetherCodeEngine} on
+     * startup with a default path of
+     * {@code <workspace>/.aethercode/snapshots}": the first half
+     * was false (the engine only accepts a store through its
+     * builder or its setter, and no production caller used
+     * either) and the second half described a path nothing
+     * chose. So {@code compact/listSnapshots} always answered
+     * "no snapshots" and {@code compact/getSnapshot} always
+     * answered "snapshot store not wired" — the desktop's
+     * "View original" chip had nothing to show.
+     *
+     * <p>★ WHY IT IS SHARED, NOT MERELY INSTALLED ★ the store
+     * keeps its index in memory, so two instances over one
+     * directory disagree about what exists. One daemon, one
+     * instance, adopted by every engine the manager
+     * materialises.
+     *
+     * <p>Idempotent: a second call with the same instance is a
+     * no-op, and an engine that already has a store keeps it
+     * (its store is adopted as the shared one instead).
+     */
+    static void ensureSnapshotStore(AetherCodeEngine engine,
+                                    org.aethercode.sdk.SessionManager sessionManager,
+                                    String pathHint) {
+        ensureSnapshotStore(engine, sessionManager, pathHint, resolveSnapshotsDir());
+    }
+
+    /**
+     * R419e: the same helper with the snapshot DIRECTORY as a
+     * parameter — the seam a test needs.
+     *
+     * <p>★ WHY THE DIRECTORY IS A PARAMETER ★ the directory
+     * normally comes from the environment
+     * ({@code AETHERCODE_SESSIONS_DIR}) or the JVM's
+     * {@code user.dir}, and a test cannot set an environment
+     * variable. Without the seam the test would have to write
+     * into the repository's own {@code .aethercode/} directory,
+     * and the assertion would be about whatever the machine
+     * happens to say. The production path delegates here, so
+     * the two cannot disagree.
+     */
+    static void ensureSnapshotStore(AetherCodeEngine engine,
+                                    org.aethercode.sdk.SessionManager sessionManager,
+                                    String pathHint,
+                                    java.nio.file.Path dir) {
+        if (engine == null) return;
+        org.aethercode.core.compact.SnapshotStore existing =
+                engine.snapshotStore();
+        if (existing != null) {
+            LOG.info("R419e: ensureSnapshotStore({}) — engine already has a store at {}",
+                    pathHint, existing.dir());
+            if (sessionManager != null && sessionManager.sharedSnapshotStore() == null) {
+                sessionManager.setSharedSnapshotStore(existing);
+                LOG.info("R419e: shared SnapshotStore adopted from main engine ({})",
+                        existing.dir());
+            }
+            return;
+        }
+        if (dir == null) return;
+        try {
+            java.nio.file.Files.createDirectories(dir);
+        } catch (java.io.IOException ioe) {
+            LOG.warn("R419e: ensureSnapshotStore({}) — failed to create {}: {}",
+                    pathHint, dir, ioe.getMessage());
+            return;
+        }
+        org.aethercode.core.compact.SnapshotStore store =
+                new org.aethercode.core.compact.SnapshotStore(dir);
+        try {
+            engine.setSnapshotStore(store);
+            if (sessionManager != null) {
+                sessionManager.setSharedSnapshotStore(store);
+                LOG.info("R419e: shared SnapshotStore wired (manager + main engine) at {}",
+                        dir);
+            }
+            LOG.info("R419e: ensureSnapshotStore({}) — installed SnapshotStore at {}",
+                    pathHint, dir);
+        } catch (Exception e) {
+            LOG.warn("R419e: ensureSnapshotStore({}) — setSnapshotStore failed: {}",
+                    pathHint, e.getMessage());
+        }
     }
 
     /**

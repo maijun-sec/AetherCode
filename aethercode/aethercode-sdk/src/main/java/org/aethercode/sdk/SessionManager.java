@@ -158,6 +158,43 @@ public final class SessionManager {
         return sharedStore;
     }
 
+    /**
+     * R419e: the shared {@code SnapshotStore} that every
+     * factory-built engine should adopt when it doesn't
+     * already have one.
+     *
+     * <p>★ WHY THE SNAPSHOT STORE MUST BE SHARED, NOT MERELY
+     * CO-LOCATED ★ the transcript {@code SessionStore} is
+     * stateless about its own index (the index lives in
+     * SQLite), so two instances over one directory agree. The
+     * snapshot store keeps its index in MEMORY
+     * ({@code indexBySession} / {@code snapshotBySnapshotId}),
+     * and it is loaded once and then trusted. Two instances
+     * over one directory therefore DISAGREE: the engine that
+     * wrote a snapshot has it in its index, a sibling engine
+     * reading the same directory does not — so a "View
+     * original" click would come back empty even though the
+     * file is on disk, with nothing to indicate a lookup
+     * miss rather than a missing feature.
+     *
+     * <p>⇒ one daemon, ONE instance, adopted by every engine
+     * the manager materialises. The same shape as the shared
+     * transcript store above.
+     */
+    private volatile org.aethercode.core.compact.SnapshotStore sharedSnapshotStore;
+
+    /** install the shared {@code SnapshotStore} that
+     *  factory-built engines adopt. The daemon wires the
+     *  SAME instance it gives its own engine, so every
+     *  session's snapshots land in one index. */
+    public void setSharedSnapshotStore(org.aethercode.core.compact.SnapshotStore store) {
+        this.sharedSnapshotStore = store;
+    }
+
+    public org.aethercode.core.compact.SnapshotStore sharedSnapshotStore() {
+        return sharedSnapshotStore;
+    }
+
     /** a registered engine plus the timestamps the
      *  manager tracks. The engine field is the live
      *  reference; once the manager drops the handle, the
@@ -503,6 +540,23 @@ public final class SessionManager {
                                 sessionId, sharedStore.dir());
                     } catch (Exception e) {
                         LOG.warn("R151b: failed to adopt shared SessionStore on session {}: {}",
+                                sessionId, e.getMessage());
+                    }
+                }
+                // R419e: adopt the shared SNAPSHOT store the same
+                // way. The snapshot store keeps its index in
+                // memory, so a second instance over the same
+                // directory would not see the snapshots this
+                // session wrote — the shared INSTANCE is what
+                // makes "View original" work across the daemon's
+                // engines.
+                if (engine.snapshotStore() == null && sharedSnapshotStore != null) {
+                    try {
+                        engine.setSnapshotStore(sharedSnapshotStore);
+                        LOG.info("R419e: shared SnapshotStore adopted by factory-built engine for session {} ({})",
+                                sessionId, sharedSnapshotStore.dir());
+                    } catch (Exception e) {
+                        LOG.warn("R419e: failed to adopt shared SnapshotStore on session {}: {}",
                                 sessionId, e.getMessage());
                     }
                 }

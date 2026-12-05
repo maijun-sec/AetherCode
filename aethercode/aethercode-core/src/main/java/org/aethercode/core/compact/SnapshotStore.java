@@ -59,8 +59,30 @@ import org.aethercode.core.message.Message;
  * {@link #reload()}; the store handles concurrent saves via
  * {@code synchronized} on the snapshot-list mutex.
  *
- * <p>Wired up by {@code AetherCodeEngine} on startup with a
- * default path of {@code <workspace>/.aethercode/snapshots}.
+ * <p>★ WHO INSTALLS IT ★ the daemon does, at startup: it creates
+ * ONE instance, puts it on the daemon's own engine, and shares
+ * that instance with every engine the session manager
+ * materialises later. The directory is the sibling of the
+ * sessions directory — with the default sessions directory
+ * ({@code <cwd>/.aethercode/sessions}) that is
+ * {@code <cwd>/.aethercode/snapshots}.
+ *
+ * <p>★ WHY ONE INSTANCE AND NOT ONE PER ENGINE ★ this store
+ * keeps its index in MEMORY ({@code indexBySession} /
+ * {@code snapshotBySnapshotId}) and loads it once. Two instances
+ * over one directory therefore disagree: the engine that wrote
+ * a snapshot knows about it, a sibling engine reading the same
+ * directory does not — so a "View original" click would come
+ * back empty even though the file is on disk, and nothing would
+ * distinguish a lookup miss from a missing feature.
+ *
+ * <p>(Before R419e this class's javadoc claimed it was "wired up
+ * by {@code AetherCodeEngine} on startup with a default path of
+ * {@code <workspace>/.aethercode/snapshots}". Neither half was
+ * true — the engine only accepts a store through its builder or
+ * its setter, and no production caller used either, so the
+ * {@code compact/listSnapshots} / {@code compact/getSnapshot}
+ * RPCs always answered "nothing here".)
  */
 public class SnapshotStore {
 
