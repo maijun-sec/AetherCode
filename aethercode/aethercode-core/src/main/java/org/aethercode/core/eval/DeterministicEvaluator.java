@@ -66,7 +66,7 @@ public final class DeterministicEvaluator {
                                          List<Map<String, Object>> trace) {
         @SuppressWarnings("unchecked")
         List<Map<String, Object>> checks =
-                (List<Map<String, Object>>) req.passCriteria.getOrDefault("checks", List.of());
+                (List<Map<String, Object>>) criteriaOf(req).getOrDefault("checks", List.of());
 
         if (checks.isEmpty()) {
             return new DeterministicVerdict(0.0, false,
@@ -110,6 +110,16 @@ public final class DeterministicEvaluator {
         boolean overallPassed = score >= DEFAULT_PASS_THRESHOLD;
         String summary = String.format("deterministic: %d/%d checks passed", passed, checks.size());
         return new DeterministicVerdict(score, overallPassed, summary, details);
+    }
+
+    /** the request's pass criteria, tolerating a null map (a
+     *  request built without criteria is a request that checks
+     *  nothing — the same fact as an empty criteria map, and
+     *  both must reach the "no checks" branch instead of an
+     *  NPE). */
+    private static Map<String, Object> criteriaOf(EvalRequest req) {
+        if (req == null || req.passCriteria == null) return Map.of();
+        return req.passCriteria;
     }
 
     private CheckResult checkFilesMoved(String id, Map<String, Object> expected, String output) {

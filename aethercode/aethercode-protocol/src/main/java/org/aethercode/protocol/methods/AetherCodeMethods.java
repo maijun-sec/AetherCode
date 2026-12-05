@@ -10623,7 +10623,14 @@ public class AetherCodeMethods {
         Map<String, Object> passCriteria = (Map<String, Object>) p.getOrDefault("passCriteria",
                 p.getOrDefault("pass_criteria", Map.of()));
         String scoringMethod = strOr(p, "scoringMethod",
-                strOr(passCriteria, "type", "deterministic"));
+                // R419f: the wire's field is snake_case
+                // ("scoring_method" — the test-case schema's own
+                // name). Only the camelCase spelling was read, so
+                // an llm-judge test arrived as "deterministic" and
+                // the daemon judged it with checks it was never
+                // meant to run.
+                strOr(p, "scoring_method",
+                        strOr(passCriteria, "type", "deterministic")));
         @SuppressWarnings("unchecked")
         List<String> tags = (List<String>) p.getOrDefault("tags", List.of());
         int version = intOr(p, "version", 1);
@@ -10647,7 +10654,13 @@ public class AetherCodeMethods {
         @SuppressWarnings("unchecked")
         Map<String, Object> meta = (Map<String, Object>) m.get("metadata");
         if (meta == null) meta = Map.of();
-        return new EvalResult(id, runIdx, output, trace, cost, tIn, tOut, wall, err, meta);
+        // R419f: the verdict. Absent means "no verdict" — the
+        // result was not judged (or was judged elsewhere), and the
+        // aggregate must not mistake that for a pass it can count.
+        Double score = m.get("score") instanceof Number n ? n.doubleValue() : null;
+        Boolean passed = m.get("passed") instanceof Boolean b ? b : null;
+        return new EvalResult(id, runIdx, output, trace, cost, tIn, tOut, wall, err,
+                meta, score, passed);
     }
 
     /** Serialize EvalResult -> Map for JSON-RPC.
@@ -10673,6 +10686,13 @@ public class AetherCodeMethods {
         m.put("wall_clock_ms", r.wallClockMs);
         m.put("wallClockMs", r.wallClockMs);
         m.put("error", r.error);
+        // R419f: the VERDICT. The daemon ran the deterministic
+        // checks, so the answer belongs on the wire — a consumer
+        // that only sees "ok: true" cannot tell a passing run
+        // from a run whose checks all failed. Both fields are
+        // null when the run was not judged.
+        m.put("score", r.score);
+        m.put("passed", r.passed);
         m.put("metadata", r.metadata);
         return m;
     }

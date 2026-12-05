@@ -31,6 +31,7 @@ import org.aethercode.core.stream.StreamEvent;
 import org.aethercode.core.message.ContentBlock;
 
 import java.util.HashSet;
+import java.util.List;
 import java.util.Map;
 import java.util.Set;
 import java.util.concurrent.CompletableFuture;
@@ -203,14 +204,28 @@ public final class AgentRunner {
 
             Map<String, Object> meta = new java.util.LinkedHashMap<>();
             meta.put("event_log", debugEvents.toString());
+            // R419f: the VERDICT. The request's pass_criteria were
+            // collected and thrown away before this round — the
+            // DeterministicEvaluator had ZERO production callers, so
+            // a run that checked nothing was indistinguishable from
+            // a run that checked everything and passed.
+            List<Map<String, Object>> trace = recorder.snapshotTrace();
+            Verdict verdict = judge(req, output, trace);
+            if (verdict != null) {
+                meta.put("verdict", verdict.kind);
+                meta.put("verdict_summary", verdict.summary);
+                meta.put("checks", verdict.checkRows);
+            }
             return new EvalResult(
                     req.id, runIdx, output,
-                    recorder.snapshotTrace(),
+                    trace,
                     d.usd,
                     d.in, d.out,
                     elapsed,
                     null,
-                    meta
+                    meta,
+                    verdict == null ? null : verdict.score,
+                    verdict == null ? null : verdict.passed
             );
         } catch (Throwable t) {
             long elapsed = System.currentTimeMillis() - start;
@@ -235,6 +250,71 @@ public final class AgentRunner {
             }
         }
     }
+
+    /**
+     * R419f: judge the run.
+     *
+     * <p>★ WHY ONLY "deterministic" ★ the daemon has a
+     * deterministic evaluator and no judge model. For an
+     * {@code llm-judge} or {@code human} request the verdict
+     * belongs to whoever owns the judge (the Python harness runs a
+     * three-judge panel for those) — so the daemon returns "no
+     * verdict" and leaves the judgement alone, rather than
+     * inventing one.
+     *
+     * <p>★ WHY "no checks" IS A FAILURE, NOT A PASS ★ a
+     * deterministic request whose {@code pass_criteria} carries no
+     * checks asserts nothing. The Python harness's own rule for
+     * the same case is {@code (0.0, False, "no deterministic
+     * checks defined")} — and the daemon used to disagree with it
+     * by reporting such a run as a pass.
+     *
+     * <p>★ WHAT THE VERDICT CANNOT SEE ★ this runner bypasses the
+     * engine's tool loop (R697: it calls the chat client directly
+     * because the full engine path sends a 421KB system prompt the
+     * provider rejects), so the trace is ALWAYS EMPTY. A
+     * {@code tool_called} check therefore reports "tool NOT
+     * called" — that is a true statement about the RUNNER, not
+     * about the agent's competence. The check rows carry the
+     * detail so a reader can tell the two apart.
+     *
+     * @return the verdict, or null when the daemon does not judge
+     *         this scoring method
+     */
+    private static Verdict judge(EvalRequest req, String output,
+                                 List<Map<String, Object>> trace) {
+        if (req == null || !req.isScoringMethod("deterministic")) return null;
+        List<Map<String, Object>> checks = checksOf(req);
+        DeterministicEvaluator.DeterministicVerdict v =
+                new DeterministicEvaluator().evaluate(req, output, trace);
+        List<Map<String, Object>> rows = new java.util.ArrayList<>();
+        for (var c : v.checks) {
+            Map<String, Object> row = new java.util.LinkedHashMap<>();
+            row.put("id", c.id);
+            row.put("passed", c.passed);
+            row.put("detail", c.detail);
+            rows.add(row);
+        }
+        String kind = checks.isEmpty() ? "no_checks" : "deterministic";
+        return new Verdict(v.score, v.passed, kind, v.summary, rows);
+    }
+
+    /** the request's deterministic checks, if any */
+    @SuppressWarnings("unchecked")
+    private static List<Map<String, Object>> checksOf(EvalRequest req) {
+        if (req.passCriteria == null) return List.of();
+        Object raw = req.passCriteria.get("checks");
+        if (!(raw instanceof List<?> list)) return List.of();
+        List<Map<String, Object>> out = new java.util.ArrayList<>();
+        for (Object o : list) {
+            if (o instanceof Map<?, ?> m) out.add((Map<String, Object>) m);
+        }
+        return out;
+    }
+
+    /** R419f: the verdict of one run. */
+    record Verdict(Double score, Boolean passed, String kind, String summary,
+                   List<Map<String, Object>> checkRows) {}
 
     public static final class Builder {
         private QueryEngine engine;
