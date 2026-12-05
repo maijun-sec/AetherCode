@@ -1,9 +1,16 @@
 # 博客「没做到位」清单 → AetherCode 现状核查
 
-> 核查日期：2026-12-05
-> 核查基准：AetherCode `HEAD = 19330c0`（含 R419 `5e4e631`）
-> 博客基准：`maijun-sec.github.io` 的 **已发布版本**（`git show HEAD:_posts/…`）——
-> 该仓工作区有 3 篇未提交改动，直接读磁盘会拿到新版。
+> 核查日期：2026-12-05（§7.1c 于同日补记 R419c）
+> 核查基准：AetherCode `HEAD = 0e32b17e`（含 R419 `5e4e631` / R419b `5b35fff`；R419c 见 §7.1c）
+> 博客基准：`maijun-sec.github.io` **`603bb77f`**（2026-12-05 11:51 的 HEAD）——
+> 正文一律用 `git show 603bb77f:_posts/…` 取，不读磁盘（该仓工作区有未提交改动）。
+>
+> ★ 基准之后博客只动过一篇 ★
+> `git diff --stat 603bb77f..HEAD -- _posts/` 的结果：只有
+> `2026-12-04-agent-memory.md` 被改（4.12 表里「频率信号恒为 0」改写成
+> 「频率信号只覆盖『按条读』」＋正文若干处措辞），其余是新增的 Dependency-Track 系列篇
+> （不在本清单的 17 篇里）。这一处改动已按新措辞记在 §7.1b / §7.1c；
+> **另外 16 篇在 `603bb77f..HEAD` 之间逐字节未变**，所以它们的条目与判定仍然成立。
 
 ---
 
@@ -35,7 +42,7 @@
 | 文章 | 章节 | 条数 | 已修 | 部分修 | 未修 | 描述已过期 |
 |---|---|---:|---:|---:|---:|---:|
 | agent-evaluation | 4.10 | 15 | 0 | 0 | 15 | 0 |
-| agent-interop-protocols | 4.8 | 14 | 0 | 0 | 13 | 1 |
+| agent-interop-protocols | 4.8 | 14 | 0 | 0 | 14 | 0 |
 | agent-memory | 4.12 | 13 | 1 | 2 | 10 | 0 |
 | agent-observability-cost | 4.10 | 8 | 1 | 0 | 7 | 0 |
 | agent-permission | 4.9 | 7 | 1 | 0 | 6 | 0 |
@@ -71,9 +78,9 @@
 
 ### 2.4 全部合计
 
-**153 条**（去重后）：已修 **5**、部分修 **3**、未修 **144**、描述已过期 **1**。
+**153 条**（去重后）：已修 **5**、部分修 **3**、未修 **145**、描述已过期 **0**。
 
-5 + 3 + 144 + 1 = 153 ✓
+5 + 3 + 145 + 0 = 153 ✓
 
 ---
 
@@ -91,15 +98,27 @@
 
 | # | 文章 | 博客原话 | 修了什么 / 还差什么 |
 |---|---|---|---|
-| 1 | agent-memory 4.12 A1 | 「遗忘机制只有公式没有执行路径」 | 分数下界 0.1 的死结解开（未知项从「中等重要度」改成 0.0）、频率信号从「条目年龄」改成真实 `accessCount`；**还差**：`force=true` 无生产调用、`ForgettingPolicy.prune` 只有测试在用 |
+| 1 | agent-memory 4.12 A1 | 「遗忘机制只有公式没有执行路径」 | 分数下界 0.1 的死结解开（未知项从「中等重要度」改成 0.0）、频率信号从「条目年龄」改成真实 `accessCount`；**R419b 给这个信号接上了写入点**（按条读才算一次访问，全量读刻意不记），**R419c 又把「被打分的那批」接进了 prompt**（此前它与「模型看得见的那批」从不重叠，见第七节第 13 条）；**还差**：`force=true` 无生产调用、`ForgettingPolicy.prune` 只有测试在用 |
 | 2 | agent-memory 4.12 A2 | 「记忆生命周期只装在一条路径的一个引擎上」 | `DaemonRunner.wireMemoryLifecycle` 抽出，stdio 与 HTTP+WS 两条守护进程路径都调用；**还差**：`--print` / `--stream-json` 与 `createEngine` 现造的引擎仍不装 |
 | 3 | memory-compression 4.11 #6 | 「摘要的退化没有守卫，没有测量递归退化的机制」 | `StructuredCompactor8.summarise` 的 8 段模板加了 `Guardrails` / `Runtime Values` 具名子槽；**还差**：全仓没有任何代码读 `kind=structured-summary-8`，退化仍无测量 |
 
-## 五、描述已过期的 1 条
+## 五、判定翻转的一条（博客已自行改正措辞）
 
-| 文章 | 博客原话 | 实际 |
+| 文章 | 博客原话（核查时的版本） | 实际 |
 |---|---|---|
 | agent-interop-protocols 4.8 #9 | 「MCP 差分重载对配置变更不敏感（改 env 会被判成没变）」 | **方向相反**。`McpManager.configEquals` 拿 `attachConfig(...)`（即首个工具的 description，来自 `stdio/StdioMcpClient.listTools` 的 `"[mcp] "+desc`）去和**新配置的 JSON** 比 —— 两端语义不同，恒不相等 ⇒ `configEquals` 恒 `false` ⇒「unchanged」分支永不进入，**每次 reload 都会把所有 MCP 服务器关掉重起**，`ReloadResult.unchanged` 恒为 0 |
+
+**为什么它从「描述已过期」翻成「未修」**（2026-12-05 复核）：博客在 `49248513` 之后
+已经自己把这一条改正了 —— 现文是「**MCP 的差分重载实际上没有差分**」，并写明
+「每次 reload 都会把所有 MCP 服务器关掉重起，代价是丢掉这些服务器的全部运行时状态」。
+
+⇒ **文章现在说的就是一个真实的 AetherCode 缺口**，不再是「文章写错了」；而这个缺口
+本身从未被修 —— `configEquals` 至今仍拿描述去和 JSON 比。
+
+⇒ 原来判「描述已过期」的理由站不住：**当时那版措辞的方向是错的，但它指的那个位置
+确实有缺陷**，缺陷的方向恰好与措辞相反。所以正确的归类一直是「未修 + 描述需改正」，
+不是「文章写错了、不是缺口」。文章把措辞改正之后，这条就成了一条干净的「未修」。
+⇒ 总数因此从「未修 144 / 描述已过期 1」变成「未修 145 / 描述已过期 0」，153 条不变。
 
 ---
 
@@ -108,7 +127,7 @@
 ### agent-evaluation（15 条，全未修）
 判定、判官协议、`TraceRecorder`、预算中断、`evalPolicy`、成本上限、`Cli` 空桩、分类目录两套权重、桌面面板未接、CI 无分数回归、两套计数器不通、无任务维度结果表、pass@k / pass^k、Wilson / MDE 无调用方、DRBench 全 0 分、tau3 写死 —— **一条没动**。仓内现在有的只是门禁阈值与聚合口径（`ScoreAggregator` 的 `SAFETY_HARD_FLOOR` / `ACCURACY_FLOOR`），判定动作仍在仓外。
 
-### agent-interop-protocols（14 条，13 未修 + 1 过期）
+### agent-interop-protocols（14 条，全未修）
 A2A 服务端仍挂 `echoHandler()`、任务状态仍在内存、认证只有声明；ACP 无传输层、agent 是桩、`initialize` 不做版本协商；MCP 的 `prompts/list` / `resources/list` / `asTool` 零调用方、健康检查 / 工具缓存 / 认证缓存不在生产路径；缺 Streamable HTTP；公共协议层仍是四份信封三份 server；桥接模块无消费者；TUI 的 MCP 面板无服务端。
 
 ### agent-memory（13 条，1 已修 + 2 部分修 + 10 未修）
@@ -193,6 +212,31 @@ TUI 侧：记忆面板「打开某一行」→ `memory/get` 带 key ⇒ 这是�
 **测试**：`MemoryAccessCountR419bTest`（6 用例）—— 按条读计、全域读不计、
 未知 key 不计、PROJECT 作用域计、store 级 helper、频率项终于有区分度。
 
+#### 7.1c 已修（R419c）：把「被打分的那批」接进 prompt
+
+见第七节第 13 条。一句话：**遗忘链的第三段「作用对象」接上了** ——
+`MemoryLifecycle.recallScoredEntries` 用**同一套** `ForgettingPolicy` 实例、
+同样按 store 算归一化基准取 top-K，`AetherCodeEngine.buildScoredMemorySection`
+把它注入系统提示词 ⇒ **被打分的那批就是进 prompt 的那批**。
+
+**测试**：`ScoredMemoryInjectionR419cTest`（memory 模块，8 用例）+
+`AetherCodeEngineScoredMemoryR419cTest`（sdk 模块，2 用例，断言提示词里真的有那条记忆）。
+
+**顺带查出并修掉的三条既有测试问题**（都不是 R419c 引入的）：
+
+| # | 问题 | 结论 |
+|---|---|---|
+| 0 | **★ 一个 P0 ★ 任何带 session store 建引擎都在构造期 NPE** | R419 在 `AetherCodeEngine.attachSessionStore` 里加了 `this.streamingToolExecutor.withSessionTranscriptResolver(...)`，而 `attachSessionStore()` 是**构造器**调的 —— 那时 `streamingToolExecutor` 还没建（要晚几百行才赋值）⇒ **解引用 null**。受影响的是 `SessionManager.getOrCreate` / `create` 走的工厂路径，也就是 daemon 的 `createEngine` RPC 与桌面「+ New Session」那条路。**五个 sdk 测试类从 R419 起就红着**（`AetherCodeEngineR178Test` / `R398Test` / `CheckpointR403Test` / `VerdictR412Test` / `SessionManagerR151Test`）—— 它们不在 `*R419Test` 过滤器里 ⇒ 一直没人看见。**修法**：把 resolver 安装拆成独立一步（`AetherCodeEngine.installTranscriptResolver`），在 executor 建好之后补上；**不是**加个 null 判断把功能悄悄关掉 |
+| 1 | `CostTrackerTest.recordUnknownModel` 一直红 | R419 改了 `CostTracker.costFor` 的契约（未登记模型不再 $0，回落 `DEFAULT_MODEL` 兜底价），**测试钉的是旧契约** ⇒ 过时的是测试 |
+| 2 | `ForgettingPolicyTest.utilityParsesFromTag` 一直红 | 同上：R419 把 utility 默认值从 0.5 改成 0.0（那个 0.5 地板正是软删够不着阈值的原因），**测试钉的是旧契约** ⇒ 过时的是测试 |
+| 3 | `WorkflowExecutorR375Test.parallelism_three_replicaFailureMakesStepError_butOthersStillRun` 间歇红 | **与 R419 无关的 flaky**：副本跑在 `ForkJoinPool.commonPool()` 上，测试用**调用顺序计数器**挑「哪个副本失败」，再用**提交顺序的副本编号**去断言 ⇒ 只有调度恰好按提交顺序时才对上。已改按 `{{index}}` 替换进提示词的那份身份来选 |
+
+前三条**从 R419 起就一直红着**，因为 R419 的验收只跑了 `*R419Test` 过滤出的那几类，
+它们都不在这些测试所在的类里。
+⇒ **只跑被改的那组测试，证明不了「没改坏别人」**：改一个公共契约或公共装配，
+破坏会出现在**别人的**测试里 —— 而这次露出来的是一条**崩溃**，不是一条断言。
+（教训已落 `AGENTS.md` Lesson 1670 / 1671 / 1672。）
+
 
 ### 7.2 其它
 
@@ -210,22 +254,29 @@ TUI 侧：记忆面板「打开某一行」→ `memory/get` 带 key ⇒ 这是�
 | 10 | TUI 侧连覆盖入口都没有 —— `setProfile` 只在桌面端被调用，TUI 无对应 RPC 包装 | `aethercode-desktop/src/lib/methods.ts` 的 `setProfile` |
 | 11 | 衰减节流缺失有第二条触发路径 —— `MemoryLifecycle.onQueryStart` 除周期任务外还会顺带调 `runPeriodicDecay()`；由于 `decayMaxItems` 从不生效，每次查询都可能对全量条目重算分数 | `MemoryLifecycle.onQueryStart` |
 | 12 | 能力轴的逃生口要求用户明说落点 —— `IntentClassifier.PERSIST_MARKERS` 必须命中「保存到 / 写入 / 落盘 / save to」才放行，所以「帮我写一份 X 的设计稿」既不进任何领域类、又拿不到写通道，落 `navigator` 只读 | `IntentClassifier.PERSIST_MARKERS` / `ProfileRegistry.PRODUCER` |
-| 13 | **遗忘链的三段里，第三段「作用对象」还断着** —— 一条完整的遗忘链要三段接上：**判定（分数算对）→ 执行（真的删）→ 作用对象（删的是会被召回的那批）**。前两段 R419 已通（`ForgettingPolicy.score` 读真实 `accessCount`、`runDecayPass` 调 `store.tombstone`），第三段仍断：**被软删的是 `FileBackedMemory` 的条目（JSON，落在 `MEMORY.md`），被召回进 prompt 的是记忆目录下的其它 `.md` 文件，而 `MemoryRecall.scan` 对 `MEMORY.md` 是 `if (fn.equals(MemoryPaths.ENTRYPOINT_NAME)) continue;` —— 明确跳过。** 引擎扫的就是 `MEMORY.md` 所在的同一个目录（`MemoryPaths.entrypoint`），只是它被文件名挡在门外 ⇒ **被打分的那批与进 prompt 的那批，从不重叠**。根因是**名字被两种格式约定同时占用**：`MemoryPromptBuilder` 按「markdown 索引」读它，`FileBackedMemory` 按「JSON 条目集合」写它。而唯一读 `MEMORY.md` 的 `MemoryPromptBuilder` **零生产调用方**，`docs/R3-CAPABILITY-EXPANSION.md` 却写着它「Wired into the system prompt」——**文档比实现强** | `ForgettingPolicy.score` / `ForgettingPolicy.runDecayPass` / `MemoryPaths.entrypoint` / `MemoryRecall.scan` / `MemoryPromptBuilder` / `AetherCodeEngine.buildMemorySection` |
+| 13 | **已修（R419c）—— 遗忘链的三段里，第三段「作用对象」接上了** —— 一条完整的遗忘链要三段接上：**判定（分数算对）→ 执行（真的删）→ 作用对象（删的是会被召回的那批）**。修前：前两段 R419 已通（`ForgettingPolicy.score` 读真实 `accessCount`、`runDecayPass` 调 `store.tombstone`），第三段断着 —— **被软删的是 `FileBackedMemory` 的条目（JSON，落在 `MEMORY.md`），被召回进 prompt 的是记忆目录下的其它 `.md` 文件，而 `MemoryRecall.scan` 对 `MEMORY.md` 是 `if (fn.equals(MemoryPaths.ENTRYPOINT_NAME)) continue;` —— 明确跳过** ⇒ 被打分的那批与进 prompt 的那批从不重叠。根因是**名字被两种格式约定同时占用**：`MemoryPromptBuilder` 按「markdown 索引」读它，`FileBackedMemory` 按「JSON 条目集合」写它。修法：新增 `MemoryLifecycle.recallScoredEntries` —— **用同一套 `ForgettingPolicy` 实例、同样按 store 算归一化基准**取 top-K 条目，由 `AetherCodeEngine.buildScoredMemorySection` 注入系统提示词 ⇒ **被打分的那批就是进 prompt 的那批** | `MemoryLifecycle.recallScoredEntries` / `MemoryLifecycle.renderScoredSection` / `AetherCodeEngine.buildScoredMemorySection` / `AppState.surfacedMemoryEntries` / `MemoryRecall.scan` |
 
-**第 13 条的源码自证**：这个洞不是事后发现的 —— `AetherCodeEngine.buildMemorySection` 里的注释原话是
+**第 13 条的源码自证**（留档：这个洞不是事后发现的）：`AetherCodeEngine.buildMemorySection` 里的注释原话是
 「the actual on-disk touch() of the file-backed item is done by the daemon (**R232 will close the loop**
 with a proper FileBackedMemory handle wired in)」。
 
-**修起来工程上可行，管道都是通的**：`AetherCodeEngine.memoryLifecycle.store()` →
-`LayeredMemoryStore.userStore()` / `projectStore(cwd)` → `FileBackedMemory`（`all()` / `byScope` /
-`touch(id)`）；打分侧 `ForgettingPolicy.score(item, maxAccessCount, now)` 是 public 的。
-⇒ 可以在 `AetherCodeEngine.buildMemorySection` 里**按同一套分数取 top-K 的条目注入**，
-让「被打分的那批」与「进 prompt 的那批」是同一批。
+**两个设计选择（已定）**：
 
-**但有一个设计选择需要人定**：注入时**要不要 `touch(id)`**。
-要 ⇒ `accessCount` 才真正表示「模型真的用到过」，但会形成
-「用得多的更容易被注入 → 注入又让它 `accessCount` 更高」的反馈环（新条目可能被饿死）；
-不要 ⇒ `accessCount` 只剩客户端按条读这一个来源，对「模型用到什么」仍零信息量。
+① **注入时要不要 `touch(id)`** —— **要**。于是 `accessCount` 才真正表示「模型真的用到过」，
+而不只是「客户端按条读过」。代价是「用得多的更容易被注入 → 注入又让它 `accessCount` 更高」的反馈环。
+**两条对策**：
+- **按会话去重**（`AppState.surfacedMemoryEntries`）—— 同一会话内第二次注入**不再计数**。
+  否则这个固定区块每轮都注入，计数量的就成了**轮数**而不是使用次数（与 R419b 踩的「全量读恒为 1.0」同类）。
+- **留一个探索位**：K 个名额里固定留 1 个给「从未被展示过」（`accessCount == 0`）的条目。
+  新条目因此不会被存量条目饿死 —— 存量条目的 `accessCount` 天然更高，纯按分数排的话新条目永远进不来。
+
+② **低于软删阈值的要不要注入** —— **不要**。把策略即将遗忘的东西摆到模型面前没有意义。
+（`ForgettingPolicy.tombstoneThreshold` 就是这道地板。）
+
+**已知副作用（另记，不在本轮范围）**：`FileBackedMemory.touch` 同时刷新 `updatedAt`，
+而 recency 分量正是从 `updatedAt` 算的 ⇒ 「被展示」会刷新新鲜度。
+这正是保留集得以收敛的原因（持续被展示的活下来，停止被展示的变老、过宽限期后被软删），
+但也意味着**「被访问」与「被修订」共用一个时间戳** —— 这个混淆是既有事实，单独记着。
 
 ---
 
