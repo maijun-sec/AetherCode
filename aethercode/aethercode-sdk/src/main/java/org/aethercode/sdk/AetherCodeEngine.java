@@ -1672,6 +1672,19 @@ public class AetherCodeEngine implements Subagent.SubagentEngine {
         if (client instanceof org.aethercode.engine.springai.SpringAiChatClient sac) {
             sac.appState(this.appState);
         }
+        // R419d: the TOOL EXECUTOR hands the chat client to tools that
+        // need one (the "chat_client" CallContext extra — the
+        // single-shot subagent's path). It was registered ONCE, in the
+        // constructor, so after a model swap the executor kept the OLD
+        // client: a single-shot subagent ran on the OLD model while
+        // recordSubagentUsage priced its usage with the NEW modelId.
+        // The two prices then disagreed — the dashboard showed the new
+        // model's rate for work the old model did.
+        // Push it on every swap, the same way the policy swap pushes
+        // setPolicy (see swapPolicy / setPermissionMode).
+        if (this.streamingToolExecutor != null) {
+            this.streamingToolExecutor.withChatClient(this.chatClient);
+        }
         LOG.info("chat client hot-swapped: {}",
                 client == null ? "null" : client.getClass().getSimpleName()
                         + "/" + client.modelId());
@@ -3330,6 +3343,21 @@ public class AetherCodeEngine implements Subagent.SubagentEngine {
      */
     public org.aethercode.core.scope.ShellWriteDetector shellWriteDetectorOnExecutor() {
         return this.streamingToolExecutor.shellWriteDetector();
+    }
+
+    /**
+     * R419d: the chat client the TOOL EXECUTOR hands to tools that
+     * need one.
+     *
+     * <p>Test + observability hook. After a model swap this MUST be
+     * the CURRENT client: the executor used to keep the one it booted
+     * with, so a single-shot subagent ran on the old model while its
+     * usage was priced with the new model's rate.
+     */
+    public org.aethercode.core.llm.ChatClient chatClientOnExecutor() {
+        return this.streamingToolExecutor == null
+                ? null
+                : this.streamingToolExecutor.chatClient();
     }
 
     /**

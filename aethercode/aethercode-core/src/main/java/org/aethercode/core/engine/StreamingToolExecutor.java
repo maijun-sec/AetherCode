@@ -230,6 +230,21 @@ public class StreamingToolExecutor {
         return this;
     }
 
+    /**
+     * R419d: the chat client this executor hands to tools that need
+     * one (the {@code "chat_client"} CallContext extra — the
+     * single-shot subagent's path).
+     *
+     * <p>The host MUST re-push the client on every model swap. The
+     * executor registered it once at boot, so a swap left the
+     * executor holding the OLD client: a single-shot subagent then
+     * ran on the old model while its usage was priced with the new
+     * model's rate. See {@code AetherCodeEngine.setChatClient}.
+     */
+    public org.aethercode.core.llm.ChatClient chatClient() {
+        return this.chatClient;
+    }
+
     /** R362: stash the agent registry so {@code spawn_agent(agent_name=...)}
      *  can look up custom agents. Returns this for chaining. */
     public StreamingToolExecutor withAgentRegistry(org.aethercode.core.agent.AgentRegistry r) {
