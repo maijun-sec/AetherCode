@@ -4592,6 +4592,11 @@ public class AetherCodeEngine implements Subagent.SubagentEngine {
         String memorySystemSection = buildMemorySystemSection();
         String combined = combineSections(top, combineSections(memorySystemSection, middle));
         queryEngine.setMemorySection(combined);
+        // R419l (B2): the PLAN section — the ready set of the live
+        // todo list. This is the call that gives DagPlan a
+        // production consumer: the engine asks the plan which
+        // sub-tasks may start now, and tells the model.
+        queryEngine.setPlanSection(buildPlanSection());
         // R419j (A10): USER_PROMPT_SUBMIT IS NOW ACTUALLY FIRED ★
         // the kind was declared since R89 and the enum's own
         // javadoc claimed the engine fired it — nothing did, so a
@@ -4867,6 +4872,69 @@ public class AetherCodeEngine implements Subagent.SubagentEngine {
         if (an) return b;
         if (bn) return a;
         return a + "\n\n" + b;
+    }
+
+    /**
+     * R419l (B2): the READY SET of the live todo list.
+     *
+     * <p>★ WHY THIS EXISTS ★ a declared dependency that nothing ever
+     * acts on is write-only: the model says "B depends on A" and no
+     * one tells it that B is blocked. The blog puts it plainly — a
+     * list is one-dimensional, dependencies are a graph, and the
+     * first question a graph raises is "which sub-tasks may start
+     * <b>now</b>".
+     *
+     * <p>★ AND WHY IT IS BUILT THROUGH {@link DagPlan} ★ the SDK's
+     * {@code DagPlan} had the ready-set algorithm and no production
+     * caller at all — the capability lived in the SDK while the
+     * engine, which owns the todo list, could not reach it. Building
+     * the section through {@code DagPlan} puts the same algorithm on
+     * both sides, and gives the class the consumer it never had.
+     *
+     * <p>Nothing is rendered when the plan declares no dependencies:
+     * a plan that does not use the feature must not change the
+     * prompt.
+     */
+    private String buildPlanSection() {
+        try {
+            List<java.util.Map<String, Object>> todos = appState.todoList();
+            if (todos == null || todos.isEmpty()) return "";
+            org.aethercode.core.engine.TodoGraph graph =
+                    org.aethercode.core.engine.TodoGraph.of(todos);
+            boolean declaresDependencies = false;
+            for (org.aethercode.core.engine.TodoGraph.Node n : graph.nodes()) {
+                if (!n.dependsOn().isEmpty()) { declaresDependencies = true; break; }
+            }
+            if (!declaresDependencies) return "";
+            DagPlan plan = DagPlan.fromTodoGraph(graph);
+            // ★ SATISFIED, NOT MERELY "RAN" ★ a dependency that FAILED
+            // did not produce the output its dependents build on, so
+            // they stay blocked. That is the answer to "一个子任务失败，
+            // 谁该被阻塞".
+            List<String> ready = plan.readySteps(graph.satisfiedIds());
+            if (ready.isEmpty()) return "";
+            StringBuilder sb = new StringBuilder();
+            sb.append("[Plan] The todo list declares dependencies between sub-tasks.\n");
+            sb.append("These sub-tasks may start now (every step they depend on has finished):\n");
+            for (String id : ready) {
+                DagPlan.Step s = plan.get(id);
+                sb.append("  - ").append(s == null ? id : s.title()).append("\n");
+                // ★ THE ACCEPTANCE CRITERIA TRAVEL WITH THE STEP ★ a
+                // criterion nobody reads is a criterion nobody can
+                // meet: the model is told what "done" means BEFORE it
+                // starts the step.
+                org.aethercode.core.engine.TodoGraph.Node node = graph.node(id);
+                if (node != null && !node.acceptance().isEmpty()) {
+                    sb.append("      done when: ")
+                      .append(String.join("; ", node.acceptance())).append("\n");
+                }
+            }
+            sb.append("Do not start a sub-task whose dependencies have not finished.");
+            return sb.toString();
+        } catch (RuntimeException e) {
+            // A plan view must never break a turn.
+            return "";
+        }
     }
 
     /** glue three non-empty sections with blank lines. */

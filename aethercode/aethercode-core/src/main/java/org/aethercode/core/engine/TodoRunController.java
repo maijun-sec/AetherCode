@@ -530,6 +530,9 @@ public final class TodoRunController {
         // collides with a top-level todo content. The QueryEngine
         // uses this for display only; the engine itself doesn't
         // care about the prefix.
+        // R419l (B2): the todo list is a GRAPH now — the readiness
+        // check reads the DECLARED dependencies, not the list order.
+        TodoGraph graph = TodoGraph.of(todos);
         for (Map<String, Object> t : todos) {
             Object subs = t.get("subtasks");
             if (!(subs instanceof List<?> subList)) continue;
@@ -538,6 +541,7 @@ public final class TodoRunController {
             // the active sub-task is the first one in progress
             int activeIdx = -1;
             String active = null;
+            String activeId = null;
             for (int i = 0; i < subList.size(); i++) {
                 Object se = subList.get(i);
                 if (!(se instanceof Map<?, ?> sm)) continue;
@@ -545,19 +549,35 @@ public final class TodoRunController {
                 Object content = sm.get("content");
                 if (content == null) continue;
                 active = content.toString();
+                Object id = sm.get("id");
+                activeId = id == null ? null : id.toString();
                 activeIdx = i;
                 break;
             }
             if (active == null) continue;
-            // the predecessors that are not done yet — these are the
-            // missing preconditions the readiness check looks at.
+            // ★ THE DECLARED DEPENDENCIES WIN ★ a sub-task that says
+            // "I depend on X" is judged against X — not against
+            // whatever happens to sit above it in the list. Only when
+            // it declares nothing do we fall back to the positional
+            // guess (the pre-R419l behaviour, kept so plans written
+            // before dependencies existed are still judged).
             List<String> unmet = new ArrayList<>();
-            for (int i = 0; i < activeIdx; i++) {
-                Object se = subList.get(i);
-                if (!(se instanceof Map<?, ?> sm)) continue;
-                Object content = sm.get("content");
-                if (content == null) continue;
-                if (!isDone(sm.get("status"))) unmet.add(content.toString());
+            TodoGraph.Node node = activeId == null ? null : graph.node(activeId);
+            if (node != null && !node.dependsOn().isEmpty()) {
+                for (String depId : graph.unmetDependencies(activeId)) {
+                    TodoGraph.Node dep = graph.node(depId);
+                    unmet.add(dep == null ? depId : dep.content());
+                }
+            } else {
+                // the predecessors that are not done yet — these are the
+                // missing preconditions the readiness check looks at.
+                for (int i = 0; i < activeIdx; i++) {
+                    Object se = subList.get(i);
+                    if (!(se instanceof Map<?, ?> sm)) continue;
+                    Object content = sm.get("content");
+                    if (content == null) continue;
+                    if (!isDone(sm.get("status"))) unmet.add(content.toString());
+                }
             }
             return new ActiveGoal("sub:" + active, active, parent, unmet);
         }

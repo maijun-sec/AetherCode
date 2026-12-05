@@ -24,7 +24,9 @@ package org.aethercode.sdk;
 
 import org.junit.jupiter.api.Test;
 
+import java.util.HashSet;
 import java.util.List;
+import java.util.Map;
 import java.util.Set;
 
 import static org.junit.jupiter.api.Assertions.*;
@@ -63,10 +65,38 @@ class DagPlanTest {
         assertEquals(List.of("a", "c"), p.readySteps(Set.of()));
         // After a completes: b (depends on a) is now ready. c was
         // already ready (no deps) but not yet completed.
+        //
+        // ★ THE ORDER IS THE TOPOLOGICAL ORDER ★ Kahn's algorithm
+        // emits the zero-in-degree nodes first ("c"), and "b" only
+        // joins the queue once "a" has been emitted — so "b" lands
+        // after "c". WHICH steps are ready is the contract; their
+        // relative order is not.
         assertEquals(List.of("c", "b"), p.readySteps(Set.of("a")));
+        assertEquals(Set.of("b", "c"), new HashSet<>(p.readySteps(Set.of("a"))),
+                "which steps are ready is the contract; their relative order is not");
         // After all complete: nothing left.
         assertTrue(p.readySteps(Set.of("a", "b", "c")).isEmpty());
         assertTrue(p.isComplete(Set.of("a", "b", "c")));
+    }
+
+    @Test
+    void theReadySetComesFromTheLiveTodoList() {
+        // ★ THE PRODUCTION PATH ★ the engine's todo list is the plan.
+        List<Map<String, Object>> todos = List.of(
+                Map.of("content", "ship it", "status", "in_progress",
+                        "subtasks", List.of(
+                                Map.of("id", "a", "content", "write the code",
+                                        "status", "completed"),
+                                Map.of("id", "b", "content", "write the tests",
+                                        "status", "pending", "depends_on", List.of("a")))));
+        DagPlan plan = DagPlan.fromTodoList(todos);
+
+        assertEquals(List.of("a", "b"), plan.topoOrder());
+        // "a" already ran, so "b" — which depends on it — is now the
+        // only thing that may start.
+        assertEquals(List.of("b"), plan.readySteps(Set.of("a")));
+        assertEquals(List.of("a"), plan.readySteps(Set.of()),
+                "without the executed set, \"b\" waits for \"a\" — only \"a\" may start");
     }
 
     @Test

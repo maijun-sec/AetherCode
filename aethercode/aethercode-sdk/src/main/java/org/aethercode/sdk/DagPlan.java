@@ -22,10 +22,14 @@
 
 package org.aethercode.sdk;
 
+import org.aethercode.core.engine.TodoGraph;
+
 import java.util.ArrayList;
 import java.util.Collections;
 import java.util.HashMap;
 import java.util.HashSet;
+import java.util.LinkedHashMap;
+import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
@@ -43,6 +47,20 @@ import java.util.Set;
  * nested groups, just steps and edges. Sufficient for the common
  * case where the model lists steps and explicitly says "step 3
  * depends on step 1".
+ *
+ * <h2>★ R419l (B2): THIS CLASS IS NO LONGER A DEAD ISLAND ★</h2>
+ * <p>It used to have no production caller at all: the capability
+ * lived here, in the SDK, while the engine — which owns the todo
+ * list — could not reach it. Two things changed:
+ * <ul>
+ *   <li>the ALGORITHM moved into the engine
+ *       ({@link TodoGraph#topoOrder} / {@link TodoGraph#readyStepsOf}),
+ *       so there is exactly one implementation of "topological
+ *       order" and "ready set" in the repository;</li>
+ *   <li>{@link #fromTodoList} builds a plan from the live todo
+ *       list, and the engine calls it — so {@link #readySteps} is
+ *       now on a production path.</li>
+ * </ul>
  */
 public final class DagPlan {
 
@@ -59,7 +77,7 @@ public final class DagPlan {
     public DagPlan(List<Step> steps) {
         if (steps == null) throw new IllegalArgumentException("steps must not be null");
         this.steps = List.copyOf(steps);
-        Map<String, Step> map = new HashMap<>();
+        Map<String, Step> map = new LinkedHashMap<>();
         for (Step s : this.steps) {
             if (map.put(s.id(), s) != null) {
                 throw new IllegalArgumentException("duplicate step id: " + s.id());
@@ -74,7 +92,10 @@ public final class DagPlan {
             }
         }
         this.byId = Collections.unmodifiableMap(map);
-        this.topoOrder = computeTopoOrder();
+        // ★ THE ENGINE'S ALGORITHM ★ Kahn's algorithm lives in
+        // core now, so the SDK's plan and the engine's todo graph
+        // cannot disagree about what is ready.
+        this.topoOrder = TodoGraph.topoOrder(new ArrayList<>(map.keySet()), dependsMap());
     }
 
     public List<Step> steps() { return steps; }
@@ -86,15 +107,7 @@ public final class DagPlan {
      *  order so the caller can process them sequentially. */
     public List<String> readySteps(Set<String> completed) {
         if (completed == null) completed = Set.of();
-        List<String> out = new ArrayList<>();
-        for (String id : topoOrder) {
-            if (completed.contains(id)) continue;
-            Step s = byId.get(id);
-            if (completed.containsAll(s.dependsOn())) {
-                out.add(id);
-            }
-        }
-        return out;
+        return TodoGraph.readyStepsOf(topoOrder, dependsMap(), completed);
     }
 
     /** is the plan fully done? */
@@ -106,35 +119,42 @@ public final class DagPlan {
         return true;
     }
 
-    private List<String> computeTopoOrder() {
-        // Kahn's algorithm.
-        Map<String, Integer> inDegree = new HashMap<>();
-        Map<String, List<String>> outgoing = new HashMap<>();
-        for (Step s : steps) {
-            inDegree.putIfAbsent(s.id(), 0);
-            outgoing.putIfAbsent(s.id(), new ArrayList<>());
-            for (String dep : s.dependsOn()) {
-                inDegree.merge(s.id(), 1, Integer::sum);
-                outgoing.computeIfAbsent(dep, k -> new ArrayList<>()).add(s.id());
+    /** the dependency edges of this plan. */
+    public Map<String, List<String>> dependsMap() {
+        Map<String, List<String>> out = new LinkedHashMap<>();
+        for (Step s : steps) out.put(s.id(), s.dependsOn());
+        return out;
+    }
+
+    /**
+     * ★ BUILD A PLAN FROM THE LIVE TODO LIST ★
+     *
+     * <p>This is what gives the class a production caller: the
+     * engine reads its own todo list through this method and asks
+     * {@link #readySteps} which sub-tasks may start now.
+     *
+     * <p>Edges that point at a node that does not exist are dropped
+     * rather than fatal: the write path already rejects such a plan,
+     * so reaching this state means the list came from somewhere else
+     * — and a plan view must not throw on data it did not author.
+     */
+    public static DagPlan fromTodoList(List<Map<String, Object>> todos) {
+        return fromTodoGraph(TodoGraph.of(todos));
+    }
+
+    /** the same, from an already-parsed todo graph. */
+    public static DagPlan fromTodoGraph(TodoGraph graph) {
+        List<Step> steps = new ArrayList<>();
+        Set<String> known = new LinkedHashSet<>();
+        for (TodoGraph.Node n : graph.nodes()) known.add(n.id());
+        for (TodoGraph.Node n : graph.nodes()) {
+            List<String> deps = new ArrayList<>();
+            for (String d : n.dependsOn()) {
+                if (known.contains(d)) deps.add(d);
             }
+            steps.add(new Step(n.id(), n.content(), deps));
         }
-        List<String> result = new ArrayList<>();
-        java.util.ArrayDeque<String> queue = new java.util.ArrayDeque<>();
-        for (Map.Entry<String, Integer> e : inDegree.entrySet()) {
-            if (e.getValue() == 0) queue.add(e.getKey());
-        }
-        while (!queue.isEmpty()) {
-            String id = queue.removeFirst();
-            result.add(id);
-            for (String next : outgoing.getOrDefault(id, List.of())) {
-                int deg = inDegree.merge(next, -1, Integer::sum);
-                if (deg == 0) queue.add(next);
-            }
-        }
-        if (result.size() != steps.size()) {
-            throw new IllegalStateException("DAG has a cycle");
-        }
-        return List.copyOf(result);
+        return new DagPlan(steps);
     }
 
     /** validate that all dependencies form a DAG.

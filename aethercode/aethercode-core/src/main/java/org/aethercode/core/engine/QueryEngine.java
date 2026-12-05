@@ -141,6 +141,16 @@ public class QueryEngine {
      *  QueryEngine Spliterator reads on the same thread (it just needs
      *  to be visible at tryAdvance time). */
     private volatile String memorySection = "";
+    /**
+     * R419l (B2): the per-query PLAN section — which sub-tasks may
+     * start now, given the dependencies the model declared.
+     *
+     * <p>Without it a declared dependency is write-only: the model
+     * says "B depends on A" and nothing ever tells it that B is
+     * blocked. The engine computes the ready set (the same algorithm
+     * the todo graph uses) and hands it over here.
+     */
+    private volatile String planSection = "";
     private final Consumer<Message> messageSink;
     private final StreamingToolExecutor streamingExecutor;
     private final org.aethercode.core.compact.Compactor compactor;
@@ -1840,6 +1850,12 @@ public class QueryEngine {
             if (sb.length() > 0) sb.append("\n\n");
             sb.append(memorySection);
         }
+        // R419l (B2): the plan section — the ready set — sits right
+        // after the memory section and before the plan-mode suffix.
+        if (planSection != null && !planSection.isBlank()) {
+            if (sb.length() > 0) sb.append("\n\n");
+            sb.append(planSection);
+        }
         if (planModeSuffix != null && !planModeSuffix.isBlank()) {
             if (sb.length() > 0) sb.append("\n\n");
             sb.append(planModeSuffix);
@@ -1853,6 +1869,14 @@ public class QueryEngine {
      *  empty when the query stream ends so subsequent queries start
      *  fresh. */
     public void setMemorySection(String section) { this.memorySection = section == null ? "" : section; }
+
+    /**
+     * R419l (B2): set the per-query plan section (the ready set).
+     * Called by the engine before each {@link #query(String)} call.
+     * The engine resets it to empty when the query stream ends so
+     * subsequent queries start fresh.
+     */
+    public void setPlanSection(String section) { this.planSection = section == null ? "" : section; }
 
     /** replace the entire system prompt. Used by the TUI when
      *  the user runs {@code /agent <name>} to switch to a custom
@@ -1937,7 +1961,7 @@ public class QueryEngine {
      *  overwritten by the child's turn while the parent's turn is
      *  still running. */
     private String buildSystemForTurn(String memory, String plan, String posture,
-                                      String base, String budget) {
+                                      String base, String budget, String planSection) {
         StringBuilder sb = new StringBuilder(base == null ? systemPrompt : base);
         // R379: the default agent's block sits right after the base
         // prompt and BEFORE the memory section, because it is part of
@@ -1949,6 +1973,12 @@ public class QueryEngine {
         if (memory != null && !memory.isBlank()) {
             if (sb.length() > 0) sb.append("\n\n");
             sb.append(memory);
+        }
+        // R419l (B2): the plan section — the ready set — sits right
+        // after the memory section, before the plan-mode suffix.
+        if (planSection != null && !planSection.isBlank()) {
+            if (sb.length() > 0) sb.append("\n\n");
+            sb.append(planSection);
         }
         if (plan != null && !plan.isBlank()) {
             if (sb.length() > 0) sb.append("\n\n");
@@ -2469,6 +2499,10 @@ public class QueryEngine {
         // read on the field is fine, but this local makes the
         // semantics explicit.
         final String snapshotMemory = this.memorySection;
+        // R419l (B2): the plan section (the ready set) is snapshotted
+        // the same way — the field is cleared at the start of the
+        // query, so the turn has to carry its own copy.
+        final String snapshotPlanSection = this.planSection;
         // R401: the turn's POSTURE, captured as locals so it cannot be
         // disturbed by a subagent that re-enters this engine mid-turn.
         //
@@ -2544,6 +2578,10 @@ public class QueryEngine {
         // might fire on a different thread) doesn't see the stale
         // section. The current query still uses snapshotMemory.
         this.memorySection = "";
+        // R419l (B2): the plan section (the ready set) is per-query
+        // too — it is computed from the todo list as it stands when
+        // the query starts.
+        this.planSection = "";
         // reset the per-todo controller so each user query
         // starts with a fresh soft threshold + bump count. The
         // previous run's bump count does NOT carry over.
@@ -2862,7 +2900,7 @@ private Stream<StreamEvent> currentLlmStream;
                         // local-only path here.
                         String turnSystem = buildSystemForTurn(snapshotMemory, planModeSuffix, posturePrompt,
                 turnBasePrompt, turnBudgetDirective(turnsTaken + 1,
-                        elapsedMillis(queryStartedNanos)));
+                        elapsedMillis(queryStartedNanos)), snapshotPlanSection);
                         // R716: filter orphan tool results before handing
                         // the transcript to the chat client. Some providers
                         // (notably MiniMax-M3's OpenAI-compat endpoint) strictly

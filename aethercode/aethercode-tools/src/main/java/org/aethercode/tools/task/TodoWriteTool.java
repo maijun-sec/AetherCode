@@ -22,6 +22,7 @@
 
 package org.aethercode.tools.task;
 
+import org.aethercode.core.engine.TodoGraph;
 import org.aethercode.core.tool.Tool;
 import org.aethercode.core.tool.ToolDef;
 import org.aethercode.core.tool.Tools;
@@ -66,6 +67,14 @@ public class TodoWriteTool {
         subProps.put("content",  Tools.stringProp("Short description of this business unit."));
         subProps.put("status",   Tools.stringProp("One of: pending, in_progress, completed, failed, skipped."));
         subProps.put("summary",  Tools.stringProp("Optional one-line summary written when the sub-task closes."));
+        // R419l (B2): the two fields that turn a list into a plan.
+        subProps.put("acceptance", stringArrayProp(
+                "Optional acceptance criteria — one string per criterion, each stating how you will "
+                + "know this sub-task is done (\"the file src/X.java exists and compiles\", "
+                + "\"the test TestX passes\"). Written BEFORE the work starts."));
+        subProps.put("depends_on", stringArrayProp(
+                "Optional ids of sub-tasks this one builds on. A sub-task may not start until every "
+                + "id listed here has run."));
         Map<String, Object> subSchema = new LinkedHashMap<>();
         subSchema.put("type", "object");
         subSchema.put("properties", subProps);
@@ -82,6 +91,8 @@ public class TodoWriteTool {
         itemProps.put("content",     Tools.stringProp("Short description."));
         itemProps.put("status",      Tools.stringProp("One of: pending, in_progress, completed, cancelled, skipped."));
         itemProps.put("active_form", Tools.stringProp("Present-tense form shown to the user."));
+        itemProps.put("acceptance",  stringArrayProp(
+                "Optional acceptance criteria for this todo — one string per criterion."));
         itemProps.put("subtasks",    subs);
         itemSchema.put("properties", itemProps);
         itemSchema.put("required", List.of("content", "status"));
@@ -127,6 +138,9 @@ public class TodoWriteTool {
             todo.put("content", content);
             todo.put("status", status);
             if (m.get("active_form") != null) todo.put("active_form", m.get("active_form").toString());
+            // R419l (B2): the acceptance criteria of this todo.
+            List<String> todoAcceptance = stringList(m.get("acceptance"));
+            if (!todoAcceptance.isEmpty()) todo.put("acceptance", todoAcceptance);
             // parse the subtasks[] field. Each sub-task must
             // carry a stable id (we generate one if the model forgot)
             // so subsequent sub_todo_write calls can target it.
@@ -154,18 +168,44 @@ public class TodoWriteTool {
                     sub.put("content", sContent);
                     sub.put("status", sStatus);
                     if (sm.get("summary") != null) sub.put("summary", sm.get("summary").toString());
+                    // R419l (B2): the acceptance criteria and the
+                    // dependency edges. Both are optional — a plan
+                    // written without them behaves exactly as before.
+                    List<String> acceptance = stringList(sm.get("acceptance"));
+                    if (!acceptance.isEmpty()) sub.put("acceptance", acceptance);
+                    List<String> dependsOn = stringList(sm.get("depends_on"));
+                    if (!dependsOn.isEmpty()) sub.put("depends_on", dependsOn);
                     subtasksOut.add(sub);
                 }
             }
             if (!subtasksOut.isEmpty()) todo.put("subtasks", subtasksOut);
             out.add(todo);
         }
-        ctx.setExtra(STATE_KEY, List.copyOf(out));
-        // surface the new list to AppState so the TUI / CLI can render it.
         // The CallContext carries an "app_state" extra when invoked through the
         // engine (StreamingToolExecutor) or the spring-ai adapter; absent in
         // isolated test contexts, in which case we fall back silently.
         Object appState = ctx.extra("app_state");
+        List<Map<String, Object>> previous = null;
+        if (appState instanceof org.aethercode.core.app.AppState as) {
+            previous = as.todoList();
+        }
+        // ★ R419l (B2): THE PLAN IS CHECKED BEFORE IT IS STORED ★
+        // an illegal graph — a cycle, an edge to a node that does not
+        // exist, a node started before its dependencies ran, an
+        // expansion that cites nothing — is REJECTED, not stored. The
+        // reasons go back to the model, so it can fix the plan.
+        List<TodoGraph.Problem> problems =
+                new ArrayList<>(TodoGraph.of(out).validate());
+        problems.addAll(TodoGraph.unjustifiedExpansion(previous, out));
+        if (!problems.isEmpty()) {
+            StringBuilder sb = new StringBuilder("the todo plan was rejected:");
+            for (TodoGraph.Problem p : problems) {
+                sb.append("\n  - ").append(p.message());
+            }
+            return Tool.ToolResult.error(sb.toString());
+        }
+        ctx.setExtra(STATE_KEY, List.copyOf(out));
+        // surface the new list to AppState so the TUI / CLI can render it.
         if (appState instanceof org.aethercode.core.app.AppState as) {
             as.setTodoList(out);
         }
@@ -184,6 +224,46 @@ public class TodoWriteTool {
     public static boolean isConcurrencySafe(Map<String, Object> input) { return false; }
 
     private static String str(Object o) { return o == null ? null : o.toString(); }
+
+    /**
+     * R419l (B2): a schema property that is a list of strings.
+     *
+     * <p>The core {@code Tools} helpers only cover scalars, so the
+     * array shape is spelled out here.
+     */
+    private static Map<String, Object> stringArrayProp(String description) {
+        Map<String, Object> item = new LinkedHashMap<>();
+        item.put("type", "string");
+        Map<String, Object> arr = new LinkedHashMap<>();
+        arr.put("type", "array");
+        arr.put("description", description);
+        arr.put("items", item);
+        return arr;
+    }
+
+    /**
+     * Read a list-of-strings field.
+     *
+     * <p>A bare string counts as a one-element list — the model often
+     * writes {@code "depends_on": "step-1"} instead of an array, and
+     * rejecting that would be pedantry, not safety.
+     */
+    private static List<String> stringList(Object o) {
+        if (o == null) return List.of();
+        List<String> out = new ArrayList<>();
+        if (o instanceof List<?> l) {
+            for (Object e : l) {
+                if (e == null) continue;
+                String s = e.toString();
+                if (!s.isBlank()) out.add(s);
+            }
+            return out;
+        }
+        String s = o.toString();
+        if (!s.isBlank()) out.add(s);
+        return out;
+    }
+
     /** allowed top-level todo statuses. {@code cancelled}
      *  is added so the model can mark a todo it can't finish
      *  (missing test infra, blocker from the user) and the
