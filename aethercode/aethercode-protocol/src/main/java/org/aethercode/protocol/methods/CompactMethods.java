@@ -41,9 +41,8 @@ import java.util.concurrent.atomic.AtomicInteger;
 import java.util.concurrent.atomic.AtomicLong;
 
 /**
- * T-500 / design.md §5.4: registers the four
- * {@code compact/*} JSON-RPC methods on a
- * {@link JsonRpcDispatcher}. They are the user-facing
+ * T-500 / design.md §5.4: registers the {@code compact/*} JSON-RPC
+ * methods on a {@link JsonRpcDispatcher}. They are the user-facing
  * counterparts to the engine's internal {@link Compactor}
  * pipeline.
  *
@@ -61,6 +60,10 @@ import java.util.concurrent.atomic.AtomicLong;
  *   <li>{@code compact/history} — T-193: return the last N
  *       compact events (default 50) for the LogViewer /
  *       TUI panel.</li>
+ *   <li>{@code compact/probe}   — R419q (B6): measure ONE stored
+ *       compaction for fidelity — hide turns of the pre-compaction
+ *       history, let a frozen reconstructor restore them FROM THE
+ *       SUMMARY ALONE, score the overlap.</li>
  * </ul>
  *
  * <p>The implementation is intentionally small — the heavy
@@ -77,6 +80,8 @@ public final class CompactMethods {
     public static final String METHOD_STATUS  = "compact/status";
     public static final String METHOD_RESET   = "compact/reset";
     public static final String METHOD_HISTORY = "compact/history";
+    /** R419q (B6): measure ONE stored compaction for fidelity. */
+    public static final String METHOD_PROBE   = "compact/probe";
 
     private static final int DEFAULT_HISTORY_LIMIT = 50;
     private static final int MAX_HISTORY_LIMIT     = 500;
@@ -117,6 +122,28 @@ public final class CompactMethods {
         org.aethercode.core.compact.CompactOutcome run(boolean force);
     }
 
+    /**
+     * R419q (B6): what actually MEASURES a compaction.
+     *
+     * <p>Implemented by the daemon (it owns the engine and its
+     * snapshot store); kept as a functional interface so this class
+     * does not depend on the engine's API shape. The probe asks a
+     * frozen reconstructor to restore hidden turns of the
+     * pre-compaction history <b>from the summary alone</b> and
+     * scores the overlap — the first gauge that answers "was the
+     * right thing kept" rather than "how much was thrown away".
+     */
+    public interface FidelityProbeRunner {
+        /**
+         * @param sessionId       the session the snapshot belongs to
+         * @param compactionIndex the snapshot's index
+         * @param blocks          how many turns to hide (≤ 0 ⇒ default)
+         * @param seed            the masking seed
+         * @return the probe result
+         */
+        Map<String, Object> probe(String sessionId, long compactionIndex, int blocks, long seed);
+    }
+
     /** Per-session autoCompactDisabled flag. Keyed by
      *  sessionId. T-142 / design.md §2.6. */
     private final Map<String, Boolean> autoCompactDisabled
@@ -152,6 +179,18 @@ public final class CompactMethods {
     /** R419m: the installed runner (may be null). */
     public CompactRunner compactRunner() { return runner; }
 
+    /** R419q (B6): the hook that MEASURES a stored compaction. */
+    private volatile FidelityProbeRunner fidelityProbeRunner;
+
+    /** R419q (B6): install the fidelity probe runner. */
+    public void setFidelityProbeRunner(FidelityProbeRunner r) {
+        this.fidelityProbeRunner = r;
+        LOG.info("compact: fidelity probe {}", r == null ? "cleared" : "installed");
+    }
+
+    /** R419q (B6): the installed probe runner (may be null). */
+    public FidelityProbeRunner fidelityProbeRunner() { return fidelityProbeRunner; }
+
     // ------------------------------------------------------------------
     //  Registration
     // ------------------------------------------------------------------
@@ -162,6 +201,7 @@ public final class CompactMethods {
         dispatcher.register(METHOD_STATUS,  this::status);
         dispatcher.register(METHOD_RESET,   this::reset);
         dispatcher.register(METHOD_HISTORY, this::history);
+        dispatcher.register(METHOD_PROBE,   this::probe);
     }
 
     // ------------------------------------------------------------------
@@ -289,6 +329,69 @@ public final class CompactMethods {
             case "summarySliding": return 3;
             default: return 1;
         }
+    }
+
+    // ------------------------------------------------------------------
+    //  R419q (B6) — compact/probe
+    // ------------------------------------------------------------------
+
+    /**
+     * {@code compact/probe}. MEASURES one stored compaction for
+     * fidelity — the first RPC that answers "was the right thing
+     * kept" instead of "how much was thrown away".
+     *
+     * <p>Params: {@code sessionId} (required), {@code compactionIndex}
+     * (required), {@code blocks} (optional — how many turns to hide)
+     * and {@code seed} (optional — the masking seed; the same seed
+     * hides the same turns, so two probes of the same compaction are
+     * comparable). A seed of 0 means "derive it from the content".
+     *
+     * <p>Reply: {@code { ok, ran, score, precision, recall,
+     * lengthPenalty, maskedBlocks, referenceTokens,
+     * reconstructedTokens, error? }}.
+     */
+    public Map<String, Object> probe(Object params) {
+        Map<String, Object> p = asMap(params);
+        String sessionId = p.get("sessionId") instanceof String s && !s.isBlank()
+                ? s : null;
+        if (sessionId == null) return probeError("sessionId is required");
+        long index;
+        Object idx = p.get("compactionIndex");
+        if (idx instanceof Number n) {
+            index = n.longValue();
+        } else if (idx instanceof String s2 && !s2.isBlank()) {
+            try {
+                index = Long.parseLong(s2.trim());
+            } catch (NumberFormatException e) {
+                return probeError("compactionIndex must be an integer");
+            }
+        } else {
+            return probeError("compactionIndex is required");
+        }
+        int blocks = p.get("blocks") instanceof Number bn ? bn.intValue() : 0;
+        long seed = p.get("seed") instanceof Number sn ? sn.longValue() : 0L;
+        FidelityProbeRunner r = fidelityProbeRunner;
+        if (r == null) return probeError("fidelity probe not configured");
+        Map<String, Object> out;
+        try {
+            out = r.probe(sessionId, index, blocks, seed);
+        } catch (Exception e) {
+            return probeError("probe failed: "
+                    + (e.getMessage() == null ? e.toString() : e.getMessage()));
+        }
+        if (out == null) return probeError("the probe returned nothing");
+        Map<String, Object> res = new LinkedHashMap<>(out);
+        res.put("ok", Boolean.TRUE.equals(out.get("ran")));
+        return res;
+    }
+
+    private static Map<String, Object> probeError(String reason) {
+        Map<String, Object> m = new LinkedHashMap<>();
+        m.put("ok", false);
+        m.put("ran", false);
+        m.put("score", 0.0);
+        m.put("error", reason);
+        return m;
     }
 
     // ------------------------------------------------------------------

@@ -194,6 +194,12 @@ public class AetherCodeEngine implements Subagent.SubagentEngine {
     // setSnapshotStore so the next compact attributes
     // its snapshot to the correct session.
     private volatile org.aethercode.core.compact.SnapshotStore snapshotStore;
+    /** R419q (B6): the compaction fidelity probe — the SECOND-LEVEL
+     *  gauge. Null (the default) means no compaction is measured.
+     *  When set, each successful compaction is scored by asking a
+     *  frozen reconstructor to restore hidden turns of the original
+     *  history FROM THE SUMMARY ALONE. */
+    private volatile org.aethercode.core.compact.CompactionFidelityProbe fidelityProbe;
     /** per-session tool-call + state
      *  counters. Reset on {@link #loadSession}
      *  (so a new session in the same engine
@@ -586,6 +592,10 @@ public class AetherCodeEngine implements Subagent.SubagentEngine {
         // store is sourced from the builder (the daemon wires
         // a real one); tests can leave it null.
         this.snapshotStore = b.snapshotStore;
+        // R419q (B6): the fidelity probe rides along with the
+        // snapshot store — both are about "what the compression
+        // threw away", and both are opt-in.
+        this.fidelityProbe = b.fidelityProbe;
         // build the SkillRegistry. The user-tier dir is
         // resolved from {@code MAVIS_HOME} / {@code MINIMAX_HOME} /
         // {@code ~/.minimax}; the project-tier dir is
@@ -1054,6 +1064,9 @@ public class AetherCodeEngine implements Subagent.SubagentEngine {
             this.queryEngine.setSnapshotStore(
                     this.snapshotStore, this.appState.sessionId());
         }
+        // R419q (B6): forward the fidelity probe too — null is a
+        // valid value (it means "no measurement").
+        this.queryEngine.setFidelityProbe(this.fidelityProbe);
         // install the onUserPrompt hook so "no confirmation needed
         // for next N rounds" patterns in the prompt are auto-detected.
         // The hook reads the prompt, calls SkipConfirmationDetector,
@@ -1982,6 +1995,81 @@ public class AetherCodeEngine implements Subagent.SubagentEngine {
             this.queryEngine.setSnapshotStore(
                     store, this.appState.sessionId());
         }
+    }
+
+    /** R419q (B6): install the compaction fidelity probe after
+     *  construction. Idempotent — installing the same instance is a
+     *  no-op; a different one rewires QueryEngine so the very next
+     *  compaction is measured. Pass {@code null} to stop measuring. */
+    public synchronized void setFidelityProbe(
+            org.aethercode.core.compact.CompactionFidelityProbe probe) {
+        if (probe == this.fidelityProbe) return;
+        this.fidelityProbe = probe;
+        if (this.queryEngine != null) {
+            this.queryEngine.setFidelityProbe(probe);
+        }
+    }
+
+    /** R419q (B6): probe ONE stored compaction for fidelity.
+     *
+     *  <p>The on-demand twin of the automatic measurement: it reads a
+     *  stored snapshot (the pre-compaction history AND the summary
+     *  that replaced it) and asks the frozen reconstructor to restore
+     *  hidden turns <b>from the summary alone</b>. The number is the
+     *  same one the automatic path records, so a user can re-run a
+     *  probe on an old compaction and get a comparable result.
+     *
+     *  @param sessionId       the session the snapshot belongs to
+     *  @param compactionIndex the snapshot's index
+     *  @param blocks          how many turns to hide (≤ 0 ⇒ default)
+     *  @param seed            the masking seed — the same seed hides
+     *                         the same turns, so a probe is
+     *                         reproducible
+     *  @return the probe result; a "did not run" result carries the
+     *          reason instead of a fake number */
+    public java.util.Map<String, Object> probeCompactionFidelity(
+            String sessionId, long compactionIndex, int blocks, long seed) {
+        org.aethercode.core.compact.SnapshotStore store = this.snapshotStore;
+        if (store == null) {
+            return org.aethercode.core.compact.CompactionFidelityProbe.Result
+                    .notRun("snapshot store not wired").toMap();
+        }
+        if (sessionId == null || sessionId.isBlank()) {
+            return org.aethercode.core.compact.CompactionFidelityProbe.Result
+                    .notRun("sessionId is required").toMap();
+        }
+        var snap = store.getByIndex(sessionId, compactionIndex);
+        if (snap.isEmpty() || snap.get() == null) {
+            return org.aethercode.core.compact.CompactionFidelityProbe.Result
+                    .notRun("no snapshot " + sessionId + "__" + compactionIndex).toMap();
+        }
+        ChatClient client = this.chatClient;
+        if (client == null) {
+            return org.aethercode.core.compact.CompactionFidelityProbe.Result
+                    .notRun("no chat client wired").toMap();
+        }
+        org.aethercode.core.compact.CompactionFidelityProbe probe =
+                this.fidelityProbe != null ? this.fidelityProbe
+                        : new org.aethercode.core.compact.CompactionFidelityProbe();
+        // A seed of 0 means "derive it from the content" — then the
+        // same compaction always hides the same turns, and two
+        // probes of it are comparable.
+        long effectiveSeed = seed > 0
+                ? seed
+                : org.aethercode.core.compact.CompactionFidelityProbe.seedFor(
+                        snap.get().summary(), snap.get().messages());
+        var result = probe.probe(
+                snap.get().summary(), snap.get().messages(), blocks, effectiveSeed,
+                org.aethercode.core.compact.CompactionFidelityProbe
+                        .chatClientReconstructor(client));
+        if (result.ran()) {
+            this.metrics.incFidelityProbe(result.score());
+        }
+        java.util.Map<String, Object> out =
+                new java.util.LinkedHashMap<>(result.toMap());
+        out.put("sessionId", sessionId);
+        out.put("compactionIndex", compactionIndex);
+        return out;
     }
 
     /** install (or remove) the task-push fan-out.
@@ -5362,6 +5450,10 @@ public class AetherCodeEngine implements Subagent.SubagentEngine {
          *  existing test paths that don't want disk side
          *  effects still pass. The daemon wires a real one. */
         private org.aethercode.core.compact.SnapshotStore snapshotStore;
+        /** R419q (B6): optional compaction fidelity probe. When
+         *  {@code null} (the default) no compaction is measured —
+         *  the measurement costs a model call, so it is opt-in. */
+        private org.aethercode.core.compact.CompactionFidelityProbe fidelityProbe;
         /** project-tier skill roots ({@code <cwd>/.aethercode/skills/}).
          *  Multiple roots are scanned in declaration order; project-tier
          *  wins on name collision against the user tier. When the list is
@@ -5553,6 +5645,20 @@ public class AetherCodeEngine implements Subagent.SubagentEngine {
          *  that don't want disk side effects. */
         public Builder snapshotStore(org.aethercode.core.compact.SnapshotStore s) {
             this.snapshotStore = s;
+            return this;
+        }
+        /** R419q (B6): install the compaction FIDELITY PROBE.
+         *
+         *  <p>When set, every successful compaction is measured:
+         *  some turns of the pre-compaction history are hidden, a
+         *  frozen reconstructor tries to restore them FROM THE
+         *  SUMMARY ALONE, and the overlap with the truth becomes a
+         *  number that lands in the metrics snapshot. It costs one
+         *  model call per compaction, so it is opt-in — null (the
+         *  default) means "nobody asked whether the summary kept the
+         *  important parts". */
+        public Builder fidelityProbe(org.aethercode.core.compact.CompactionFidelityProbe p) {
+            this.fidelityProbe = p;
             return this;
         }
         /** project-tier skill roots (one entry per project

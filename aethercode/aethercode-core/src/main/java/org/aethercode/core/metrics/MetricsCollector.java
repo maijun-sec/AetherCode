@@ -129,6 +129,14 @@ public final class MetricsCollector {
      *  confirmation. */
     private final AtomicLong permissionAutoApprovals    = new AtomicLong();
 
+    /** R419q (B6): how many fidelity probes have run — the count of
+     *  MEASUREMENTS, not of compressions. Zero means "nobody ever
+     *  asked whether the summary kept the important parts". */
+    private final AtomicLong fidelityProbes             = new AtomicLong();
+    /** R419q (B6): the last probe's score, in thousandths (the
+     *  counter is an integer; the snapshot divides it back). */
+    private final AtomicLong lastFidelityScore          = new AtomicLong();
+
     // Cost is tracked as a double because cents precision isn't needed.
     private final java.util.concurrent.atomic.AtomicReference<Double> costUsd =
         new java.util.concurrent.atomic.AtomicReference<>(0.0);
@@ -194,6 +202,27 @@ public final class MetricsCollector {
     public void incPermissionAutoApprove() { permissionAutoApprovals.incrementAndGet(); }
     /** R729: read the running auto-approve counter. */
     public long permissionAutoApprovals()  { return permissionAutoApprovals.get(); }
+
+    /** R419q (B6): record one fidelity probe.
+     *
+     * <p>★ WHY A SECOND-LEVEL GAUGE LIVES NEXT TO THE FIRST-LEVEL
+     * COUNTERS ★ every other counter here answers "how much"; this
+     * one answers "was it right". It belongs in the same snapshot so
+     * a renderer can show "L5×12, fidelity 0.61" — the pair is the
+     * whole point: a lot of compression with a bad fidelity is a
+     * problem, and neither half says so alone.
+     *
+     * @param score the probe's score ∈ [0,1]
+     */
+    public void incFidelityProbe(double score) {
+        fidelityProbes.incrementAndGet();
+        double clamped = Double.isNaN(score) ? 0 : Math.max(0, Math.min(1, score));
+        lastFidelityScore.set(Math.round(clamped * 1000.0));
+    }
+    /** R419q (B6): how many fidelity probes have run. */
+    public long fidelityProbes() { return fidelityProbes.get(); }
+    /** R419q (B6): the last probe's score ∈ [0,1] (0 when none ran). */
+    public double lastFidelityScore() { return lastFidelityScore.get() / 1000.0; }
 
     /** R727: protocol-layer entry point for idle-turn
      *  detection. The {@code AetherCodeMethods.query()} and
@@ -317,6 +346,13 @@ public final class MetricsCollector {
         m.put("l5Compacts",            l5Compacts.get());
         m.put("lastCompactionTokens",  lastCompactionTokens.get());
         m.put("compactFailures",       compactFailures.get());
+        // R419q (B6): the fidelity gauge. "l5Compacts: 12" says how
+        // much was compressed; "lastFidelityScore: 0.61" says whether
+        // the compression kept the important parts. The first number
+        // existed for years, the second one did not exist at all —
+        // which is why every compression layer was unfalsifiable.
+        m.put("fidelityProbes",       fidelityProbes.get());
+        m.put("lastFidelityScore",    lastFidelityScore.get() / 1000.0);
         // R719: session-anchor injection counter — fires
         // every K turns (default K=5). The UI can show this
         // as "anchor events" alongside the L1-L5 counters.

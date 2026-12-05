@@ -473,8 +473,21 @@ final class DaemonRunner {
         // compacting anything.
         if (engine instanceof org.aethercode.sdk.AetherCodeEngine sdkCompact) {
             compactRpcs.setCompactRunner(force -> sdkCompact.compactNow(force));
+            // R419q (B6): the fidelity probe — the SECOND-LEVEL
+            // gauge. Every stored compaction can be measured on
+            // demand; the automatic measurement is opt-in because it
+            // spends a model call per compaction.
+            compactRpcs.setFidelityProbeRunner(
+                    (sessionId, index, blocks, seed) ->
+                            sdkCompact.probeCompactionFidelity(
+                                    sessionId, index, blocks, seed));
+            if (fidelityProbeEnabled(System.getenv("AETHERCODE_COMPACT_FIDELITY_PROBE"))) {
+                sdkCompact.setFidelityProbe(
+                        new org.aethercode.core.compact.CompactionFidelityProbe());
+                LOG.info("R419q (B6): automatic compaction fidelity probe enabled");
+            }
         }
-        LOG.info("R371: compact/* RPCs registered on stdio dispatcher (4 methods)");
+        LOG.info("R371: compact/* RPCs registered on stdio dispatcher (5 methods)");
 
         // R419: the memory-lifecycle wiring lives in ONE method so
         // BOTH daemon transports get it. It used to be inline here,
@@ -785,8 +798,16 @@ final class DaemonRunner {
             if (engine instanceof org.aethercode.sdk.AetherCodeEngine sdkHttpCompact) {
                 httpCompactRpcs.setCompactRunner(
                         force -> sdkHttpCompact.compactNow(force));
+                // R419q (B6): the fidelity probe on the HTTP path
+                // too — it is the path the desktop actually talks to,
+                // and a measurement only the stdio path can reach is
+                // a measurement nobody sees.
+                httpCompactRpcs.setFidelityProbeRunner(
+                        (sessionId, index, blocks, seed) ->
+                                sdkHttpCompact.probeCompactionFidelity(
+                                        sessionId, index, blocks, seed));
             }
-            LOG.info("R371: compact/* (4) registered on http path");
+            LOG.info("R371: compact/* (5) registered on http path");
         } catch (Exception memEx) {
             LOG.warn("R266d: memory store install failed on http path: {}",
                     memEx.getMessage());
@@ -1390,6 +1411,21 @@ final class DaemonRunner {
 
     /** R419n: is the red-flag gate requested? (opt-in, never silent) */
     static boolean redFlagGateEnabled(String envValue) {
+        if (envValue == null) return false;
+        String v = envValue.trim().toLowerCase(java.util.Locale.ROOT);
+        return v.equals("1") || v.equals("true") || v.equals("yes");
+    }
+
+    /**
+     * R419q (B6): is the AUTOMATIC compaction fidelity probe on?
+     *
+     * <p>Env: {@code AETHERCODE_COMPACT_FIDELITY_PROBE=1} (or
+     * "true"/"yes"). The automatic measurement spends one model call
+     * per compaction, so it is opt-in — but the ON-DEMAND path
+     * ({@code compact/probe}) is always available and costs nothing
+     * until it is called.
+     */
+    static boolean fidelityProbeEnabled(String envValue) {
         if (envValue == null) return false;
         String v = envValue.trim().toLowerCase(java.util.Locale.ROOT);
         return v.equals("1") || v.equals("true") || v.equals("yes");

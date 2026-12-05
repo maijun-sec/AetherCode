@@ -184,6 +184,23 @@ public class QueryEngine {
     // (legacy / test paths).
     private volatile org.aethercode.core.compact.SnapshotStore snapshotStore;
     private volatile String currentSessionId;
+    /**
+     * R419q (B6): the fidelity probe — the SECOND-LEVEL gauge.
+     *
+     * <p>Null (the default) means "nobody ever asked whether the
+     * summary kept the important parts", which is the state this
+     * project was in for years: every counter around compression
+     * measured HOW MUCH, none measured WHETHER IT WAS RIGHT. When a
+     * probe is installed, every successful compaction is measured:
+     * random turns of the pre-compaction history are hidden, a frozen
+     * reconstructor tries to restore them FROM THE SUMMARY ALONE,
+     * and the overlap with the truth becomes a number.
+     *
+     * <p>★ WHY IT IS NOT ON BY DEFAULT ★ it costs one model call per
+     * compaction. The measurement is opt-in; the mechanism is not
+     * optional once you want the number.
+     */
+    private volatile org.aethercode.core.compact.CompactionFidelityProbe fidelityProbe;
     // hook fired on every user prompt BEFORE the LLM stream
     // starts. Defaults to a no-op so existing callers (TUI, headless
     // --print, tests) see no behavioural change. The AetherCodeEngine
@@ -774,6 +791,17 @@ public class QueryEngine {
         return snapshotStore;
     }
 
+    /** R419q (B6): install the fidelity probe. Pass {@code null} to
+     *  turn the measurement off (the default). */
+    public void setFidelityProbe(org.aethercode.core.compact.CompactionFidelityProbe probe) {
+        this.fidelityProbe = probe;
+    }
+
+    /** R419q (B6): the installed fidelity probe, or null. */
+    public org.aethercode.core.compact.CompactionFidelityProbe fidelityProbe() {
+        return fidelityProbe;
+    }
+
     /** R283: resolve the compact config for the
      *  currently-active model. Three-way lookup:
      *  <ol>
@@ -1064,6 +1092,11 @@ public class QueryEngine {
                 messageSink.accept(doneMsg);
             } catch (Exception ignored) {}
             installed = true;
+            // R419q (B6): MEASURE the compaction. Best-effort — a
+            // failed probe must not break the user's turn, and the
+            // probe costs a model call, so it only runs when one is
+            // installed.
+            runFidelityProbe(messages, extractSummaryFromSpliced(spliced));
         }
         int afterMessages = appState.transcript().size();
         long afterTokens = estimateTranscriptTokens();
@@ -1077,6 +1110,58 @@ public class QueryEngine {
                         ? org.aethercode.core.compact.CompactOutcome.REASON_OK
                         : org.aethercode.core.compact.CompactOutcome.REASON_DECLINED,
                 cfg.strategy().wire());
+    }
+
+    /**
+     * R419q (B6): run the fidelity probe over one compaction.
+     *
+     * <p>★ WHY THE PROBE LIVES HERE ★ this is the only place where
+     * the pre-compaction history AND the summary that replaced it
+     * are both in hand: the probe hides a few turns of the former and
+     * asks a frozen reconstructor to restore them from the latter.
+     * Everywhere else only one of the two exists.
+     *
+     * <p>★ BEST EFFORT ★ the probe costs a model call and it can
+     * fail; neither may break the user's turn. A probe that did not
+     * run says so and is not counted as a measurement.
+     */
+    private void runFidelityProbe(List<Message> original, String summary) {
+        org.aethercode.core.compact.CompactionFidelityProbe probe = fidelityProbe;
+        if (probe == null) return;
+        if (original == null || original.isEmpty()) return;
+        ChatClient client = this.chatClient;
+        if (client == null) return;
+        try {
+            org.aethercode.core.compact.CompactionFidelityProbe.Result r = probe.probe(
+                    summary, original,
+                    org.aethercode.core.compact.CompactionFidelityProbe
+                            .chatClientReconstructor(client));
+            if (metricsCollector != null && r.ran()) {
+                metricsCollector.incFidelityProbe(r.score());
+            }
+            LOG.info("R419q (B6): compaction fidelity score={} precision={} recall={} "
+                    + "penalty={} blocks={}",
+                    r.score(), r.precision(), r.recall(), r.lengthPenalty(), r.maskedBlocks());
+            try {
+                // ★ "NOT MEASURED" IS NOT "MEASURED AS ZERO" ★ a
+                // probe that did not run must not print a score of
+                // 0 — that would be indistinguishable from "the
+                // summary kept nothing", and the whole point of the
+                // gauge is that the two can be told apart.
+                String text = r.ran()
+                        ? "[compaction] fidelity " + r.score()
+                        : "[compaction] fidelity probe did not run: " + r.error();
+                Message note = new Message(
+                        "compact-fidelity-" + System.currentTimeMillis(),
+                        org.aethercode.core.message.Role.USER,
+                        List.of(new ContentBlock.TextBlock(text)),
+                        null,
+                        java.util.Map.of("kind", "compaction-side-note"));
+                messageSink.accept(note);
+            } catch (Exception ignored) {}
+        } catch (Throwable t) {
+            LOG.warn("R419q (B6): fidelity probe failed: {}", t.getMessage());
+        }
     }
 
     /** R419m: the trigger band, in tokens.
@@ -1115,26 +1200,44 @@ public class QueryEngine {
 
     /**
      * R284: pull the summary text out of the spliced list.
-     * The synthetic summary message is the FIRST entry and
-     * carries {@code metadata["summary"] = true}. We strip
-     * the "[Conversation compacted — ...]" prefix
+     * The synthetic summary message is the FIRST entry.
+     *
+     * <p>★ R419q (B6): TWO SHAPES, AND THE FLAG ONLY FITS ONE ★
      * {@link org.aethercode.compact.CompactGate#spliceSummary}
-     * prepends so the snapshot's {@code summary} field holds
-     * the bare model output — useful for audit and for the
-     * desktop "diff" view that compares the original context
-     * with the summary that replaced it.
+     * (the orphan compactor) tags its summary message with
+     * {@code metadata["summary"] = true} and prefixes the text with
+     * "[Conversation compacted — ...]". The <b>production</b>
+     * compactor ({@code StructuredCompactor8}) tags its message with
+     * {@code metadata["kind"] = "structured-summary-8"} and prefixes
+     * nothing. The old extraction looked for the FLAG only ⇒ in
+     * production it returned <b>the empty string</b> ⇒ the snapshot's
+     * {@code summary} field was empty and the fidelity probe would
+     * have measured against an empty summary (every score 0, for a
+     * reason that has nothing to do with the summary's quality).
+     *
+     * <p>⇒ Both shapes are recognised now. The prefix is stripped
+     * ONLY for the flag shape — the production summary is a
+     * multi-section document whose first blank line is a section
+     * break, so stripping "everything before the first blank line"
+     * there would keep exactly one section.
      */
-    private static String extractSummaryFromSpliced(List<Message> spliced) {
+    static String extractSummaryFromSpliced(List<Message> spliced) {
         if (spliced == null || spliced.isEmpty()) return "";
         Message first = spliced.get(0);
-        if (first.metadata() == null
-                || !Boolean.TRUE.equals(first.metadata().get("summary"))) {
-            return "";
-        }
+        if (first == null) return "";
+        java.util.Map<String, Object> meta = first.metadata();
+        if (meta == null) return "";
         String text = first.textContent();
-        int sep = text.indexOf("\n\n");
-        if (sep < 0) return text;
-        return text.substring(sep + 2);
+        if (text == null || text.isBlank()) return "";
+        if (Boolean.TRUE.equals(meta.get("summary"))) {
+            int sep = text.indexOf("\n\n");
+            return sep < 0 ? text : text.substring(sep + 2);
+        }
+        Object kind = meta.get("kind");
+        if (kind != null && kind.toString().contains("summary")) {
+            return text;
+        }
+        return "";
     }
 
     /**

@@ -260,6 +260,26 @@ compressed (`l1Offloads` … `l5Compacts`, `lastCompactionTokens`) and
 nothing about *whether the right thing survived*. Every additional
 compression layer is currently unfalsifiable.
 
+**Fixed in R419q.** `CompactionFidelityProbe` (core) is the
+mechanism: mask turns of the pre-compaction history (reproducibly —
+the same seed hides the same turns), let a frozen reconstructor
+restore them **from the summary alone**, score the token overlap
+(precision + recall, minus a bounded length penalty). The model is
+only the reconstructor; masking, prompting and scoring are plain
+code, so the number is reproducible. It lands in
+`MetricsCollector` (`fidelityProbes`, `lastFidelityScore`), runs
+automatically after a compaction when a probe is installed
+(`AETHERCODE_COMPACT_FIDELITY_PROBE=1` — opt-in, it spends one model
+call per compaction), and can be run on demand against a stored
+snapshot through `compact/probe` (`sessionId` + `compactionIndex`).
+
+⇒ Still open in this area (not B6): the *regression benchmark* — a
+suite that runs the probe across a corpus of compressions and fails
+when fidelity drops. The probe is the instrument; the benchmark is
+the thing that makes it a gate. And the TUI has no panel for the
+number yet — the daemon RPC and the metrics snapshot carry it, but
+nothing renders it.
+
 ### B7 · The red-flag detector, consulted rather than offered
 
 **Paper:** arXiv:2511.09030 (MAKER — discard, don't repair).

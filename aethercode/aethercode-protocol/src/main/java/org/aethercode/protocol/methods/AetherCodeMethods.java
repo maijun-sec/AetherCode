@@ -366,6 +366,10 @@ public class AetherCodeMethods {
         m.put("compact/status",                        new String[]{TAG_READ});
         m.put("compact/reset",                         new String[]{TAG_WRITE});
         m.put("compact/history",                       new String[]{TAG_READ});
+        // R419q (B6): compact/probe MEASURES a stored compaction.
+        // It is a write because it spends a model call (the
+        // reconstructor) — it is not a read-only inspection.
+        m.put("compact/probe",                         new String[]{TAG_WRITE, TAG_ENGINE});
         // T-500 / design.md §5.1 + §5.4: the theme/*
         // surface. Reads (list / get / active) are
         // tagged TAG_READ; writes (set / import /

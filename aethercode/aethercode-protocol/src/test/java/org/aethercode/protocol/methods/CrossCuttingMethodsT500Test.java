@@ -109,13 +109,16 @@ class CrossCuttingMethodsT500Test {
     }
 
     @Test
-    void compactMethodsRegisterAllFour() {
+    void compactMethodsRegisterAllFive() {
         JsonRpcDispatcher d = newDispatcher();
         CompactMethods c = new CompactMethods();
         c.registerAll(d);
         for (String name : new String[]{
                 "compact/run", "compact/status",
-                "compact/reset", "compact/history"}) {
+                "compact/reset", "compact/history",
+                // R419q (B6): the fidelity probe — the method that
+                // MEASURES a compression instead of counting it.
+                "compact/probe"}) {
             assertTrue(d.hasMethod(name), "expected method " + name + " to be registered");
         }
     }
