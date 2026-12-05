@@ -248,7 +248,7 @@ pnpm bench
 | 目录 | 面向 | 内容 |
 |---|---|---|
 | [`doc/user-guide/`](doc/user-guide/README.md) | 终端用户 / 集成方 | 怎么用 — 5 分钟上手、Memory 能力、Desktop/TUI 测试、Agent 编写、问题排查 |
-| [`doc/tech-docs/`](doc/tech-docs/README.md) | 开发者 / 架构师 | 怎么实现 — 28 模块架构、Memory、Context Compact、权限、Skill、MCP、Workflow、Hook、A2A、AI Agent 验证、provider、打包 |
+| [`doc/tech-docs/`](doc/tech-docs/README.md) | 开发者 / 架构师 | 怎么实现 — 28 模块架构、Memory、Context Compact、权限、Skill、MCP、Workflow、Hook、A2A、AI Agent 验证、provider、打包、**已知差距清单** |
 | [`doc/round-notes/`](doc/round-notes/README.md) | 历史研究者 / 维护者 | R07 ~ R250+ 各 round 详细过程记录,43 个文档 |
 
 **按场景查**:
@@ -258,7 +258,8 @@ pnpm bench
 | 第一次跑 | [`doc/user-guide/getting-started.md`](doc/user-guide/getting-started.md) |
 | 写自定义 agent | [`doc/user-guide/agents.md`](doc/user-guide/agents.md) |
 | 遇到问题 | [`doc/user-guide/troubleshooting.md`](doc/user-guide/troubleshooting.md) |
-| 理解核心能力怎么实现 | [`doc/tech-docs/`](doc/tech-docs/) (14 篇主题) |
+| 理解核心能力怎么实现 | [`doc/tech-docs/`](doc/tech-docs/) (16 篇主题) |
+| 知道哪些能力还没接线、哪些机制数据不来 | [`doc/tech-docs/gap-register.md`](doc/tech-docs/gap-register.md) (37 条) |
 | 知道某 R-round 怎么设计的 | [`doc/round-notes/R<round>-*.md`](doc/round-notes/) |
 | 看 32+ JSON-RPC method | [`doc/tech-docs/api.md`](doc/tech-docs/api.md) |
 | 了解 A2A 协议 | [`doc/tech-docs/a2a-protocol.md`](doc/tech-docs/a2a-protocol.md) |
