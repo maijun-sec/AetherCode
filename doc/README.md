@@ -40,6 +40,7 @@
 | 看 A2A 协议怎么跨 agent 通信 | [`tech-docs/a2a-protocol.md`](./tech-docs/a2a-protocol.md) |
 | 看完整 JSON-RPC API (32+ methods) | [`tech-docs/api.md`](./tech-docs/api.md) |
 | 16 模块整体架构 | [`tech-docs/architecture.md`](./tech-docs/architecture.md) |
+| **AetherCode 已知差距清单（哪些能力没接线、哪些机制数据不来）** | [`tech-docs/gap-register.md`](./tech-docs/gap-register.md) |
 | 加新的 LLM provider | [`tech-docs/providers.md`](./tech-docs/providers.md) |
 | 打 release 包 | [`tech-docs/packaging.md`](./tech-docs/packaging.md) |
 | 跑 AI Agent 验证套件 | [`tech-docs/ai-agent-validation.md`](./tech-docs/ai-agent-validation.md) |

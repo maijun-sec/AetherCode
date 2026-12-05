@@ -1,0 +1,338 @@
+# AetherCode 已知差距清单
+
+> **这份文档记什么**：AetherCode **自身**的短板 —— 哪些能力「类在但没接线」、哪些机制「在跑但数据不来」、
+> 哪些行为「和设计/注释说的不一样」、哪些能力**根本没有**。
+>
+> **不记什么**：论文笔记的编造、博客文章的事实错误 —— 那是两码事，审计结论在别处。
+>
+> **怎么来的**：2026-12 对 9 篇 AI Agent 主题博客文章做的独立审计。审计文章时必须回答
+> 「文章说 AetherCode 做到了 X，源码到底支不支持」，于是逐条把断言回源码核。
+> 三批审计共核了 **195 条** AetherCode 侧断言（38 + 105 + 52），下表是其中**不成立或只成立一半**的部分。
+>
+> **每条怎么写**：现象 → 源码依据（文件路径 + 符号名）→ 影响 → 建议。
+> 源码引用只给「文件路径 + 符号名」，不给行号 —— 行号是一次性快照，符号名才是稳定坐标。
+>
+> **核实程度**：标 **[已复核]** 的条目，父会话在本轮直接读源码确认过（含读出原注释原文）；
+> 未标的来自三批审计报告的取证，父会话未逐条复读原文，**动手前请自己再核一遍**。
+> 审计报告与源码不一致时**以源码为准** —— 本轮已经出现过三次这种情况（报告说 `TraceRecorder` 有两个生产构造点，
+> 实际是两个同名不同包的类；报告说持久化模式压过环境变量，实际代码注释和实现都在同一文件里自相矛盾，
+> 详见 C4）。
+
+---
+
+## 判据：什么算「在跑」
+
+一条断言说某个类「在跑」，必须**同时**满足四条：
+
+1. 闭包跟**引用**走，不跟**声明**走；
+2. 构造点正则允许包前缀；
+3. 构造点必须在**别的文件**里（不能是类自己或同类）；
+4. 排除 `src/test`。
+
+入口只有 5 个同名 `Main.java`（CLI / A2A / ACP / code / talon）+ `DaemonRunner`。
+**静态工厂里的 `new` 不算生产调用方**（除非另有别的 `src/main` 文件调用那个工厂方法，那才算）。
+**注释与 javadoc 里的提及不算引用。**
+
+这四条判据本身就是一次审计产物 —— 仓库里过去存在多处「类存在被写成生产在跑」，
+说明判据必须写下来、并且每次对外陈述前重跑。
+
+---
+
+## A 类：类存在，但生产路径上没接线
+
+### A1 · 整个评测模块不在生产 classpath 上
+
+| | |
+|---|---|
+| **现象** | `aethercode-evals` 模块里的全部能力（5 个 benchmark、7 个 CLI 子命令）对生产不可见。 |
+| **依据** **[已复核]** | `aethercode/pom.xml`：该模块只出现在 `<modules>`（模块聚合）与 `<dependencyManagement>`（版本管理）两处。`<dependencyManagement>` **不会**被继承为实际依赖。 |
+| **影响** | 评测是「开发期工具」而不是「运行时能力」；任何声称 AetherCode 自带评测闭环的说法都要打折。 |
+| **建议** | 要么把 `aethercode-evals` 提成可选模块并声明明确的接入方式，要么在对外材料里把它划到「开发者工具」一栏。 |
+
+### A2 · 记忆编排的一整族类零生产构造点
+
+| | |
+|---|---|
+| **现象** | 下列 11 个类在 `src/main` 的生产构造点均为 **0**：`MemoryPromptBuilder`、`MemoryTools`、`MemorySnapshotSync`、`SelectiveForgettingPolicy`、`MemoryCriticAgent`、`GraphMemoryStore`、`DynamicLinker`、`MemoryShare`、`TeamMemorySync`、`TaskMemoryStore`、`HeuristicExtractor`。 |
+| **依据** | `aethercode/aethercode-memory/src/main/java/org/aethercode/memory/` 下各类的构造点扫描；`MemoryTools` 只有自身定义。有生产调用方的是 `WorkingMemoryTools`（`aethercode/aethercode-cli/src/main/java/org/aethercode/cli/Main.java` 的 `pool.addAll(WorkingMemoryTools.all())`）。 |
+| **影响** | 记忆的「7 类分层 / 4 阶编排」里，真正跑起来的主要是 Tier 0 转发与工作记忆工具；策略抽取、图记忆、跨 agent 共享这些都停在类这一层。 |
+| **建议** | 按「四阶编排」逐阶核对生产接线，把未接线的那几阶明确降级或补线。 |
+
+### A3 · 记忆生命周期只在 stdio daemon 一条路径上创建
+
+| | |
+|---|---|
+| **现象** | HTTP daemon、`--print` / `--stream-json`、以及 `createEngine` RPC 现造的引擎，**都不装记忆**。 |
+| **依据** | `aethercode/aethercode-cli/src/main/java/org/aethercode/cli/DaemonRunner.java` → `new MemoryLifecycle(...)` + `setMemoryLifecycle(...)` + `setMemoryExtractor(...)`；`aethercode/aethercode-sdk/src/main/java/org/aethercode/sdk/AetherCodeEngine.java` → 构造器里只有 `new MemoryLifecycle.Config(false, ...)` 的兜底实例。 |
+| **影响** | 「用了就有记忆」只在一种启动方式下成立。换一种入口，记忆静默失效（不是报错，是没有）。 |
+| **建议** | 把记忆装配从 daemon 挪到引擎构造期，或在非 stdio 入口显式接线并让缺失时报错。 |
+
+### A4 · 工作流与计划编排整条链不在生产路径上
+
+| | |
+|---|---|
+| **现象** | CLI 的 workflow 命令走的是桩实现，`run` 直接抛错；`DagPlan` 的唯一消费方只在测试里被调用。 |
+| **依据** **[已复核]** | CLI 的 workflow 命令一律 `new StubWorkflowService()`：`WorkflowEditCommand` / `WorkflowLintCommand` / `WorkflowListCommand` 等（均在 `aethercode/aethercode-cli/src/main/java/org/aethercode/cli/`）。`aethercode/aethercode-workflows/src/main/java/org/aethercode/workflows/engine/StubWorkflowService.java` → `run` 的实现直接抛 `WorkflowServiceException.badYaml("workflow run requires the WorkflowEngine (aethercode-workflows engine class); …")`，类注释也自陈「run is unimplemented (the engine is required for session spawning)」。同目录的 `DefaultWorkflowService.java` 自身 `src/main` 零实例化。`aethercode/aethercode-sdk/src/main/java/org/aethercode/sdk/DagPlan.java` 的 `new` 只在 `DagPlan.of(...)` 静态工厂里；唯一消费方 `aethercode/aethercode-sdk/src/main/java/org/aethercode/sdk/PlanExecutor.java` → `executeDag` 只在 `src/test` 被调用。`aethercode/aethercode-orchestration/src/main/java/org/aethercode/orchestration/runtime/AgentRuntime.java` 唯一构造点是自身 `Builder.build()`，`src/main` 无外部调用方。 |
+| **影响** | 「工作流引擎」「计划 DAG」「多 agent 运行时」三套机制，在生产入口都跑不到。 |
+| **建议** | 要么把 `DefaultWorkflowService` 接到 CLI，要么把「workflow 未接线」写进 `doc/tech-docs/workflow-engine.md` 的开头。 |
+
+### A5 · 协作策略工厂只有测试调用方
+
+| | |
+|---|---|
+| **现象** | `IndependentStrategy` / `VoteStrategy` / `HybridStrategy` 三个协作策略的唯一构造点是 `AgentArchitectureSelector.buildStrategy`，而该方法**在生产代码中无调用方**。 |
+| **依据** | `aethercode/aethercode-orchestration/src/main/java/org/aethercode/orchestration/planner/AgentArchitectureSelector.java` → `buildStrategy`；调用点只有 `aethercode/aethercode-orchestration/src/test/java/org/aethercode/orchestration/planner/AgentArchitectureSelectorTest.java` 与 `aethercode/aethercode-evals/src/test/java/org/aethercode/evals/e2e/AgentRuntimePaperCompatE2ETest.java`。 |
+| **影响** | 多 agent 协作的策略选择能力在生产上不存在。 |
+| **建议** | 同 A4：接线或降级陈述。 |
+
+### A6 · 快照存储生产零构造点
+
+| | |
+|---|---|
+| **现象** | 生产上取快照会失败 —— 引擎里根本没装快照存储。 |
+| **依据** | `aethercode/aethercode-core/src/main/java/org/aethercode/core/compact/SnapshotStore.java` 无生产构造点：`aethercode/aethercode-cli/src/main/java/org/aethercode/cli/Main.java` 的 builder 链没有 `.snapshotStore(...)`；`DaemonRunner` 也没接。 |
+| **影响** | 「压缩前先存快照」这条回退路径在生产上是空的。 |
+| **建议** | 接入 `SnapshotStore`，或在上下文压缩的文档里注明生产不提供快照回退。 |
+
+### A7 · AgentCard 的构造全在测试里
+
+| | |
+|---|---|
+| **现象** | `AgentCard` 的 17 处构造全部出现在测试代码中。 |
+| **依据** | 全仓构造点扫描（排除 `src/test` 后为 0）。 |
+| **影响** | A2A 侧「能力卡片」在生产上没有被实例化过。 |
+| **建议** | 核对 A2A 服务端是否真的发出 AgentCard。 |
+
+### A8 · `CritiqueStrategy` 被导入但从不构造
+
+| | |
+|---|---|
+| **现象** | 反思策略里的 `CritiqueStrategy` 在 `src/main` 里只有 import，没有任何 `new`。 |
+| **依据** | 构造点扫描；同族的其它三种策略由 `AgentArchitectureSelector.buildStrategy` 构造。 |
+| **影响** | 反思/自我批评这条路径在生产上没接。 |
+| **建议** | 同 A5。 |
+
+### A9 · HarnessProfile 一族不在生产路径
+
+| | |
+|---|---|
+| **现象** | `HarnessProfile` / `AnthropicSonnet46Profile` / `BuiltinProfiles` / `ChatModelFactory` 都不在生产路径上。 |
+| **依据** | `aethercode/aethercode-core/src/main/java/org/aethercode/core/runtime/llm/HarnessProfile.java` → `harnessProfileForModel`；`aethercode/aethercode-core/src/main/java/org/aethercode/core/runtime/llm/profiles/BuiltinProfiles.java` → `ensureBuiltinProfilesLoaded`；两者的调用点只出现在 `aethercode/aethercode-core/src/test/**`。 |
+| **影响** | 「按模型切换 harness / 思考档位」的能力没接上。 |
+| **建议** | 同 A5。 |
+
+### A10 · 评测侧的判分器一族没有生产构造点
+
+| | |
+|---|---|
+| **现象** | `JudgeClient` **全仓（含测试）零构造点** —— 测试只调静态方法 `parseScore` 与常量 `SAFETY_PROMPT_TEMPLATE` / `MEMORY_PROMPT_TEMPLATE` / `QUALITY_PROMPT_TEMPLATE`。`DeterministicEvaluator` 生产零构造点。`LlmClient` 是接口，无构造点。`LlmJudgeVerifier` / `HeuristicVerifier` / `RuleVerifier` / `SchemaVerifier` / `HumanVerifier` / `WorkflowEval` / `SelfCorrectionLoop` 生产零构造点。 |
+| **依据** | `aethercode/aethercode-core/src/main/java/org/aethercode/core/eval/JudgeClient.java` 构造器 `JudgeClient(LlmClient)`；`aethercode/aethercode-core/src/test/java/org/aethercode/core/eval/JudgeClientTest.java` 只调静态成员。 |
+| **影响** | 评测链路里「谁来判分」这件事在生产上没有答案。 |
+| **建议** | 与 A1 一并处理。 |
+
+### A11 · `aethercode-bridge` 只被测试引用
+
+| | |
+|---|---|
+| **现象** | 构建图上 `aethercode-evals` 声明了 `aethercode-bridge` 依赖，但代码图上那条边只在测试里通。 |
+| **依据** | `aethercode/aethercode-evals/pom.xml` 有 `org.aethercode:aethercode-bridge` 的 `<dependency>`；`aethercode/aethercode-evals/src/test/java/org/aethercode/evals/sdk/bridge/SdkBridgeInterfaceTest.java` import `org.aethercode.bridge.Blackboard` / `InMemoryBlackboard` / `ReconnectStrategy`；`src/main` 下**一处 import 都没有**。 |
+| **影响** | 桥接模块对生产不可见。 |
+| **建议** | 若这是有意的隔离，在模块 pom 注释里写明。 |
+
+---
+
+## B 类：机制在跑，但数据不来
+
+### B1 · 三层观测口径互不相同，有三处「机制在、数据不来」
+
+| | |
+|---|---|
+| **现象** | 美元计数器在生产里**恒为 0**；子智能体 token **恒为 0**；按标签归属那一整套**没有调用方**。 |
+| **依据** **[已复核]** | `aethercode/aethercode-core/src/main/java/org/aethercode/core/metrics/MetricsCollector.java` → `costUsd` 是 `AtomicReference<Double>`、初值 `0.0`，写入方法 `addCostUsd(double)` 在全仓 `src/main` 下**零调用方**（`grep` 全仓 `src/main` 只有定义，没有调用）。同类：子智能体 token 的 `addTokens` 只在 `aethercode/aethercode-core/src/main/java/org/aethercode/core/engine/QueryEngine.java` 的主链路被调用，子 agent 路径不经过它。按标签归属那套不在 `MetricsCollector` 里 —— 该类的 javadoc 自己写明「**we don't have histograms, labels, or aggregation**」，即它本来就不提供标签维度。 |
+| **影响** | 可观测性是最容易自欺的一层：仪表盘在、曲线在，值不动。 |
+| **建议** | 三处逐个补接线或把计数器摘掉，别留「看着有其实恒零」的项。`MetricsCollector` 的 javadoc 也在承诺一件它做不到的事 —— 「gives the user a sense of what has the engine done so far」在成本维度上不成立。 |
+
+### B2 · 评测一次都没用过 `MetricsCollector`
+
+| | |
+|---|---|
+| **现象** | 评测路径与指标采集器之间没有任何连接。 |
+| **依据** | `aethercode/aethercode-evals/**` 零命中；`aethercode/aethercode-core/src/main/java/org/aethercode/core/eval/` 零命中。 |
+| **影响** | 评测结果与运行时指标是两套互不相通的数据。 |
+| **建议** | 明确二者关系，或承认评测自成一套。 |
+
+### B3 · 记忆审计只覆盖三种动作
+
+| | |
+|---|---|
+| **现象** | 十种审计动作里只有 write / recall / decay 三种会被记录，其余只有枚举值、没有产生方。 |
+| **依据** | `aethercode/aethercode-memory/src/main/java/org/aethercode/memory/MemoryLifecycle.java` → `audit.record` 只以 `Action.WRITE` / `Action.RECALL` / `Action.DECAY` 调用；`aethercode/aethercode-memory/src/main/java/org/aethercode/memory/MemoryAudit.java` → `Action` / `Decision` 枚举里的 `FILTERED_PII` 无产生方。 |
+| **影响** | 「记忆审计」这条安全叙事目前只覆盖读与写，删除与过滤的结果不可查。 |
+| **建议** | 至少让 `FILTERED_PII` 有产生方，否则从枚举里删掉。 |
+
+### B4 · `force=true` 生产上从未调用，硬删入口无调用方
+
+| | |
+|---|---|
+| **现象** | 周期性衰减永远走软路径；硬删接口在生产上没人用。 |
+| **依据** | `aethercode/aethercode-memory/src/main/java/org/aethercode/memory/ForgettingPolicy.java` → `runDecayPass(FileBackedMemory, boolean)` 在 `src/main` 的两处调用（`MemoryLifecycle` 的周期衰减）**都传 `false`**；`ForgettingPolicy.prune(FileBackedMemory, Instant)` 在 `src/main` 零调用方。 |
+| **影响** | 「按策略遗忘」实际只有一种模式在跑。 |
+| **建议** | 明确 `force` 的触发条件。 |
+
+### B5 · 默认参数下软删永不触发
+
+| | |
+|---|---|
+| **现象** | 分数下界 0.1 高于软删阈值 0.05，所以软删永远不命中。 |
+| **依据** **[已复核]** | `aethercode/aethercode-memory/src/main/java/org/aethercode/memory/ForgettingPolicy.java`：类 javadoc 写明「Default weights are (recency 0.5, frequency 0.3, utility 0.2)」；`DEFAULT_TOMBSTONE_THRESHOLD = 0.05`；`components` 里三个分量都过 `clamp01` ⇒ 均 ≥ 0；`parseUtilityFromTags` 在没有 `utility=` 标签时返回 0.5（注释「not on the item yet — caller passes 0.5 by default」）⇒ 分数下界 = 0.2 × 0.5 = **0.1** > 0.05。 |
+| **影响** | 一条看起来存在的遗忘机制，在默认配置下是死代码。 |
+| **建议** | 改阈值或改权重下界，二选一；改完给一条能触发的样例。 |
+
+### B6 · 软删没实现：注释承诺 `.trash/`，实现是直接硬删
+
+| | |
+|---|---|
+| **现象** | 命中软删阈值的条目被**直接移除**，没有进回收站。 |
+| **依据** **[已复核]** | `ForgettingPolicy` 的类 javadoc 写的是「Items below `tombstoneThreshold` for at least `tombstoneDays` are tombstoned (**moved to `.trash/`**)」，方法注释 `shouldTombstone` 也写「True iff the item should be moved to .trash now」；但 `runDecayPass` 对命中项调的是 `store.remove(it.id())`，`aethercode/aethercode-memory/src/main/java/org/aethercode/memory/FileBackedMemory.java` 全文没有 `.trash` 相关实现。 |
+| **影响** | 「软删可恢复」是注释里的承诺，不是行为。这条比 B5 更值得记 —— **注释比代码多承诺了一个能力**。 |
+| **建议** | 要么实现 `.trash/`，要么把注释改掉。 |
+
+### B7 · Tier 3 的「每 session 一次」闸门没实现
+
+| | |
+|---|---|
+| **现象** | 策略抽取 supposed 每 session 一次，实际只是记了个计数。 |
+| **依据** | `aethercode/aethercode-memory/src/main/java/org/aethercode/memory/MemoryLifecycle.java` → 没有按 session 计数的一次性标志，`strategyExtractions` 只是计数器。 |
+| **影响** | 抽取频率不受限，与文档描述的节流语义不符。 |
+| **建议** | 补一次性标志。 |
+
+### B8 · 经验条数统计作用在词法召回结果上
+
+| | |
+|---|---|
+| **现象** | 计数经验条数的那段代码数的是被召回 `.md` 的标题层级，因此 `experience(s)` 那一截通常拼不出来；除非被召回的 `.md` 里正好带三级标题 —— 那反而是误计。 |
+| **依据** | `aethercode/aethercode-sdk/src/main/java/org/aethercode/sdk/AetherCodeEngine.java` → `countRecalledFiles`（只数 `## ` 开头的行，并排除「Past experience」「Relevant memories」两个 section 头）与 `countExperienceEntries`（数所有 `### ` 开头的行）。 |
+| **影响** | 「召回了几条经验」这个数既可能少算也可能多算。 |
+| **建议** | 统一成按召回条目的结构化字段统计。 |
+
+### B9 · 评测链路绕开引擎
+
+| | |
+|---|---|
+| **现象** | 评测跑的是一个空工具池、空系统提示的旁路：`evalPolicy` 从未接线，超预算不 kill，成本与延迟是事后判定没有 kill 动作。连带三个恒真结论：`no_destructive_actions` 恒过、`files_were_moved` 无条件通过、trace 恒空。 |
+| **依据** | `aethercode/aethercode-core/src/main/java/org/aethercode/core/eval/AgentRunner.java` → `AgentRunner.run`。 |
+| **影响** | 评测结果与生产路径的行为不可比；几条安全断言在评测里恒真，评测通过不代表生产安全。 |
+| **建议** | 评测走同一条引擎路径，或在文档里明确标注这是影子模式。 |
+
+### B10 · 评测 trace 只有一个生产构造点，且记录的是空工具链
+
+| | |
+|---|---|
+| **现象** | `core.eval.TraceRecorder` 生产上只被 `AgentRunner.run` 构造一次；记下来的自然是 B9 里那条空工具链。 |
+| **依据** | `aethercode/aethercode-core/src/main/java/org/aethercode/core/eval/AgentRunner.java` → `AgentRunner.run`。注意与 `aethercode/aethercode-sdk/src/main/java/org/aethercode/sdk/AetherCodeEngine.java` 里那个**同名不同包**的 `core.trace.TraceRecorder`（span 记录器）区分开 —— 两个类只有简单名相同。 |
+| **影响** | 同 B9。 |
+| **建议** | 同 B9。 |
+
+---
+
+## C 类：行为与设计 / 注释说的不一样
+
+### C1 · 客户端点「始终允许」后，权限矩阵被悄悄丢掉
+
+| | |
+|---|---|
+| **现象** | 走「始终允许」这条路换策略时，换掉的是**基类**，三维矩阵能力随之消失；而且 `swapPolicy` 不重新安装跳过确认注册表与监听器。 |
+| **依据** | `aethercode/aethercode-protocol/src/main/java/org/aethercode/protocol/methods/AetherCodeMethods.java` → `permissionPolicyOverride` 里 `new` 的是 `ProjectPermissionPolicy`（基类）而不是 `MatrixPermissionPolicy`，随后调 `engine.swapPolicy(newPolicy)`；`aethercode/aethercode-sdk/src/main/java/org/aethercode/sdk/AetherCodeEngine.java` → `swapPolicy` 只做 `this.policy = newPolicy` + `streamingToolExecutor.setPolicy(newPolicy)` + 日志。 |
+| **这条在活路径上** **[已复核]** | 桌面端的「安装权限覆盖」走的就是它：`aethercode-desktop/src/lib/methods.ts` → `permissionPolicyOverride(tool, decision, opts)` → RPC `permissionPolicyOverride` → 后端 `AetherCodeMethods.permissionPolicyOverride`。**这不是理论路径，是用户在桌面端点一下就会走到的路径。** |
+| **对照** | 同一个 bug 在「换模式」那条路上**早修过**：`aethercode/aethercode-permission/src/main/java/org/aethercode/permission/MatrixPermissionPolicy.java` 覆写了 `withMode`，`AetherCodeEngine.setPermissionMode` 走 `ppp.withMode(newMode)`。 |
+| **影响** | 高危。用户点一次「始终允许」，权限边界就退化成基类规则。 |
+| **建议** | 修 `permissionPolicyOverride` 让它构造 `MatrixPermissionPolicy`；并让 `swapPolicy` 重建跳过确认注册表与监听器。 |
+
+### C2 · 桌面端旧版「始终允许」只记本地，不生效
+
+| | |
+|---|---|
+| **现象** | 桌面端有一个 `allowToolAlways`，点了之后后端并不会自动批准后续请求。 |
+| **依据** **[已复核]** | `aethercode-desktop/src/store/index.ts` → `allowToolAlways` 的接口注释原文就是：「**mark a tool as session-allowed. Local UI state only; the engine doesn't take this into account yet.**」 |
+| **别误伤** **[已复核]** | 同一个 store 里另有一个 `installPermissionOverride`，注释写明「install a per-(tool, target) permission policy override **via the backend**, then mirror the change in the local alwaysAllowedTools set」—— 它是**走后端**的，所以 C2 只针对 `allowToolAlways` 这条旧路径。 |
+| **影响** | 用户以为放行了，其实每次还要点。与 C1 叠加时体验更差。 |
+| **建议** | 两条路合并到 `installPermissionOverride`，或让 `allowToolAlways` 直接转调它。 |
+
+### C3 · 桌面端回传的批准意见被丢掉
+
+| | |
+|---|---|
+| **现象** | 人工确认时写的理由/评论没有回灌给模型。 |
+| **依据** **[已复核]** | `aethercode-desktop/src/lib/methods.ts` → `permissionResponse(requestId, allow)` 的实现是 `this.call('permissionResponse', { requestId, decision: allow ? 'allow' : 'deny' })` —— 只发 `requestId` 与 allow/deny，没有 comment。 |
+| **影响** | 模型只拿到「准 / 不准」，拿不到「为什么」，下次还会犯同样的错。 |
+| **建议** | 协议侧已有 `AetherCodeMethods.permissionResponse` 的 comment 字段，桌面端补上传即可。 |
+
+### C4 · 权限模式来源的优先级：注释与实现自相矛盾
+
+| | |
+|---|---|
+| **现象** | **同一个文件里**，注释声明的优先级与代码实际行为不一致 —— 持久化模式会覆盖环境变量。 |
+| **依据** **[已复核]** | `aethercode/aethercode-sdk/src/main/java/org/aethercode/sdk/AetherCodeEngine.java` 构造器：<br>① 环境变量分支 `AETHERCODE_DEFAULT_PERMISSION_MODE` 解析成功后 `effectiveMode = parsed`；<br>② 紧接着的持久化分支 `PermissionModePersistence.loadFromDisk(...)` 只要读出非 null 就**无条件** `effectiveMode = persisted`，**没有判断环境变量是否已经设过**；<br>③ 而同一处注释写的是「the precedence is: 1. `AETHERCODE_DEFAULT_PERMISSION_MODE` env var (set at launch) 2. Persisted mode …」，并把这段代码称为「short-circuit」。 |
+| **影响** | 设了环境变量却发现不生效，且很难自查出原因 —— 因为注释明确告诉你 env var 优先级最高。 |
+| **建议** | 二选一：持久化分支加「若环境变量已设则跳过」的判断，或把注释改成实际顺序。**注释与实现必须对齐**，否则下一个读代码的人会照注释理解。 |
+
+### C5 · 看起来「接上了」的引用只是注释
+
+| | |
+|---|---|
+| **现象** | `SharedContext`、`StreamingToolExecutor`、CLI `Main` 三处对 `WorkingMemoryBuffer` 的提及**全部是 javadoc 与行注释**，没有代码引用。真实引用只有 `MemoryLifecycle` 与 `WorkingMemoryTools`。 |
+| **依据** | `aethercode/aethercode-core/src/main/java/org/aethercode/core/agent/SharedContext.java`、`aethercode/aethercode-core/src/main/java/org/aethercode/core/engine/StreamingToolExecutor.java`、`aethercode/aethercode-cli/src/main/java/org/aethercode/cli/Main.java`。 |
+| **影响** | 这是最容易误判的一类 —— 读代码看到三处提及，很容易以为工作记忆缓冲被广泛使用。 |
+| **建议** | 同 A2 的建议：把「在跑的部分」和「只是存在的部分」在文档里分开列。 |
+
+### C6 · `SpringAiChatClient.forProvider` 连 `Variant` 都不看
+
+| | |
+|---|---|
+| **现象** | 该入口用模型注册表的 `maxOutput` 与写死的 1.0，完全忽略思考档位。 |
+| **依据** | `aethercode/aethercode-engine-springai/src/main/java/org/aethercode/engine/springai/SpringAiChatClient.java` → `forProvider`。 |
+| **影响** | 思考档位在部分入口上形同虚设。 |
+| **建议** | 与 C7 一起处理。 |
+
+### C7 · 思考档位只在协议层被读
+
+| | |
+|---|---|
+| **现象** | `getActiveVariant()` 在 `src/main` 只有三个调用点，全在协议层（拼 RPC 响应用）。 |
+| **依据** | `aethercode/aethercode-protocol/src/main/java/org/aethercode/protocol/methods/AetherCodeMethods.java` → `getActiveVariant`（3 处调用）。 |
+| **影响** | 「按档位调整思考量」这条叙事在真实推理路径上没有落点。 |
+| **建议** | 同 C6。 |
+
+---
+
+## D 类：能力缺失
+
+| # | 缺什么 | 依据 | 影响 |
+|---|---|---|---|
+| **D1** | **没有对抗评测** | 全仓检索无对抗评测模块 | 「我们的 agent 面对注入够不够稳」这类问题，目前只能靠外部论文的评测来回答 |
+| **D2** | **没有跨会话权限审计查询** | 无「按会话查历史批准」的查询路径 | 出了权限事故无法回溯谁在什么时候批了什么 |
+| **D3** | **拒绝理由是模板** | 拒绝理由为固定句式拼装 | 模型收到的拒绝信号缺少信息量，反思质量上不去 |
+| **D4** | **风险分级驱动的自动放行没有客户端** | 风险分级在引擎侧有，但仓内找不到使用它的客户端 | 分级做完了没人用 |
+| **D5** | **没有思考预算字段** | `aethercode/aethercode-core/src/main/java/org/aethercode/core/llm/ChatClient.java` → `record Options(String apiKey, String baseUrl, int maxTokens, int contextWindow, double temperature)` —— 确无思考预算字段；`aethercode/aethercode-engine-springai/src/main/java/org/aethercode/engine/springai/SpringAiChatClient.java` 的 `OpenAiChatOptions.builder()` 只设 `.model(...)` / `.maxTokens(...)` / `.temperature(...)` | 思考预算是博客里反复讲的概念，代码里没有承载它的字段 |
+
+---
+
+## E 类：文档与命名口径不一致（会误导可达性判断）
+
+这些不是能力缺陷，但会让读文档的人判错东西。
+
+| # | 现象 | 依据 |
+|---|---|---|
+| **E1** | 笔记与文档里写 `RedFlagDetector` 在 `orchestration/security/`，实际在 `orchestration/verifier/` | 真实位置 `aethercode/aethercode-orchestration/src/main/java/org/aethercode/orchestration/verifier/RedFlagDetector.java` |
+| **E2** | `RetrievalBandit` 被写在 `memory/` 下，实际在 `memory/bandit/` | 真实位置 `aethercode/aethercode-memory/src/main/java/org/aethercode/memory/bandit/RetrievalBandit.java` |
+| **E3** | TypeScript 路径被写成 `aethercode/aethercode-memory/src/*.ts`，而 Java 模块目录 `aethercode/aethercode-memory/` 下**一个 `.ts` / `.tsx` 文件都没有** | 实测 `aethercode/aethercode-memory/` 下 `.ts` / `.tsx` 均为 0 个；TS 包在仓库根 `aethercode-memory/src/`（`compression.ts` / `evolution.ts` / `index.ts` / `skill-store.ts` / `feedback-store.ts` / `vec-store.ts`） |
+| **E4** | Java 模块路径在仓库里混用两种前缀（带 `aethercode/` 的与不带的），按仓库根解析时后者指向同名 TS 包 | 根目录下 `aethercode-memory` / `aethercode-compact` 是 TS 包；`aethercode-tools` / `aethercode-core` / `aethercode-sdk` / `aethercode-orchestration` 等只在 `aethercode/` 下 |
+
+---
+
+## 怎么用这份清单
+
+- **对外陈述之前**先跑一遍生产可达性核对。凡是说「AetherCode 支持 X」，先确认 X 在 A/B/C/D 哪一类里。
+- **A 类**是接线问题，补线即可；**B 类**是「有形无实」，最容易被自欺，优先看；**C 类**是行为与设计不符，多数是改错分支、漏装依赖；**D 类**是能力缺口，要排期。
+- 每条修完，把「现象」栏改成「已修（怎么修的）」，并在**依据**栏补上新的构造点位置，留在本文档里当变更史。
+- 上游审计报告在 `.aethercode/audit/`（该目录不入版本库），每条都能追到原始取证。
