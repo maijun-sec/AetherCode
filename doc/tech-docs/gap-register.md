@@ -61,8 +61,8 @@
 
 | | |
 |---|---|
-| **现象** | 下列 11 个类在 `src/main` 的生产构造点均为 **0**：`MemoryPromptBuilder`、`MemoryTools`、`MemorySnapshotSync`、`SelectiveForgettingPolicy`、`MemoryCriticAgent`、`GraphMemoryStore`、`DynamicLinker`、`MemoryShare`、`TeamMemorySync`、`TaskMemoryStore`、`HeuristicExtractor`。 |
-| **依据** **[已复核]** | `aethercode/aethercode-memory/src/main/java/org/aethercode/memory/` 下各类的构造点扫描（`new <类名>(` 计数，排除 `src/test`）：这 11 个类**全部为 0**。`MemoryTools` 只有自身定义。有生产调用方的是 `WorkingMemoryTools`（`aethercode/aethercode-cli/src/main/java/org/aethercode/cli/Main.java` 的 `pool.addAll(WorkingMemoryTools.all())`）。 |
+| **现象** | 下列 **10** 个类在 `src/main` 的生产构造点均为 **0**：`MemoryTools`、`MemorySnapshotSync`、`SelectiveForgettingPolicy`、`MemoryCriticAgent`、`GraphMemoryStore`、`DynamicLinker`、`MemoryShare`、`TeamMemorySync`、`TaskMemoryStore`、`HeuristicExtractor`。★ **`MemoryPromptBuilder` 已从这一族里移出（R419h）** —— 它是**静态工厂**（私有构造器），「构造点 0」对它没有意义；而它现在**有生产调用方**：`AetherCodeEngine.buildMemorySystemSection` → `MemoryPromptBuilder.build` → `MemoryEntrypoint.readTruncated(MEMORY.md)`，渲染成引擎那段记忆指引（指引 + 活索引）。★ **「构造点为 0」与「零生产调用方」不是一回事** —— 前者是 `new X(` 的计数，后者是「有没有人调它」；静态工具类的构造点天然是 0，而它可以照样在生产路径上被调用。 |
+| **依据** **[已复核]** | `aethercode/aethercode-memory/src/main/java/org/aethercode/memory/` 下各类的构造点扫描（`new <类名>(` 计数，排除 `src/test`）：这 10 个类**全部为 0**。`MemoryTools` 只有自身定义。有生产调用方的是 `WorkingMemoryTools`（`aethercode/aethercode-cli/src/main/java/org/aethercode/cli/Main.java` 的 `pool.addAll(WorkingMemoryTools.all())`）与 `MemoryPromptBuilder`（`aethercode/aethercode-sdk/src/main/java/org/aethercode/sdk/AetherCodeEngine.java` 的 `buildMemorySystemSection`）。 |
 | **影响** | 记忆的「7 类分层 / 4 阶编排」里，真正跑起来的主要是 Tier 0 转发与工作记忆工具；策略抽取、图记忆、跨 agent 共享这些都停在类这一层。 |
 | **建议** | 按「四阶编排」逐阶核对生产接线，把未接线的那几阶明确降级或补线。 |
 

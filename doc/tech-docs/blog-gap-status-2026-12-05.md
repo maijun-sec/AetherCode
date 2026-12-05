@@ -363,7 +363,10 @@ R419c 接上的是「**被判分的那批自己进 prompt**」，不是「让召
 
 ⇒ **根因没有被解决，只是被绕开了**：`MEMORY.md` 这个名字仍被两种格式约定同时占用
 （`MemoryPromptBuilder` 按 markdown 索引读它 / `FileBackedMemory` 按 JSON 条目集合写它），
-`MemoryRecall.scan` 仍按文件名跳过它，`MemoryPromptBuilder` 仍**零生产调用方**。
+`MemoryRecall.scan` 仍按文件名跳过它。
+⚠️ **这一段的「`MemoryPromptBuilder` 零生产调用方」是 R419c 当时的快照，R419h 已经关掉了**
+（见 §7.2 第 15 条）—— **别把它当成现状抄进文章**：它现在由
+`AetherCodeEngine.buildMemorySystemSection` 调用。
 R419c 的做法是**绕过这个冲突**（让被判分的那批绕开召回器直接进 prompt），
 不是消除它（让召回器能映射回条目 id）。
 ⇒ 后果：路 ② 的条目能进 prompt，但**不会**通过 `MemoryRecall` 的词法召回被选中；
@@ -391,6 +394,20 @@ R419c 的做法是**绕过这个冲突**（让被判分的那批绕开召回器�
 现在 `MemoryRanker` 对**同一个池子**做**一份排序**，
 `AetherCodeEngine.buildUnifiedMemorySection` 渲染成**一个段**。
 ⇒ 「模型看见两路、各按各的规则排」这句**不再成立**。
+
+③ **R419h：`MemoryPromptBuilder` 的「零生产调用方」也已过期 —— 而「唯一读 `MEMORY.md` 的」仍然成立。**
+这两件事经常被混着说，所以说清楚：
+
+| 说法 | 现在的实情 |
+|---|---|
+| 「`MemoryPromptBuilder` 零生产调用方」 | ❌ **不成立**。R419h 起它**有**生产调用方：`AetherCodeEngine.buildMemorySystemSection` → `MemoryPromptBuilder.build` → `MemoryEntrypoint.readTruncated(MEMORY.md)`，渲染成引擎那段记忆指引（指引 + 活索引）。类自己的 javadoc 就写着「★ R419h: THIS CLASS NOW HAS A PRODUCTION CALLER ★」 |
+| 「读 `MEMORY.md` 的只有 `MemoryPromptBuilder` 一个」 | ✅ **仍然成立**。全仓 `MemoryEntrypoint.read*` 只在 `MemoryPromptBuilder` 一处被调用；`MemoryRecall` / `MemoryDeduplicator` / `MemoryConsolidator` / `TeamMemorySync` 都是**按文件名跳过**它（不是读）；`FileBackedMemory.migrateLegacyEntrypoint` 只在**旧布局迁移**时读一次 |
+| 「`MemoryLifecycle.recallScoredEntries` 也读 `MEMORY.md`」 | ❌ **不成立**。它读的是**结构化条目**：R419h 起条目在自己的文件 `ENTRIES.json` 里（`FileBackedMemory` 的文件是 `MemoryPaths.entries(dir)`），`MEMORY.md` 只剩索引的职责。`recallScoredEntries` 走 `entryCandidates()` → `store.userStore()` / `store.publicProjectStore(cwd)` → `FileBackedMemory` ⇒ **条目**这条路，与 `MEMORY.md` 无关 |
+
+⇒ **给文章的准确措辞**：「读 `MEMORY.md`（记忆索引）的只有 `MemoryPromptBuilder` 一个，
+而它**已经接进引擎**（记忆指引段里带活索引）；
+被判分、被注入的那批是**结构化条目**，R419h 起它们住在 `ENTRIES.json`，
+**与 `MEMORY.md` 分居两个文件** —— 这才是『两类记忆』的分界。」
 
 ★ **仍然开着的半截**（说准，别说过头）：
 - 路 ① 的 `.md` 文件**仍然不在遗忘策略的管辖范围内** —— 它们不打分、不会软删、
