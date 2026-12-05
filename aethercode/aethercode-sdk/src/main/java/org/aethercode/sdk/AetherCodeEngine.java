@@ -1671,6 +1671,21 @@ public class AetherCodeEngine implements Subagent.SubagentEngine {
                 push == null ? "detached" : "attached: " + push.getClass().getSimpleName());
     }
 
+    /** R419n (B7): install the red-flag gate. A malformed model
+     *  response is discarded and the model is asked again (MAKER,
+     *  arXiv:2511.09030) instead of being committed to the
+     *  transcript. Pass {@code null} to remove it. */
+    public void setResponseQualityGate(
+            org.aethercode.core.engine.ResponseQualityGate gate) {
+        if (queryEngine != null) queryEngine.setResponseQualityGate(gate);
+    }
+
+    /** R419n: how many times one turn may be resampled after the
+     *  gate rejected a response. Default 2. */
+    public void setMaxResamples(int maxResamples) {
+        if (queryEngine != null) queryEngine.setMaxResamples(maxResamples);
+    }
+
     /** hot-swap the ChatClient. The next
      *  {@code query()} call uses the new client. An
      *  in-flight query keeps its old client until

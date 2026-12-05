@@ -1,7 +1,7 @@
 # 博客「没做到位」清单 → AetherCode 现状核查
 
-> 核查日期：2026-12-05（§7.1c 于同日补记 R419c；§7.2 于同日补记 R419d–R419l 十个修复波次）
-> 核查基准：AetherCode `HEAD = 16f47117`（含 R419 `5e4e631` / R419b `5b35fff` / R419c / R419d–R419l；R419m 见 §7.2）
+> 核查日期：2026-12-05（§7.1c 于同日补记 R419c；§7.2 于同日补记 R419d–R419n 十一个修复波次）
+> 核查基准：AetherCode `HEAD = ab3c2a1e`（含 R419 `5e4e631` / R419b `5b35fff` / R419c / R419d–R419m；R419n 见 §7.2）
 > 博客基准：`maijun-sec.github.io` **`603bb77f`**（2026-12-05 11:51 的 HEAD）——
 > 正文一律用 `git show 603bb77f:_posts/…` 取，不读磁盘（该仓工作区有未提交改动）。
 >
@@ -101,6 +101,9 @@
 > task-decomposition 4.10 #9「子任务失败的影响面没定义」、
 > task-decomposition 4.10 #12「没有针对拆分的质量基准」。
 > 另：§2.1 的「描述已过期」列原为 1，是 §5 那条翻转前的旧数，已按 §5 的结论归零。
+>
+> ★ R419n（B7）**不在这 153 条里** ★ 它来自论文清单（arXiv:2511.09030 MAKER），
+> 博客没写过「红旗检测器只是被动工具」这条缺口 ⇒ 记在 §7.2 第 25 条，不计入总数。
 
 ---
 
@@ -301,6 +304,17 @@ TUI 侧：记忆面板「打开某一行」→ `memory/get` 带 key ⇒ 这是�
 | 22 | **已修（R419m，A3）—— 压缩控制面有一半是空转的** —— `compact/run` 回的是固定 `{ok:true, layer:0, beforeTokens:0, afterTokens:0}`，**从不调用 `Compactor.compact`**；`reportCompactFailure` 没有生产调用方 ⇒ `autoCompactDisabled` 永不置位 ⇒ `compact/reset` 无事可做。⇒ 修法：新增 `CompactOutcome`（core，带「没发生时的原因」）、`QueryEngine.compactNow(force)`、`CompactMethods.CompactRunner`（daemon 接到引擎上，两条传输路径都接）；`run` 调它 ⇒ 回复带真实数字与真实原因；runner 抛异常 ⇒ 失败计数 +1 ⇒ 连续 3 次熔断 ⇒ `compact/reset` 真的能撤销（**连失败计数一起清**，否则下一次失败立刻又跳闸） | `CompactOutcome` / `QueryEngine.compactNow` / `CompactMethods.run` / `CompactMethods.reportCompactFailure` / `DaemonRunner` |
 | 23 | **已修（R419m，A4）—— 触发带是三条，而生效的是最大的那条** —— 预检门按 `0.4 × ctxWindow`（80K）、压缩链按 `ctxWindow - buffer`（引擎传 `buffer = max(32K, min(64K, ctx/8))` ⇒ 168K）、配置里的 `compactAt` 按 `ctx - buffer`（184K）；**闸门与链是 AND ⇒ 生效的是 168K**，声明的 80K 从未生效（`l5Compacts` 长期为 0 的真正原因），而代码注释写着「Both backends fire at the same point now」—— 它点名的 `AutoCompact` **零生产构造点**。⇒ 修法：归属定在 `CompactConfig.triggerFor`（默认 = 窗口的 40%），层级默认由它派生；引擎闸门读 `cfg.compactAt()`；`Compactor.useTriggerTokens` 让引擎把**同一个数**递给链，链里那道自留地没有了；内层摘要器的阈值降级为「一次总结多少」的地板，链被拒时退到无条件总结 ⇒ 带子链补上 `summarizeNow` | `CompactConfig.triggerFor` / `QueryEngine.resolveTriggerBand` / `Compactor.useTriggerTokens` / `SlidingWindowCompactor.useTriggerTokens` |
 | 24 | **已修（R419m）—— 8 段压缩器没有实现 `summarizeNow` ⇒ 默认路径上「从这里总结」一直是被闸门挡住的假功能** —— R388n 把 `summarizeNow` 提到 `Compactor` 接口上（「用户明确要总结时，不该被闸门挡」），**7 段的 `StructuredCompactor` 实现了，8 段的 `StructuredCompactor8` 没有** —— 而 8 段是**生产默认**（`AETHERCODE_COMPACTOR` 不设 `v7` 就是它）。接口的默认实现委托给 `compact`（有闸门）⇒ 「从这里总结」在默认路径上退化成「按上下文占用决定要不要总结」⇒ 小对话永远总结不了，调用方只看到「没有摘要」而不知道原因。⇒ 修法：`StructuredCompactor8` 实现 `summarizeNow`（**无条件**，但**熔断器仍管**：连续 3 次失败不许再试），`SlidingWindowCompactor` 也实现（外层无条件 ⇒ 内层无条件） | `StructuredCompactor8.summarizeNow` / `SlidingWindowCompactor.summarizeNow` / `Compactor.summarizeNow` |
+| 25 | **已修（R419n，B7）—— 红旗检测器是模型可以调用的被动工具，引擎从来不问它** —— `RedFlagDetector` 一直活着、也真的被 `PaperCompatRpc` 构造出来（博客 agent-evaluation 4.10 自己就写了这句「daemon 里确实有一个校验器在跑」），但那是**给外部调用方用的兼容面**：agent 主循环里一次也不走，**没有任何代码在模型响应到达时问它「这一条要不要丢掉、重新采样」** ⇒ 论文（arXiv:2511.09030 MAKER）的机制（畸形响应**丢掉而不是修补** —— 畸形本身说明背后的推理也错了）在引擎里**不存在**。⇒ 修法：① **接口在 core、实现在上层**：core 看不到 orchestration 的检测器（依赖方向是 orchestration → protocol → sdk → core），所以 core 立 `ResponseQualityGate`，orchestration 给适配器 `RedFlagResponseQualityGate`；② 引擎在**提交点**（assistant 消息 append 之前）问一次闸门，**拒绝 ⇒ 丢弃**：不进 transcript、工具**不执行**、模型被重新问一次（**有界**，`setMaxResamples`，默认 2）；③ 为了让「丢弃」是真的，装上闸门时那一轮的**文本与工具声明被延迟到闸门放行才发**（流不可撤回 ⇒ 不延迟的话坏文本已经上屏了）—— 代价是**装了闸门之后文本不再逐 token 流式**，所以 daemon 侧**默认关闭**（`AETHERCODE_RED_FLAG_RESAMPLE=1` opt-in）；④ **只问该问的**：错误轮（provider 4xx/5xx）不判（否则把传输故障说成质量问题，还白烧重采样预算）、**纯工具轮**（只有工具调用没有话）不判（那是正常的）、判据用引擎自己的分类 `StreamEvent.isErrorOutcomeOf` 而不是自己写 `startsWith`；⑤ 闸门自己抛异常只记日志、**不许打断这一轮**；⑥ 丢弃时把被弃工具的 id 从 `announcedToolUseIds` 里摘掉，否则重采样后同 id 的 `tool_use` 帧会被吞掉 | `ResponseQualityGate` / `QueryEngine.setResponseQualityGate` / `RedFlagResponseQualityGate` / `DaemonRunner.installRedFlagGate` |
+
+**第 25 条的默认规则集是量过的，不是抄论文的严重度**（2026-12-05 补记）：
+`RedFlagDetector` 给 `BRACKET_IMBALANCE` 标的是 HIGH，但它数的是**整条响应**里的括号 ——
+正文里一个「(」就中招，代码片段里一个没写完的 `{` 也中招。
+⇒ 默认规则集只留**散文上安全**的三条（`NULL_OUTPUT` / `EMPTY` / `REPEAT_RUN`），
+`BRACKET_IMBALANCE` 改成**显式点名才生效**（`AETHERCODE_RED_FLAG_RULES=EMPTY,REPEAT_RUN,BRACKET_IMBALANCE`）。
+**一个每轮都触发的闸门比没有闸门更糟**：它每轮烧掉一次模型调用，重采样预算耗尽后还得把
+刚判为畸形的响应留下（那正是「恒定信号比没有信号更糟」的形状）。
+MEDIUM 那三条（`TOO_SHORT` / `TOO_LONG` / `CONTRADICTION`）同样不进默认集 ——
+短答案不是畸形答案，长答案通常是真答案。
 
 **第 13 条的源码自证**（留档：这个洞不是事后发现的）：`AetherCodeEngine.buildMemorySection` 里的注释原话是
 「the actual on-disk touch() of the file-backed item is done by the daemon (**R232 will close the loop**

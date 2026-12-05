@@ -154,6 +154,16 @@ public class QueryEngine {
     private final Consumer<Message> messageSink;
     private final StreamingToolExecutor streamingExecutor;
     private final org.aethercode.core.compact.Compactor compactor;
+    /** R419n (B7): the red-flag gate. When installed, a
+     *  malformed model response is DISCARDED and the model is
+     *  asked again (MAKER, arXiv:2511.09030) instead of being
+     *  committed to the transcript. Null ⇒ no gate (the default:
+     *  the engine behaves exactly as before). */
+    private volatile ResponseQualityGate responseQualityGate;
+    /** R419n: how many times one turn may be RESAMPLED after the
+     *  gate rejected a response. Bounded so a model that keeps
+     *  producing garbage cannot loop forever. */
+    private volatile int maxResamples = 2;
     private final Consumer<String> sideNoteSink;
     // R283: per-model compact config. The engine reads
     // this every turn to decide whether to compact. Both
@@ -666,6 +676,40 @@ public class QueryEngine {
     public void clearAwaitingUserDecision() {
         awaitingUserDecision = false;
         pendingAwaitSummary = null;
+    }
+
+    /** R419n (B7): install the red-flag gate. When a gate is
+     *  installed, the engine DEFERS the turn's text and tool
+     *  announcements until the gate has seen the assembled
+     *  response; a rejected response is discarded (not committed,
+     *  its tool calls not executed) and the model is asked again.
+     *
+     *  <p>Pass {@code null} to remove the gate.
+     *
+     *  <p>★ WHY THE EVENTS ARE DEFERRED ★ the gate can only judge a
+     *  response once it is complete, and a stream cannot be
+     *  retracted — so if the text were streamed as it arrived, a
+     *  discarded response would already be on the user's screen
+     *  (and its tool calls already announced). Deferring is what
+     *  makes "discard, don't repair" true rather than cosmetic.
+     *  The price: with a gate installed, the assistant's text
+     *  reaches the renderer when the response is complete instead
+     *  of token by token. */
+    public void setResponseQualityGate(ResponseQualityGate gate) {
+        this.responseQualityGate = gate;
+    }
+
+    /** R419n: the installed red-flag gate (may be null). */
+    public ResponseQualityGate responseQualityGate() {
+        return responseQualityGate;
+    }
+
+    /** R419n: how many times one turn may be resampled after the
+     *  gate rejected a response. 0 disables resampling (the
+     *  rejected response is still discarded, and the turn ends).
+     *  Default 2. */
+    public void setMaxResamples(int maxResamples) {
+        this.maxResamples = Math.max(0, maxResamples);
     }
 
     /** R283: install the provider registry used to
@@ -2685,6 +2729,16 @@ public class QueryEngine {
             private boolean finished = false;
             /** how many model turns have been issued for this user query. */
             private int turnsTaken = 0;
+            /** R419n (B7): how many times this RUN has RESAMPLED a
+             *  response the red-flag gate rejected. Per run, not per
+             *  turn: a long turn must not be able to resample
+             *  forever. */
+            private int resamples = 0;
+            /** R419n: the turn's text + tool announcements, DEFERRED
+             *  while a gate is installed. They are released only once
+             *  the gate has accepted the response — a discarded
+             *  response must never reach the renderer. */
+            private final List<StreamEvent> gatedEvents = new ArrayList<>();
             /** true if a {@code Usage} event was received from the
              *  chat client for the current turn. Used to decide
              *  whether to fall back to char-based estimation. */
@@ -3132,7 +3186,15 @@ private Stream<StreamEvent> currentLlmStream;
                     if (currentLlmIt.hasNext()) {
                         StreamEvent ev = currentLlmIt.next();
                         if (ev instanceof StreamEvent.TextDelta td) {
-                            emit(td);
+                            // R419n: with a gate installed the text is
+                            // DEFERRED - the gate can only judge a
+                            // complete response, and a discarded
+                            // response must never reach the screen.
+                            if (responseQualityGate != null) {
+                                gatedEvents.add(td);
+                            } else {
+                                emit(td);
+                            }
                             // R750: deliver any events this turn buffered before
                             // claiming there is more to pull.
                             if (deliveredOrContinue(action)) return true;
@@ -3190,7 +3252,14 @@ private Stream<StreamEvent> currentLlmStream;
                             // `Started` event does not announce it a second
                             // time (duplicate tool_use frame on the wire).
                             announcedToolUseIds.add(tu.id());
-                            emit(tu);
+                            // R419n: the announcement is DEFERRED too —
+                            // a discarded response's tool calls must not
+                            // be announced (and then not executed).
+                            if (responseQualityGate != null) {
+                                gatedEvents.add(tu);
+                            } else {
+                                emit(tu);
+                            }
                             // R750: deliver any events this turn buffered before
                             // claiming there is more to pull.
                             if (deliveredOrContinue(action)) return true;
@@ -3274,6 +3343,83 @@ private Stream<StreamEvent> currentLlmStream;
 
                     // LLM iterator is exhausted OR RunEnd was just processed: handle the batch.
                     currentLlmStream = null;
+                    // ★ R419n (B7): THE RED-FLAG GATE ★
+                    // A malformed response is evidence that the reasoning
+                    // behind it is wrong too (MAKER, arXiv:2511.09030):
+                    // throw it away and resample rather than repairing
+                    // the parser. Before this round the detector existed
+                    // but nothing consulted it — it was a passive tool
+                    // the model could CALL, not a gate the engine
+                    // OBEYED.
+                    //
+                    // ★ WHY THIS SITS BEFORE THE USAGE ESTIMATE ★ a
+                    // discarded response is not part of the transcript,
+                    // so counting its estimated INPUT tokens would bill
+                    // the same transcript twice.
+                    ResponseQualityGate gate = responseQualityGate;
+                    if (gate != null) {
+                        // ★ WHAT THE GATE IS ALLOWED TO JUDGE ★
+                        // 1. NOT an error turn. A provider 4xx/5xx (or the
+                        //    retry-exhaustion RunEnd) produces no text at
+                        //    all; judging that "empty" response would
+                        //    hide a transport failure behind a "quality"
+                        //    story and burn resamples on it. The engine's
+                        //    own taxonomy decides — not a hand-rolled
+                        //    startsWith.
+                        // 2. NOT a tool-only turn. A turn that asks for
+                        //    tools and says nothing is NORMAL, not
+                        //    malformed. A turn that says something AND
+                        //    asks for tools is judged (the prose can still
+                        //    be garbage).
+                        // 3. The text must be the text the user would
+                        //    have SEEN: the final blocks, or — for
+                        //    clients that deliver the text only as
+                        //    TextDelta — the deferred deltas.
+                        String text = assistantText(lastAssistantBlocks);
+                        if (text.isBlank()) text = deferredText(gatedEvents);
+                        boolean errorTurn = StreamEvent.isErrorOutcomeOf(stopReason);
+                        boolean toolOnly = !pending.isEmpty();
+                        boolean judgeable = !errorTurn && (!text.isBlank() || !toolOnly);
+                        String reason = null;
+                        if (judgeable) {
+                            try {
+                                reason = gate.rejectReason(text);
+                            } catch (Throwable ex) {
+                                // ★ A BROKEN GATE MUST NEVER BREAK A TURN ★
+                                LOG.warn("R419n red-flag gate failed: {}", ex.toString());
+                            }
+                        }
+                        if (reason != null && resamples < maxResamples) {
+                            // ★ DISCARD ★ the response is not committed
+                            // to the transcript, its tool calls are not
+                            // executed, and the model is asked again.
+                            for (var tu : pending) announcedToolUseIds.remove(tu.id());
+                            pending = new ArrayList<>();
+                            lastAssistantBlocks = List.of();
+                            gatedEvents.clear();
+                            resamples++;
+                            emit(new StreamEvent.SideNote("red_flag_discard",
+                                    "the model response was discarded (" + reason
+                                            + ") — asking again (" + resamples + "/"
+                                            + maxResamples + ")"));
+                            currentLlmStream = null;
+                            currentLlmIt = null;
+                            continue engineLoop;
+                        }
+                        if (reason != null) {
+                            // Out of resamples: keep the response rather
+                            // than lose the turn — but SAY that it was
+                            // flagged (a silent keep is how a broken
+                            // gate turns into a fiction).
+                            emit(new StreamEvent.SideNote("red_flag_accepted",
+                                    "the model response was flagged (" + reason
+                                            + ") and no resample was left — keeping it"));
+                        }
+                        // The turn is accepted: release the deferred
+                        // text and tool announcements, in order.
+                        for (StreamEvent ge : gatedEvents) emit(ge);
+                        gatedEvents.clear();
+                    }
                     // token-usage fallback. Many chat clients (notably
                     // the MiniMax / spring-ai OpenAI-compatible transport)
                     // don't populate `ChatResponse.getMetadata().getUsage()`
@@ -3997,6 +4143,35 @@ private Stream<StreamEvent> currentLlmStream;
             }
         }
         return n;
+    }
+
+    /** R419n (B7): the assistant's assembled text for one turn.
+     *  This is what the red-flag gate judges. */
+    private static String assistantText(List<ContentBlock> blocks) {
+        if (blocks == null || blocks.isEmpty()) return "";
+        StringBuilder sb = new StringBuilder();
+        for (ContentBlock b : blocks) {
+            if (b instanceof ContentBlock.TextBlock t && t.text() != null) {
+                sb.append(t.text());
+            }
+        }
+        return sb.toString();
+    }
+
+    /** R419n (B7): the text the consumer would have SEEN for this
+     *  turn — the concatenation of the deferred TextDelta events.
+     *  Used when the client delivered the text only as deltas and left
+     *  the final blocks empty: judging the empty final blocks would
+     *  call a perfectly good response "empty". */
+    private static String deferredText(List<StreamEvent> deferred) {
+        if (deferred == null || deferred.isEmpty()) return "";
+        StringBuilder sb = new StringBuilder();
+        for (StreamEvent ev : deferred) {
+            if (ev instanceof StreamEvent.TextDelta td) {
+                sb.append(td.text());
+            }
+        }
+        return sb.toString();
     }
 
     /** rough input-token estimate from the full transcript.

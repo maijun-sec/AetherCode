@@ -544,6 +544,10 @@ final class DaemonRunner {
                 LOG.warn("R136.4: AETHERCODE_LOOP_DETECTOR=max — using ProgressLoopDetector.forMaxContext() (window 50, fp 10, longOut 100000, longConsec 3, warnBeforeStop 8)");
             }
         }
+        // R419n (B7): the red-flag gate — discard a malformed model
+        // response and resample (MAKER, arXiv:2511.09030). Opt-in;
+        // see installRedFlagGate.
+        installRedFlagGate(engine, "stdio");
         // R136.4: optionally read AETHERCODE_MAX_CONTEXT_TOKENS
         // to wire the context window into the engine so
         // pickLoopDetector can auto-select the right factory.
@@ -972,6 +976,9 @@ final class DaemonRunner {
                 LOG.warn("R136.4: AETHERCODE_LOOP_DETECTOR=max — using ProgressLoopDetector.forMaxContext() (window 50, fp 10, longOut 100000, longConsec 3, warnBeforeStop 8)");
             }
         }
+        // R419n (B7): the red-flag gate — HTTP path mirror of the
+        // stdio wiring above.
+        installRedFlagGate(engine, "http");
         String maxCtxEnv2 = System.getenv("AETHERCODE_MAX_CONTEXT_TOKENS");
         if (maxCtxEnv2 != null && !maxCtxEnv2.isBlank()) {
             try {
@@ -1341,6 +1348,77 @@ final class DaemonRunner {
         if (v == null) return false;
         v = v.trim().toLowerCase(java.util.Locale.ROOT);
         return v.equals("1") || v.equals("true") || v.equals("yes");
+    }
+
+    /**
+     * R419n (B7): install the RED-FLAG GATE — the "throw the malformed
+     * response away and resample" mechanism (MAKER, arXiv:2511.09030).
+     *
+     * <p>★ WHY OPT-IN ★ with the gate installed the engine DEFERS the
+     * turn's text until the response is complete (a stream cannot be
+     * retracted), so the assistant's answer arrives in one piece
+     * instead of token by token. That is the price of "discard, don't
+     * repair": a discarded response must never have been on the
+     * screen. Changing the streaming behaviour of every daemon is not
+     * a decision this method should make silently, so the gate is
+     * installed only when {@code AETHERCODE_RED_FLAG_RESAMPLE=1}.
+     *
+     * <p>Two more knobs:
+     * <ul>
+     *   <li>{@code AETHERCODE_RED_FLAG_RULES} — a comma-separated rule
+     *       set ({@code EMPTY}, {@code REPEAT_RUN}, …). Unset ⇒ the
+     *       gate's own default set.</li>
+     *   <li>{@code AETHERCODE_RED_FLAG_MAX_RESAMPLES} — how many times
+     *       one turn may be resampled. Default 2.</li>
+     * </ul>
+     */
+    private static void installRedFlagGate(AetherCodeEngine engine, String path) {
+        String v = System.getenv("AETHERCODE_RED_FLAG_RESAMPLE");
+        if (!redFlagGateEnabled(v)) return;
+
+        java.util.Set<String> rules = parseRedFlagRules(System.getenv("AETHERCODE_RED_FLAG_RULES"));
+        int maxResamples = parseMaxResamples(System.getenv("AETHERCODE_RED_FLAG_MAX_RESAMPLES"), 2);
+
+        engine.setResponseQualityGate(
+                new org.aethercode.orchestration.verifier.RedFlagResponseQualityGate(
+                        new org.aethercode.orchestration.verifier.RedFlagDetector(), rules));
+        engine.setMaxResamples(maxResamples);
+        LOG.warn("R419n: AETHERCODE_RED_FLAG_RESAMPLE=1 — malformed responses are discarded and resampled"
+                + " ({} path, rules={}, maxResamples={})",
+                path, rules == null ? "default" : rules, maxResamples);
+    }
+
+    /** R419n: is the red-flag gate requested? (opt-in, never silent) */
+    static boolean redFlagGateEnabled(String envValue) {
+        if (envValue == null) return false;
+        String v = envValue.trim().toLowerCase(java.util.Locale.ROOT);
+        return v.equals("1") || v.equals("true") || v.equals("yes");
+    }
+
+    /**
+     * R419n: the rule set from {@code AETHERCODE_RED_FLAG_RULES}
+     * (comma separated). Blank ⇒ {@code null}, which means "use the
+     * gate's own default set" — an empty set must not silently
+     * DISABLE the gate the user asked for.
+     */
+    static java.util.Set<String> parseRedFlagRules(String raw) {
+        if (raw == null || raw.isBlank()) return null;
+        java.util.LinkedHashSet<String> parsed = new java.util.LinkedHashSet<>();
+        for (String r : raw.split(",")) {
+            String t = r.trim();
+            if (!t.isEmpty()) parsed.add(t);
+        }
+        return parsed.isEmpty() ? null : parsed;
+    }
+
+    /** R419n: the resample budget from {@code AETHERCODE_RED_FLAG_MAX_RESAMPLES}. */
+    static int parseMaxResamples(String raw, int fallback) {
+        if (raw == null || raw.isBlank()) return fallback;
+        try {
+            return Math.max(0, Integer.parseInt(raw.trim()));
+        } catch (NumberFormatException nfe) {
+            return fallback;
+        }
     }
 
     /**
