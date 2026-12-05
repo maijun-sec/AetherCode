@@ -136,6 +136,12 @@ public class MemoryRecall {
                 String fn = p.getFileName().toString();
                 if (!fn.endsWith(".md")) continue;
                 if (fn.equals(MemoryPaths.ENTRYPOINT_NAME)) continue;
+                // R419h: the PROJECT memory file lives in the same
+                // directory and is not a topic file — the engine
+                // injects it at the top of the prompt on its own
+                // (buildProjectMemorySection). Recalling it here
+                // would put the same content in the prompt twice.
+                if (fn.equals(ProjectMemoryStore.FILENAME)) continue;
                 if (alreadySurfaced != null && alreadySurfaced.contains(p.toAbsolutePath())) continue;
                 String manifest = readManifest(p);
                 out.add(new Candidate(p, fn, manifest, 0.0));

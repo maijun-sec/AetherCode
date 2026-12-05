@@ -27,6 +27,8 @@ import com.fasterxml.jackson.databind.ObjectMapper;
 import com.fasterxml.jackson.databind.SerializationFeature;
 import com.fasterxml.jackson.datatype.jsr310.JavaTimeModule;
 import org.aethercode.core.config.SecureFilePermissions;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
 
 import java.io.IOException;
 import java.nio.file.Files;
@@ -52,8 +54,20 @@ import java.util.stream.Collectors;
  * it's a low-level utility used by tools that want to keep small
  * structured records (e.g. bookmarks, recent commands, todo items)
  * without rolling their own JSON marshalling.
+ *
+ * <p>★ R419h: THE FILE IS NOT THE ENTRYPOINT ★ this store used to
+ * live at {@code MEMORY.md} — the SAME path as the entrypoint index
+ * the agent maintains. Two conventions, one filename, and
+ * whichever wrote last destroyed the other: one memory entry
+ * rewrote the agent's index, and the agent's index rewrite wiped
+ * the entries. The entries now live in
+ * {@link MemoryPaths#ENTRIES_FILENAME} and the index keeps
+ * {@code MEMORY.md}. A store opened on the legacy path migrates
+ * the file on load (see {@code migrateLegacyEntrypoint}).
  */
 public class FileBackedMemory {
+
+    private static final Logger LOG = LoggerFactory.getLogger(FileBackedMemory.class);
 
     private static final ObjectMapper MAPPER = new ObjectMapper()
             .registerModule(new JavaTimeModule())
@@ -338,6 +352,7 @@ public class FileBackedMemory {
     }
 
     private void load() {
+        migrateLegacyEntrypoint();
         if (!Files.exists(file)) return;
         try {
             String json = Files.readString(file);
@@ -351,6 +366,43 @@ public class FileBackedMemory {
                         java.nio.file.StandardCopyOption.REPLACE_EXISTING);
             } catch (IOException ignored) {}
             items.clear();
+        }
+    }
+
+    /**
+     * R419h: migrate the legacy layout, where this store lived AT
+     * the entrypoint path ({@code MEMORY.md}) — the same file the
+     * agent's markdown index uses.
+     *
+     * <p>The two conventions shared one filename, so whichever
+     * wrote last destroyed the other. The entries now live in
+     * {@link MemoryPaths#ENTRIES_FILENAME} and the index keeps
+     * {@code MEMORY.md}.
+     *
+     * <p>★ THE MIGRATION IS CONSERVATIVE ★ it moves the old file
+     * ONLY when that file actually holds this store's JSON (a JSON
+     * array of items). A {@code MEMORY.md} that holds the agent's
+     * markdown index — which is what a fresh install has, and what
+     * a migrated install will have from now on — does not parse as
+     * the store's shape and is therefore left alone.
+     */
+    private void migrateLegacyEntrypoint() {
+        Path parent = file.getParent();
+        if (parent == null) return;
+        Path legacy = parent.resolve(MemoryPaths.ENTRYPOINT_NAME);
+        if (legacy.equals(file)) return;          // already the legacy layout
+        if (Files.exists(file)) return;           // the new file wins
+        if (!Files.exists(legacy)) return;
+        try {
+            String json = Files.readString(legacy);
+            if (json.isBlank()) return;
+            // throws unless the content is this store's shape
+            MAPPER.readValue(json, new TypeReference<List<MemoryItem>>() {});
+            Files.move(legacy, file, java.nio.file.StandardCopyOption.REPLACE_EXISTING);
+            LOG.info("R419h: migrated the legacy memory store {} -> {}",
+                    legacy, file);
+        } catch (Exception e) {
+            // not the store's JSON — it is the agent's index; leave it alone
         }
     }
 

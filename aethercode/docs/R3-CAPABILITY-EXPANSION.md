@@ -32,7 +32,9 @@ web search backends and IDEA editor selection injection.
 invoked when there are more than `MAX_RECALL * 3` candidates — that prevents an
 unnecessary LLM round trip for short memory directories.
 
-Wired into the system prompt via `MemoryPromptBuilder.build(agentType, scope, dir, sideClient, currentInput, recentTools)`. The SDK injects the user's current input and the recent tool names so the recall happens for free on every turn.
+Wired into the system prompt by the SDK. `AetherCodeEngine.buildMemorySection` owns the recall itself — it holds the per-session dedup and the lifecycle's audit hook — and renders the recalled files. `MemoryPromptBuilder.build(agentType, scope, dir)` builds the memory GUIDANCE (what to save, what not to save, and the live `MEMORY.md` index), and `AetherCodeEngine.buildMemorySystemSection` puts it in front of the model, one block per scope whose memory directory actually exists.
+
+> **R419h correction.** This section used to claim the recall was wired through `MemoryPromptBuilder.build(agentType, scope, dir, sideClient, currentInput, recentTools)`. That was false in two ways: `MemoryPromptBuilder` had no production caller at all, and the recalled content was in the prompt while the guidance was not — the topic files the recall looks for are written BY THE AGENT, so with no instructions nothing ever wrote them. The recall and the guidance are now two separate blocks, each with a production caller.
 
 ### 2.2 LSP tool
 

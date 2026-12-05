@@ -488,7 +488,7 @@ public final class MemoryMethods {
      * project's memory file handle (cache-wise) and
      * prepares a new project_id. The new cwd takes effect
      * on the next read/write; the project change log is
-     * continued in the new project's MEMORY.md.
+     * continued in the new project's PROJECT_MEMORY.md.
      */
     public Map<String, Object> switchProject(Object params) {
         Map<String, Object> err = requireStore(); if (err != null) return err;

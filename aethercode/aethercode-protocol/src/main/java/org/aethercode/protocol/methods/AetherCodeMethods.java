@@ -7947,30 +7947,27 @@ public class AetherCodeMethods {
                 ? Math.max(2, n.intValue()) : memoryStore.projectCompressThreshold();
         int keepRecent = p.get("keepRecent") instanceof Number n
                 ? Math.max(1, n.intValue()) : memoryStore.keepRecent();
-        java.nio.file.Path file = org.aethercode.memory.MemoryPaths.entrypoint(
-                org.aethercode.memory.MemoryPaths.agentMemoryDir(
-                        memoryStore.agentType(),
-                        org.aethercode.memory.MemoryScope.PROJECT,
-                        cwd));
-        // The compressor takes the per-file lock
-        // internally. We re-use the daemon's ProjectMemoryCompressor
-        // (already wired at startup with the chat client).
-        // The simplest path: write a temporary
-        // "always compress" flag and re-call maybeCompress.
-        // For now we just call maybeCompress with the
-        // (threshold, keepRecent) pair and let the
-        // compressor decide. force=true lowers the
-        // threshold to current size.
+        java.nio.file.Path file = org.aethercode.memory.ProjectMemoryStore.resolvePath(
+                cwd.toString(), memoryStore.agentType());
+        // R419h: the target is the PROJECT CHANGE LOG — the file that
+        // actually holds "modifications". It used to be the ENTRYPOINT
+        // (MEMORY.md), which holds neither a change log nor anything the
+        // compressor understands: every call was a silent no-op, and a
+        // markdown LINK line (it starts with "[") could have made the pass
+        // REBUILD the agent's index.
+        //
+        // The compression goes through ProjectMemoryStore's OWN scoped
+        // compressor, not ProjectMemoryCompressor.maybeCompress: the
+        // latter rewrites the WHOLE file and would clobber the
+        // project-info block that sits above the change log.
         boolean force = Boolean.TRUE.equals(p.get("force"));
-        int effectiveThreshold = force
-                ? memoryStore.listProject(cwd.toString()).size() - 1
-                : threshold;
-        if (force && effectiveThreshold < 1) effectiveThreshold = 1;
         ProjectMemoryCompressor.ChatClient client = compressorChatClient();
         var compressor = new ProjectMemoryCompressor(client);
-        var res = compressor.maybeCompress(file, effectiveThreshold, keepRecent);
+        var projectStore = new org.aethercode.memory.ProjectMemoryStore(
+                file, compressor, threshold, keepRecent);
+        var res = projectStore.compressNow(keepRecent, force);
         return Map.of(
-                "ok", res.compressed() || !res.reason().equals("under threshold"),
+                "ok", res.ok(),
                 "compressed", res.compressed(),
                 "beforeCount", res.beforeCount(),
                 "afterCount", res.afterCount(),

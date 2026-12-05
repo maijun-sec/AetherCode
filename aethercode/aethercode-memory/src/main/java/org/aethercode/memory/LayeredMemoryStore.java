@@ -77,11 +77,13 @@ public final class LayeredMemoryStore {
      *  switchCwd invalidates the whole tree (R127 brief). */
     private final Map<String, Map<String, FileBackedMemory>> projectStores = new ConcurrentHashMap<>();
     /** R280: project memory stores per (cwd, agentType). Plain-text
-     *  PROJECT_MEMORY.md distinct from MEMORY.md (which is owned by
-     *  FileBackedMemory). Lazily constructed + cached. */
+     *  PROJECT_MEMORY.md distinct from the entrypoint index
+     *  (MEMORY.md, owned by the agent) and from the structured
+     *  entries (ENTRIES.json, owned by FileBackedMemory — R419h).
+     *  Lazily constructed + cached. */
     private final Map<String, Map<String, ProjectMemoryStore>> projectMemoryStores = new ConcurrentHashMap<>();
     /** agentType -> FileBackedMemory. User-scope lives at
-     *  {@code <memoryBase>/agent-memory/<agentType>/MEMORY.md}
+     *  {@code <memoryBase>/agent-memory/<agentType>/ENTRIES.json}
      *  and is cwd-independent. */
     private final Map<String, FileBackedMemory> userStores = new ConcurrentHashMap<>();
     /** R230 (G1): experience stores — one per scope (USER / PROJECT). */
@@ -175,7 +177,11 @@ public final class LayeredMemoryStore {
             // state across test runs.
             Path dir = memoryBase.resolve("agent-memory").resolve(MemoryPaths.sanitize(agentType));
             try { Files.createDirectories(dir); } catch (IOException ignore) {}
-            return new FileBackedMemory(MemoryPaths.entrypoint(dir));
+            // R419h: the entries live in their OWN file — the
+            // entrypoint ("MEMORY.md") belongs to the agent's
+            // markdown index. Sharing the name meant whichever
+            // wrote last destroyed the other.
+            return new FileBackedMemory(MemoryPaths.entries(dir));
         });
     }
 
@@ -303,7 +309,8 @@ public final class LayeredMemoryStore {
                 });
     }
 
-    /** Write (or replace) the project's MEMORY.md "project info" block —
+    /** Write (or replace) the project's PROJECT_MEMORY.md "project info"
+     *  block —
      *  the hand-curated, persistent description of the project +
      *  the agent's capabilities on this project. R280 design: see the
      *  user-facing brief — "项目的基本信息,比如本身具备的一些能力". */
@@ -395,7 +402,8 @@ public final class LayeredMemoryStore {
                 .computeIfAbsent(agentType, k -> {
                     java.nio.file.Path dir = MemoryPaths.agentMemoryDir(agentType, MemoryScope.PROJECT, java.nio.file.Path.of(cwd));
                     try { Files.createDirectories(dir); } catch (IOException ignore) {}
-                    return new FileBackedMemory(MemoryPaths.entrypoint(dir));
+                    // R419h: the entries' own file, not the entrypoint.
+                    return new FileBackedMemory(MemoryPaths.entries(dir));
                 });
     }
 

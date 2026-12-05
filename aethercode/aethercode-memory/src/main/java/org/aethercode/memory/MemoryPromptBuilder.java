@@ -22,8 +22,6 @@
 
 package org.aethercode.memory;
 
-import org.aethercode.core.llm.ChatClient;
-
 import java.nio.file.Path;
 import java.util.List;
 
@@ -33,21 +31,35 @@ import java.util.List;
  *
  * <p>Composes a fixed guideline block (what to save, what not to save, how to save) with the
  * live content of the {@code MEMORY.md} entrypoint, truncated to the cap.
+ *
+ * <p>★ R419h: THIS CLASS NOW HAS A PRODUCTION CALLER ★ it had
+ * none: the engine injected the RECALLED files but never told the
+ * agent that it HAS a file-based memory, nor how to maintain it.
+ * The topic files the recall looks for are written BY THE AGENT —
+ * with no instructions, nothing ever wrote them, so the whole
+ * {@code .md} recall path had nothing to recall.
+ *
+ * <p>★ WHY THE RECALL IS NOT HERE ★ the recall belongs to the
+ * caller: the engine owns the "already surfaced in this session"
+ * dedup and the lifecycle's audit hook, and it renders the
+ * recalled files itself. A builder that also recalled would put
+ * the same file in the prompt twice. So this class builds the
+ * GUIDANCE and the entrypoint, and the caller owns the content.
  */
 public final class MemoryPromptBuilder {
 
     private MemoryPromptBuilder() {}
 
-    public static String build(String agentType, MemoryScope scope, Path memoryDir) {
-        return build(agentType, scope, memoryDir, null, null, List.of());
-    }
-
     /**
-     * Build the system prompt with auto-recalled memory topics appended. The recaller may
-     * be null (lexical-only mode).
+     * Build the memory guidance + the live entrypoint index.
+     *
+     * @param agentType the agent the memory belongs to
+     * @param scope     the scope the memory directory belongs to
+     * @param memoryDir the memory directory (it must exist — the
+     *                  guidance tells the agent to write into it
+     *                  directly)
      */
-    public static String build(String agentType, MemoryScope scope, Path memoryDir,
-                               ChatClient sideClient, String currentInput, List<String> recentTools) {
+    public static String build(String agentType, MemoryScope scope, Path memoryDir) {
         StringBuilder sb = new StringBuilder();
         sb.append("# Persistent Agent Memory (").append(scope.name().toLowerCase()).append(")\n\n");
         sb.append("You have a persistent, file-based memory system at `").append(memoryDir).append("`.\n");
@@ -81,16 +93,6 @@ public final class MemoryPromptBuilder {
             sb.append("Your MEMORY.md is currently empty. When you save new memories, they will appear here.\n");
         } else {
             sb.append(content);
-        }
-
-        // Auto-recalled topics (prior round).
-        if (currentInput != null && !currentInput.isBlank()) {
-            MemoryRecall recaller = sideClient == null ? new MemoryRecall() : new MemoryRecall(sideClient);
-            List<MemoryRecall.RecalledFile> recalled = recaller.recall(memoryDir, currentInput, recentTools, List.of());
-            String rendered = MemoryRecall.render(recalled);
-            if (!rendered.isEmpty()) {
-                sb.append("\n\n").append(rendered);
-            }
         }
         return sb.toString();
     }

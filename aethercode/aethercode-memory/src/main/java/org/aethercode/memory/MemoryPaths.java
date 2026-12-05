@@ -42,6 +42,24 @@ import java.util.regex.Pattern;
 public final class MemoryPaths {
 
     public static final String ENTRYPOINT_NAME = "MEMORY.md";
+
+    /**
+     * R419h: the file the STRUCTURED memory entries live in.
+     *
+     * <p>★ WHY IT IS NOT {@link #ENTRYPOINT_NAME} ★ the entrypoint
+     * is a small MARKDOWN INDEX the agent maintains (one line per
+     * topic file), and the structured entries are a JSON array.
+     * They used to share the path {@code MEMORY.md}, so whichever
+     * wrote last destroyed the other: adding one memory entry
+     * rewrote the agent's index, and the agent's index rewrite
+     * wiped the entries. Two conventions, one filename.
+     *
+     * <p>⇒ The entries get their own name. The index keeps
+     * {@code MEMORY.md} — that is what the agent is told to
+     * maintain.
+     */
+    public static final String ENTRIES_FILENAME = "ENTRIES.json";
+
     public static final int MAX_ENTRYPOINT_LINES = 200;
     public static final int MAX_ENTRYPOINT_BYTES = 25_000;
 
@@ -83,5 +101,13 @@ public final class MemoryPaths {
 
     public static Path entrypoint(Path agentMemoryDir) {
         return agentMemoryDir.resolve(ENTRYPOINT_NAME);
+    }
+
+    /**
+     * R419h: the file the structured memory entries live in —
+     * NOT the entrypoint. See {@link #ENTRIES_FILENAME}.
+     */
+    public static Path entries(Path agentMemoryDir) {
+        return agentMemoryDir.resolve(ENTRIES_FILENAME);
     }
 }

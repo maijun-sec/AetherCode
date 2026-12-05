@@ -6351,4 +6351,26 @@ Doc: `docs/R405-imperative-position.md`.
   否则「更安全的默认值」会变成「更严的误伤」。
   ⇒ **Lesson 1678 — 「只观察」的 hook 不能有能力拒绝动作：失败策略按「有没有可拒绝的动作」定。**
 
+- **★ 一个文件名被两种约定同时占用 ⇒ 谁后写谁毁掉对方 ★**（R419h 复核）。
+  `MEMORY.md` 同时是「agent 维护的 markdown 索引」和「结构化记忆条目的 JSON 数组」。
+  ⇒ 加一条记忆会重写 agent 的索引；agent 改一次索引就把条目清空。
+  ⇒ 同一个名字还顺带造成了「被打分的那批」与「模型看得见的那批」永不重叠：
+  `MemoryRecall.scan` 按**文件名**跳过 `MEMORY.md`。
+  ⇒ 修法：条目搬进自己的文件（`ENTRIES.json`），索引保住 `MEMORY.md`；
+  旧布局在 load 时**保守迁移** —— 只有当旧文件确实是该 store 的 JSON 形状才搬，
+  否则视为 agent 的索引、不动。
+  ⇒ **Lesson 1679 — 一个文件名被两种约定占用时，谁后写谁毁掉对方；迁移必须能分辨「是它」还是「只是碰巧同名」。**
+
+- **★ 改写类工具指向的文件必须与它的格式约定一致；指向错文件时它不报错，只是不做事，更糟的是它会把不该改的文件改掉 ★**（R419h 复核）。
+  `compressProjectMemory` RPC 把目标算成 `MemoryPaths.entrypoint(projectDir)`，
+  也就是 `MEMORY.md` —— agent 的 markdown 索引；而它要压的是 PROJECT change log，
+  在 `PROJECT_MEMORY.md` 的 `SESSION-CHANGES` 块里。
+  ⇒ 每次调用都是**静默 no-op**：那个文件里没有一行以 `[` 开头 ⇒ 条目数 0 ⇒ 「未过阈值」。
+  ⇒ 更糟的一步：markdown 的**链接行以 `[` 开头**（`[link](url)`）⇒ 计数会被当成变更条目
+  ⇒ 索引里只要有足够多的链接，一次调用就会让压缩器**重建 agent 的索引**。
+  ⇒ 连带的第二个坑：就算把路径改对，`ProjectMemoryCompressor.maybeCompress` 是
+  **重写整个文件**的，而 `PROJECT_MEMORY.md` 上面还有 project-info 块
+  ⇒ 直接调用会把项目自己的描述换成变更日志摘要 ⇒ 必须走 store 自己的**分块**压缩器。
+  ⇒ **Lesson 1680 — 改写类工具指向错文件时不会报错：先核对「目标文件」与「格式约定」是不是同一个，再核对它会不会连别的内容一起改掉。**
+
 

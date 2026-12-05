@@ -4500,7 +4500,12 @@ public class AetherCodeEngine implements Subagent.SubagentEngine {
         String middle = combineThreeSections(
                 combineSections(memorySection, scoredMemorySection),
                 experienceSection, sessionKvSection);
-        String combined = combineSections(top, middle);
+        // R419h: the memory GUIDANCE — how to save, what not to save,
+        // and the live entrypoint index — sits right after the project
+        // memory and BEFORE the recalled content: it is an
+        // instruction ABOUT the memory the recalled content comes from.
+        String memorySystemSection = buildMemorySystemSection();
+        String combined = combineSections(top, combineSections(memorySystemSection, middle));
         queryEngine.setMemorySection(combined);
         Stream<StreamEvent> inner = queryEngine.query(userInput, override, ctx);
         final String sectionForNote = memorySection;
@@ -4649,6 +4654,54 @@ public class AetherCodeEngine implements Subagent.SubagentEngine {
         }
         if (all.isEmpty()) return "";
         return org.aethercode.memory.MemoryRecall.render(all);
+    }
+    /**
+     * R419h: the memory SYSTEM guidance — how to save, what not to
+     *  save, and the live entrypoint index.
+     *
+     * <p>Until this, {@link org.aethercode.memory.MemoryPromptBuilder}
+     * had ZERO production callers: the engine injected the
+     * RECALLED files but never told the agent that it HAS a
+     * file-based memory, nor how to maintain it. The topic files
+     * the recall looks for are written BY THE AGENT — with no
+     * instructions, nothing ever wrote them, so the whole
+     * {@code .md} recall path had nothing to recall.
+     *
+     * <p>★ WHY ONE BLOCK PER EXISTING SCOPE ★ the guidance names a
+     * directory, so it is only true for a scope whose directory
+     * exists. A scope whose directory is absent gets no block —
+     * telling the agent about a directory it does not have would
+     * be an instruction it cannot follow.
+     */
+    private String buildMemorySystemSection() {
+        if (memoryRecall == null) return "";
+        try {
+            String agentType = appState.mainLoopModel() == null
+                    ? "default" : appState.mainLoopModel();
+            StringBuilder out = new StringBuilder();
+            for (org.aethercode.memory.MemoryScope scope
+                    : org.aethercode.memory.MemoryScope.values()) {
+                // AUTO resolves to USER / PROJECT, so it would
+                // duplicate one of them; SESSION lives in the
+                // daemon's SQLite, not in a directory.
+                if (scope == org.aethercode.memory.MemoryScope.AUTO
+                        || scope == org.aethercode.memory.MemoryScope.SESSION) {
+                    continue;
+                }
+                java.nio.file.Path dir = org.aethercode.memory.MemoryPaths.agentMemoryDir(
+                        agentType, scope, appState.cwd());
+                if (dir == null || !java.nio.file.Files.isDirectory(dir)) continue;
+                String block = org.aethercode.memory.MemoryPromptBuilder.build(
+                        agentType, scope, dir);
+                if (block == null || block.isBlank()) continue;
+                if (out.length() > 0) out.append("\n\n");
+                out.append(block);
+            }
+            return out.toString();
+        } catch (Exception e) {
+            LOG.warn("memory system section failed: {}", e.getMessage());
+            return "";
+        }
     }
 
     /**

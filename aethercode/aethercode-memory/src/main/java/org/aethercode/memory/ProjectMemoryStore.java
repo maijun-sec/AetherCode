@@ -105,6 +105,18 @@ public final class ProjectMemoryStore {
         }
     }
 
+    /**
+     * R419h: what one compression pass did.
+     *
+     * @param ok          the pass ran without an I/O error
+     * @param compressed  the change block was rewritten
+     * @param beforeCount how many change entries there were
+     * @param afterCount  how many entries the block holds now
+     * @param reason      why it did (or did not) compress
+     */
+    public record CompressOutcome(boolean ok, boolean compressed, int beforeCount,
+                                   int afterCount, String reason) {}
+
     private final Path file;
     private final ProjectMemoryCompressor compressor;
     private final int projectCompressThreshold;
@@ -289,22 +301,76 @@ public final class ProjectMemoryStore {
      *  section. The chat client is the same one configured on the
      *  {@link ProjectMemoryCompressor} instance.
      */
-    private void compressChangeBlock() {
+    /**
+     * R419h: force a compression pass over the SESSION-CHANGES block.
+     *
+     * <p>★ WHY THE RPC GOES THROUGH HERE ★ the
+     * {@code compressProjectMemory} RPC used to call
+     * {@link ProjectMemoryCompressor#maybeCompress} directly on a
+     * file. Two things were wrong with that:
+     * <ul>
+     *   <li>that compressor rewrites the WHOLE file, and this file
+     *       also carries the project-info block — a direct call
+     *       would have clobbered the project's own description;</li>
+     *   <li>the file it was pointed at was the ENTRYPOINT
+     *       ({@code MEMORY.md}), the agent's markdown index, which
+     *       holds no change log at all. Every call was therefore a
+     *       silent no-op — and a markdown LINK line (it starts with
+     *       {@code [}) could have made the pass REBUILD the agent's
+     *       index.</li>
+     * </ul>
+     *
+     * <p>This method is scoped to the change block, so the
+     * project-info block survives, and it REPORTS what it did instead
+     * of silently doing nothing.
+     *
+     * @param keepRecentOverride how many recent entries to keep;
+     *                           {@code <= 0} means "use the configured
+     *                           value"
+     * @param force              compress even when the count is under
+     *                           the configured threshold
+     */
+    public CompressOutcome compressNow(int keepRecentOverride, boolean force) {
+        lock.lock();
         try {
+            return compressChangeBlock(keepRecentOverride, force);
+        } finally {
+            lock.unlock();
+        }
+    }
+
+    private void compressChangeBlock() {
+        compressChangeBlock(-1, false);
+    }
+
+    private CompressOutcome compressChangeBlock(int keepRecentOverride, boolean force) {
+        int keep = keepRecentOverride > 0 ? keepRecentOverride : keepRecent;
+        try {
+            if (!Files.exists(file)) {
+                return new CompressOutcome(true, false, 0, 0, "no file");
+            }
             String content = Files.readString(file, StandardCharsets.UTF_8);
             String[] lines = content.split("\n", -1);
             int startIdx = indexOfLine(lines, SESSION_CHANGES_START);
             int endIdx = indexOfLine(lines, SESSION_CHANGES_END);
-            if (startIdx < 0 || endIdx <= startIdx) return;
+            if (startIdx < 0 || endIdx <= startIdx) {
+                return new CompressOutcome(true, false, 0, 0, "no change block");
+            }
             // The body is lines[startIdx+1 .. endIdx-1]
             List<String> body = new ArrayList<>();
             for (int i = startIdx + 1; i < endIdx; i++) {
                 ChangeEntry e = parseChangeLine(lines[i]);
                 if (e != null) body.add(lines[i]);
             }
-            if (body.size() <= projectCompressThreshold) return;
-            int oldestCount = body.size() - keepRecent;
-            if (oldestCount <= 0) return;
+            if (!force && body.size() <= projectCompressThreshold) {
+                return new CompressOutcome(true, false, body.size(), body.size(),
+                        "under threshold");
+            }
+            int oldestCount = body.size() - keep;
+            if (oldestCount <= 0) {
+                return new CompressOutcome(true, false, body.size(), body.size(),
+                        "nothing to compress");
+            }
             List<String> oldest = body.subList(0, oldestCount);
             List<String> recent = body.subList(oldestCount, body.size());
             String summary;
@@ -332,8 +398,10 @@ public final class ProjectMemoryStore {
             // Append any trailing content after SESSION_CHANGES_END
             for (int i = endIdx + 1; i < lines.length; i++) sb.append(lines[i]).append("\n");
             writeFile(sb.toString());
+            return new CompressOutcome(true, true, body.size(), keep + 1, "ok");
         } catch (IOException e) {
             LOG.warn("compress change block failed: {} — {}", file, e.getMessage());
+            return new CompressOutcome(false, false, 0, 0, "io error: " + e.getMessage());
         }
     }
 
