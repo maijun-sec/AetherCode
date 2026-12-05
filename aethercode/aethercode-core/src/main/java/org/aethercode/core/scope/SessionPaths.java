@@ -67,6 +67,25 @@ public final class SessionPaths {
     private SessionPaths() {}
 
     /**
+     * ★ R419: the {@code Tool.CallContext.extras} key under which the
+     * executor publishes the CURRENT SESSION'S TRANSCRIPT FILE.
+     *
+     * <p>Why a key and not a second path resolution: the transcript
+     * lives in the daemon's session store directory, and that
+     * directory is a DAEMON-level fact ({@code --sessions-dir}, or
+     * {@code AETHERCODE_SESSIONS_DIR}, or {@code <cwd>/.aethercode/sessions}).
+     * It is NOT derivable from the session's own cwd — a daemon
+     * started in project A holds the transcripts of sessions whose
+     * cwd is project B. A tool that re-derived the path would look
+     * in the wrong place exactly when the session had moved.
+     *
+     * <p>⇒ The owner of the answer (the engine, which holds the
+     * {@code SessionStore}) publishes it; the tool reads it. One
+     * answer, not two.
+     */
+    public static final String TRANSCRIPT_EXTRAS_KEY = "session_transcript";
+
+    /**
      * The session's working directory.
      *
      * <p>Resolution order:

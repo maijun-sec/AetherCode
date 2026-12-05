@@ -17,6 +17,13 @@
 > 审计报告与源码不一致时**以源码为准** —— 本轮已经出现过三次这种情况（报告说 `TraceRecorder` 有两个生产构造点，
 > 实际是两个同名不同包的类；报告说持久化模式压过环境变量，实际代码注释和实现都在同一文件里自相矛盾，
 > 详见 C4）。
+>
+> **R419 更新**：本清单 37 条里已有 **5 条被真的修掉**（A3 / B1 / B5 / B6 / C1），各自的「现象」栏已改成
+> 「已修（怎么修的）」、「依据」栏补上了新的构造点位置。剩下的 **32 条**仍在本清单里；
+> 本轮从博客与论文笔记里**新挖出的 26 条**（A 类 10 / B 类 10 / C 类 6）在
+> `doc/tech-docs/gap-register-r419-backlog.md`。修的过程见 `docs/R419-gap-register-and-capabilities.md`。
+> **R419 的一个教训**：C1 的测试当场抓出了第二个洞 —— `withRules` 的 javadoc 亲口承诺会保住
+> `SkipConfirmationRegistry`，实现却没带。注释承诺 ≠ 代码兑现，这条要靠测试盯，不能靠读。
 
 ---
 
@@ -62,10 +69,10 @@
 
 | | |
 |---|---|
-| **现象** | HTTP daemon、`--print` / `--stream-json`、以及 `createEngine` RPC 现造的引擎，**都不装记忆**。 |
-| **依据** | `aethercode/aethercode-cli/src/main/java/org/aethercode/cli/DaemonRunner.java` → `new MemoryLifecycle(...)` + `setMemoryLifecycle(...)` + `setMemoryExtractor(...)`；`aethercode/aethercode-sdk/src/main/java/org/aethercode/sdk/AetherCodeEngine.java` → 构造器里只有 `new MemoryLifecycle.Config(false, ...)` 的兜底实例。 |
-| **影响** | 「用了就有记忆」只在一种启动方式下成立。换一种入口，记忆静默失效（不是报错，是没有）。 |
-| **建议** | 把记忆装配从 daemon 挪到引擎构造期，或在非 stdio 入口显式接线并让缺失时报错。 |
+| **现象** | **已修（R419）**：记忆装配从 stdio 路径的内联代码抽成 `DaemonRunner.wireMemoryLifecycle(engine, methods, memoryStore)` 一个私有方法，**stdio 与 HTTP 两条 daemon 路径都调用它**。桌面端走的正是 HTTP daemon —— 修前那条路径有记忆的「管道」（`LayeredMemoryStore` + `memory/*` RPC）却没有记忆的「行为」（无召回注入、无审计、无周期衰减、无策略抽取），记忆看起来在、实际上什么都没做。 |
+| **依据** **[已复核]** | `aethercode/aethercode-cli/src/main/java/org/aethercode/cli/DaemonRunner.java` → 新方法 `wireMemoryLifecycle(...)`；两个调用点：`runInternal`（stdio）与 `runHttp`（HTTP+WS）。修后 `new MemoryLifecycle(...)` 在全仓 `src/main` 只剩两处 —— 这一处，以及 `aethercode/aethercode-sdk/src/main/java/org/aethercode/sdk/AetherCodeEngine.java` 构造器里 `new MemoryLifecycle.Config(false, ...)` 的**禁用**兜底实例。 |
+| **影响** | 「用了就有记忆」现在在两种 daemon 启动方式下都成立。 |
+| **建议** | `--print` / `--stream-json` / `createEngine` RPC 现造的引擎仍不装记忆 —— 那三条是一次性/嵌入式入口，本轮未接线；要接就把 `wireMemoryLifecycle` 提到 `AetherCodeEngine` 的 builder 上，而不是再往 daemon 里加一条分支。 |
 
 ### A4 · 工作流与计划编排整条链不在生产路径上
 
@@ -147,10 +154,10 @@
 
 | | |
 |---|---|
-| **现象** | 美元计数器在生产里**恒为 0**；子智能体 token **恒为 0**；按标签归属那一整套**没有调用方**。 |
-| **依据** **[已复核]** | `aethercode/aethercode-core/src/main/java/org/aethercode/core/metrics/MetricsCollector.java` → `costUsd` 是 `AtomicReference<Double>`、初值 `0.0`，写入方法 `addCostUsd(double)` 在全仓 `src/main` 下**零调用方**（`grep` 全仓 `src/main` 只有定义，没有调用）。同类：子智能体 token 的 `addTokens` 只在 `aethercode/aethercode-core/src/main/java/org/aethercode/core/engine/QueryEngine.java` 的主链路被调用，子 agent 路径不经过它。按标签归属那套不在 `MetricsCollector` 里 —— 该类的 javadoc 自己写明「**we don't have histograms, labels, or aggregation**」，即它本来就不提供标签维度。 |
+| **现象** | **已修（R419）—— 三处里两处是真缺陷，第三处不是缺陷**：<br>① **美元计数器恒为 0**：已修。`MetricsCollector.addCostUsd` 现在在 `QueryEngine` 记 token 的**同一点**被调用；且 `CostTracker.costFor` / `priceFor` 的精确匹配改为有兜底价（`DEFAULT_MODEL`），未登记的模型不再算成 $0。<br>② **子智能体 token 恒为 0**：已修，但只对**单发**子 agent 成立 —— 多步子 agent 走引擎回环，本来就计；单发子 agent 直接调 chat client，`StreamEvent.Usage` 被整条丢弃，token 与美元双双消失。现在由 `AgentTool.callSingleShot` 收集后经 `SubagentEngine.recordSubagentUsage` 报回引擎。<br>③ **按标签归属没有调用方**：**不是缺陷** —— `MetricsCollector` 的 javadoc 自己写明「**we don't have histograms, labels, or aggregation**」，它本来就不提供标签维度；这条是审计把「类不提供的东西」记成了「没人调用的东西」。 |
+| **依据** **[已复核]** | ① `aethercode/aethercode-core/src/main/java/org/aethercode/core/engine/QueryEngine.java` → 记 `StreamEvent.Usage` 的分支里新增 `metricsCollector.addCostUsd(costTracker.costFor(modelId, ...))`；`aethercode/aethercode-core/src/main/java/org/aethercode/core/cost/CostTracker.java` → `DEFAULT_MODEL` 常量 + `priceFor` / `costFor` 的兜底分支。修前 `addCostUsd` 在全仓 `src/main` 下**零调用方**。<br>② `aethercode/aethercode-tools/src/main/java/org/aethercode/tools/task/AgentTool.java` → `callSingleShot`（新增 `StreamEvent.Usage` 分支 + `recordSubagentUsage` 调用）；`aethercode/aethercode-core/src/main/java/org/aethercode/core/agent/Subagent.java` → `SubagentEngine.recordSubagentUsage`（默认空实现，不破坏既有实现者）；`aethercode/aethercode-sdk/src/main/java/org/aethercode/sdk/AetherCodeEngine.java` → 覆写该方法，转成 `metrics.addTokens` + `costTracker.record` + `metrics.addCostUsd`。 |
 | **影响** | 可观测性是最容易自欺的一层：仪表盘在、曲线在，值不动。 |
-| **建议** | 三处逐个补接线或把计数器摘掉，别留「看着有其实恒零」的项。`MetricsCollector` 的 javadoc 也在承诺一件它做不到的事 —— 「gives the user a sense of what has the engine done so far」在成本维度上不成立。 |
+| **建议** | 标签维度若确实要做，应新开一个聚合层而不是改 `MetricsCollector` 的契约（它的 javadoc 明确不承诺这件事）。 |
 
 ### B2 · 评测一次都没用过 `MetricsCollector`
 
@@ -183,19 +190,19 @@
 
 | | |
 |---|---|
-| **现象** | 分数下界 0.1 高于软删阈值 0.05，所以软删永远不命中。 |
-| **依据** **[已复核]** | `aethercode/aethercode-memory/src/main/java/org/aethercode/memory/ForgettingPolicy.java`：类 javadoc 写明「Default weights are (recency 0.5, frequency 0.3, utility 0.2)」；`DEFAULT_TOMBSTONE_THRESHOLD = 0.05`；`components` 里三个分量都过 `clamp01` ⇒ 均 ≥ 0；`parseUtilityFromTags` 在没有 `utility=` 标签时返回 0.5（注释「not on the item yet — caller passes 0.5 by default」）⇒ 分数下界 = 0.2 × 0.5 = **0.1** > 0.05。 |
-| **影响** | 一条看起来存在的遗忘机制，在默认配置下是死代码。 |
-| **建议** | 改阈值或改权重下界，二选一；改完给一条能触发的样例。 |
+| **现象** | **已修（R419）**：分数下界不再是 0.1。三处一起改：① `utility` 的默认值从 **0.5 改成 0.0**（"没有标记"不等于"中等重要"）；② `frequency` 改为读**真实的 `accessCount`**，不再是按年龄推导；③ 命中阈值还要过**宽限期闸门**（`tombstoneDays`，默认 7 天）。现在默认参数下软删**能**触发。 |
+| **依据** **[已复核]** | `aethercode/aethercode-memory/src/main/java/org/aethercode/memory/ForgettingPolicy.java` → `parseUtilityFromTags` 无 `utility=` 标签时返回 **0.0**（原 0.5）；`estimateAccesses` 改读 `item.accessCount()`（原返回 `updatedAt - createdAt` 的天数，方向是反的：越老越"访问多"）；新增 `daysSinceUpdate` 闸门，`runDecayPass` 里 `agedOut = force || daysSinceUpdate(it, now) >= tombstoneDays` 才允许 tombstone。`DEFAULT_TOMBSTONE_THRESHOLD = 0.05` / `DEFAULT_PRUNE_THRESHOLD = 0.01` / `DEFAULT_TOMBSTONE_DAYS = 7` 未变。 |
+| **影响** | 一条看起来存在的遗忘机制，在默认配置下曾是死代码；现在它真的会按策略删东西。 |
+| **建议** | 保留宽限期：没有它的话，一条刚写下的记忆可能在第一次衰减扫描里就被判定"不重要"并清掉。 |
 
 ### B6 · 软删没实现：注释承诺 `.trash/`，实现是直接硬删
 
 | | |
 |---|---|
-| **现象** | 命中软删阈值的条目被**直接移除**，没有进回收站。 |
-| **依据** **[已复核]** | `ForgettingPolicy` 的类 javadoc 写的是「Items below `tombstoneThreshold` for at least `tombstoneDays` are tombstoned (**moved to `.trash/`**)」，方法注释 `shouldTombstone` 也写「True iff the item should be moved to .trash now」；但 `runDecayPass` 对命中项调的是 `store.remove(it.id())`，`aethercode/aethercode-memory/src/main/java/org/aethercode/memory/FileBackedMemory.java` 全文没有 `.trash` 相关实现。 |
-| **影响** | 「软删可恢复」是注释里的承诺，不是行为。这条比 B5 更值得记 —— **注释比代码多承诺了一个能力**。 |
-| **建议** | 要么实现 `.trash/`，要么把注释改掉。 |
+| **现象** | **已修（R419）**：`.trash/` 回收站是真的实现了。软删命中时不再调 `store.remove()`（硬删），而是调 `store.tombstone(id)` —— 条目从活跃列表消失（不再被召回），但**先被写进 `.trash/`**，并且可恢复。 |
+| **依据** **[已复核]** | `aethercode/aethercode-memory/src/main/java/org/aethercode/memory/FileBackedMemory.java` → 新增 `tombstone(String id)` / `trashed()` / `restore(String id)` / `trashDir()` / `trashFile(id)` / `readTrash()` / `writeTrash(...)`；`aethercode/aethercode-memory/src/main/java/org/aethercode/memory/ForgettingPolicy.java` → `runDecayPass` 对命中项调 `store.tombstone(it.id())`。修前 `FileBackedMemory` 全文没有 `.trash` 相关实现，`runDecayPass` 直接调 `store.remove(it.id())` —— **注释比代码多承诺了一个能力**。 |
+| **影响** | 「软删可恢复」现在与注释一致。 |
+| **建议** | `restore` / `trashed()` 目前**零生产调用点**（按本清单自己的「在跑」判据，它们还只是"类在"）—— 能力在，但没接到 RPC 上，用户只能从文件系统里捞回条目；要暴露就得加一个 `memory/restore` RPC + 桌面端按钮。 |
 
 ### B7 · Tier 3 的「每 session 一次」闸门没实现
 
@@ -241,12 +248,12 @@
 
 | | |
 |---|---|
-| **现象** | 走「始终允许」这条路换策略时，换掉的是**基类**，三维矩阵能力随之消失；而且 `swapPolicy` 不重新安装跳过确认注册表与监听器。 |
-| **依据** | `aethercode/aethercode-protocol/src/main/java/org/aethercode/protocol/methods/AetherCodeMethods.java` → `permissionPolicyOverride` 里 `new` 的是 `ProjectPermissionPolicy`（基类）而不是 `MatrixPermissionPolicy`，随后调 `engine.swapPolicy(newPolicy)`；`aethercode/aethercode-sdk/src/main/java/org/aethercode/sdk/AetherCodeEngine.java` → `swapPolicy` 只做 `this.policy = newPolicy` + `streamingToolExecutor.setPolicy(newPolicy)` + 日志。 |
+| **现象** | **已修（R419）**：两个缺陷一起修。① 换策略不再换掉基类 —— `permissionPolicyOverride` 改用 `ppp.withRules(updated)`，而 `MatrixPermissionPolicy` 覆写了 `withRules`，copy 出来的仍是 `MatrixPermissionPolicy`，**权限矩阵、projectRoot、waterline、跳过确认注册表全部保留**；修前那句反射 hack（`readRulesFrom`）已删除。② `swapPolicy` 现在会重新安装监听器 —— `installPolicyListeners(mpp)` 把共享的 `SkipConfirmationRegistry` 与三个监听器（skip-consumed / per-tool / skip-low）装回新策略。 |
+| **依据** **[已复核]** | `aethercode/aethercode-protocol/src/main/java/org/aethercode/protocol/methods/AetherCodeMethods.java` → `permissionPolicyOverride`：修前 `new ProjectPermissionPolicy(...)` + 反射读规则；修后 `var newPolicy = ppp.withRules(updated);` + `engine.swapPolicy(newPolicy);`。<br>`aethercode/aethercode-permission/src/main/java/org/aethercode/permission/ProjectPermissionPolicy.java` → 新增 `withRules(SettingsPermissions)`（基类 copy 方法，javadoc 说明"子类必须覆写，否则 copy 会丢掉子类能力"）。<br>`aethercode/aethercode-permission/src/main/java/org/aethercode/permission/MatrixPermissionPolicy.java` → 覆写 `withRules` / `withMode` / `withMatrix`，三个 copy 方法都带上 `skipConfirmationRegistry`。<br>`aethercode/aethercode-sdk/src/main/java/org/aethercode/sdk/AetherCodeEngine.java` → `swapPolicy` 增加 `if (newPolicy instanceof MatrixPermissionPolicy mpp) installPolicyListeners(mpp);`（其 javadoc 早就声称"每次 swapPolicy 后都会调"，此前没调）。 |
 | **这条在活路径上** **[已复核]** | 桌面端的「安装权限覆盖」走的就是它：`aethercode-desktop/src/lib/methods.ts` → `permissionPolicyOverride(tool, decision, opts)` → RPC `permissionPolicyOverride` → 后端 `AetherCodeMethods.permissionPolicyOverride`。**这不是理论路径，是用户在桌面端点一下就会走到的路径。** |
-| **对照** | 同一个 bug 在「换模式」那条路上**早修过**：`aethercode/aethercode-permission/src/main/java/org/aethercode/permission/MatrixPermissionPolicy.java` 覆写了 `withMode`，`AetherCodeEngine.setPermissionMode` 走 `ppp.withMode(newMode)`。 |
-| **影响** | 高危。用户点一次「始终允许」，权限边界就退化成基类规则。 |
-| **建议** | 修 `permissionPolicyOverride` 让它构造 `MatrixPermissionPolicy`；并让 `swapPolicy` 重建跳过确认注册表与监听器。 |
+| **对照** | 同一个 bug 在「换模式」那条路上**早修过**：`aethercode/aethercode-permission/src/main/java/org/aethercode/permission/MatrixPermissionPolicy.java` 覆写了 `withMode`，`AetherCodeEngine.setPermissionMode` 走 `ppp.withMode(newMode)`。R419 把「换模式」和「换规则」两条路统一到同一套 copy 语义上。 |
+| **影响** | 高危。用户点一次「始终允许」，权限边界就退化成基类规则 —— 已消除。 |
+| **建议** | 三个 copy 方法的一致性由 `MatrixPermissionPolicyR419Test` 钉住（矩阵、注册表、模式、prompter 都要活过 copy）。注意 R419 修第一条时**测试当场抓出第二个洞**：`withRules` 的 javadoc 亲口承诺会保住注册表，实现却没带 —— 这正是本仓库最在意的那类"注释比代码多承诺"。 |
 
 ### C2 · 桌面端旧版「始终允许」只记本地，不生效
 

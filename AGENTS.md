@@ -6066,3 +6066,66 @@ Doc: `docs/R405-imperative-position.md`.
   ⇒ 通用形状：**没有负对照时，正向用例在门槛失效时也会绿**；
   ⇒ **Lesson 1653 — 两次都绿的测试不是证人：回退验证才是。**
   Doc: `docs/R418-the-tool-call-name-reaches-the-memory-layer.md`.
+
+## Watch out for (R419 additions)
+
+本轮把 `doc/tech-docs/gap-register.md`（37 条）里**能关的关掉**，并把博客与
+论文笔记里挖到的机制**变成能力**。关掉的 5 条已在 gap-register 里改成
+「已修（怎么修的）」；剩下的 32 条 + 新挖出的 26 条在
+`doc/tech-docs/gap-register-r419-backlog.md`。
+
+- **★ 重建一个策略 = 重建它原有的全部能力 ★**（R419）。
+  桌面端「始终允许」走 `AetherCodeMethods.permissionPolicyOverride`，
+  它**重建**活跃策略来追加一条规则；修前重建出来的是**基类**
+  `ProjectPermissionPolicy`，于是 `config.json` 里的权限矩阵被丢掉 ——
+  用户在矩阵里 DENY 的路径变成了 ALLOW。同一操作在「换模式」那条路上
+  早就修过（`withMode` 被覆写），**规则这条路没修**。
+  ⇒ 通用形状：**同一个操作的两条路会漂**；修一条要问另一条为什么不用同一套。
+  ⇒ **Lesson 1654 — 重建一个策略要重建它原有的全部能力。**
+
+- **★ 「不知道」不等于「中等」 ★**（R419）。
+  `ForgettingPolicy` 的 utility 分量在条目没有 `utility=` 标签时返回
+  `0.5`，权重 0.2 ⇒ 复合分有 **0.1 的地板**，高于软删阈值 `0.05` 与
+  硬删阈值 `0.01` ⇒ **软删在默认参数下永远不触发**。
+  ⇒ 通用形状：**一个保护机制的默认值，可能正好让它永远触发不了**。
+  ⇒ **Lesson 1655 — 「未知」不是「中等」。**
+
+- **★ 存在但不能触发的机制，比不存在更糟 ★**（R419）。
+  遗忘策略、成本计数器、子 agent 深度闸门 —— 三个都是「类在、注释在、
+  文档在，但永远不生效」。文档、仪表盘、评审都把它算成一项能力。
+  ⇒ 通用形状：**机制要有一条「能触发的样例」才算数**。
+  ⇒ **Lesson 1656 — 存在但不能触发的机制比不存在更糟。**
+
+- **★ 属于「回合」的值，必须跟着回合走 ★**（R419）。
+  子 agent 深度闸门读的是 `ctx.extra("subagent_depth")`，而**全仓无人写入**
+  ⇒ 深度恒 0 ⇒ 嵌套委派**无上限**。深度后来挂到回合的 `RunContext` 上
+  （与 posture 同理：引擎会重入自身，字段会被子回合冲掉），并在
+  partition 时**捕获**进批次 —— 一批调用并发跑在池线程上，飞行中改深度会串味。
+  ⇒ 通用形状：**引擎会重入 ⇒ per-turn 的事实不能存在字段里**。
+  ⇒ **Lesson 1657 — 属于回合的值必须跟着回合走。**
+
+- **★ 「只追加的存储」不等于「可达的历史」 ★**（R419）。
+  transcript 什么都留着，但模型**看不到**任何被压缩掉的上下文 —— 只能重做。
+  新增 `history_search` 工具（正则 + `count_only` + 分页 + provenance）。
+  路径**由引擎发布**（`SessionPaths.TRANSCRIPT_EXTRAS_KEY`），不由工具推导：
+  transcript 目录是 daemon 级事实（`--sessions-dir` / `AETHERCODE_SESSIONS_DIR`），
+  **不是** session 的 cwd —— 推导会在「会话已迁移」时找错地方。
+  ⇒ 通用形状：**保存与到达是两个能力**；**推导出来的路径是第二个答案**。
+  ⇒ **Lesson 1658 — 「只追加的存储」不是「可达的历史」。**
+  ⇒ **Lesson 1659 — 推导出来的路径是第二个答案。**
+
+- **★ 绕开回环的路径，也绕开了记账 ★**（R419）。
+  多步子 agent 走引擎回环 ⇒ 被记账；**单发**子 agent 直接调 chat client ⇒
+  它的 `StreamEvent.Usage` 没有任何监听者，token 与美元双双消失。
+  ⇒ 通用形状：**记账住在事件被消费的地方** ⇒ 每个消费点都要有自己的钩子。
+  ⇒ **Lesson 1660 — 绕开回环的路径也绕开了记账。**
+
+- **★ 钉住 copy 的一个属性的测试，会找出这个 copy 的下一个属性 ★**（R419）。
+  `MatrixPermissionPolicyR419Test` 本来是为矩阵写的，**第一次跑就红在注册表上** ——
+  `withRules` 的 javadoc 亲口承诺会保住 `SkipConfirmationRegistry`，实现却没带。
+  只修矩阵的话，会留下一个**自己的文档是假的**策略。
+  ⇒ 通用形状：**copy 方法是一份多条款的契约，要一起测**。
+  ⇒ **Lesson 1661 — 钉 copy 的一个属性的测试会找出它的下一个属性。**
+
+  Doc: `docs/R419-gap-register-and-capabilities.md`.
+  Backlog: `doc/tech-docs/gap-register-r419-backlog.md`.

@@ -342,8 +342,45 @@ public class StreamingToolExecutor {
         return shellWriteDetector;
     }
 
+    /** R419: the extras key under which the current turn's
+     *  SUBAGENT DEPTH is published. The {@code spawn_agent} depth
+     *  gate reads it; without a writer it was always 0 and the
+     *  gate never fired. */
+    public static final String SUBAGENT_DEPTH_EXTRAS_KEY = "subagent_depth";
+
+    /** R419: the depth of the turn whose tool calls are being served.
+     *  Read at PARTITION time (eagerly, on the calling thread) and
+     *  carried on the Batch from there — see {@link Batch}. */
+    private final java.util.concurrent.atomic.AtomicInteger subagentDepth =
+            new java.util.concurrent.atomic.AtomicInteger(0);
+
     public StreamingToolExecutor withToolResultCache(org.aethercode.core.tool.ToolResultCache cache) {
         this.toolResultCache = cache;
+        return this;
+    }
+
+    /**
+     * ★ R419: the resolver that turns a session id into the path of
+     * that session's transcript file.
+     *
+     * <p>The executor publishes the resolved path into every tool
+     * call's {@link Tool.CallContext} extras under
+     * {@link org.aethercode.core.scope.SessionPaths#TRANSCRIPT_EXTRAS_KEY}.
+     * The {@code history_search} tool reads it from there.
+     *
+     * <p>Why a resolver and not a path: the transcript directory is
+     * a daemon-level fact (the {@code SessionStore}'s directory), and
+     * it is NOT the session's cwd — a daemon started in project A
+     * holds the transcripts of sessions whose cwd is project B. A
+     * tool that re-derived the path would look in the wrong place.
+     * The engine owns the store, so the engine supplies the answer.
+     */
+    private volatile java.util.function.Function<String, java.nio.file.Path> sessionTranscriptResolver;
+
+    /** install the session-transcript resolver. */
+    public StreamingToolExecutor withSessionTranscriptResolver(
+            java.util.function.Function<String, java.nio.file.Path> resolver) {
+        this.sessionTranscriptResolver = resolver;
         return this;
     }
 
@@ -359,7 +396,7 @@ public class StreamingToolExecutor {
      * also adds {@code subTaskId} (the current sub-task id from
      *  ACCEPT_TASK mode), so the permission policy can decide whether
      *  the call belongs to the current task. */
-    private Map<String, Object> buildExtras(String callId, AppState appState) {
+    private Map<String, Object> buildExtras(String callId, AppState appState, int subagentDepth) {
         Map<String, Object> extras = new java.util.HashMap<>();
         extras.put("call_id", callId);
         extras.put("app_state", appState);
@@ -401,6 +438,31 @@ public class StreamingToolExecutor {
                 LOG.warn("working memory supplier failed: {}", supplierEx.getMessage());
             }
         }
+        // ★ R419: THE SESSION TRANSCRIPT ★ the on-disk, append-only
+        // JSONL of the current session. It is the "forget freely, grep
+        // later" substrate: the in-memory transcript loses whatever a
+        // compaction dropped, but the file keeps EVERYTHING, so a
+        // tool can search history the model can no longer see.
+        // Absent when no session store is wired — the tool then says
+        // so instead of guessing a path.
+        if (sessionTranscriptResolver != null && appState != null) {
+            try {
+                java.nio.file.Path t = sessionTranscriptResolver.apply(appState.sessionId());
+                if (t != null) {
+                    extras.put(org.aethercode.core.scope.SessionPaths.TRANSCRIPT_EXTRAS_KEY, t);
+                }
+            } catch (Exception transcriptEx) {
+                LOG.warn("session transcript resolver failed: {}", transcriptEx.getMessage());
+            }
+        }
+        // ★ R419: THE SUBAGENT DEPTH ★ the depth of the turn this call
+        // belongs to. The spawn_agent gate reads it; before this, NOBODY
+        // wrote it, so the gate was dead code and nested delegation was
+        // unbounded. It travels as a parameter of the run (not a field on
+        // the executor) because a batch runs its calls concurrently on a
+        // pool thread — a field would let one turn's depth leak into a
+        // sibling call's context.
+        extras.put(SUBAGENT_DEPTH_EXTRAS_KEY, subagentDepth);
         return extras;
     }
 
@@ -498,34 +560,48 @@ public class StreamingToolExecutor {
     }
 
     /**
-     * R401: run a batch of tool calls against an EXPLICIT tool pool.
+     * R419: run a batch whose calls belong to a turn at the given
+     * SUBAGENT DEPTH.
      *
-     * <p>This overload exists because a profile's tool prune has to be
-     * visible to BOTH halves of the tool path:
+     * <p>The depth is captured when the batch is PARTITIONED, which
+     * happens eagerly on the calling thread. A plain field would not
+     * do: a batch's calls run CONCURRENTLY on pool threads, and a
+     * nested subagent query changes the depth while they are in
+     * flight, so a field would let one turn's depth leak into a
+     * sibling call's context.
      *
-     * <ul>
-     *   <li>the LLM-visible list (what the model is told it can call)
-     *       — pruned in {@code QueryEngine};</li>
-     *   <li>the executor's LOOKUP (what actually runs) — pruned here.</li>
-     * </ul>
-     *
-     * <p>Pruning only the first half would leave a hole: a model that
-     * emits a {@code file_write} block anyway (it saw one earlier in
-     * the transcript, or it simply hallucinated it) would still have
-     * the tool RESOLVED and executed. With both halves pruned, a
-     * forbidden tool is not callable at all — the lookup returns null
-     * and the call fails as "unknown tool".
-     *
-     * <p>Passing the pool explicitly (rather than reading it from
-     * {@code appState} inside) is what makes the pool a SNAPSHOT of
-     * the turn that started the run: the profile is resolved once per
-     * user turn, and a subagent that re-enters the engine must not
-     * change what the parent turn may do.
+     * <p>The two- and three-argument {@code run} methods stay the
+     * seam the test doubles override — the depth-aware overloads
+     * delegate to them, so a double that overrides
+     * {@code run(batch, appState)} keeps intercepting.
      */
     public Stream<Event> run(List<ContentBlock.ToolUseBlock> calls, AppState appState,
-                              java.util.List<Tool> toolPool) {
+                              java.util.List<Tool> toolPool, int subagentDepth) {
+        int prev = this.subagentDepth.getAndSet(Math.max(0, subagentDepth));
+        try {
+            return run(calls, appState, toolPool);
+        } finally {
+            this.subagentDepth.set(prev);
+        }
+    }
+
+    /** the depth-aware form of the two-argument {@code run}. */
+    public Stream<Event> run(List<ContentBlock.ToolUseBlock> calls, AppState appState,
+                              int subagentDepth) {
+        int prev = this.subagentDepth.getAndSet(Math.max(0, subagentDepth));
+        try {
+            return run(calls, appState);
+        } finally {
+            this.subagentDepth.set(prev);
+        }
+    }
+
+    private Stream<Event> runInternal(List<ContentBlock.ToolUseBlock> calls, AppState appState,
+                                       java.util.List<Tool> toolPool) {
         if (calls == null || calls.isEmpty()) return Stream.empty();
-        List<Batch> batches = partition(calls, appState, toolPool);
+        // the depth is captured HERE, while the batch is partitioned —
+        final int depth = this.subagentDepth.get();
+        List<Batch> batches = partition(calls, appState, toolPool, depth);
         return StreamSupport.stream(
                 new java.util.Spliterators.AbstractSpliterator<>(
                         Long.MAX_VALUE, java.util.Spliterator.ORDERED | java.util.Spliterator.NONNULL) {
@@ -552,6 +628,36 @@ public class StreamingToolExecutor {
                 }, false);
     }
 
+    /**
+     * R401: run a batch of tool calls against an EXPLICIT tool pool.
+     *
+     * <p>This overload exists because a profile's tool prune has to be
+     * visible to BOTH halves of the tool path:
+     *
+     * <ul>
+     *   <li>the LLM-visible list (what the model is told it can call)
+     *       — pruned in {@code QueryEngine};</li>
+     *   <li>the executor's LOOKUP (what actually runs) — pruned here.</li>
+     * </ul>
+     *
+     * <p>Pruning only the first half would leave a hole: a model that
+     * emits a {@code file_write} block anyway (it saw one earlier in
+     * the transcript, or it simply hallucinated it) would still have
+     * the tool RESOLVED and executed. With both halves pruned, a
+     * forbidden tool is not callable at all — the lookup returns null
+     * and the call fails as "unknown tool".
+     *
+     * <p>Passing the pool explicitly (rather than reading it from
+     * {@code appState} inside) is what makes the pool a SNAPSHOT of
+     * the turn that started the run: the profile is resolved once per
+     * user turn, and a subagent that re-enters the engine must not
+     * change what the parent turn may do.
+     */
+    public Stream<Event> run(List<ContentBlock.ToolUseBlock> calls, AppState appState,
+                              java.util.List<Tool> toolPool) {
+        return runInternal(calls, appState, toolPool);
+    }
+
     /** R3 �?yield each tool event as soon as it happens, instead of waiting for the whole batch. */
     private java.util.Iterator<Event> runBatchBackpressured(Batch batch, AppState appState,
                                                             java.util.List<Tool> toolPool) {
@@ -561,7 +667,7 @@ public class StreamingToolExecutor {
             java.util.List<CompletableFuture<Void>> futures = new java.util.ArrayList<>();
             for (ContentBlock.ToolUseBlock call : batch.calls) {
                 futures.add(CompletableFuture.runAsync(() -> {
-                    runOneBackpressured(call, appState, toolPool, queue, abortFlag);
+                    runOneBackpressured(call, appState, toolPool, queue, abortFlag, batch.subagentDepth);
                 }));
             }
             CompletableFuture.runAsync(() -> {
@@ -571,7 +677,7 @@ public class StreamingToolExecutor {
         } else {
             CompletableFuture.runAsync(() -> {
                 for (ContentBlock.ToolUseBlock call : batch.calls) {
-                    runOneBackpressured(call, appState, toolPool, queue, abortFlag);
+                    runOneBackpressured(call, appState, toolPool, queue, abortFlag, batch.subagentDepth);
                 }
                 queue.offer(new Event.BatchEnd());
             });
@@ -658,7 +764,8 @@ public class StreamingToolExecutor {
     private void runOneBackpressured(ContentBlock.ToolUseBlock call, AppState appState,
                                       java.util.List<Tool> toolPool,
                                       java.util.concurrent.BlockingQueue<Event> queue,
-                                      java.util.concurrent.atomic.AtomicBoolean batchAbort) {
+                                      java.util.concurrent.atomic.AtomicBoolean batchAbort,
+                                      int subagentDepth) {
         // R717-L1: resolve the offload root once per call so the
         // large_tool_results/ directory ends up under the right
         // session folder. Resolved lazily (env-based fallback to
@@ -706,7 +813,7 @@ public class StreamingToolExecutor {
         Tool.CallContext ctx = new Tool.CallContext(
                 appState.sessionId(),
                 msg -> queue.offer(new Event.Progress(call.id(), msg)),
-                buildExtras(call.id(), appState)
+                buildExtras(call.id(), appState, subagentDepth)
         );
         if (ctx.isAborted() || batchAbort.get()) {
             queue.offer(new Event.Completed(call.id(), "aborted before execution", true));
@@ -1013,20 +1120,20 @@ public class StreamingToolExecutor {
      *  rule itself (concurrent safe tools in one batch, otherwise serial)
      *  is preserved here. */
     List<Batch> partition(List<ContentBlock.ToolUseBlock> blocks, AppState appState) {
-        return partition(blocks, appState, appState == null ? List.of() : appState.effectiveToolPool());
+        return partition(blocks, appState, appState == null ? List.of() : appState.effectiveToolPool(), 0);
     }
 
     /** R401: partition against an EXPLICIT tool pool, so a profile's
      *  prune decides both the batching AND the resolvability. */
     List<Batch> partition(List<ContentBlock.ToolUseBlock> blocks, AppState appState,
-                           java.util.List<Tool> toolPool) {
+                           java.util.List<Tool> toolPool, int subagentDepth) {
         List<Batch> out = new ArrayList<>();
         Batch current = null;
         for (ContentBlock.ToolUseBlock t : blocks) {
             Tool tool = Tools.byName(toolPool, t.name());
             boolean safe = tool != null && tool.isConcurrencySafe(t.input());
             if (current == null || current.concurrent != safe) {
-                current = new Batch(safe);
+                current = new Batch(safe, subagentDepth);
                 out.add(current);
             }
             current.calls.add(t);
@@ -1041,7 +1148,7 @@ public class StreamingToolExecutor {
         // Production code uses runBatchBackpressured via run() above.
         if (!batch.concurrent) {
             for (ContentBlock.ToolUseBlock call : batch.calls) {
-                runOneLegacy(call, appState, toolPool, sink, new java.util.concurrent.atomic.AtomicBoolean(false));
+                runOneLegacy(call, appState, toolPool, sink, new java.util.concurrent.atomic.AtomicBoolean(false), batch.subagentDepth);
             }
             return;
         }
@@ -1049,7 +1156,7 @@ public class StreamingToolExecutor {
         java.util.List<CompletableFuture<Void>> futures = new java.util.ArrayList<>();
         for (ContentBlock.ToolUseBlock call : batch.calls) {
             futures.add(CompletableFuture.runAsync(
-                    () -> runOneLegacy(call, appState, toolPool, sink, abortFlag)));
+                    () -> runOneLegacy(call, appState, toolPool, sink, abortFlag, batch.subagentDepth)));
         }
         CompletableFuture.allOf(futures.toArray(new CompletableFuture[0])).join();
     }
@@ -1057,7 +1164,8 @@ public class StreamingToolExecutor {
     private void runOneLegacy(ContentBlock.ToolUseBlock call, AppState appState,
                               java.util.List<Tool> toolPool,
                               java.util.function.Consumer<? super Event> sink,
-                              java.util.concurrent.atomic.AtomicBoolean batchAbort) {
+                              java.util.concurrent.atomic.AtomicBoolean batchAbort,
+                              int subagentDepth) {
         Tool tool = Tools.byName(toolPool, call.name());
         if (tool == null) {
             sink.accept(new Event.Completed(call.id(),
@@ -1067,7 +1175,7 @@ public class StreamingToolExecutor {
         Tool.CallContext ctx = new Tool.CallContext(
                 appState.sessionId(),
                 msg -> sink.accept(new Event.Progress(call.id(), msg)),
-                Map.of("call_id", call.id())
+                Map.of("call_id", call.id(), SUBAGENT_DEPTH_EXTRAS_KEY, subagentDepth)
         );
         if (ctx.isAborted() || batchAbort.get()) {
             sink.accept(new Event.Completed(call.id(), "aborted before execution", true));
@@ -1204,7 +1312,20 @@ public class StreamingToolExecutor {
     static final class Batch {
         final boolean concurrent;
         final List<ContentBlock.ToolUseBlock> calls = new ArrayList<>();
-        Batch(boolean concurrent) { this.concurrent = concurrent; }
+        /**
+         * R419: the SUBAGENT DEPTH of the turn this batch belongs to.
+         * Captured when the batch is PARTITIONED — which happens
+         * eagerly, on the calling thread, before any call is
+         * dispatched. That is the only moment the depth is
+         * unambiguous: a batch's calls run CONCURRENTLY on pool
+         * threads, and a nested subagent query changes the depth
+         * while they are in flight.
+         */
+        final int subagentDepth;
+        Batch(boolean concurrent, int subagentDepth) {
+            this.concurrent = concurrent;
+            this.subagentDepth = subagentDepth;
+        }
     }
 
     /** R266h: build a precise error message when the model

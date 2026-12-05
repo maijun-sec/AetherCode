@@ -42,6 +42,18 @@ import org.aethercode.core.tool.Tool;
  * turn, and captured by the turn's Spliterator. The parent and the
  * child each hold their own; neither can disturb the other.
  *
+ * <h2>★ R419: WHY THE SUBAGENT DEPTH LIVES HERE ★</h2>
+ * <p>{@code AgentTool.MAX_DEPTH} refuses a nested spawn once the
+ * delegation is too deep. The gate reads the depth from the call
+ * context's {@code subagent_depth} extra — and NOTHING wrote that
+ * extra, so the gate was dead code and the nesting was unbounded.
+ *
+ * <p>The depth belongs here for exactly the reason the posture
+ * belongs here: the engine re-enters itself, so a field would be
+ * clobbered by the child's turn. As a component of this per-turn
+ * VALUE, the parent holds 0 and the child holds 1, and neither can
+ * disturb the other.
+ *
  * <h2>What null means</h2>
  * <ul>
  *   <li>{@code intent == null} — the turn did not come from a user
@@ -54,15 +66,22 @@ import org.aethercode.core.tool.Tool;
  *       which layer did the work).</li>
  * </ul>
  */
-public record RunContext(IntentClassifier.Intent intent, Profile profile, List<Tool> toolPool) {
+public record RunContext(IntentClassifier.Intent intent, Profile profile, List<Tool> toolPool,
+                         int subagentDepth) {
 
     /** the "no posture" context — the pre-R401 behaviour. */
     public static RunContext none() {
-        return new RunContext(null, null, null);
+        return new RunContext(null, null, null, 0);
+    }
+
+    /** the 3-component form — a top-level turn, depth 0. */
+    public RunContext(IntentClassifier.Intent intent, Profile profile, List<Tool> toolPool) {
+        this(intent, profile, toolPool, 0);
     }
 
     public RunContext {
         if (toolPool != null) toolPool = List.copyOf(toolPool);
+        if (subagentDepth < 0) subagentDepth = 0;
     }
 
     /** is this a real, steered turn? */

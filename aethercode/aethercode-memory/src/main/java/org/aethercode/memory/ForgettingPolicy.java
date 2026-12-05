@@ -41,15 +41,24 @@ import java.util.Objects;
  * </ul>
  *
  * <p>Items below {@link #tombstoneThreshold} for at least
- * {@code tombstoneDays} are tombstoned (moved to {@code .trash/}).
- * Items below {@link #pruneThreshold} are hard-deleted by an explicit
- * {@code --memory-prune} invocation (never automatic).
+ * {@code tombstoneDays} are tombstoned (moved to {@code .trash/} next
+ * to the store's file, and recoverable with
+ * {@code FileBackedMemory.restore}).
+ * Items below {@link #pruneThreshold} are hard-deleted by
+ * {@link #prune(FileBackedMemory, java.time.Instant)}, which is
+ * programmatic only — it is never called from a scheduled pass.
  *
  * <p>Decisions:
  * <ul>
  *   <li>Default weights are (recency 0.5, frequency 0.3, utility 0.2).</li>
  *   <li>Default τ is 30 days — well within the typical project memory
  *       refresh cycle.</li>
+ *   <li>An item with NO recorded utility and NO recorded access
+ *       scores 0 on those two signals — "unknown" is not "medium".
+ *       The recency signal carries the "is this still relevant?"
+ *       question. R419: the old 0.5 defaults put a floor of 0.1
+ *       under the composite score, above both thresholds, so the
+ *       soft-delete could never fire.</li>
  *   <li>Thresholds are deliberately conservative; the user can
  *       call {@link #runDecayPass(FileBackedMemory, boolean)} with
  *       {@code force=true} for an aggressive sweep.</li>
@@ -113,18 +122,38 @@ public final class ForgettingPolicy {
         long deltaMs = Math.max(0, now.toEpochMilli() - ref.toEpochMilli());
         double recency = Math.exp(-((double) deltaMs / tauMs));
 
-        // Frequency: log-scaled access count (we treat updatedAt as
-        // a proxy for "touched" — file-backed items don't track
-        // access yet; recall() can call touch() in prior round to bump
-        // this). For now we just use updatedAt-vs-createdAt age as
-        // a coarse signal.
-        int accesses = estimateAccesses(item, maxAccessCount);
-        double frequency = maxAccessCount <= 0
-                ? 0.5
-                : Math.log(1.0 + accesses) / Math.log(1.0 + Math.max(1, maxAccessCount));
+        // Frequency: log-scaled access count. R419: this is the
+        // item's REAL access counter, maintained by
+        // FileBackedMemory.touch(). The old implementation derived
+        // "accesses" from the createdAt->updatedAt AGE, which made
+        // an item that was never touched look like the most-accessed
+        // item in the store (older = "more accesses") — the signal
+        // was inverted, so stale items scored HIGHEST and nothing
+        // was ever forgotten.
+        int accesses = estimateAccesses(item);
+        double frequency;
+        if (maxAccessCount <= 0) {
+            // no normalisation base (an empty store, or a single
+            // item). "no access data" means 0 accesses, not
+            // "medium" — see the note on the utility default.
+            frequency = accesses > 0 ? 1.0 : 0.0;
+        } else {
+            frequency = Math.log(1.0 + accesses) / Math.log(1.0 + Math.max(1, maxAccessCount));
+        }
 
-        // Utility: not on the item yet — caller passes 0.5 by default
-        // and overrides per entry via tags like "utility=0.9".
+        // Utility: not on the item yet — the caller passes 0.5 by
+        // default and overrides per entry via tags like
+        // "utility=0.9".
+        //
+        // R419: the default is now 0.0, not 0.5. "Unknown" is not
+        // "medium importance" — and treating it as medium put a
+        // FLOOR under the composite score (0.2 weight x 0.5 = 0.1),
+        // which sat above both thresholds (tombstone 0.05, prune
+        // 0.01). The soft-delete could therefore never fire at all:
+        // a mechanism that existed but was dead code. The recency
+        // signal already carries the "is this still relevant?"
+        // question; utility is for the cases where something
+        // explicitly marked the entry as important.
         double utility = parseUtilityFromTags(item.tags());
 
         return new Components(recency, frequency, utility);
@@ -164,19 +193,29 @@ public final class ForgettingPolicy {
         return v;
     }
 
-    /** Estimate access count from updatedAt-createdAt delta. Crude, but monotonic. */
-    private static int estimateAccesses(FileBackedMemory.MemoryItem item, int maxAccessCount) {
-        if (item.createdAt() == null || item.updatedAt() == null) return 0;
-        long deltaMs = Math.max(0, item.updatedAt().toEpochMilli() - item.createdAt().toEpochMilli());
-        // 1 access per 1-day delta, capped at maxAccessCount
-        long days = deltaMs / (24L * 3600 * 1000);
-        int est = (int) Math.min(maxAccessCount, days);
-        return Math.max(0, est);
+    /** the item's real access count.
+     *
+     *  <p>R419: this used to return the item's AGE in days
+     *  (updatedAt - createdAt), capped at the store's maximum. That
+     *  made the frequency signal point the wrong way — the oldest
+     *  untouched item looked like the most-used one. The store has
+     *  tracked real accesses all along ({@code MemoryItem.accessCount()},
+     *  bumped by {@code FileBackedMemory.touch()}), so read that. */
+    private static int estimateAccesses(FileBackedMemory.MemoryItem item) {
+        long n = item.accessCount();
+        if (n < 0) return 0;
+        return (int) Math.min(Integer.MAX_VALUE, n);
     }
 
-    /** Look for a {@code utility=0.9} style tag. */
+    /** Look for a {@code utility=0.9} style tag.
+     *
+     *  <p>R419: an item with no utility tag scores 0.0, not 0.5.
+     *  The 0.5 default put a floor under the composite score
+     *  (0.2 x 0.5 = 0.1) that sat above the tombstone threshold
+     *  (0.05) and the prune threshold (0.01) — so neither the soft
+     *  delete nor the hard prune could ever fire. */
     private static double parseUtilityFromTags(java.util.List<String> tags) {
-        if (tags == null) return 0.5;
+        if (tags == null) return 0.0;
         for (String t : tags) {
             if (t == null) continue;
             String low = t.toLowerCase();
@@ -186,7 +225,7 @@ public final class ForgettingPolicy {
                 } catch (NumberFormatException ignore) {}
             }
         }
-        return 0.5;
+        return 0.0;
     }
 
     /**
@@ -209,7 +248,7 @@ public final class ForgettingPolicy {
         if (items.isEmpty()) return new Report(0, 0, 0, 0);
         int maxAccess = 0;
         for (var it : items) {
-            int est = estimateAccesses(it, 365);
+            int est = estimateAccesses(it);
             if (est > maxAccess) maxAccess = est;
         }
         int decayed = 0;
@@ -218,17 +257,41 @@ public final class ForgettingPolicy {
                                      : tombstoneThreshold;
         for (var it : items) {
             double s = score(it, Math.max(1, maxAccess), now);
-            if (shouldTombstone(s) || (force && s < effectiveTomb)) {
-                if (store.remove(it.id())) {
+            boolean below = s < effectiveTomb;
+            // R419: honour tombstoneDays. The field was documented
+            // ("items below the threshold for AT LEAST tombstoneDays
+            // are tombstoned") but the pass never read it, so an item
+            // created ten minutes ago could be tombstoned on the very
+            // first decay pass. A forced sweep skips the grace window
+            // — that is what "force" means.
+            boolean agedOut = force || daysSinceUpdate(it, now) >= tombstoneDays;
+            if (below && agedOut) {
+                // R419: tombstone, don't remove. remove() is a HARD
+                // delete; the class javadoc promised the item is
+                // moved to `.trash/` and stays recoverable. The
+                // tombstoned item leaves the live list (it stops
+                // being recalled) but is written to `.trash/` first.
+                if (store.tombstone(it.id())) {
                     tombstoned++;
                 }
-            } else if (s < effectiveTomb * 4) {
+            } else if (below || s < effectiveTomb * 4) {
                 // Soft decay: bump updatedAt? No — that breaks the
                 // "touched" semantics. Just count it for stats.
+                // R419: "below the threshold but still inside the
+                // grace window" counts here too — that is an item
+                // the next pass may well tombstone.
                 decayed++;
             }
         }
         return new Report(items.size(), decayed, tombstoned, 0);
+    }
+
+    /** whole days since the item was last updated. */
+    private static long daysSinceUpdate(FileBackedMemory.MemoryItem item, Instant now) {
+        Instant ref = item.updatedAt() != null ? item.updatedAt() : item.createdAt();
+        if (ref == null) return Long.MAX_VALUE;
+        long deltaMs = Math.max(0, now.toEpochMilli() - ref.toEpochMilli());
+        return deltaMs / (24L * 3600 * 1000);
     }
 
     /** Hard-delete everything below {@link #pruneThreshold}. */
@@ -238,7 +301,7 @@ public final class ForgettingPolicy {
         if (items.isEmpty()) return new Report(0, 0, 0, 0);
         int maxAccess = 0;
         for (var it : items) {
-            int est = estimateAccesses(it, 365);
+            int est = estimateAccesses(it);
             if (est > maxAccess) maxAccess = est;
         }
         int pruned = 0;

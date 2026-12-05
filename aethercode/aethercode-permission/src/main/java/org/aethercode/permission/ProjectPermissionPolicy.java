@@ -51,8 +51,10 @@ public class ProjectPermissionPolicy implements PermissionPolicy {
         this.prompter = prompter;
     }
 
-    /** package-private accessor for the live rules (used by MatrixPermissionPolicy.withMatrix). */
-    SettingsPermissions rules() { return rules; }
+    /** accessor for the live rules (used by MatrixPermissionPolicy.withMatrix
+     *  and by AetherCodeMethods.permissionPolicyOverride, which used to
+     *  reach in with reflection because this was package-private). */
+    public SettingsPermissions rules() { return rules; }
 
     /** replace the prompter (e.g. swap a JLine prompter for
      *  a JSON-RPC one when the daemon starts). */
@@ -78,6 +80,36 @@ public class ProjectPermissionPolicy implements PermissionPolicy {
     public ProjectPermissionPolicy withMode(PermissionMode newMode) {
         ProjectPermissionPolicy p = new ProjectPermissionPolicy(
                 this.rules, newMode == null ? PermissionMode.DEFAULT : newMode, this.prompter);
+        if (this.currentSubTaskId != null) {
+            p.currentSubTaskId = new java.util.concurrent.atomic.AtomicReference<>(this.currentSubTaskId.get());
+        }
+        return p;
+    }
+
+    /**
+     * return a copy of this policy with the RULE LIST replaced, keeping
+     * the mode and the prompter.
+     *
+     * <p>This is the rule-side twin of {@link #withMode(PermissionMode)}.
+     * It exists because a caller that rebuilds the policy to add one
+     * allow/deny rule has to reproduce EVERY other capability of the
+     * live policy — and a subclass may hold capabilities the base
+     * class knows nothing about (the {@link MatrixPermissionPolicy}
+     * holds a permission matrix and a skip-confirmation registry).
+     * Rebuilding from the base class instead of calling a copy-method
+     * silently DROPS those capabilities: the matrix stops being
+     * consulted, so a path the user denied in {@code config.json}
+     * becomes allowed.
+     *
+     * <p>Subclasses MUST override this so the copy keeps their extra
+     * state — that is the whole point of the method. The base
+     * implementation copies the mode, the prompter, and the in-flight
+     * sub-task id (the same set {@code withMode} copies).
+     */
+    public ProjectPermissionPolicy withRules(SettingsPermissions newRules) {
+        ProjectPermissionPolicy p = new ProjectPermissionPolicy(
+                newRules == null ? SettingsPermissions.empty() : newRules,
+                this.mode, this.prompter);
         if (this.currentSubTaskId != null) {
             p.currentSubTaskId = new java.util.concurrent.atomic.AtomicReference<>(this.currentSubTaskId.get());
         }

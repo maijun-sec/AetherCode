@@ -1911,7 +1911,20 @@ public class AetherCodeEngine implements Subagent.SubagentEngine {
      *  {@code AetherCodeMethods.permissionPolicyOverride} to install
      *  a "always allow" / "always deny" rule from the desktop.
      *  Atomic via the {@code volatile} field; the orchestrator's
-     *  permission checks always see a fully-formed policy. */
+     *  permission checks always see a fully-formed policy.
+     *
+     *  <p>R419: the swap RE-INSTALLS the engine's policy listeners
+     *  when the incoming policy is a
+     *  {@link org.aethercode.permission.MatrixPermissionPolicy}.
+     *  A freshly constructed policy has {@code skipRegistry == null}
+     *  and null listener slots, so a swap that skipped this step
+     *  silently killed the skip-rounds escape hatch (the ASK ->
+     *  consumeOne short-circuit stops firing) and the
+     *  skip-consumed / per-tool / skip-low notifications. The
+     *  javadoc on {@code installPolicyListeners} already claimed
+     *  this happened "once after every swapPolicy" — it did not.
+     *  Both call sites that build a NEW policy (the permission
+     *  override and the config-driven matrix reload) need it. */
     public void swapPolicy(org.aethercode.core.engine.PermissionPolicy newPolicy) {
         org.aethercode.core.engine.PermissionPolicy old = this.policy;
         this.policy = newPolicy;
@@ -1924,6 +1937,13 @@ public class AetherCodeEngine implements Subagent.SubagentEngine {
         // next call observes the swap.
         if (this.streamingToolExecutor != null) {
             this.streamingToolExecutor.setPolicy(newPolicy);
+        }
+        // R419: re-install the shared skip-confirmation registry
+        // and the three listener wrappers on the incoming policy.
+        // Without this, a swap silently disabled the skip
+        // escape hatch and its notifications.
+        if (newPolicy instanceof org.aethercode.permission.MatrixPermissionPolicy mpp) {
+            installPolicyListeners(mpp);
         }
         LOG.info("permission policy swapped: {} -> {}",
                 old == null ? "null" : old.getClass().getSimpleName(),
@@ -2479,6 +2499,41 @@ public class AetherCodeEngine implements Subagent.SubagentEngine {
     /** per-session context window in tokens, set via the Builder. */
     public int contextWindow() { return appState.contextWindow(); }
     public CostTracker costTracker() { return costTracker; }
+
+    /**
+     * R419: account for a SUBAGENT's own model usage.
+     *
+     * <p>The multi-step subagent runs through the engine's turn loop,
+     * so its usage is counted there. The single-shot subagent calls
+     * the chat client directly — its {@code StreamEvent.Usage} used
+     * to be dropped, so the tokens and the dollars of every
+     * single-shot subagent were missing from the dashboard while the
+     * run itself cost real money.
+     *
+     * <p>Mirrors what the turn loop does: tokens into the metrics
+     * collector, the run into the cost tracker, and the dollar
+     * amount into the metrics collector's cost counter.
+     */
+    @Override
+    public void recordSubagentUsage(int inputTokens, int outputTokens) {
+        if (inputTokens <= 0 && outputTokens <= 0) return;
+        if (metrics != null) {
+            metrics.addTokens(inputTokens, outputTokens);
+        }
+        if (costTracker != null) {
+            try {
+                String modelId = chatClient == null ? null : chatClient.modelId();
+                costTracker.record(modelId,
+                        new CostTracker.Usage(inputTokens, outputTokens));
+                if (metrics != null && modelId != null) {
+                    metrics.addCostUsd(costTracker.costFor(modelId, inputTokens, outputTokens));
+                }
+            } catch (Throwable t) {
+                // accounting must never break the subagent's result.
+                LOG.warn("failed to record subagent usage: {}", t.toString());
+            }
+        }
+    }
     /** per-session tool-call counters and
      *  state. Reset on every {@code loadSession}
      *  / {@code createSession}. The {@code summary}
@@ -3858,6 +3913,15 @@ public class AetherCodeEngine implements Subagent.SubagentEngine {
      *  message. */
     private void attachSessionStore() {
         try {
+            // ★ R419: publish the session transcript path to the tools.
+            // The engine owns the store, so the engine is the one that
+            // knows where a session's transcript lives — the directory
+            // is a daemon-level fact and is NOT the session's cwd.
+            // A tool that re-derived the path would look in the wrong
+            // place for every session whose cwd differs from the
+            // daemon's launch directory.
+            this.streamingToolExecutor.withSessionTranscriptResolver(
+                    sid -> this.sessionStore == null ? null : this.sessionStore.pathFor(sid));
             Transcript t = sessionStore.loadOrCreate(appState.sessionId());
             // materialise the session file on disk so
             // listSessions surfaces the engine's startup
@@ -4263,6 +4327,20 @@ public class AetherCodeEngine implements Subagent.SubagentEngine {
      */
     @Override
     public Stream<StreamEvent> query(String userInput, ChatClient override, List<org.aethercode.core.tool.Tool> toolPoolOverride) {
+        return query(userInput, override, toolPoolOverride, 0);
+    }
+
+    /**
+     * R419: the depth-aware query. The depth becomes part of the
+     * turn's {@link org.aethercode.core.intent.RunContext}, which is
+     * the per-turn VALUE the posture already travels in — so the
+     * child's depth is the child's own, and the parent's depth is not
+     * clobbered by the re-entrant child query.
+     */
+    @Override
+    public Stream<StreamEvent> query(String userInput, ChatClient override,
+                                      List<org.aethercode.core.tool.Tool> toolPoolOverride,
+                                      int subagentDepth) {
         java.util.List<org.aethercode.core.tool.Tool> base =
                 (toolPoolOverride != null && !toolPoolOverride.isEmpty())
                         ? List.copyOf(toolPoolOverride)
@@ -4271,7 +4349,7 @@ public class AetherCodeEngine implements Subagent.SubagentEngine {
         java.util.List<org.aethercode.core.tool.Tool> pool =
                 org.aethercode.core.profile.ProfileRegistry.prune(base, parent);
         return queryInternal(userInput, override,
-                new org.aethercode.core.intent.RunContext(null, null, pool));
+                new org.aethercode.core.intent.RunContext(null, null, pool, subagentDepth));
     }
 
     private Stream<StreamEvent> queryInternal(String userInput, ChatClient override,

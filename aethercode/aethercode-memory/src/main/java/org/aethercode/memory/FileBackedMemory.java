@@ -149,6 +149,117 @@ public class FileBackedMemory {
         } finally { lock.writeLock().unlock(); }
     }
 
+    // ------------------------------------------------------------------
+    // R419: the soft-delete path.
+    //
+    // ForgettingPolicy's class javadoc has always promised that a
+    // low-score item is "tombstoned (moved to `.trash/`)" — but the
+    // decay pass called remove(), which is a HARD delete. A promise
+    // the code does not keep is worse than no promise: the user
+    // believes a forgotten memory is recoverable and finds out it is
+    // gone. This is the `.trash/` the javadoc described.
+    // ------------------------------------------------------------------
+
+    /** the trash directory that sits next to this store's file. */
+    private Path trashDir() {
+        Path parent = file.getParent();
+        return (parent == null ? Path.of(".") : parent).resolve(".trash");
+    }
+
+    /** the trash file for this store (one file per store, so a user
+     *  store and a project store in the same directory don't collide). */
+    private Path trashFile() {
+        return trashDir().resolve(file.getFileName().toString() + ".json");
+    }
+
+    /**
+     * move an item to the trash instead of deleting it.
+     *
+     * <p>The item leaves the live list (so it stops being recalled)
+     * but is written to {@code .trash/} first, so it can be restored
+     * with {@link #restore(String)}. If the trash write fails the
+     * item stays live — a failed soft-delete must not turn into a
+     * silent hard-delete.
+     *
+     * @return true iff the item existed and was moved.
+     */
+    public synchronized boolean tombstone(String id) {
+        if (id == null) return false;
+        lock.writeLock().lock();
+        try {
+            MemoryItem target = null;
+            for (MemoryItem i : items) {
+                if (i.id().equals(id)) { target = i; break; }
+            }
+            if (target == null) return false;
+            // write the trash FIRST. if this throws, the item is
+            // still live and nothing is lost.
+            List<MemoryItem> bin = readTrash();
+            bin.add(target);
+            writeTrash(bin);
+            items.removeIf(i -> i.id().equals(id));
+            persist();
+            return true;
+        } catch (IOException e) {
+            throw new RuntimeException("failed to tombstone memory item: " + e.getMessage(), e);
+        } finally { lock.writeLock().unlock(); }
+    }
+
+    /** the items currently sitting in the trash. */
+    public List<MemoryItem> trashed() {
+        lock.readLock().lock();
+        try { return List.copyOf(readTrash()); }
+        finally { lock.readLock().unlock(); }
+    }
+
+    /**
+     * put a tombstoned item back into the live store.
+     *
+     * @return true iff the item was in the trash and is now live.
+     */
+    public synchronized boolean restore(String id) {
+        if (id == null) return false;
+        lock.writeLock().lock();
+        try {
+            List<MemoryItem> bin = readTrash();
+            MemoryItem target = null;
+            for (MemoryItem i : bin) {
+                if (i.id().equals(id)) { target = i; break; }
+            }
+            if (target == null) return false;
+            bin.removeIf(i -> i.id().equals(id));
+            writeTrash(bin);
+            items.add(target);
+            persist();
+            return true;
+        } catch (IOException e) {
+            throw new RuntimeException("failed to restore memory item: " + e.getMessage(), e);
+        } finally { lock.writeLock().unlock(); }
+    }
+
+    private List<MemoryItem> readTrash() {
+        Path tf = trashFile();
+        if (!Files.exists(tf)) return new ArrayList<>();
+        try {
+            String json = Files.readString(tf);
+            if (json.isBlank()) return new ArrayList<>();
+            List<MemoryItem> parsed = MAPPER.readValue(json, new TypeReference<List<MemoryItem>>() {});
+            return parsed == null ? new ArrayList<>() : new ArrayList<>(parsed);
+        } catch (IOException e) {
+            // a corrupt trash must not break the live store. the
+            // items are lost, but the live data is untouched.
+            return new ArrayList<>();
+        }
+    }
+
+    private void writeTrash(List<MemoryItem> bin) throws IOException {
+        Path tf = trashFile();
+        Files.createDirectories(tf.getParent());
+        Files.writeString(tf, MAPPER.writeValueAsString(bin),
+                StandardOpenOption.CREATE, StandardOpenOption.TRUNCATE_EXISTING);
+        SecureFilePermissions.applyOwnerReadWriteOnly(tf);
+    }
+
     public Optional<MemoryItem> get(String id) {
         lock.readLock().lock();
         try {

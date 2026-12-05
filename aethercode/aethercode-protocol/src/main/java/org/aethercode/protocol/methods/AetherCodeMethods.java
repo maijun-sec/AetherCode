@@ -4818,9 +4818,16 @@ public class AetherCodeMethods {
         // Mutate the underlying SettingsPermissions in place. We
         // need to read the existing lists, append, and replace.
         // ProjectPermissionPolicy doesn't expose a setter for the
-        // rules; we have to rebuild it. Future: add a public
-        // appendRule() method on ProjectPermissionPolicy.
-        var existing = readRulesFrom(ppp);
+        // rules; we have to rebuild it — but we rebuild it through
+        // withRules(), NOT by constructing a fresh base-class
+        // policy. The base-class rebuild used to be what happened
+        // here, and it silently DROPPED the live policy's extra
+        // capabilities: the permission matrix from
+        // .aethercode/config.json (so a path the user denied there
+        // became allowed) and the skip-confirmation registry (so the
+        // skip-rounds escape hatch stopped working). withRules() is
+        // overridden by MatrixPermissionPolicy to keep them.
+        var existing = ppp.rules();
         var updated = new org.aethercode.permission.SettingsPermissions();
         updated.allow = existing.allow;
         updated.deny  = existing.deny;
@@ -4832,10 +4839,7 @@ public class AetherCodeMethods {
             updated.deny = new java.util.ArrayList<>(existing.deny);
             updated.deny.add(rule);
         }
-        var newPolicy = new org.aethercode.permission.ProjectPermissionPolicy(
-                updated,
-                ((org.aethercode.permission.ProjectPermissionPolicy) policy).mode(),
-                ppp.prompter());
+        var newPolicy = ppp.withRules(updated);
         engine.swapPolicy(newPolicy);
         LOG.info("R86 policy override installed: tool={} target={} decision={} scope={}",
                 tool, target, decision, scope);
@@ -4917,26 +4921,6 @@ public class AetherCodeMethods {
         com.fasterxml.jackson.databind.ObjectMapper mapper =
                 new com.fasterxml.jackson.databind.ObjectMapper();
         mapper.writerWithDefaultPrettyPrinter().writeValue(file.toFile(), doc);
-    }
-
-    /** pull the live allow/deny/ask lists out of a
-     *  ProjectPermissionPolicy. We use reflection on the private
-     *  `rules` field rather than adding a public accessor, because
-     *  the policy is constructed once and read-only by design. This
-     *  is the only place we touch its internals. */
-    @SuppressWarnings("unchecked")
-    private static org.aethercode.permission.SettingsPermissions readRulesFrom(
-            org.aethercode.permission.ProjectPermissionPolicy ppp) {
-        try {
-            var f = org.aethercode.permission.ProjectPermissionPolicy.class
-                    .getDeclaredField("rules");
-            f.setAccessible(true);
-            return (org.aethercode.permission.SettingsPermissions) f.get(ppp);
-        } catch (ReflectiveOperationException e) {
-            // Should never happen —the field is final and present.
-            // If it does, we have to fail loudly.
-            throw new RuntimeException("R90: cannot read ProjectPermissionPolicy.rules", e);
-        }
     }
 
     // ------------------------------------------------------------------

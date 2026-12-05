@@ -2358,6 +2358,14 @@ public class QueryEngine {
         // budget. It is a LOCAL, not an engine field, so the Spliterator
         // below sees THIS query's start and never the previous query's.
         final long queryStartedNanos = turnClockNanos.getAsLong();
+        // ★ R419: THE TURN'S SUBAGENT DEPTH ★ captured as a LOCAL,
+        // exactly like the posture below: the engine re-enters itself
+        // (spawn_agent calls back into query() on the SAME instance),
+        // so a field would be clobbered by the child's turn and the
+        // parent's remaining turns would run under the child's depth.
+        // The depth belongs to THIS turn, so it is read from THIS
+        // turn's RunContext.
+        final int turnSubagentDepth = ctx == null ? 0 : ctx.subagentDepth();
         // pre-flight auto-compact. If the transcript
         // is already past 90% of the context window
         // BEFORE the next turn, compact now (don't wait
@@ -3025,6 +3033,23 @@ private Stream<StreamEvent> currentLlmStream;
                             if (u.inputTokens() > 0 || u.outputTokens() > 0) {
                                 if (metricsCollector != null) {
                                     metricsCollector.addTokens(u.inputTokens(), u.outputTokens());
+                                    // R419: the metrics collector had a
+                                    // costUsd counter that NOTHING ever
+                                    // wrote to — addCostUsd had zero
+                                    // production call sites, so the
+                                    // "cost" the UI showed was a hard
+                                    // 0.00 no matter what the run cost.
+                                    // Compute it from the same price
+                                    // table CostTracker uses.
+                                    if (costTracker != null) {
+                                        try {
+                                            String modelId = effectiveChatClient.modelId();
+                                            metricsCollector.addCostUsd(costTracker.costFor(
+                                                    modelId, u.inputTokens(), u.outputTokens()));
+                                        } catch (Throwable ignore) {
+                                            // pricing must never break the stream.
+                                        }
+                                    }
                                 }
                                 if (costTracker != null) {
                                     try {
@@ -3404,8 +3429,8 @@ private Stream<StreamEvent> currentLlmStream;
                     // test doubles override.
                     java.util.Iterator<StreamingToolExecutor.Event> it =
                             (explicitTools != null
-                                    ? streamingExecutor.run(batch, appState, explicitTools)
-                                    : streamingExecutor.run(batch, appState)).iterator();
+                                    ? streamingExecutor.run(batch, appState, explicitTools, turnSubagentDepth)
+                                    : streamingExecutor.run(batch, appState, turnSubagentDepth)).iterator();
                     java.util.List<ProgressLoopDetector.BatchResult> results = new java.util.ArrayList<>();
                     while (it.hasNext()) {
                         StreamingToolExecutor.Event ev = it.next();

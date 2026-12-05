@@ -298,7 +298,8 @@ public class AgentTool {
                 // and the result returns at once).
                 return callMultiStep(prompt, context, role, agentBody, child, ctx, currentDepth + 1, null);
             } else {
-                return callSingleShot(prompt, context, role, agentBody, child, chatClient, null);
+                return callSingleShot(prompt, context, role, agentBody, child, chatClient, null,
+                        ctx.extra("subagent_engine"));
             }
         } catch (Throwable t) {
             registry.updateStatus(child.id(), TaskStatus.FAILED);
@@ -346,7 +347,8 @@ public class AgentTool {
             if (multiStep) {
                 r = callMultiStep(prompt, context, role, agentBody, child, ctx, newDepth, partialSink);
             } else {
-                r = callSingleShot(prompt, context, role, agentBody, child, chatClient, partialSink);
+                r = callSingleShot(prompt, context, role, agentBody, child, chatClient, partialSink,
+                        ctx.extra("subagent_engine"));
             }
             if (r == null) {
                 SubagentRegistry.instance().markFailed(jobId, "subagent returned null result");
@@ -412,7 +414,8 @@ public class AgentTool {
                                                   org.aethercode.core.agent.SubagentRole.RolePreset role,
                                                   String agentBody,
                                                   Task child, ChatClient chatClient,
-                                                  java.util.function.Consumer<String> partialSink) {
+                                                  java.util.function.Consumer<String> partialSink,
+                                                  org.aethercode.core.agent.Subagent.SubagentEngine engine) {
         String systemPrompt = "You are a subagent. Complete the user's task concisely. "
                 + "Do not call any tools — just respond with text. "
                 + (context != null && !context.isBlank()
@@ -437,6 +440,11 @@ public class AgentTool {
         }
         List<Message> msgs = List.of(Message.userText(prompt));
         StringBuilder out = new StringBuilder();
+        // R419: the single-shot subagent talks to the chat client
+        // DIRECTLY, so its Usage event never reached the engine's turn
+        // loop — the subagent's tokens and dollars were simply lost.
+        // Accumulate them here and report them once the call is done.
+        final int[] usage = new int[2];
         chatClient.stream(msgs, systemPrompt, List.of())
                 .forEach(ev -> {
                     if (ev instanceof org.aethercode.core.stream.StreamEvent.TextDelta td) {
@@ -451,10 +459,21 @@ public class AgentTool {
                         if (partialSink != null) {
                             partialSink.accept(out.toString());
                         }
+                    } else if (ev instanceof org.aethercode.core.stream.StreamEvent.Usage u) {
+                        // R419: account for this subagent's own usage.
+                        usage[0] += Math.max(0, u.inputTokens());
+                        usage[1] += Math.max(0, u.outputTokens());
                     } else if (ev instanceof org.aethercode.core.stream.StreamEvent.RunEnd) {
                         // ignore
                     }
                 });
+        if (engine != null && (usage[0] > 0 || usage[1] > 0)) {
+            try {
+                engine.recordSubagentUsage(usage[0], usage[1]);
+            } catch (Throwable ignore) {
+                // accounting must never break the subagent's result.
+            }
+        }
         String result = out.toString().strip();
         if (result.isEmpty()) {
             org.aethercode.tasks.TaskRegistry.instance().updateStatus(child.id(), TaskStatus.FAILED);
@@ -579,7 +598,7 @@ public class AgentTool {
                 // RetryHelper already knows how to surface to the
                 // parent (3 attempts, then a clear error result).
                 try (java.util.stream.Stream<org.aethercode.core.stream.StreamEvent> stream =
-                             engine.query(fullPrompt, null, roleFilteredFinal)) {
+                             engine.query(fullPrompt, null, roleFilteredFinal, newDepth)) {
                     org.aethercode.core.stream.StreamConsumerGuard.Result guard =
                             org.aethercode.core.stream.StreamConsumerGuard.consume(
                                     "agent-tool",
@@ -683,7 +702,7 @@ public class AgentTool {
      *  each spawn_agent invocation. */
     @SuppressWarnings("unchecked")
     private static int currentDepth(Tool.CallContext ctx) {
-        Object v = ctx.extra("subagent_depth");
+        Object v = ctx.extra(org.aethercode.core.engine.StreamingToolExecutor.SUBAGENT_DEPTH_EXTRAS_KEY);
         if (v instanceof Number n) return n.intValue();
         return 0;
     }

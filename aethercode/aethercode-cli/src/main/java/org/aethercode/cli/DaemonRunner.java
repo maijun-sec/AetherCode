@@ -463,90 +463,14 @@ final class DaemonRunner {
         compactRpcs.registerAll(server.dispatcher());
         LOG.info("R371: compact/* RPCs registered on stdio dispatcher (4 methods)");
 
-        // wire the MemoryLifecycle orchestrator. The
-        // engine's query() flow now calls onQueryStart / onQueryEnd
-        // / onMemoryRecallHit so the experience store, audit log,
-        // and forgetting policy update continuously. The audit
-        // log is a sibling of sessions.db under the same memory
-        // base; the lifecycle is a daemon-scoped singleton.
-        org.aethercode.memory.MemoryAudit audit = org.aethercode.memory.MemoryAudit.enable(
-                java.nio.file.Path.of(System.getProperty("user.home")).resolve(".aethercode"));
-        org.aethercode.memory.MemoryLifecycle memoryLifecycle = new org.aethercode.memory.MemoryLifecycle(
-                "daemon-" + java.util.UUID.randomUUID(), "default",
-                memoryStore, org.aethercode.memory.ForgettingPolicy.defaults(),
-                audit, org.aethercode.memory.MemoryLifecycle.Config.defaults());
-        memoryLifecycle.start();
-        // install on the engine via the post-construction
-        // setter (R231 added a volatile field + setter so the
-        // daemon can wire the real lifecycle after the engine is
-        // built but before any query is issued).
-        if (engine instanceof org.aethercode.sdk.AetherCodeEngine sdkEngine) {
-            sdkEngine.setMemoryLifecycle(memoryLifecycle);
-        } else {
-            LOG.warn("R231: engine is not a AetherCodeEngine ({}); MemoryLifecycle will not be wired into query()",
-                    engine == null ? "null" : engine.getClass().getName());
-        }
-        LOG.info("R231: MemoryLifecycle installed (audit={}, decayIntervalMs={}, enabled={})",
-                audit != null, org.aethercode.memory.MemoryLifecycle.DEFAULT_DECAY_INTERVAL_MS,
-                memoryLifecycle.config().enabled());
-        // Stash the lifecycle on the methods so shutdown can stop it.
-        methods.setMemoryLifecycle(memoryLifecycle);
-
-        // wire the MemoryExtractor so long conversations get
-        // a subagent-driven summary written to the session's
-        // MEMORY.md. The extractor needs a chat client (the daemon
-        // may or may not have one yet) and a per-session memory dir.
-        // We pass the engine's chat client resolver (same one the
-        // ProjectMemoryCompressor uses) so the extractor can re-use
-        // whatever the user has configured.
-        try {
-            java.nio.file.Path sessionMemoryDir = org.aethercode.memory.MemoryPaths.agentMemoryDir(
-                    "default", org.aethercode.memory.MemoryScope.SESSION, null);
-            // Build a thin ChatClient wrapper that resolves the
-            // per-session client through the methods' resolver. Falls
-            // back to an empty stream if no client is configured.
-            final org.aethercode.core.llm.ChatClient extractorChat = new org.aethercode.core.llm.ChatClient() {
-                @Override
-                public java.util.stream.Stream<org.aethercode.core.stream.StreamEvent> stream(
-                        java.util.List<org.aethercode.core.message.Message> messages,
-                        String systemPrompt,
-                        java.util.List<org.aethercode.core.tool.Tool> tools) {
-                    try {
-                        java.util.function.Function<String, org.aethercode.core.llm.ChatClient> resolver =
-                                methods.chatClientResolverField();
-                        if (resolver == null) return java.util.stream.Stream.empty();
-                        org.aethercode.core.llm.ChatClient c = resolver.apply(
-                                methods.currentProviderName() + "/" + methods.currentModelId());
-                        if (c == null) return java.util.stream.Stream.empty();
-                        return c.stream(messages, systemPrompt, tools);
-                    } catch (Exception resolverEx) {
-                        LOG.warn("R232: chat client resolution failed: {}", resolverEx.getMessage());
-                        return java.util.stream.Stream.empty();
-                    }
-                }
-                @Override
-                public String modelId() {
-                    return methods.currentModelId() == null ? "default" : methods.currentModelId();
-                }
-            };
-            org.aethercode.memory.MemoryExtractor memoryExtractor = new org.aethercode.memory.MemoryExtractor(
-                    extractorChat, sessionMemoryDir);
-            memoryLifecycle.setMemoryExtractor(memoryExtractor);
-            methods.setMemoryExtractor(memoryExtractor);
-            // wire the same chat client as the strategy
-            // extractor. Tier 3 (strategy) fires on the same gate
-            // as Tier 2 (case) — when the transcript looks like a
-            // reusable pattern, the lifecycle asks the LLM to
-            // distil a short strategy text. Costs at most one
-            // small LLM call per session, gated by heuristic.
-            memoryLifecycle.setStrategyChatClient(extractorChat);
-            methods.setMemoryChatClient(extractorChat);
-            LOG.info("对应历史 round: MemoryExtractor + Strategy chat client installed (sessionDir={})",
-                    sessionMemoryDir);
-        } catch (Exception extractorEx) {
-            LOG.warn("R232: could not install MemoryExtractor ({}); session-MEMORY.md auto-write will be skipped",
-                    extractorEx.getMessage());
-        }
+        // R419: the memory-lifecycle wiring lives in ONE method so
+        // BOTH daemon transports get it. It used to be inline here,
+        // on the stdio path only — so the HTTP+WS daemon (which is
+        // what the desktop actually talks to) had a memory STORE and
+        // the memory/* RPCs, but no LIFECYCLE: no recall injection
+        // into the prompt, no audit trail, no periodic decay. The
+        // memory looked present and silently did nothing.
+        wireMemoryLifecycle(engine, methods, memoryStore);
 
         // install a JSON-RPC-backed permission prompter so the
         // TUI (or any other client) can answer permission asks via
@@ -781,6 +705,14 @@ final class DaemonRunner {
             // is replaced with a hand-rolled switch).
             http.setMemoryMethods(new MemoryMethods(httpMemoryStore));
             LOG.info("R720: memory/* RPCs registered on http path (9 methods)");
+            // R419: the HTTP+WS daemon is what the desktop talks to,
+            // and it had the memory STORE but no memory LIFECYCLE —
+            // so on this transport the memory recalled nothing, the
+            // audit log stayed empty, and the periodic decay never
+            // ran. The stdio path has had this since R231; both
+            // transports now go through the same helper so they
+            // cannot drift apart again.
+            wireMemoryLifecycle(engine, http.methods(), httpMemoryStore);
             // R367: same second-transport lesson for the permission and
             // grant surfaces. The stdio `registerAll` calls in
             // runInternal make these work for the TUI; the HTTP+WS
@@ -1616,6 +1548,115 @@ final class DaemonRunner {
             cwd = System.getProperty("user.home");
         }
         return java.nio.file.Path.of(cwd).resolve(".aethercode").resolve("sessions");
+    }
+
+    /**
+     * wire the memory LIFECYCLE onto an engine.
+     *
+     * <p>R419: this used to be inline in the stdio daemon path only.
+     * The HTTP+WS daemon — the one the desktop actually talks to —
+     * built a {@link org.aethercode.memory.LayeredMemoryStore} and
+     * registered the {@code memory/*} RPCs, but never created a
+     * {@link org.aethercode.memory.MemoryLifecycle}. So the HTTP
+     * daemon had the memory's <em>plumbing</em> and none of its
+     * <em>behaviour</em>: no recall injected into the prompt, no
+     * audit trail, no periodic decay, no strategy extraction. The
+     * memory looked present and silently did nothing — the exact
+     * shape of failure the gap register calls "mechanism in, data
+     * does not arrive".
+     *
+     * <p>Both transports call this so the two can never drift again.
+     * The helper is idempotent enough for the one-daemon-per-process
+     * reality: each daemon calls it exactly once.
+     */
+    private static void wireMemoryLifecycle(
+            AetherCodeEngine engine,
+            org.aethercode.protocol.methods.AetherCodeMethods methods,
+            org.aethercode.memory.LayeredMemoryStore memoryStore) {
+        // wire the MemoryLifecycle orchestrator. The
+        // engine's query() flow now calls onQueryStart / onQueryEnd
+        // / onMemoryRecallHit so the experience store, audit log,
+        // and forgetting policy update continuously. The audit
+        // log is a sibling of sessions.db under the same memory
+        // base; the lifecycle is a daemon-scoped singleton.
+        org.aethercode.memory.MemoryAudit audit = org.aethercode.memory.MemoryAudit.enable(
+                java.nio.file.Path.of(System.getProperty("user.home")).resolve(".aethercode"));
+        org.aethercode.memory.MemoryLifecycle memoryLifecycle = new org.aethercode.memory.MemoryLifecycle(
+                "daemon-" + java.util.UUID.randomUUID(), "default",
+                memoryStore, org.aethercode.memory.ForgettingPolicy.defaults(),
+                audit, org.aethercode.memory.MemoryLifecycle.Config.defaults());
+        memoryLifecycle.start();
+        // install on the engine via the post-construction
+        // setter (R231 added a volatile field + setter so the
+        // daemon can wire the real lifecycle after the engine is
+        // built but before any query is issued).
+        if (engine instanceof org.aethercode.sdk.AetherCodeEngine sdkEngine) {
+            sdkEngine.setMemoryLifecycle(memoryLifecycle);
+        } else {
+            LOG.warn("R231: engine is not a AetherCodeEngine ({}); MemoryLifecycle will not be wired into query()",
+                    engine == null ? "null" : engine.getClass().getName());
+        }
+        LOG.info("R231: MemoryLifecycle installed (audit={}, decayIntervalMs={}, enabled={})",
+                audit != null, org.aethercode.memory.MemoryLifecycle.DEFAULT_DECAY_INTERVAL_MS,
+                memoryLifecycle.config().enabled());
+        // Stash the lifecycle on the methods so shutdown can stop it.
+        methods.setMemoryLifecycle(memoryLifecycle);
+
+        // wire the MemoryExtractor so long conversations get
+        // a subagent-driven summary written to the session's
+        // MEMORY.md. The extractor needs a chat client (the daemon
+        // may or may not have one yet) and a per-session memory dir.
+        // We pass the engine's chat client resolver (same one the
+        // ProjectMemoryCompressor uses) so the extractor can re-use
+        // whatever the user has configured.
+        try {
+            java.nio.file.Path sessionMemoryDir = org.aethercode.memory.MemoryPaths.agentMemoryDir(
+                    "default", org.aethercode.memory.MemoryScope.SESSION, null);
+            // Build a thin ChatClient wrapper that resolves the
+            // per-session client through the methods' resolver. Falls
+            // back to an empty stream if no client is configured.
+            final org.aethercode.core.llm.ChatClient extractorChat = new org.aethercode.core.llm.ChatClient() {
+                @Override
+                public java.util.stream.Stream<org.aethercode.core.stream.StreamEvent> stream(
+                        java.util.List<org.aethercode.core.message.Message> messages,
+                        String systemPrompt,
+                        java.util.List<org.aethercode.core.tool.Tool> tools) {
+                    try {
+                        java.util.function.Function<String, org.aethercode.core.llm.ChatClient> resolver =
+                                methods.chatClientResolverField();
+                        if (resolver == null) return java.util.stream.Stream.empty();
+                        org.aethercode.core.llm.ChatClient c = resolver.apply(
+                                methods.currentProviderName() + "/" + methods.currentModelId());
+                        if (c == null) return java.util.stream.Stream.empty();
+                        return c.stream(messages, systemPrompt, tools);
+                    } catch (Exception resolverEx) {
+                        LOG.warn("R232: chat client resolution failed: {}", resolverEx.getMessage());
+                        return java.util.stream.Stream.empty();
+                    }
+                }
+                @Override
+                public String modelId() {
+                    return methods.currentModelId() == null ? "default" : methods.currentModelId();
+                }
+            };
+            org.aethercode.memory.MemoryExtractor memoryExtractor = new org.aethercode.memory.MemoryExtractor(
+                    extractorChat, sessionMemoryDir);
+            memoryLifecycle.setMemoryExtractor(memoryExtractor);
+            methods.setMemoryExtractor(memoryExtractor);
+            // wire the same chat client as the strategy
+            // extractor. Tier 3 (strategy) fires on the same gate
+            // as Tier 2 (case) — when the transcript looks like a
+            // reusable pattern, the lifecycle asks the LLM to
+            // distil a short strategy text. Costs at most one
+            // small LLM call per session, gated by heuristic.
+            memoryLifecycle.setStrategyChatClient(extractorChat);
+            methods.setMemoryChatClient(extractorChat);
+            LOG.info("对应历史 round: MemoryExtractor + Strategy chat client installed (sessionDir={})",
+                    sessionMemoryDir);
+        } catch (Exception extractorEx) {
+            LOG.warn("R232: could not install MemoryExtractor ({}); session-MEMORY.md auto-write will be skipped",
+                    extractorEx.getMessage());
+        }
     }
 
     /**

@@ -81,10 +81,26 @@ public class CostTracker {
         return java.util.Collections.unmodifiableList(new java.util.ArrayList<>(priceTable.keySet()));
     }
 
+    /** the model id used as the catch-all price when a model is not
+     *  in the table. Every chat client identifies itself differently
+     *  ("claude-sonnet-4-5", "anthropic/claude-sonnet-4-5", a
+     *  provider-prefixed id, ...), so an exact lookup misses more
+     *  often than it hits. */
+    public static final String DEFAULT_MODEL = "default";
+
     /** get the (input, output) price per 1k tokens for
-     *  a model, or {@code null} if unknown. */
+     *  a model, or {@code null} if unknown.
+     *
+     *  <p>R419: an unknown model id falls back to the
+     *  {@link #DEFAULT_MODEL} entry rather than reporting "no
+     *  price". The default entry existed since the tracker was
+     *  written, but the lookup was exact-match, so the catch-all
+     *  was unreachable and every unlisted model cost exactly $0 —
+     *  a dashboard that reads "free" for a model that is not
+     *  free. */
     public double[] priceFor(String model) {
         double[] p = priceTable.get(model);
+        if (p == null) p = priceTable.get(DEFAULT_MODEL);
         return p == null ? null : p.clone();
     }
 
@@ -98,10 +114,11 @@ public class CostTracker {
         setPrice("claude-3-5-haiku",  0.0008, 0.004);
         setPrice("claude-3-opus",     0.015, 0.075);
 
-        // R694: add fallback prices for the local dev model. Without these
-        // CostTracker.summary().totalCostUsd stays at 0 because priceTable.get(model)
-        // returns null. Use a conservative estimate (in line with the Claude 3.5
-        // Sonnet tier) so dashboard + eval reports show realistic costs.
+        // R694: fallback prices for the local dev model. These were
+        // added when an unlisted model priced at $0. R419 added the
+        // real catch-all (DEFAULT_MODEL, below), so an unlisted model
+        // no longer costs zero — these entries now just PIN the
+        // MiniMax models to the same numbers the catch-all would give.
         setPrice("MiniMax-M3",        0.003, 0.015);
         setPrice("MiniMax-M2",        0.002, 0.010);
         setPrice("minimax",           0.003, 0.015);
@@ -109,7 +126,7 @@ public class CostTracker {
         // Catch-all for any model not in the table. Real chat clients vary
         // wildly in how they identify themselves; we pick a defensive
         // mid-tier estimate so the eval report shows non-zero cost.
-        setPrice("default",          0.003, 0.015);
+        setPrice(DEFAULT_MODEL,       0.003, 0.015);
     }
 
     /** Override or add a price for a model id. Prices are USD per 1,000 tokens. */
@@ -190,9 +207,13 @@ public class CostTracker {
                 costForTotal(totalInput.get(), totalOutput.get()), by);
     }
 
-    /** Per-message cost for a model. */
+    /** Per-message cost for a model.
+     *
+     *  <p>R419: an unknown model id falls back to the
+     *  {@link #DEFAULT_MODEL} price instead of costing $0. */
     public double costFor(String model, long inputTokens, long outputTokens) {
         double[] p = priceTable.get(model);
+        if (p == null) p = priceTable.get(DEFAULT_MODEL);
         if (p == null) return 0.0;
         return (inputTokens / 1000.0) * p[0] + (outputTokens / 1000.0) * p[1];
     }

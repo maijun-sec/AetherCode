@@ -1,0 +1,343 @@
+# R419 backlog — what the mining found and this round did not close
+
+> **Round:** R419 (2026-12-05)
+> **Companion:** `docs/R419-gap-register-and-capabilities.md`
+>
+> **What this document is.** The evidence base for R419 was three
+> bodies of material: the 37-entry gap register
+> (`doc/tech-docs/gap-register.md`), the sibling blog's 38 AI-agent
+> engineering posts, and the repository's 84 paper notes. R419 closed
+> six defects (five of them recorded in the register, one surfaced
+> while fixing the cost counter) and added two capabilities. This
+> document records
+> **everything else that the same evidence surfaced** — so the next
+> round starts from the class, not from the idea.
+>
+> ★ HOW TO READ THE VERDICT COLUMN ★
+> - **[verified]** — the parent session re-read the source in this
+>   round. Trust it.
+> - **[mined]** — from the mining pass over the posts and the paper
+>   notes; the class was confirmed to exist and to have no production
+>   construction site, but the surrounding claim was not re-read.
+>   **Re-verify before you act.**
+>
+> ★ THE REACHABILITY CRITERION ★ a class counts as "in production"
+> only if the closure follows **references** (not declarations — a
+> comment is not a reference), the construction site allows a package
+> prefix, the construction site is in a **different file** than the
+> class, and `src/test` is excluded. A static factory's own `new` does
+> not count.
+
+---
+
+## A. Real defects still open
+
+### A1 · The whole evaluation module is invisible in production
+
+| | |
+|---|---|
+| **Claim** | `aethercode-evals` (5 benchmarks, 7 CLI subcommands) is not on the production classpath — the module appears only in `<modules>` and in `<dependencyManagement>`, and `<dependencyManagement>` is not inherited as a real dependency. |
+| **Verdict** | **[mined]** — the gap register's A1, not re-read this round. |
+| **Consequence** | "AetherCode ships an evaluation loop" needs a caveat: it ships an evaluation *developer tool*. |
+
+### A2 · 21 classes that implement a paper mechanism have zero production callers
+
+This is the single biggest structural finding of the round, and it was
+**verified directly** in this round: a construction-site sweep over
+every `src/main` file found **no** production `new` for any of these.
+
+| Class | Module | Mechanism it implements |
+|---|---|---|
+| `SnapshotStore` | core | lossless pre-compaction snapshot |
+| `PromptCache` | core | content-addressed prompt cache |
+| `CompactGate` | compact | compaction gate |
+| `OverflowClip` | core | overflow clipping |
+| `SelectiveForgettingPolicy` | memory | selective forgetting (graph memory) |
+| `DynamicLinker` | memory | agent-driven note linking (A-MEM) |
+| `HeuristicExtractor` | memory | context-gated heuristic extraction |
+| `RetrievalBandit` | memory | Thompson sampling over recall policies |
+| `MemorySnapshotSync` | memory | content-addressed memory snapshot |
+| `TaskDecoupledPlanner` | orchestration | node-scoped task-decoupled planning |
+| `WorkflowEval` | orchestration | structural DAG scoring (LIS / MCIS) |
+| `AgentAssessmentFramework` | orchestration | four-pillar agent assessment |
+| `MirrorReflector` | orchestration | pre-execution self-check gate |
+| `ModelSizeRouter` | orchestration | per-subtask model tiering |
+| `TeamGeometryComposer` | orchestration | Louvain team composition |
+| `McpA2aBridge` | orchestration | MCP × A2A integration |
+| `AgentCardDiscovery` | a2a | peer capability discovery |
+| `LlmJudgeVerifier` | orchestration | independent verifier |
+| `DeterministicEvaluator` | core | pass/fail from `passCriteria` |
+| `JudgeClient` | core | the judge itself |
+| `DefaultWorkflowService` | workflows | the real workflow runner |
+| `PromptCache` | core | content-addressed prompt cache |
+
+> `TaskDecoupledPlanner` and `DefaultWorkflowService` each construct
+> themselves once — **in their own file**. Under the criterion above
+> that is not a production caller.
+
+**Why this matters more than the count.** Every one of these is a
+capability the repository's own paper notes claim as "✅ implemented".
+The notes are not lying about the *class* — they are wrong about the
+*product*. A note that says "implemented" when the class has no
+production caller is the exact failure the gap register was written to
+stop.
+
+**The two cheapest wins in this table:**
+
+- **`SnapshotStore`** — the RPCs (`compact/listSnapshots`,
+  `compact/getSnapshot`) and the desktop's "View original" chip all
+  exist; only the construction is missing. One line in the daemon
+  bootstrap turns a dead RPC pair into a working "recover the
+  pre-compaction context" feature.
+- **`DeterministicEvaluator`** — `AgentRunner.run` collects
+  `passCriteria` and `expectedBehavior` on the request and then
+  **ignores them**: the eval returns cost, latency and a trace, and
+  no score and no verdict. So an eval that checked nothing reads as an
+  eval that passed. Calling the evaluator from the runner makes
+  `passCriteria` mean something.
+
+### A3 · `compact/run` is a stub and `compact/reset` is a no-op
+
+| | |
+|---|---|
+| **Claim** | `CompactMethods.run` returns a fixed `{ok:true, layer:0, beforeTokens:0, afterTokens:0}` and never calls `Compactor.compact`; `CompactMethods.reportCompactFailure` has no production caller, so `autoCompactDisabled` is never set and `compact/reset` cannot undo anything. |
+| **Nuance** | there IS a working manual trigger — the legacy RPC `compact` (`AetherCodeMethods.compactTranscript`) really does call the engine's pre-flight compaction. So the system is not without a manual trigger; it has **two** paths with different names and different truthfulness. |
+| **Verdict** | **[mined]** |
+
+### A4 · Three compaction trigger bands, and a comment claiming they agree
+
+| | |
+|---|---|
+| **Claim** | the pre-flight gate fires at `0.4 × ctxWindow` (80K at a 200K window), the production compactor fires at `ctxWindow - buffer` (168K, because the engine passes `buffer = max(32K, min(64K, ctx/8))`), and `CompactConfig.forContextWindow` computes a third (`ctx - buffer`). The comment in `QueryEngine.runPreFlightCompact` saying "Both backends fire at the same point now" names `AutoCompact` — which has no production construction site. |
+| **Verdict** | **[mined]** |
+| **Note** | this is the second audit to find it. A threshold that three places compute differently is a threshold that nobody owns. |
+
+### A5 · `settings.json` hooks do nothing
+
+| | |
+|---|---|
+| **Claim** | `SettingsHooks` exists and implements the documented `{"hooks": {"PreToolUse": [...]}}` format, but nothing constructs it — so a user who declares a hook in their settings gets silence. |
+| **Verdict** | **[verified]** — zero production construction sites. |
+| **Consequence** | the documented configuration surface is a fiction. |
+
+### A6 · A hook can hang the whole turn, and cannot fail closed
+
+| | |
+|---|---|
+| **Claim** | `HookRegistry.runAll` joins without a deadline, and `StreamingToolExecutor` invokes hooks synchronously on the dispatch thread: a hook that never returns hangs the tool call forever, with no error and no timeout. Separately, no `failClosed` token exists anywhere — a throwing guardrail is caught, logged, and the call **continues**. |
+| **Verdict** | **[mined]** |
+| **Consequence** | the guardrail layer can be disabled by making it slow, and it fails **open** by construction. |
+
+### A7 · `createEngine` drops the worktree the user picked
+
+| | |
+|---|---|
+| **Claim** | the desktop's `newSession` sends `createEngine({ worktree: selectedWorktree })` and its WorktreePanel promises "Next new session binds to …", but `Main.buildEngineForSession`'s `spec.worktree()` branch is an **empty block** whose own comment says the integration is out of scope. `AetherCodeMethods.createSession` *does* resolve the worktree — only `createEngine` does not. |
+| **Verdict** | **[mined]** |
+| **Consequence** | a live promise on screen and a live drop in the daemon. |
+
+### A8 · The hook documentation lists seven built-ins that do not exist
+
+| | |
+|---|---|
+| **Claim** | `doc/tech-docs/hook-system.md` still lists `PathSanitizerHook`, `PermissionCheckHook`, `AuditLoggingHook`, `TelemetryHook`, `RedactionHook`, `TruncationHook` — none of those class names occurs in `src/main`. The three that do exist are `WriteExistingFileGuardHook`, `EditErrorRecoveryHook`, `PhaseBudgetHook`. |
+| **Verdict** | **[mined]** |
+| **Consequence** | the cheapest trust repair in the backlog: a document that describes a different system. |
+
+### A9 · Symlink and hardlink paths are written through by the checkpoint restore
+
+| | |
+|---|---|
+| **Claim** | neither `CodeCheckpointStore` nor `CheckpointDiskStore` checks `isSymbolicLink` or uses `NOFOLLOW_LINKS`; the only symlink-aware code in the tree is `FilesystemBackend`, which the checkpoint path does not use. A restore that writes through a link is a silent, unrecoverable corruption — and the restore report counts neither skips nor links. |
+| **Verdict** | **[mined]** |
+
+### A10 · The lifecycle hook points are mostly untriggered
+
+| | |
+|---|---|
+| **Claim** | the SDK's `Hook.Kind` declares seven kinds, but only `PRE_TOOL_USE` and `POST_TOOL_USE` are ever fired. Meanwhile `aethercode-code/.../hooks/` holds a complete second "Hooks v2" implementation with 13 typed events, a coordinator, config loading and a transcript store — entirely self-referential, so dead. |
+| **Verdict** | **[mined]** |
+| **Consequence** | two hook systems, one live-and-mostly-dead, one entirely dead. |
+
+---
+
+## B. Capabilities worth adding
+
+These come from the blog posts and the paper notes. Each names the
+class that already exists, because the mechanism is written — only
+the wiring or the depth is missing.
+
+### B1 · A bounded goal stack with typed failure attribution
+
+**Paper:** arXiv:2610.41564 (verify–backtrack loop).
+**Shape:** an explicit, bounded **goal stack** (terminal goal, active
+sub-goal, source of failure). At each verification point, two checks:
+*alignment* (does the active goal still contribute to the terminal
+goal?) and *readiness* (is it achievable now?). On failure, attribute a
+**type** — missing precondition / wrong sub-goal / wrong decomposition
+layer — and apply one of four named operations: `PUSH`, `POP`, `retry`,
+`BACKTRACKTO parent`.
+
+**AetherCode today:** nothing. `TodoRunController.check` returns only
+`Continue` / `AskLlm` / `AwaitUser`, and the `AskLlm` path injects a
+synthetic *user message* asking the model what to do — recovery
+expressed as free text, which is exactly what the mechanism replaces.
+
+**Why it is the most code-shaped item in the whole backlog:** no model
+call, no new infrastructure, and it replaces an existing free-text
+path with an explicit control state.
+
+### B2 · Acceptance criteria and dependencies in the todo schema
+
+**Paper:** arXiv:2610.39193 (goal-aware dynamic collaboration);
+**blog:** the task-decomposition post.
+
+**Shape:** every sub-task carries its own **acceptance criteria** and
+declares its dependencies as execution proceeds. The controller does
+rule-only validation (a node must cite at least one prior executed
+step; the result graph must stay acyclic); a semantic acceptor then
+checks each criterion and returns failures to the node for repair.
+
+**AetherCode today:** `TodoWriteTool`'s sub-task schema has exactly
+`id`, `content`, `status`, `summary`. No acceptance criteria, no
+dependency edges, no cycle check. `DagPlan` in the SDK already has
+`readySteps` and Kahn ordering — but has no production caller.
+
+**Note:** there is a rubric *middleware* in `aethercode-deepagents`,
+but its only construction sites are in `src/test`, and the talon
+runtime wires the reflection middlewares — not the rubric one. So no
+rubric is produced or consumed on any production path.
+
+### B3 · Three-factor recall scoring
+
+**Paper:** arXiv:2304.03442 (generative agents).
+
+**Shape:** score each memory by three min-max-normalised factors —
+relevance to the query, **recency** (last access), and **importance**
+(an LLM-assigned score stored with the memory).
+
+**AetherCode today:** `MemoryRecall.score` computes
+filename-match + manifest-match + tool-name-match only. No recency
+term, no stored importance. `ForgettingPolicy` has all three signals
+but on the *forgetting* path, not the retrieval path.
+
+### B4 · Importance-scaled retention
+
+**Paper:** arXiv:2305.10250 (memory bank).
+
+**Shape:** retention is `R = e^(−t/S)` where `S` is the memory's
+**importance** — important memories decay slowly, trivia decays fast.
+Today the time constant is global (30 days).
+
+**AetherCode today:** `ForgettingPolicy.components` implements the
+exponential decay with a global τ. Making τ per-item reuses the
+`utility` component this round already fixed.
+
+### B5 · The retrieval bandit, actually armed
+
+**Paper:** arXiv:2604.21725 (AEL).
+
+**Shape:** a pool of retrieval strategies, each a Beta posterior arm;
+sample an arm by Thompson sampling per episode, observe the reward,
+update α/β. A slower loop may add a new arm.
+
+**AetherCode today:** `RetrievalBandit` implements exactly this —
+Beta(1,1) prior, Thompson sampling, Beta update — and has **zero**
+production construction sites. The cheapest arm pool: "lexical only" /
+"side-query disambiguation" / "recency-weighted".
+
+### B6 · A compression-fidelity probe
+
+**Paper:** arXiv:2611.06445 (masked reconstruction).
+
+**Shape:** judge "is this summary faithful?" without reference
+summaries: mask random blocks of the original history, have a frozen
+reconstructor try to restore them from the summary alone, and score
+precision + recall minus a length penalty.
+
+**AetherCode today:** `MetricsCollector` counts *how much* was
+compressed (`l1Offloads` … `l5Compacts`, `lastCompactionTokens`) and
+nothing about *whether the right thing survived*. Every additional
+compression layer is currently unfalsifiable.
+
+### B7 · The red-flag detector, consulted rather than offered
+
+**Paper:** arXiv:2511.09030 (MAKER — discard, don't repair).
+
+**Shape:** when a response is pathologically long or malformed,
+**throw it away and resample** rather than repairing the parser — a
+malformed response signals the underlying reasoning is also wrong.
+
+**AetherCode today:** `RedFlagDetector` is live and model-callable via
+`PaperCompatTools`, but it is a **passive inspection tool**: nothing
+in `QueryEngine` consults it to trigger a resample. The paper's
+mechanism needs the hook, and the hook is about ten lines.
+
+### B8 · Sub-task and sub-agent counters
+
+**Blog:** the task-decomposition post's own closing recommendation —
+"whether the decomposition is right, you cannot see".
+
+`QueryEngine.emitSubTaskTransitions` already emits `SubTaskStart` /
+`SubTaskEnd`, so the events exist to count. `MetricsCollector` has no
+sub-task, sub-agent or spawn counter at all.
+
+### B9 · A real multi-agent ensemble
+
+**Paper:** arXiv:2608.05791 (TIPEX).
+
+`FirstToAheadByKVoting` is live via `PaperCompatRpc`, and
+`MultiAgentOrchestrator` with `IndependentStrategy` / `VoteStrategy` /
+`HybridStrategy` / `CritiqueStrategy` exists — but the only live
+reference is `AgentArchitectureSelector.buildStrategy`, which builds a
+strategy object and **returns it unexecuted**. The coordination
+strategies have never run.
+
+### B10 · The pre-compaction snapshot (see A2)
+
+**Paper:** arXiv:2611.25123 and the memory-compression post.
+
+The "written but not wired" finding, listed here as a capability
+because the capability is *user recoverability of dropped content* —
+the user can look at what the compaction removed.
+
+---
+
+## C. Deliberately out of scope
+
+Recorded so they are not re-proposed every round:
+
+| Mechanism | Why it does not transfer |
+|---|---|
+| Machine unlearning / feature-replacement loss (arXiv:2604.03571) | AetherCode has no weight training; there is nothing to unlearn. |
+| DART / LEAS — disjoint adapters for reasoning vs tool use (arXiv:2602.00994) | needs a training pipeline. |
+| Decentralised identifiers, on-chain Merkle proofs (arXiv:2508.01332) | the daemon's trust model is local; a ledger is a different product. |
+| OS-level page compression for agent sandboxes (arXiv:2609.11294) | AetherCode compresses **text**, not physical pages. The transferable idea is "pick the cheapest representation per unit", not the encoder set. |
+| The compile-command capture stack (the compile-command-capture post) | it needs a process-level tracer and a language-toolchain rule table; the blog's own mechanism is about a *different* product's analysis pipeline. The one transferable piece — "completeness must be self-certifying" — is a good general principle and is already partly honoured by the engine's terminal-event contract. |
+| The AI-BOM artifact (the AI-BOM post) | worth doing, but it is a **new artifact format**, not a repair. It belongs to a round that also decides the trust model. |
+
+---
+
+## D. How to pick the next round
+
+The order below is the order this round would have used, had there been
+time for more than one wave:
+
+1. **A2's two cheapest wins** — `SnapshotStore` (one line) and
+   `DeterministicEvaluator` (one call). Both turn a documented
+   capability into a real one.
+2. **A5 + A6** — the hook layer: a timeout, a fail-closed flag, and
+   the `settings.json` wiring. A guardrail that can be disabled by
+   making it slow is not a guardrail.
+3. **B1** — the goal stack. It is the most code-shaped mechanism in the
+   whole backlog and it replaces an existing free-text path.
+4. **B2** — acceptance criteria + `dependsOn`. It gives `DagPlan`'s
+   ready-set a live consumer.
+5. **A3 + A4** — one compaction trigger band, and a `compact/run` that
+   really runs. Two audits have now found the band drift.
+6. **B7** — the red-flag resample hook. Ten lines against a class that
+   is already live.
+7. **B3 + B4 + B5** — the recall-quality trio, in that order: the
+   scoring first, then the time constant, then the bandit.
+8. **B6** — the fidelity probe, once there is a compression policy
+   worth measuring.

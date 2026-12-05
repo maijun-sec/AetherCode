@@ -29,6 +29,7 @@ import org.aethercode.tools.file.FileReadTool;
 import org.aethercode.tools.file.FileWriteTool;
 import org.aethercode.tools.file.GlobTool;
 import org.aethercode.tools.file.GrepTool;
+import org.aethercode.tools.history.HistorySearchTool;
 import org.aethercode.tools.interactive.AskUserQuestionTool;
 import org.aethercode.tools.net.ArxivFetchTool;
 import org.aethercode.tools.net.ScholarSearchTool;
@@ -77,6 +78,15 @@ public final class StandardTools {
                 FileEditTool.build(),
                 GlobTool.build(),
                 GrepTool.build(),
+                // ★ R419: SEARCH THE AGENT'S OWN HISTORY ★ the
+                // "forget freely, grep later" mechanism. The
+                // transcript is append-only, so a compaction that
+                // drops context does not have to drop the
+                // HISTORY — this tool is how the model reaches it.
+                // Without it the agent had exactly two states:
+                // "in the window" (expensive) or "gone" (must be
+                // re-derived by redoing the work).
+                HistorySearchTool.build(),
                 BashTool.build(),
                 TodoWriteTool.build(),
                 SubTodoWriteTool.build(),

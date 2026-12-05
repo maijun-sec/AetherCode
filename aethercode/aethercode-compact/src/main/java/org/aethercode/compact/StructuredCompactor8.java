@@ -92,6 +92,33 @@ import java.util.stream.Stream;
  * the next compacted run knowing exactly which
  * knobs are turned and which are off-limits.
  *
+ * <h2>★ R419: TWO NAMED SLOTS INSIDE THE EIGHT SECTIONS ★</h2>
+ * <p>The eight sections above all describe <em>what happened</em>
+ * and <em>what is next</em>. Two kinds of state are neither, and
+ * both are lost in a compaction that keeps only those:
+ * <ul>
+ *   <li><b>Runtime Values</b> — the live values the next turn needs
+ *       before it can act: a request id, a page cursor, the index a
+ *       loop was on, an offset. The model re-derives them (usually
+ *       wrongly) or loses them.</li>
+ *   <li><b>Guardrails</b> — what was already tried and must not be
+ *       tried again, plus the anti-patterns the user asked to avoid.
+ *       Without them the model repeats the same failed call after
+ *       every compaction.</li>
+ * </ul>
+ * <p>The contrastive-feedback work on context compression
+ * (arXiv:2510.00615) isolates exactly these two failure classes and
+ * gives them fixed slots in the summary template — {@code VARS} and
+ * {@code GUARDRAILS} — rather than leaving them to be inferred from
+ * prose. This template now asks for both, under those names, and
+ * says explicitly that they are not optional.
+ *
+ * <p>They are named slots inside the existing eight headings rather
+ * than two new top-level headings, so the section contract (and the
+ * class's name) stay true: the compaction output is still the
+ * 8-section Markdown, with two of the sections carrying a required
+ * named sub-list.
+ *
  * <p>Implementation mirrors {@link StructuredCompactor}
  * but uses a single LLM call with an 8-section prompt.
  * The output is a single assistant-role message with
@@ -274,7 +301,9 @@ public final class StructuredCompactor8 implements Compactor {
         prompt.append("(bullet list — environmental, API, permission, budget, or detector ");
         prompt.append("constraints the model must respect to keep working. Include: ");
         prompt.append("active detector mode, auto-approve state, max output tokens, ");
-        prompt.append("denied commands, rate limits, current todo state.)\n\n");
+        prompt.append("denied commands, rate limits, current todo state.)\n");
+        prompt.append("**Guardrails** (one bullet each — things that were already tried and ");
+        prompt.append("must NOT be repeated; also the anti-patterns the user asked to avoid):\n");
         prompt.append("## Decisions\n");
         prompt.append("(bullet list — non-obvious choices the model made and why)\n\n");
         prompt.append("## Files Touched\n");
@@ -283,12 +312,17 @@ public final class StructuredCompactor8 implements Compactor {
         prompt.append("## Open Questions\n");
         prompt.append("(bullet list — things still uncertain or blocked)\n\n");
         prompt.append("## Current State\n");
-        prompt.append("(1-2 sentences — where execution is right now)\n\n");
+        prompt.append("(1-2 sentences — where execution is right now)\n");
+        prompt.append("**Runtime Values** (one bullet each — the live values that must be ");
+        prompt.append("re-established before the next turn can use them: ids, tokens, cursors, ");
+        prompt.append("page indexes, offsets, handles, the last thing the loop was on):\n");
         prompt.append("## Next Steps\n");
         prompt.append("(bullet list — what the model plans to do next, in order)\n\n");
         prompt.append("Keep each section short but complete. Preserve: explicit user ");
         prompt.append("preferences, constraints, Active Constraints, and concrete file ");
         prompt.append("paths / function names / values that would be expensive to re-derive. ");
+        prompt.append("The two named slots — Guardrails and Runtime Values — are NOT ");
+        prompt.append("optional; write 'none' under them when there is nothing to record. ");
         prompt.append("Drop: verbose tool output, repeated error text, anything that can be ");
         prompt.append("re-read from the file system.\n\n");
         prompt.append("Conversation:\n");

@@ -100,6 +100,42 @@ public final class Subagent {
         Stream<StreamEvent> query(String task,
                                   org.aethercode.core.llm.ChatClient chatClientOverride,
                                   List<Tool> toolPoolOverride);
+        /**
+         * R419: the depth-aware form.
+         *
+         * <p>{@code AgentTool.MAX_DEPTH} refuses a spawn once the
+         * delegation is too deep — and the gate read a depth that
+         * NOTHING wrote, so it never fired and the nesting was
+         * unbounded. The depth travels with the query because the
+         * child's turn is the thing that carries it: the child's own
+         * tool calls are built by the executor, and the executor
+         * needs to know which depth the turn is at.
+         *
+         * <p>The default delegates to the 3-arg form, so an engine
+         * that does not care about the depth keeps working.
+         */
+        default Stream<StreamEvent> query(String task,
+                                          org.aethercode.core.llm.ChatClient chatClientOverride,
+                                          List<Tool> toolPoolOverride,
+                                          int subagentDepth) {
+            return query(task, chatClientOverride, toolPoolOverride);
+        }
+        /**
+         * R419: report a subagent's OWN model usage.
+         *
+         * <p>The multi-step subagent runs through
+         * {@link #query(String, org.aethercode.core.llm.ChatClient, List, int)},
+         * so its usage flows through the engine's turn loop and is
+         * counted there. The SINGLE-SHOT subagent does not — it calls
+         * the chat client directly, so its {@code StreamEvent.Usage}
+         * was dropped on the floor and the subagent's tokens and
+         * dollars never reached the metrics collector or the cost
+         * tracker.
+         *
+         * <p>Default is a no-op so an engine that does not care about
+         * subagent accounting keeps working.
+         */
+        default void recordSubagentUsage(int inputTokens, int outputTokens) { }
         String sessionId();
         List<Tool> tools();
     }

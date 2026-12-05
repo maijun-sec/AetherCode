@@ -165,6 +165,11 @@ public class MatrixPermissionPolicy extends ProjectPermissionPolicy {
         MatrixPermissionPolicy copy = new MatrixPermissionPolicy(newMatrix, /* rules */ this.rules(),
                 this.mode(), this.prompter(), this.projectRoot);
         copy.setLowWaterline(this.lowWaterline);
+        // R419: carry the shared skip-confirmation registry. It is a
+        // daemon-scoped object (the engine owns ONE and installs it on
+        // the live policy), so a copy that drops the reference loses
+        // the ASK -> ALLOW short-circuit until something re-installs it.
+        copy.setSkipConfirmationRegistry(this.skipRegistry);
         return copy;
     }
 
@@ -180,10 +185,11 @@ public class MatrixPermissionPolicy extends ProjectPermissionPolicy {
      * <ul>
      *   <li>The matrix's per-tool / per-path / per-op-kind deny + allow
      *       rules were no longer consulted.</li>
-     *   <li>The {@link SkipConfirmationRegistry} short-circuit (prior round) was
+     *   <li>The {@link SkipConfirmationRegistry} short-circuit was
      *       also gone, because the new plain policy was a different
      *       instance and the registry is read on every
-     *       {@link #check} call.</li>
+     *       {@link #check} call. (The copy below now carries the
+     *       registry reference.)</li>
      *   <li>{@code ConfigWatcher} (prior round) could no longer push a refreshed
      *       matrix via {@link #withMatrix}, because its
      *       {@code if (this.policy instanceof MatrixPermissionPolicy mpp)}
@@ -199,7 +205,8 @@ public class MatrixPermissionPolicy extends ProjectPermissionPolicy {
      *
      * <p>This override mirrors {@link #withMatrix} — the new
      * {@code MatrixPermissionPolicy} shares the same matrix, rules,
-     * prompter, projectRoot, and lowWaterline. The prior round
+     * prompter, projectRoot, lowWaterline, and skip-confirmation
+     * registry. The prior round
      * {@code currentSubTaskId} is intentionally NOT copied here because:
      * <ol>
      *   <li>The engine's {@code StreamingToolExecutor.setPolicy}
@@ -226,6 +233,55 @@ public class MatrixPermissionPolicy extends ProjectPermissionPolicy {
                 newMode == null ? org.aethercode.core.permission.PermissionMode.DEFAULT : newMode,
                 this.prompter(), this.projectRoot);
         copy.setLowWaterline(this.lowWaterline);
+        // R419: carry the shared skip-confirmation registry — see
+        // withMatrix for why a copy must not drop the reference.
+        copy.setSkipConfirmationRegistry(this.skipRegistry);
+        return copy;
+    }
+
+    /**
+     * override {@link ProjectPermissionPolicy#withRules} so the returned
+     * policy is a {@code MatrixPermissionPolicy} (not a plain
+     * {@code ProjectPermissionPolicy} like the parent's implementation).
+     *
+     * <p>The parent's implementation would rebuild the policy from the
+     * BASE class, which silently drops everything this subclass adds:
+     * <ul>
+     *   <li>the {@link PermissionMatrix} — the per-tool / per-path /
+     *       per-op-kind table from {@code .aethercode/config.json} —
+     *       stops being consulted, so a path the user explicitly
+     *       DENIED there becomes allowed;</li>
+     *   <li>the {@link SkipConfirmationRegistry} — the skip-rounds
+     *       escape hatch stops short-circuiting ASK;</li>
+     *   <li>the skip-consumed / per-tool / skip-low listeners, which
+     *       the engine re-installs via
+     *       {@code AetherCodeEngine.installPolicyListeners}.</li>
+     * </ul>
+     *
+     * <p>This is the same class of bug the {@link #withMode} override
+     * documents, on the rule-side path: the desktop's "always allow"
+     * button ({@code AetherCodeMethods.permissionPolicyOverride})
+     * rebuilds the policy to append one rule, and that rebuild must
+     * not weaken the boundary the user configured elsewhere.
+     *
+     * <p>The matrix, the project root, and the waterline are shared
+     * with the parent (same semantics as {@link #withMatrix}). The
+     * in-flight sub-task id is intentionally NOT copied — the engine
+     * re-pushes it to the new policy via the public
+     * {@code setCurrentSubTaskId} setter right after this returns.
+     */
+    @Override
+    public MatrixPermissionPolicy withRules(SettingsPermissions newRules) {
+        MatrixPermissionPolicy copy = new MatrixPermissionPolicy(
+                this.matrix, newRules, this.mode(), this.prompter(), this.projectRoot);
+        copy.setLowWaterline(this.lowWaterline);
+        // R419: carry the shared skip-confirmation registry. The
+        // desktop's "always allow" path rebuilds the policy through
+        // this method, and a rebuild that dropped the registry would
+        // silently kill the skip-rounds escape hatch for the rest of
+        // the session — the user would be asked again for a tool they
+        // had already waved through.
+        copy.setSkipConfirmationRegistry(this.skipRegistry);
         return copy;
     }
 
