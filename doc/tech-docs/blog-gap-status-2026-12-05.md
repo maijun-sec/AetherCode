@@ -421,3 +421,24 @@ R419c 的做法是**绕过这个冲突**（让被判分的那批绕开召回器�
 | 6 | agent-evaluation 新增缺口 5 是否成立，取决于仓外 harness `runner.py` 是否把「判官判不通过」编码进 `error` 字段 —— 该文件在本仓之外，未读，不能替它下结论 |
 | 7 | agent-permission 第 3 条 —— 「两个『始终允许』动作都在 UI 侧存在、容易点错」与源码不符（`allowToolAlways` 在 `aethercode-desktop/src` 内已无调用点），需人工在界面上确认一次 |
 | 8 | agent-reasoning-budget 第 7 条 —— 源码侧成立（`QueryEngine` 先轮次后墙钟，同分支内无仲裁文本），但「写下来」也可能指 `doc/` 里的某份文档，本轮只核了 `src/main` |
+
+---
+
+## 十、还剩什么（下一轮从这里开始）
+
+**博客条目**：153 条里**已修 17 / 部分修 6 / 未修 130**。
+已修的是这 153 条里挑出来的「一改就能关掉」的那些；剩下 130 条按分篇看集中在
+**agent-evaluation（15）、agent-interop-protocols（14）、agent-tool-calling（13）、
+agent-memory（9）、agent-sandbox-isolation（10）、agent-reasoning-budget（9）、
+agent-skills（6）、intent-recognition（5）** 这几篇，以及 permission / observability 的尾巴。
+
+**backlog（`gap-register-r419-backlog.md`）里还没做的**：
+
+| 条目 | 内容 | 备注 |
+|---|---|---|
+| **B6** | 压缩保真探针（arXiv:2611.06445 掩码重建） | R419m 之后已经有「值得测量的压缩策略」了（A3/A4 收成一条触发带、`compact/run` 真跑），这个前置条件刚刚满足 |
+| **B8** | 子任务 / 子 agent 的计数器（`MetricsCollector` 里一个都没有） | 事件已经存在（`SubTaskStart` / `SubTaskEnd`），缺的是计数 |
+| **B9** | 真正的多智能体集成（`MultiAgentOrchestrator` 的协调策略从没跑过） | `AgentArchitectureSelector.buildStrategy` 建了策略对象就扔了 |
+| **A9** | checkpoint restore 穿透符号链接 | §2.3 里唯一还挂着的 A 系列条目 |
+
+**顺序**：按 backlog D 节，**B6 → B8 → B9**；A9 更小，可插在 B8 之前。
