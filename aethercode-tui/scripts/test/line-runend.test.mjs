@@ -71,6 +71,13 @@ const tscArgs = [
   "true",
   "--skipLibCheck",
   "true",
+  // ★ R420u-era fix: line.ts imports a .tsx component
+  // (components/CheckpointMenu.tsx), and tsc refuses to compile a
+  // JSX file without `--jsx` (TS6142) ⇒ the whole FILE failed to
+  // load. The gate's own compiler flags were a copy of an older
+  // compiler's flags; the copy drifted, not the product.
+  "--jsx",
+  "react",
   "--rootDir",
   join(root, "src"),
 ];

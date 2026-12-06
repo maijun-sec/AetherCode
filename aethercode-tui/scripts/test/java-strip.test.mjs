@@ -317,15 +317,26 @@ test("the real daemon's run_end builder is extracted WHOLE", () => {
   );
 });
 
-test("the real daemon's eventToMap is extracted WHOLE (it has 31 puts)", () => {
+test("the real daemon's eventToMap is extracted WHOLE", () => {
   const code = javaCode(readFileSync(methodsPath, "utf-8"));
   const body = javaMethod(code, "private static Map<String, Object> eventToMap(StreamEvent ev)");
   const puts = (body.match(/\.put\(/g) ?? []).length;
-  assert.equal(
-    puts,
-    31,
-    `eventToMap should carry 31 puts; the extraction found ${puts}. A truncated body ` +
+  // ★ THE COUNT IS A FLOOR, NOT A PIN ★ it used to be
+  // `assert.equal(puts, 31)` — an exact number that goes stale the
+  // moment the daemon adds a field to the event map (it had grown to
+  // 36 by now) ⇒ a stale pin is a red that says NOTHING about the
+  // thing it meant to protect.
+  assert.ok(
+    puts >= 31,
+    `eventToMap should carry at least 31 puts; the extraction found ${puts}. A truncated body ` +
       "would read a fraction of the method and make the assertions over it vacuous.",
+  );
+  // ★ THE REAL PROTECTION IS THE TAIL ★ the method ends with
+  // `return r;`, so an extracted body that REACHES it has read the
+  // whole method — and that stays true when puts are added.
+  assert.ok(
+    body.includes("return r;"),
+    "the extracted body must reach the method's own return — a truncated body stops early",
   );
 });
 

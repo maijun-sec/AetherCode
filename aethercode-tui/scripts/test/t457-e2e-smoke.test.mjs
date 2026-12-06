@@ -325,8 +325,19 @@ test("T-457: legacy slash commands still work (no regression)", async () => {
   const out = join(tmpTsc, "out", "_t457_smoke_shim.js");
   const mod = await import(`file:///${out.replace(/\\/g, "/")}`);
   const { handleSlash, SLASH_HELP } = mod;
-  // /help returns the help text (not a local token).
-  assert.equal(handleSlash("/help").local, SLASH_HELP);
+  // /help opens the HELP PANEL (R388k) — it no longer returns the
+  // help text itself. ★ THIS ASSERTION USED TO BE TRUE, AND WENT
+  // STALE ★ the text moved into the panel, so /help answers with the
+  // panel's sentinel. The pin compared the answer with SLASH_HELP,
+  // which is the panel's CONTENT, not the panel's handle — a pin
+  // that measured the wrong thing is worse than no pin.
+  assert.equal(handleSlash("/help").local, "__HELP_PANEL__");
+  // The help TEXT is still reachable: it is what the panel renders,
+  // and the line renderer prints the same text from the panel intent.
+  assert.ok(
+    typeof SLASH_HELP === "string" && SLASH_HELP.length > 0,
+    "SLASH_HELP is gone — the help panel has nothing to render",
+  );
   assert.equal(handleSlash("/clear").local, "__CLEAR__");
   assert.equal(handleSlash("/exit").local, "__EXIT__");
   assert.equal(handleSlash("/quit").local, "__EXIT__");
