@@ -146,7 +146,7 @@ class PublicSurfaceManifestR420cTest {
                 "eval_api", "eval_modules",
                 "eval_tool_names", "eval_rpc_aliases", "eval_report_fields",
                 "eval_exit_codes_harbor", "eval_run_meta_keys",
-                "eval_check_kinds")) {
+                "eval_check_kinds", "eval_error_prefixes")) {
             JsonNode node = categories.path(name);
             assertThat(node.isMissingNode() || node.isNull())
                     .as("★ THE CATEGORY MUST EXIST ★ the manifest is missing '%s'", name)
@@ -514,10 +514,58 @@ class PublicSurfaceManifestR420cTest {
                 .isEqualTo(new ArrayList<>(fromSource));
     }
 
+    /**
+     * R420j: THE ERROR SLOT'S LITERAL REASON PREFIXES ARE A CLOSED SET ⇒ BOTH WAYS.
+     *
+     * <p>★ WHY THIS CATEGORY EXISTS ★ the downstream quotes the token
+     * {@code sandbox_unavailable} verbatim — it is the PREFIX of the reason
+     * string that sits in the run's ERROR slot (the metadata of that branch
+     * is EMPTY, so the token is not a key either). R420g said "it is not a
+     * field name" — true — and therefore left it unregistered, and the
+     * downstream then had to ask whether it counts at all. The answer is
+     * YES, but in a category that says what it IS: a literal reason prefix.
+     *
+     * <p>★ WHY BOTH WAYS ★ the prefix is written in ONE place (the runner's
+     * {@code EvalResult} constructions), so the set is closed and
+     * mechanically extractable — and R420f's rule for such a surface is a
+     * two-way comparison. A token in the code but not in the manifest is a
+     * token nobody was told about; a token in the manifest but not in the
+     * code is a promise the code does not keep.
+     *
+     * <p>★ THE DYNAMIC ONE IS NOT REGISTERED ★ the other error-slot reason
+     * is an exception class name plus {@code ": "} — not a name anybody can
+     * quote, so registering it would be registering a shape, not a surface.
+     */
+    @Test
+    void theErrorReasonPrefixesAreExactlyTheOnesTheRunnerPutsInTheErrorSlot() {
+        Set<String> fromSource = new TreeSet<>();
+        String code = codeOf(AGENT_RUNNER);
+
+        Matcher calls = Pattern.compile("new EvalResult\\(").matcher(code);
+        while (calls.find()) {
+            int close = matchingParen(code, calls.end() - 1);
+            List<String> args = topLevelArgs(code.substring(calls.end(), close));
+            if (args.size() < 9) continue;
+            // the error argument is the 9th of the 10-argument form
+            Matcher lit = Pattern.compile("\"([a-z][a-z0-9_]*): \"").matcher(args.get(8));
+            if (lit.find()) fromSource.add(lit.group(1));
+        }
+
+        assertThat(fromSource)
+                .as("★ THE GATE MUST FIND ITS INPUT ★ the runner must still put a "
+                        + "literal reason prefix into the error slot")
+                .isNotEmpty();
+
+        assertThat(declared("eval_error_prefixes"))
+                .as("★ A QUOTED TOKEN IS PART OF THE CONTRACT ★ the downstream quotes "
+                        + "this prefix verbatim; renaming it would silently break the "
+                        + "sentence that quotes it, and nothing else would say so")
+                .isEqualTo(new ArrayList<>(fromSource));
+    }
+
     // ------------------------------------------------------------------
     // the curated categories: every declared symbol still exists
     // ------------------------------------------------------------------
-
     @Test
     void everyDeclaredApiSymbolStillExists() {
         JsonNode api = manifest().path("categories").path("eval_api");
@@ -577,7 +625,7 @@ class PublicSurfaceManifestR420cTest {
     void theListsAreSortedSoTheDiffStaysReadable() {
         for (String name : List.of("eval_rpc_methods", "eval_cli_commands",
                 "eval_cli_options", "eval_rpc_aliases", "eval_tool_names",
-                "eval_run_meta_keys", "eval_check_kinds")) {
+                "eval_run_meta_keys", "eval_check_kinds", "eval_error_prefixes")) {
             List<String> declared = declared(name);
             List<String> sorted = new ArrayList<>(declared);
             java.util.Collections.sort(sorted);
@@ -645,5 +693,29 @@ class PublicSurfaceManifestR420cTest {
             }
         }
         return code.length();
+    }
+
+    /**
+     * R420j: the arguments of one call, split at the TOP-LEVEL commas only —
+     * a comma inside a nested call or a list literal is not an argument
+     * boundary.
+     */
+    private static List<String> topLevelArgs(String args) {
+        List<String> parts = new ArrayList<>();
+        StringBuilder buf = new StringBuilder();
+        int depth = 0;
+        for (int i = 0; i < args.length(); i++) {
+            char c = args.charAt(i);
+            if (c == '(' || c == '[' || c == '{') depth++;
+            else if (c == ')' || c == ']' || c == '}') depth--;
+            if (c == ',' && depth == 0) {
+                parts.add(buf.toString().trim());
+                buf.setLength(0);
+            } else {
+                buf.append(c);
+            }
+        }
+        parts.add(buf.toString().trim());
+        return parts;
     }
 }

@@ -749,6 +749,43 @@ no longer counts a refusal as a call** (a refused tool never ran). The
 check kinds are now a **closed set** registered in the public-surface
 manifest (`eval_check_kinds`, both directions).
 
+### B14 · The metrics snapshot publishes 38 keys; the manifest registers 4 — because the extraction reads the wrong thing
+
+**Shape:** the manifest's `metrics_snapshot_keys` category is EXTRACTED from
+`MetricsCollector`'s **public String constants** — four of them
+(`subTasksStarted`, `subTasksEnded`, `subAgentsSpawned`, `aethercode.metrics`).
+But the snapshot is **published** with `put("key", ...)` **literals**: 38
+keys, of which only three have a constant at all.
+
+⇒ **34 published keys are not in the manifest**, and nothing in the build
+notices — because the extraction is compared against the same constants it
+was extracted from. ⇒ **the extraction is not measuring the surface**: the
+category is named after the snapshot's keys and claims the value is "what
+a client reads", yet most published keys have no constant, and the one
+entry that is not a snapshot key at all (`aethercode.metrics` is the
+**extras-container** key — `ctx.setExtra(EXTRAS_KEY, metrics)`) is in the
+list.
+
+**⇒ the downstream quotes the invisible ones.** The observability article
+quotes `fidelityProbes` and `lastFidelityScore` verbatim (in a code
+block) — those are two of the 34. Renaming either is silent: the manifest
+cannot see it, and the downstream's own token gate has to carry the row
+instead.
+
+**⇒ FIX SHAPE (R420k):** extract the category from the keys the snapshot
+**PUBLISHES** (`MetricsCollector.snapshot()`'s `put("…")` literals) and
+compare it in **both directions** — the rule the tool names, the RPC
+aliases, the run metadata keys and the check kinds already follow. The
+category's shape has to allow a key **without** a constant (34 of the 38
+have none), so "key → constant" becomes "key (+ optional constant)". The
+extras-container key does not belong to this category at all and must go
+where it is true.
+
+**⇒ ORDERING:** this is a hole in **our own** surface, not one of the
+blog's items ⇒ it does not displace the agreed order (tau3 next). It is
+recorded here so it is not lost, and the downstream's two long-term rows
+stay until it lands.
+
 ---
 
 ## C. Deliberately out of scope
