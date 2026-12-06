@@ -95,15 +95,52 @@ public final class EvalSandbox {
     /**
      * The tools an eval run may call.
      *
-     * <p>★ WHY THIS SET ★ every entry is a file tool whose whole
-     * effect is a path the sandbox policy can rewrite. The shell is
-     * NOT here and cannot be: a shell escapes any path rule by
-     * running a program, so a sandbox that offers {@code bash} offers
-     * nothing. The network tools are not here: an eval that can
-     * reach the network is not a measurement of this agent.
+     * <p>★ WHY THIS SET ★ it falls into two kinds, and each kind is
+     * safe for a different reason:
+     *
+     * <ul>
+     *   <li>the five file tools — every path they touch is REWRITTEN
+     *       into the sandbox by {@link #policy()}, so their whole
+     *       effect is a path the sandbox controls;</li>
+     *   <li>the two run-bound tools — {@code todo_write} writes the
+     *       run's OWN in-memory todo list (the product's tool reads the
+     *       {@code AppState} from the call context, and the context
+     *       carries the run's, not the session's), and
+     *       {@code spawn_agent} delegates to the ENGINE's sub-agent
+     *       engine — which the eval wires to a confined one (see
+     *       {@link EvalSubagentEngine}). Neither reaches the
+     *       filesystem, the network, or the user's session.</li>
+     * </ul>
+     *
+     * <p>★ WHAT IS STILL NOT HERE ★ the shell is NOT here and cannot
+     * be: a shell escapes any path rule by running a program, so a
+     * sandbox that offers {@code bash} offers nothing. The network
+     * tools are not here: an eval that can reach the network is not a
+     * measurement of this agent.
+     *
+     * <p>★ R420e: GROWING THIS SET IS A DECISION ★ it grew from five
+     * names to seven, on purpose, so the evaluation could ask the
+     * multi-agent question at all. The two new names are safe only
+     * because of what the eval WIRES around them — which is why the
+     * wiring is not optional and not the caller's to choose.
      */
     public static final Set<String> DEFAULT_ALLOWED_TOOLS =
-            Set.of("file_read", "file_write", "file_edit", "glob", "grep");
+            Set.of("file_read", "file_write", "file_edit", "glob", "grep",
+                    EvalMetricApplicability.TODO_TOOL, EvalMetricApplicability.SPAWN_TOOL);
+
+    /**
+     * ★ R420e: THE INPUT KEYS THAT MUST NOT CARRY A "TRUE" ★ the
+     * delegation tool may not run in the background: a background
+     * sub-agent is a daemon thread that outlives the run, and the
+     * sandbox directory is deleted when the run ends — so it would
+     * keep working against a directory that is no longer there, and
+     * it would keep spending money after the run was accounted for.
+     *
+     * <p>★ WHY IT IS DENIED AND NOT IGNORED ★ "the model was told not
+     * to" is not a boundary — it is a request. A machine-driven caller
+     * has no prompt to answer, so the rule has to be in the gate.
+     */
+    private static final String BACKGROUND_KEY = "background";
 
     /**
      * The input keys that carry a filesystem path.
@@ -235,6 +272,15 @@ public final class EvalSandbox {
                         + "(available: " + String.join(", ", new TreeSet<>(allowedTools)) + ")"));
             }
             Map<String, Object> args = input == null ? Map.of() : input;
+            // ★ R420e: NO BACKGROUND DELEGATION ★ a background sub-agent
+            // outlives the run — and with it the sandbox directory.
+            if (EvalMetricApplicability.SPAWN_TOOL.equals(name)
+                    && Boolean.TRUE.equals(args.get(BACKGROUND_KEY))) {
+                return CompletableFuture.completedFuture(PermissionResult.Deny.of(
+                        "background delegation is not available inside an eval sandbox: "
+                        + "the sub-agent would outlive the run and the sandbox directory "
+                        + "it works in"));
+            }
             Map<String, Object> rewritten = new java.util.LinkedHashMap<>(args);
             for (String key : PATH_KEYS) {
                 Object raw = args.get(key);

@@ -62,8 +62,13 @@ import static org.assertj.core.api.Assertions.assertThat;
  *       session-path rule;</li>
  *   <li>no file in the eval package depends on the tools module — the
  *       boundary has to live in core, or it lives nowhere;</li>
- *   <li>the allowlist is EXACTLY the five file tools, and holds no
- *       shell, no network tool and no delegation tool;</li>
+ *   <li>the allowlist is the five file tools plus the two RUN-BOUND
+ *       tools ({@code todo_write}, {@code spawn_agent}), and holds no
+ *       shell and no network tool;</li>
+ *   <li>★ R420e: the eval package never builds the product's
+ *       delegation tool itself — the tool the model calls has to be
+ *       the CALLER's instance, or the evaluation stops measuring the
+ *       product and starts measuring a tool the daemon does not have;</li>
  *   <li>a caller cannot WIDEN the allowlist — the sandbox only
  *       removes;</li>
  *   <li>an allowed path is REWRITTEN into the sandbox, never merely
@@ -137,7 +142,7 @@ class EvalSandboxBoundaryR419zTest {
     // ------------------------------------------------------------------
 
     @Test
-    void theAllowlistIsExactlyTheFiveFileTools() {
+    void theAllowlistIsTheFiveFileToolsAndTheTwoRunBoundTools() {
         Set<String> allowed = EvalSandbox.DEFAULT_ALLOWED_TOOLS;
 
         assertThat(allowed)
@@ -145,14 +150,37 @@ class EvalSandboxBoundaryR419zTest {
                         + "has to make on purpose, not something a commit may do by "
                         + "accident")
                 .containsExactlyInAnyOrder(
-                        "file_read", "file_write", "file_edit", "glob", "grep");
+                        "file_read", "file_write", "file_edit", "glob", "grep",
+                        EvalMetricApplicability.TODO_TOOL,
+                        EvalMetricApplicability.SPAWN_TOOL);
 
         assertThat(allowed)
                 .as("a shell escapes any path rule by running a program, and the "
                         + "network tools turn the evaluation into a measurement of "
                         + "something else")
                 .doesNotContain("bash", "shell", "exec", "web_fetch", "web_search",
-                        "http", "spawn_agent", "AgentTool");
+                        "http", "AgentTool");
+    }
+
+    // ------------------------------------------------------------------
+    // R420e: the two new names are safe ONLY because of the wiring
+    // ------------------------------------------------------------------
+
+    @Test
+    void theEvalPackageNeverBuildsTheProductsDelegationToolItself() throws Exception {
+        for (Path file : JavaSourceScanner.javaFiles(EVAL_PKG)) {
+            String code = JavaSourceScanner.codeOnly(file);
+
+            assertThat(code)
+                    .as("%s must not construct the product's delegation tool ★ the "
+                            + "evaluation has to measure the PRODUCT, so the tool the "
+                            + "model calls must be the caller's own instance — a second "
+                            + "implementation would be a second rule that can drift, "
+                            + "and the evaluation would stop measuring the daemon",
+                            file.getFileName())
+                    .doesNotContain("AgentTool.build()")
+                    .doesNotContain("new AgentTool");
+        }
     }
 
     // ------------------------------------------------------------------

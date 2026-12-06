@@ -116,15 +116,29 @@ public final class EvalEngines {
          * {@code files_were_moved} check observes.
          */
         public final EvalSandbox sandbox;
+        /**
+         * R420e: the tools the model could ACTUALLY call — the names of
+         * the pool that was installed, not the sandbox's allowlist.
+         *
+         * <p>★ WHY NOT THE ALLOWLIST ★ the allowlist is an UPPER BOUND:
+         * it says what the sandbox would permit, not what this run
+         * offered. A candidate pool without {@code grep} still passes
+         * through an allowlist that contains {@code grep} ⇒ a coverage
+         * claim read off the allowlist can be true while the run could
+         * not do the thing. ⇒ "this run covered X" has to be answered by
+         * the pool the model actually saw.
+         */
+        public final java.util.Set<String> effectiveToolNames;
 
         EvalEngine(QueryEngine engine, CostTracker costTracker,
                    MetricsCollector metrics, TraceRecorder recorder,
-                   EvalSandbox sandbox) {
+                   EvalSandbox sandbox, java.util.Set<String> effectiveToolNames) {
             this.engine = engine;
             this.costTracker = costTracker;
             this.metrics = metrics;
             this.recorder = recorder;
             this.sandbox = sandbox;
+            this.effectiveToolNames = effectiveToolNames;
         }
     }
 
@@ -155,9 +169,8 @@ public final class EvalEngines {
         // lands inside it.
         EvalSandbox sandbox = EvalSandbox.create(runKey, sandboxParent);
         List<Tool> tools = sandbox.narrow(toolPool);
-        AppState state = new AppState(
-                "eval-" + (runKey == null || runKey.isBlank() ? "run" : runKey),
-                sandbox.root());
+        String evalSessionId = "eval-" + (runKey == null || runKey.isBlank() ? "run" : runKey);
+        AppState state = new AppState(evalSessionId, sandbox.root());
         // ★ THE SANDBOX POLICY IS THE GATE ★ not allow-all: the run
         // may call the sandboxed tools, and nothing else.
         PermissionPolicy policy = sandbox.policy();
@@ -166,6 +179,11 @@ public final class EvalEngines {
         TraceRecorder recorder = new TraceRecorder();
         StreamingToolExecutor exec = new StreamingToolExecutor(policy, 1);
         exec.withMetricsCollector(metrics);
+        // ★ THE CHAT CLIENT GOES INTO THE CALL CONTEXT ★ the product's
+        // delegation tool reads it from there; without it the tool
+        // would refuse to run, and a tool that is offered but cannot
+        // work is a coverage claim the run cannot back up.
+        if (client != null) exec.withChatClient(client);
         // ★ THE RECORDER LISTENS TO THE LIVE SEAM ★ the executor
         // reads HookBridge, so the recorder is installed there. (The
         // old ToolHookRegistry path is read by nothing — a recorder
@@ -189,6 +207,25 @@ public final class EvalEngines {
                 exec,
                 null,
                 null);
-        return new EvalEngine(engine, tracker, metrics, recorder, sandbox);
+        // ★ R420e: THE CONFINED SUB-AGENT ENGINE ★ this is what makes
+        // delegation possible WITHOUT an escape hatch: the product's
+        // own delegation tool asks the engine to run the child, and the
+        // engine runs the child inside the same sandbox — with the
+        // parent's own tools, the parent's policy, the parent's ledgers.
+        // The child cannot delegate again (no sub-agent engine on the
+        // child's executor, and the delegation tool is not in the
+        // child's pool).
+        String effectivePrompt = systemPrompt == null || systemPrompt.isBlank()
+                ? DEFAULT_EVAL_SYSTEM_PROMPT : systemPrompt;
+        exec.withSubagentEngine(new EvalSubagentEngine(client, sandbox, metrics, tracker,
+                recorder, effectivePrompt, tools, evalSessionId, engine));
+        // ★ THE EFFECTIVE TOOL SET ★ what the model could actually call
+        // — this is what "covered" has to be read from.
+        java.util.Set<String> effectiveToolNames = new java.util.TreeSet<>();
+        for (Tool t : tools) {
+            if (t != null && t.name() != null) effectiveToolNames.add(t.name());
+        }
+        return new EvalEngine(engine, tracker, metrics, recorder, sandbox,
+                java.util.Set.copyOf(effectiveToolNames));
     }
 }

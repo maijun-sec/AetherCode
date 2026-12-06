@@ -219,10 +219,17 @@ public final class AgentRunner {
             // somebody would misread — so the same rule applies: the
             // counters the sandbox could not move are left out, not
             // published as zero.
+            // ★ R420e: AND "COULD NOT MOVE" IS READ FROM THE EFFECTIVE
+            // TOOL SET ★ the allowlist is an UPPER BOUND — a candidate
+            // pool without grep still passes through an allowlist that
+            // contains grep ⇒ a coverage claim read off the allowlist
+            // can be true while the run could not do the thing. ⇒ the
+            // pool the model actually saw is the only thing that
+            // answers "did this run cover it".
             Set<String> notApplicable =
-                    EvalMetricApplicability.notApplicable(eval.sandbox.allowedTools());
+                    EvalMetricApplicability.notApplicable(eval.effectiveToolNames);
             Set<String> notCovered = EvalMetricApplicability
-                    .notApplicableCapabilities(eval.sandbox.allowedTools());
+                    .notApplicableCapabilities(eval.effectiveToolNames);
             errMeta.put("metrics", EvalMetricApplicability.publishedMetrics(
                     eval.metrics.snapshot(), notApplicable));
             errMeta.put("metrics_not_applicable", List.copyOf(notApplicable));
@@ -234,7 +241,7 @@ public final class AgentRunner {
             // The reader of a scorecard asks the second question, and
             // the report has to answer it in its own words.
             errMeta.put("capability_coverage",
-                    EvalMetricApplicability.capabilityCoverage(eval.sandbox.allowedTools()));
+                    EvalMetricApplicability.capabilityCoverage(eval.effectiveToolNames));
             errMeta.put("capabilities_not_applicable", List.copyOf(notCovered));
             errMeta.put("capability_coverage_reason",
                     EvalMetricApplicability.capabilityReason(notCovered));
@@ -275,9 +282,9 @@ public final class AgentRunner {
         // could not move are LEFT OUT, and the names of the ones left
         // out are published next to them.
         Set<String> notApplicable =
-                EvalMetricApplicability.notApplicable(eval.sandbox.allowedTools());
+                EvalMetricApplicability.notApplicable(eval.effectiveToolNames);
         Set<String> notCovered = EvalMetricApplicability
-                .notApplicableCapabilities(eval.sandbox.allowedTools());
+                .notApplicableCapabilities(eval.effectiveToolNames);
         meta.put("metrics", EvalMetricApplicability.publishedMetrics(
                 eval.metrics.snapshot(), notApplicable));
         meta.put("metrics_not_applicable", List.copyOf(notApplicable));
@@ -288,7 +295,7 @@ public final class AgentRunner {
         // one, and they are what a reader of the scorecard actually
         // asks for: "what did this run never try?"
         meta.put("capability_coverage",
-                EvalMetricApplicability.capabilityCoverage(eval.sandbox.allowedTools()));
+                EvalMetricApplicability.capabilityCoverage(eval.effectiveToolNames));
         meta.put("capabilities_not_applicable", List.copyOf(notCovered));
         meta.put("capability_coverage_reason",
                 EvalMetricApplicability.capabilityReason(notCovered));

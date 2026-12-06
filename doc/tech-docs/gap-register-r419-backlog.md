@@ -761,6 +761,7 @@ starts from the truth):
 | 21 | **the eval report said which COUNTERS it could not measure, never which CAPABILITIES it never covered** (the reader has to translate instrument names back into capabilities, and that translation table is not in the report — so the reading a scorecard invites is "this suite covered multi-agent delegation and found it unremarkable", which is exactly the wrong reading: the eval sandbox has no tool that can spawn a sub-agent, so the question was never asked) | 22 | `R420b` |
 | 22 | **the public surface was never declared, so a quoted document silently became "a spelling that no longer exists"** (a downstream article quotes this repository verbatim — code blocks, command names, exit codes, RPC method names; when a quoted symbol changes that article does not break, and the gate that would notice lives in the other repository) | 23 | `R420c` |
 | 23 | **the default build's green/red depended on the provider's mood** (three evaluation tests could call a real model, and the rule was spelled three ways — one of which had already drifted: the two single-call smoke tests still ran whenever the credential was present, which is exactly the machine that would pay for it; the provider answered 429 on 2026-12-06 and the whole reactor went red for a reason that had nothing to do with the code) | 24 | `R420d` |
+| 24 | **the eval sandbox had no tool that could spawn a sub-agent** (so the multi-agent question was never asked — `subTasksStarted` / `subTasksEnded` / `subAgentsSpawned` were structurally zero; and the capability layer read the sandbox's ALLOWLIST, which is an upper bound, so "covered" was a claim about what was permitted rather than about what the run could do) | 25 | `R420e` |
 
 **⇒ The order for the next round:** A1 is DONE (R419u — and the
 claim itself was corrected on the way: the evaluation LOOP was always
@@ -849,12 +850,70 @@ that module cannot inherit the default provider. The opt-in property and
 the credential are each spelled once, and a repository-level gate checks
 that in both directions.
 
-**⇒ The order for the next round** — unchanged in shape, and the
-counts did not move with R420b (the agent-evaluation entry is still
-**13 fixed / 2 partial / 1 open**): R420b closed "say what it never
-covered", **not** "let the evaluation cover multi-agent" (the sandbox
-tool pool still has no tool that can spawn a sub-agent) — **two
-different things, and they must not be merged into one**.
+**⇒ Wave 24 let the evaluation delegate — with the PRODUCT's own tool**
+(R420e): the sandbox offered five file tools, so a run could never
+delegate and the report said so — honestly, but the multi-agent question
+was never asked. The fix had two halves that pull in opposite
+directions: the evaluation has to use the **product's** delegation tool
+(a second implementation would be a rule that can drift, and the
+evaluation would stop measuring the product), and the product's tool
+spawns with the whole tool pool (letting it in unchanged would hand the
+sandbox an escape hatch — and an eval mode has nobody to answer an
+authorization prompt). ⇒ The two are reconciled by the **ENGINE**, not
+by the tool: the run wires a confined `EvalSubagentEngine` (core), so
+the product's tool delegates into a child bounded by the same sandbox —
+same policy, same root, same `CostTracker` / `MetricsCollector` /
+`TraceRecorder`; the child's pool is a **subset of the parent's** by
+construction (the parent's own instances, filtered by name); the
+delegation tool is **never** in the child's pool (no recursion — by
+structure, not by a depth counter); and the child inherits the parent's
+turn budget. Background delegation is **refused by the gate** (a
+background sub-agent outlives the run and the sandbox directory it
+works in). The capability layer now reads **the tools the model can
+actually call** (`EvalEngine.effectiveToolNames`), not the allowlist —
+the allowlist is an **upper bound**, so a report that read coverage off
+it would claim delegation for every run, including the ones that had no
+way to delegate.
+
+★ **AND THE PLAN CHANGED** — Wave 23's note said the delegation tool
+would be "issued by the eval itself" and that the product's `AgentTool`
+"must never become reachable". **That was wrong**, and it is worth
+recording why rather than quietly replacing it: an eval-issued tool is
+a **second implementation** of the same rule (a rule that can drift),
+and — worse — the evaluation would then be measuring a tool **the daemon
+does not have**. The escape hatch was never caused by "the product's
+tool spawns with the full pool"; it was caused by "the child was
+unconstrained". ⇒ The constraint belongs on the **engine side**, and
+the product's tool works unchanged. Core cannot reach the tools module
+at all (that is a package-level invariant in
+`EvalSandboxBoundaryR419zTest`), so the delegation tool can only come
+from the caller — which is exactly the product's own instance. A gate in
+the tools module drives the **real** `AgentTool` inside the sandbox and
+asserts the spawn counter moved (the counter is bumped in exactly one
+place in the codebase, so a moved counter is proof that the product's
+tool really ran).
+
+★ **The price, stated plainly**: the product's tool keeps its ledger in
+the daemon's global `TaskRegistry`, so an eval delegation leaves an
+entry there. It is in-memory bookkeeping, not a way out of the sandbox —
+but it is a real footprint and the round does not hide it.
+
+★ **The counts moved**: the agent-evaluation entry is now **14 fixed /
+1 partial / 1 open** (item 12 moved from "partly fixed" to "fixed": the
+sandbox now has a tool that can spawn a sub-agent, and the "covered"
+verdict is answered by the tool set the model actually saw).
+★ **But "can be measured" is not "has a score"**: a real-model run is
+still opt-in (`aethercode.evals.realLlm` **AND** a credential), so this
+round closed **reachability**, not **a number from a real model**.
+
+**⇒ The order for the next round** — the counts moved with R420e (the
+agent-evaluation entry is now **14 fixed / 1 partial / 1 open**): R420b
+closed "say what it never covered", R420e closed the other half — "let
+the evaluation cover multi-agent at all" — **and closed its
+precondition** ("covered" is answered by the pool the model actually
+saw, not by the allowlist). Those were **two different things**, and the
+second one carried a third inside it — which is why it could not be
+closed by re-reading the allowlist.
 
 1. **CI really runs the evaluation suite, and the merge gate is
    wired** — first step: `eval/compare` into the CI baseline replay.
@@ -866,8 +925,16 @@ different things, and they must not be merged into one**.
    the whole reactor red).
 2. **tau3** — the layered subset is hard-coded history; it has to
    become a record that carries its source.
+   ★ **THE WORDING IS NOW BINDING** (2026-12-07, the blog session moved
+   §4.10 item 16 to "and it does not even have a source — which rollout,
+   which reference model, when, all written into a human-readable
+   string"). ⇒ "carries its source" must mean **provenance, not a
+   timestamp**: a record that only says *when* was measured still says
+   *what* was measured in prose that no tool can check. ⇒ The record has
+   to name **which rollout**, **which reference model**, and **when**,
+   in a form the build can compare. ⇒ **Do not let the article say
+   "carries its source" while the implementation only adds a timestamp** —
+   that is exactly the "says one thing, implements another" shape this
+   register exists to catch, and it would be ours this time.
 3. **The remaining register entries**, article by article, largest
    first (agent-sandbox-isolation 15, agent-interop-protocols 14).
-4. **Let the evaluation instrument run multi-step tasks** — a tool
-   that can spawn a sub-agent, without giving the sandbox an escape
-   hatch (the "only shrink, never grow" invariant has to survive it).

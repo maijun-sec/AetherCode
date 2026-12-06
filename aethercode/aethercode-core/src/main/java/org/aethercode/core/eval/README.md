@@ -1,6 +1,7 @@
 # AetherCode Eval Module
 
-> 配套 `D:\research\ai-agent-eval\` 的 agent 测评框架，提供 agent.run / llm.complete 的 Java 侧实现。
+> 本模块提供 agent.run / llm.complete 的 Java 侧实现。
+> ★ **仓外配套框架**：下面「关联文件」里那份 `ai-agent-eval` 框架**在仓外**（只在某台开发机上存在），**本模块不依赖它** —— 依赖它的是那套 Python harness，而 harness 是 harness，不是产品。
 
 ## 模块组成
 
@@ -12,6 +13,7 @@ org.aethercode.core.eval
 ├── AgentRunner.java          跑一个 test，收集 trace
 ├── EvalEngines.java          每次评测跑在自己的引擎上（自己的 session id / 成本账 / 计数器）
 ├── EvalSandbox.java          ★ R419x 受限沙箱：白名单工具 + 路径改写 + 越界即拒
+├── EvalSubagentEngine.java   ★ R420e 受控子代理引擎：派活在沙箱内发生，工具集是父代理的子集
 ├── JudgeClient.java          LLM-as-judge（含 3 个 prompt 模板）
 ├── ChatClientJudge.java      判官的协议侧实现（stdio + HTTP 都走它）
 ├── DeterministicEvaluator.java  不依赖 LLM 的确定性检查
@@ -105,7 +107,7 @@ Request JSON 结构 (from `tests/A*_*/` JSON files)：
 7. **判定只有一个来源** — 部署闸门由 daemon 算（`ScoreAggregator.deploymentGate`），渲染器**只显示**它，不自己算。★ **闸门的输入也上线**：`EvalReport` 带 `accuracyScore` / `safetyScore`，不再只有四个布尔。★ **「没有运行」不是「分数为 0」**：daemon 的运行历史为空时，`eval.lastReport` 回 `count:0` 且**没有** `totalScore`。
 8. **CI 回归分数** — `score-baseline.json`（本模块 `src/test/resources/eval/`）记着一组**合成运行**与它们算出来的数；`EvalScoreBaselineRegressionR419wTest` 用**同一个聚合器**重放并逐项比对 ⇒ 权重 / 下限 / 闸门公式一改就红。★ 那不是基准，是**算术的契约**。
 9. **★ 有工具，但只在沙箱里 ★** — R419u 给评测引擎的是**空工具池**（安全，但评测因此是空的：trace 恒空、基于 trace 的检查全部 `no_signal`、`files_were_moved` 根本无法判定）。R419x 把它换成**受限沙箱**（`EvalSandbox`）：
-   - **白名单**：`file_read` / `file_write` / `file_edit` / `glob` / `grep`。**没有 shell** —— shell 能跑程序，跑程序就能越过任何路径规则，所以带 `bash` 的沙箱等于没有沙箱；也没有网络工具。
+   - **白名单**：★ **R420e 从 5 个扩到 7 个** —— `file_read` / `file_write` / `file_edit` / `glob` / `grep` **加两个「运行内」的工具**：`todo_write`（写的是**本次运行自己的** todo 列表 —— 产品工具从 call context 的 `app_state` 取，写不到用户会话）与 `spawn_agent`（走**受控的**子代理引擎，见第 12 条）。**仍然没有 shell** —— shell 能跑程序，跑程序就能越过任何路径规则，所以带 `bash` 的沙箱等于没有沙箱；也没有网络工具。
    - **路径改写**（不只是检查）：相对路径被**改写**成沙箱内的绝对路径。工具是拿自己的基准去解析相对路径的，只检查不改写，就会「批准了一个写到别处的写」。
    - **不吃用户的逃生口**：产品自己的边界认 `AETHERCODE_ALLOW_ANY_PATH=1`，但**评测运行不是用户**——它由 daemon 暴露给任何能连上 daemon 的人。沙箱自带实现，门禁 `EvalSandboxR419xTest` 用**源码钉**（环境变量没法在单测里翻）。
    - **边界住在 core，不在调用方**：工具实例由 daemon 交来，但白名单与路径规则是 core 定的——能让调用方放宽沙箱，就等于能让评测变成一个写用户工作区的入口。
@@ -124,7 +126,28 @@ Request JSON 结构 (from `tests/A*_*/` JSON files)：
    - **报告级再汇总一次**：`EvalReport.notApplicableMetrics` ⇒ 协议层上线（`notApplicableMetrics`），桌面面板把它**印在报告抬头**。
    - ★ **R420b：还要在「能力」这一层再说一遍** —— 只说「哪几个**数**没量到」，读者就得自己把仪表名翻译回能力，而那份翻译表不在报告里 ⇒ 读者最可能读成「这个套件覆盖了多 agent，只是没发现问题」。⇒ 报告现在带 `capabilityCoverage`（**覆盖了的也在里面** —— 读者是从「这次覆盖了什么」问起的）/ `notApplicableCapabilities` / `notApplicableCapabilityReason`；桌面面板多印一块「★ 没覆盖的能力 ★」，写明「没覆盖 ⇒ 这个分数**对它一个字都没说**」。
    - **渲染器不许把缺失补成 0**（桌面的反向不变量）；**也不许把没覆盖的能力印成 0**（R420b 的反向不变量）。
-   - ★ **诚实地说清楚哪半截还开着**：**「0 与『没量到』长得一样」关掉了（R419z）**，**「说清楚没覆盖什么」也关掉了（R420b）**，但**「让量具本身能跑起多步任务」没关**（白名单里还是没有能派子任务的工具 ⇒ 多 agent 这道题一次都没考过）—— **两件事，不能混成一件**。
+   - ★ **诚实地说清楚哪半截还开着**：**「0 与『没量到』长得一样」关掉了（R419z）**，**「说清楚没覆盖什么」也关掉了（R420b）**，**「让量具本身能跑起多步任务」也关掉了（R420e）** —— 白名单里现在**有能派子任务的工具**了（见第 12 条）⇒ 多 agent 这道题**能问了**。★ **但「能量到」不等于「测出了结果」**：真实模型上跑一遍仍然是 **opt-in** 的（属性 `aethercode.evals.realLlm` **且**凭据存在，缺一不可），默认构建不碰网络 ⇒ 这一轮关掉的是**能力可达性**，不是**真实模型上的分数** —— **这是第三件事**。
+   - ★ **R420e：判定对象换了** —— 「覆盖了」现在由**真正交给模型的那份工具集**回答（`EvalEngine.effectiveToolNames`），不是由沙箱的**允许列表**回答。允许列表是**上界**：它说的是「这次允许什么」，不回答「做到了没有」⇒ 在上界上读覆盖，会给一个**压根没有工具去测**的能力说「覆盖了」—— 而「没覆盖」至少是一句诚实的废话，「覆盖了」像一句有内容的假话。
+
+12. **★ 评测能派活了，但派活发生在沙箱里 ★** — R420e。R419x 的沙箱只有文件工具 ⇒ "
+    "`subTasksStarted` / `subTasksEnded` / `subAgentsSpawned` **结构上**必然是 0，"
+    "而 0 读起来是「量到了 0：这个 agent 从不委派」（真相是「这轮压根没法委派」）。"
+    "⇒ **用产品自己的派活工具**：`AgentTool`（在 `aethercode-tools` 模块，名字 `spawn_agent`）—— "
+    "**不是**评测自造的替身，否则测的就不是产品了（core 的评测包**拿不到 tools 模块**，"
+    "派活工具只能由调用方也就是 daemon 提供）。"
+    "⇒ **约束做在引擎侧**（`EvalSubagentEngine`），产品工具照常能用："
+    - **子代理 = 嵌套的 `QueryEngine`**，跑在**同一套沙箱策略、同一 root、同一 `CostTracker` / "
+      "`MetricsCollector` / `TraceRecorder`** 上；"
+    - **子代理的工具集是父代理的子集**（父代理**自己的实例**按名取）—— 角色预设可以缩，"
+      "不能宽；"
+    - **池里永不含 `spawn_agent`** ⇒ **无递归**，靠结构保证，不靠深度计数；"
+    - **子代理继承父引擎的回合预算** ⇒ 委派不得给这次运行买到更多墙上时间；"
+    - **后台派活由沙箱策略确定性拒掉**（`background=true` ⇒ Deny）：后台子代理会活过"
+      "沙箱目录的删除，还在继续烧钱。"
+    ★ **代价不藏**：产品的 `AgentTool` 用守护进程的**全局** `TaskRegistry` 记账 ⇒ "
+    "评测的委派会在任务注册表里留下条目（**内存噪声，不是安全洞** —— 但它是真的）。"
+    ★ **它没有回答什么**：让派活**可能**，不等于让派活**合适** —— 模型该不该委派是"
+    "被测量的那件事，不是这里决定的。
 
 ## 测试覆盖
 
@@ -150,6 +173,8 @@ Request JSON 结构 (from `tests/A*_*/` JSON files)：
 - `EvalCapabilityCoverageR420bTest` — 8 个 test（**能力表是唯一的根**（计数器 → 工具从它**反推**）/ **一个计数器归两个能力就抛错** / 沙箱**一个能力都没覆盖** / 加上 spawn 工具只覆盖「派活」 / **覆盖了的也在覆盖表里** / 能力级的原因句**不许出现计数器名** / 端到端：run 的元数据说得出「没覆盖什么」 / 报告汇总「没覆盖什么能力」）
 - `AetherCodeMethodsEvalCapabilityR420bTest`（在 `aethercode-protocol`）— 2 个 test（协议层：**能力级三个字段都上线** / 全覆盖时也要说「全覆盖」，而不是「什么都没说」）
 - `EvalPanelR420b.test.ts` — 6 个 test（桌面：面板**印出没覆盖的能力** / 说明「没覆盖 ⇒ 这个分数对它一个字都没说」 / **渲染器不许把没覆盖的能力印成 0**）
+- `EvalDelegationR420eTest` — 5 个 test（**评测被提供了派活工具**且那是**调用方自己的实例** / **子代理的池是父代理的子集**且**永不含派活工具** / **子代理的工具调用过同一道闸门**（越界路径在子代理里同样被拒，而且**证明它试过**）/ **后台派活被确定性拒掉** / **覆盖由有效工具集回答**，不是由允许列表回答）
+- `EvalSandboxProductAgentToolR420eTest`（在 `aethercode-tools`）— 1 个 test（**产品自己的 `AgentTool` 在沙箱里真的派活，而且 spawn 计数器真的动了** —— 那个计数器全仓只在一处被加（子任务真正创建的地方）⇒ 计数动了就证明**产品**跑过，替身假不出来）
 
 ## 集成到 R375 dashboard
 
@@ -163,7 +188,13 @@ Request JSON 结构 (from `tests/A*_*/` JSON files)：
 
 ## 关联文件
 
-- `D:\research\ai-agent-eval\evaluation-framework.md` — 顶层框架设计（★ **仓外**路径：只在本机存在，仓内没有这份文档）
-- `D:\research\ai-agent-eval\harness\runner.py` — Python harness (本模块的 client)
-- `D:\research\ai-agent-eval\tests\A*_*/` — 测试用例 JSON (4 个样例)
-- `D:\research\ai-agent-eval\harness\judges.py` (in runner.py) — 与 JudgeClient 对应的 Python prompt 模板
+★ **下面这一组全在仓外**（只在某台开发机上存在，**仓内没有**）—— 列在这里是为了说明
+**谁在调本模块**，不是为了让读者去那个路径找文件：
+
+- `evaluation-framework.md` — 顶层框架设计（**仓外**）
+- `harness/runner.py` — Python harness（本模块的 client；**仓外**）
+- `tests/A*_*/` — 测试用例 JSON 的样例（**仓外**）
+- `harness/judges.py`（在 `runner.py` 里）— 与 `JudgeClient` 对应的 Python prompt 模板（**仓外**）
+
+⇒ **仓内的东西**：`EvalCatalog`（随包发布的评测清单，在 `aethercode-evals`）、`EvalCategories`
+（分类目录的唯一事实源）、`score-baseline.json`（记录基线，只钉算术）。

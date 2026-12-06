@@ -69,18 +69,30 @@ import static org.assertj.core.api.Assertions.assertThat;
  */
 class EvalMetricApplicabilityR419zTest {
 
+    /**
+     * ★ R420e: THE POOL, NOT THE ALLOWLIST ★ these assertions used to
+     * ask the question about {@code EvalSandbox.DEFAULT_ALLOWED_TOOLS},
+     * which was the sandbox's whole tool set at the time. The allowlist
+     * grew in R420e (it now carries the plan tool and the delegation
+     * tool), so asking it again would answer a different question — and
+     * a wrong one. The question these assertions mean is "a run that was
+     * never offered the tool that moves the counter".
+     */
+    private static final Set<String> FILE_TOOLS_ONLY =
+            Set.of("file_read", "file_write", "file_edit", "glob", "grep");
+
     // ------------------------------------------------------------------
     // the table
     // ------------------------------------------------------------------
 
     @Test
-    void theSandboxCanMeasureNoneOfTheDecompositionCounters() {
+    void aRunOfferedOnlyFileToolsCanMeasureNoneOfTheDecompositionCounters() {
         Set<String> notApplicable = EvalMetricApplicability.notApplicable(
-                EvalSandbox.DEFAULT_ALLOWED_TOOLS);
+                FILE_TOOLS_ONLY);
 
         assertThat(notApplicable)
-                .as("the sandbox has no plan tool and no spawn tool, so none of "
-                        + "the decomposition counters can be moved in an eval run")
+                .as("a run that was never offered the plan tool or the spawn tool "
+                        + "can move none of the decomposition counters")
                 .containsExactlyInAnyOrder(
                         "subTasksStarted", "subTasksEnded", "subAgentsSpawned");
     }
@@ -128,7 +140,7 @@ class EvalMetricApplicabilityR419zTest {
         snapshot.put("subAgentsSpawned", 0L);
 
         Set<String> notApplicable = EvalMetricApplicability.notApplicable(
-                EvalSandbox.DEFAULT_ALLOWED_TOOLS);
+                FILE_TOOLS_ONLY);
         Map<String, Object> published = EvalMetricApplicability.publishedMetrics(
                 snapshot, notApplicable);
 
@@ -144,7 +156,7 @@ class EvalMetricApplicabilityR419zTest {
     @Test
     void theReasonSaysNotMeasuredAndNamesTheCounters() {
         Set<String> notApplicable = EvalMetricApplicability.notApplicable(
-                EvalSandbox.DEFAULT_ALLOWED_TOOLS);
+                FILE_TOOLS_ONLY);
         String reason = EvalMetricApplicability.reason(notApplicable);
 
         assertThat(reason)

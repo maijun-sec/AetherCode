@@ -66,7 +66,13 @@ import static org.assertj.core.api.Assertions.assertThat;
  * <p>★ WHAT IS PINNED HERE ★
  * <ul>
  *   <li>the counter→tool map is derived from the capability table (one list);</li>
- *   <li>the sandbox covers <b>no</b> capability at all;</li>
+ *   <li>a run offered only the file tools covers <b>no</b> capability at all;</li>
+ *   <li>★ R420e: the coverage is read off <b>the pool the run was
+ *       offered</b>, not off the sandbox's allowlist — the allowlist is
+ *       an upper bound, and since R420e it contains the delegation tool,
+ *       so a report that read coverage off it would claim delegation
+ *       for every run, including the ones that had no way to
+ *       delegate;</li>
  *   <li>adding the spawn tool covers delegation and nothing else;</li>
  *   <li>the coverage map publishes the <b>covered</b> capabilities too;</li>
  *   <li>the reason names the <b>capability</b>, not the counter;</li>
@@ -119,14 +125,15 @@ class EvalCapabilityCoverageR420bTest {
     // ------------------------------------------------------------------
 
     @Test
-    void theSandboxCoversNoCapabilityAtAll() {
+    void aRunOfferedOnlyFileToolsCoversNoCapabilityAtAll() {
         Set<String> notCovered = EvalMetricApplicability.notApplicableCapabilities(
-                EvalSandbox.DEFAULT_ALLOWED_TOOLS);
+                Set.of("file_read", "file_write", "file_edit", "glob", "grep"));
 
         assertThat(notCovered)
-                .as("the sandbox offers five file tools and nothing else — no plan "
-                        + "tool, no delegation tool — so it covers no capability that "
-                        + "the counters speak about")
+                .as("★ A RUN THAT WAS NEVER OFFERED THE PLAN TOOL OR THE DELEGATION "
+                        + "TOOL COVERS NEITHER ★ the allowlist grew in R420e and now "
+                        + "contains both — so this assertion deliberately asks the "
+                        + "question about the POOL, not about the allowlist")
                 .containsExactlyInAnyOrder("plan_decomposition", "agent_delegation");
     }
 
@@ -145,7 +152,7 @@ class EvalCapabilityCoverageR420bTest {
     @Test
     void coveragePublishesEveryKnownCapabilityNotOnlyTheMisses() {
         Map<String, Boolean> coverage = EvalMetricApplicability.capabilityCoverage(
-                EvalSandbox.DEFAULT_ALLOWED_TOOLS);
+                Set.of("file_read", "file_write", "file_edit", "glob", "grep"));
 
         assertThat(coverage.keySet())
                 .as("★ THE COVERED ONES MUST BE IN HERE TOO ★ 'what did this run "
@@ -156,14 +163,14 @@ class EvalCapabilityCoverageR420bTest {
                                 .map(EvalMetricApplicability.Capability::name)
                                 .toList());
         assertThat(coverage.values())
-                .as("the sandbox covers none of them")
+                .as("a run offered only the file tools covered none of them")
                 .containsOnly(false);
     }
 
     @Test
     void theCapabilityReasonNamesTheCapabilityNotTheCounter() {
         Set<String> notCovered = EvalMetricApplicability.notApplicableCapabilities(
-                EvalSandbox.DEFAULT_ALLOWED_TOOLS);
+                Set.of("file_read", "file_write", "file_edit", "glob", "grep"));
         String reason = EvalMetricApplicability.capabilityReason(notCovered);
 
         assertThat(reason)
@@ -211,6 +218,33 @@ class EvalCapabilityCoverageR420bTest {
         assertThat((String) r.metadata.get("capability_coverage_reason"))
                 .as("and a reader must be told what 'not covered' means")
                 .contains("not covered");
+    }
+
+    @Test
+    @SuppressWarnings("unchecked")
+    void aRunThatWasOfferedTheDelegationToolSaysItCoveredDelegation() {
+        EvalResult r = AgentRunner.builder()
+                .engine(engineWith(new TextOnlyClient()))
+                .toolPool(List.of(new FakeTool("file_write"), new FakeTool("spawn_agent")))
+                .build()
+                .run(simpleRequest(), 0, 5.0, 60_000L);
+
+        Map<String, Boolean> coverage =
+                (Map<String, Boolean>) r.metadata.get("capability_coverage");
+
+        assertThat(coverage)
+                .as("★ THE COVERAGE MUST BE READ OFF THE POOL THE RUN WAS OFFERED ★ "
+                        + "the allowlist is only an UPPER BOUND — and since R420e it "
+                        + "contains the delegation tool, so a report that read coverage "
+                        + "off the allowlist would claim delegation for every run, "
+                        + "including the ones that had no way to delegate. This is the "
+                        + "lie the round removes.")
+                .containsEntry("agent_delegation", true)
+                .containsEntry("plan_decomposition", false);
+
+        assertThat((List<String>) r.metadata.get("capabilities_not_applicable"))
+                .as("and the misses are named from the same place")
+                .containsExactly("plan_decomposition");
     }
 
     @Test
