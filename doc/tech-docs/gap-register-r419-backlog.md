@@ -940,10 +940,10 @@ coupling it was meant to remove. Slug uniqueness is checkable from the
 register; "this slug still points at the thing we registered" is checkable
 only by the human who chose it.
 
-**Why it is its own round:** 89 item-level rows carry an identity today
-(§2.3 8 + §三 17 + §四 6 + §五 1 + §7.2 57). Each needs a slug **chosen on
+**Why it is its own round:** 92 item-level rows carry an identity today
+(§2.3 8 + §三 17 + §四 6 + §五 1 + §7.2 60). Each needs a slug **chosen on
 purpose**, and a bulk-generated set would be derived from the current text --
-i.e. the failure, spelled differently. One round, 89 decisions, plus the
+i.e. the failure, spelled differently. One round, 92 decisions, plus the
 uniqueness gate.
 
 ★ **R420m: the per-section counts above are now CHECKED, not remembered.**
@@ -1326,6 +1326,73 @@ entries were collapsed) was skipped. A blank is not a summary. Treating it
 as absent also makes the counter honest -- what the file holds and what the
 counter reports are the same thing.
 
+### B24 - The credential-name rule existed THREE times, and they disagreed
+
+**Shape:** the shell matched by SUBSTRING (`API_KEY / APIKEY / TOKEN / SECRET /
+PASSWORD / PASSWD / CREDENTIAL / PRIVATE_KEY` anywhere in the name), the hook
+environment matched by SUFFIX + word boundary (`API_KEY / APIKEY / KEY / TOKEN
+/ SECRET / PASSWORD / CREDENTIAL`), and the talon backend matched by a
+case-SENSITIVE substring with three markers the shell did not know
+(`AUTHORIZATION / BEARER / OAUTH`).
+
+**=> so the same variable had different fates on different paths.** `MYTOKEN` was
+stripped for the shell and handed to the hook subprocess; `HTTP_AUTHORIZATION`
+was scrubbed by the talon backend and INHERITED by the shell child; a lower-case
+`my_api_key` slipped past the talon (case-sensitive) while the shell caught it.
+
+**=> the fix is ONE rule, in core.** `CredentialNames.isCredentialName` /
+`CredentialNames.sanitize` hold the union of the three historical rules
+(case-insensitive). All three callers delegate. The talon's public constant
+`BACKEND_ENV_SECRET_MARKERS` stays -- it is part of that module's ported
+surface -- but its VALUE is derived from the one list, so the list is not
+written down twice.
+
+**=> the union is the safe direction.** A rule stricter than all three is a
+behaviour change on every path at once; a rule looser than one of them is a
+leak. The one known false positive (`TOKENIZERS_PARALLELISM`) is one the shell
+already had.
+
+**=> and the round's own test caught our own memory.** The first version of the
+test treated `SSH_PRIVATE_KEY` as a leak case; it failed, because the old hook
+rule had a bare `KEY` suffix rule and caught that one too. The divergence is in
+the SUFFIX WITHOUT A SEPARATOR (`MYTOKEN`, `MYAPIKEY`, `MYSECRET`).
+
+### B25 - The general deny engine existed, and the shell ran a second one
+
+**Shape:** `org.aethercode.permission.CommandAllowlist` had the right semantics
+(deny beats allow, every rule carries a reason) and NO caller. The shell ran
+its own hand-written loop over its own rule table -- so "two rule sets exist,
+only one runs" was literally true, and the unused one was the GENERAL one.
+
+**=> the fix is not "wire it up as well".** It is to make the general engine
+THE one that runs: the bash deny table is expressed as `CommandAllowlist` deny
+rules (same patterns, same reasons, same order) and `checkDenylist` evaluates
+them there. One engine, one rule set, and the general engine is on the
+production path.
+
+**=> two smaller things fell out.** (1) `CommandAllowlist.Decision` now carries
+the MATCHED RULE -- without it, a caller that has to name the pattern in its
+refusal message would have to re-run the matching loop, which is a second copy
+of the decision. (2) `BashTool.isDenylisted` was a private method with NO
+caller (dead code) -- removed.
+
+### B26 - The captured shell output had no upper bound
+
+**Shape:** the tool collected stdout / stderr into memory without a limit.
+Downstream there IS a 10 000-character offload threshold
+(`TranscriptPruner.BASH_OFFLOAD_THRESHOLD_CHARS`), but it lives AFTER the tool
+returns -- so the window between "the child wrote it" and "the transcript
+prunes it" was open, and a command like `yes` grew the daemon's heap until the
+process died. The threshold never got a chance to run.
+
+**=> the fix is a hard cap, and the cap SAYS SO.**
+`BashTool.MAX_CAPTURED_OUTPUT_CHARS` is the one copy of the number. The drain
+thread keeps READING -- closing the stream would break the child's pipe -- and
+stops APPENDING, and the result says it was truncated: a truncated result that
+looks complete is worse than a large one, because the model would read "the
+command printed only this" as a fact. The tool description quotes the cap by
+computing it (the model reads the description).
+
 ---
 
 ## C. Deliberately out of scope
@@ -1405,6 +1472,7 @@ starts from the truth):
 | 32 | **B21** (the memory-side compression could never reach the model -- its fidelity was permanently 0: core's `ChatClient` had no single-shot `complete(prompt)`, so BOTH production wirings returned empty on every branch; and only the HTTP+WS daemon installed a resolver at all, so the stdio path had nowhere to go) | 32 | *this round* |
 | 33 | **B22** (the tools' own descriptions stated a default the code did not use -- bash said "Default timeout 30s" while the code used 180 000, and the MODEL reads the description; the same number was written in two places, and six more tools carried the same shape while still being equal) | 33 | *this round* |
 | 34 | **B23** (the memory side had no compression counters of its own -- the transcript side has twelve, all of which answer "how much", while "the memory never compressed" and "the memory compressed five times and every summary was a placeholder line" were the same number; the information was already computed at the decision point and simply never counted) | 34 | *this round* |
+| 35 | **B24 + B25 + B26** (three sandbox boundaries that were DESCRIBED but not ENFORCED: the credential-name rule existed three times and the three disagreed -- so `MYTOKEN` reached the hook subprocess and `HTTP_AUTHORIZATION` reached the shell child; the general deny engine (`CommandAllowlist`) had no caller while the shell ran a second one; and the captured shell output had no upper bound, so the transcript's offload threshold never got a chance to run) | 35 | *this round* |
 | 27 | **the register's own last article was re-read, and the re-read found that a total can agree while the SET does not** (the downstream's `agent-memory` table grew from 13 rows to 15 — one row split into a fixed half and a partly-fixed half, one new gap added — and our register had been carrying 13 items of its OWN membership: two rows the downstream had listed for rounds and we had never counted, and one we had taken from the prose instead of the table ⇒ two 13s, three items apart; the same round surfaced a real write-only path — the session-scoped `MEMORY.md` the daemon's extractor writes and nothing reads) | 28 | `R420h` |
 
 **⇒ The order for the next round:** A1 is DONE (R419u — and the

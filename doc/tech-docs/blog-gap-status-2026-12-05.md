@@ -3,16 +3,16 @@
 > 核查日期：2026-12-05（§7.1c 于同日补记 R419c；§7.2 于同日补记 R419d–R420f 的修复波次）
 > 核查基准：AetherCode **产品源码当前形态 = R420r（波次 34）** —— ★ **不再写「HEAD = <哈希>」**：文档提交之后自己就多一个 commit ⇒ 那个哈希**永远落后一格**（自指 ⇒ 永远错一格）⇒ 改用**「轮次 + 改了哪些符号」**这个稳定坐标。★ **R420r 动了什么**：core 的 `MetricsCollector` 加了记忆侧压缩的三个计数器（`memoryCompressions` / `memoryModelSummaries` / `memoryTagOnlyFallbacks`）、memory 模块新增上报缝 `MemoryCompressionReporter`（并由 `ProjectMemoryStore.compressChangeBlock` 与 `ProjectMemoryCompressor.maybeCompress` 两处上报）、protocol 的 `AetherCodeMethods` 加了 `metricsCollectorField`、cli 的 `DaemonRunner.buildMemoryStore` 装上上报器 ⇒ **源码侧的数字对着 R420r 那份源码**。上一次改源码的是 R420p：core 的 `ChatClient` 加了单发 `complete(prompt)`、两个桥接 lambda 改调它、stdio 那条守护进程路也装了 resolver ⇒ **那一版对着 R420p 那份源码**（R420n 只动桌面端 TypeScript、core 里一个 javadoc、登记与门禁，**不改运行时行为**）：那一轮给 HTTP 补了 `compact/probe` 的 arm、给 stdio 注册了 `listMemoryFiles`、并把 `METHOD_TAGS` 里三个没人回答的名字换成真在服务的文件族 ⇒ **源码侧的数字对着 R420m 那份源码**；**R420l（`554edbb9`）只动清单与门禁**（`public-surface.json` + `PublicSurfaceManifestR420cTest` + 文档），**不改运行时行为**；R419u–R420a 见 §7.2 第 33–39 条，R420b–R420d 见第 40–42 条，R420e 见第 43 条，R420f 见第 44 条，R420g 见第 45 条，R420i 见第 47 条，R420j 见第 48 条，R420k 见第 50 条）
 > ⇒ **R420k 动了计数**（§7.2 第 50 条）：`agent-evaluation` 的**第 16 条从「未修」变成「部分修」**
-> ⇒ 这张表的三个数是 **23 / 10 / 101**（小计）。
-> 博客基准：`maijun-sec.github.io` **`34f9b3fa`**（2026-12-07 的 HEAD；它是第四十一轮 `50bdb677` 之后的**一个只动 `README.md` 与 `tools/` 的提交**，**`_posts/` 一行未改** ⇒ 17 篇登记文章逐字节未漂）——
-> 正文一律用 `git show 34f9b3fa:_posts/…` 取，不读磁盘。
+> ⇒ 这张表的三个数是 **23 / 11 / 100**（小计）。
+> 博客基准：`maijun-sec.github.io` **`e613a98f`**（2026-12-07 的 HEAD；它是第四十一轮 `50bdb677` 之后的**第二个提交** —— `34f9b3fa` 只动 `README.md` 与 `tools/`，**`e613a98f` 动了五篇正文**：评测篇 / 观测成本篇 / 记忆压缩篇 / 工具调用篇 / 任务拆分篇）——
+> 正文一律用 `git show e613a98f:_posts/…` 取，不读磁盘。
 > ★ **第四十一轮（`50bdb677`）动了三篇正文 + 一个门禁文件**（`agent-evaluation` /
 > `agent-sandbox-isolation` / `agent-tool-calling` + `tools/verify_online_claims.py`）
 > ⇒ **标签动了两格** ⇒ **§2.1 的数跟着动了**（见下面「第二十四次重读」那一条）——
 > 这是**上游先修、对方跟改**之后的那一次，与前几轮「上游先修、对方还没改标签 ⇒ §2.1 不动」
 > 正好相反。
 >
-> ★ **基准换过二十七次**（`ccab6d94` → `56e2df5d` → `46a39845` → `c7c2fa2e` → `b25b90fa` → `e2311f4d` → `52ba854c` → `affc212f` → `40e93b1` → `61fe10e4` → `85bf2f43` → `8608058d` → `85b7cefc` → `69d7f4e0` → `c9a8ceba` → `1e962327` → `55e0f3fe` → `f83a5f7f` → `7325d2b0` → `c0b0af35` → `4e9b6169` → `7ec50dd6` → `806e20f7` → `77165370` → `d7248d5b` → `1f010a4e` → `50bdb677` → `34f9b3fa`），每次都是博客自己往前推；
+> ★ **基准换过二十八次**（`ccab6d94` → `56e2df5d` → `46a39845` → `c7c2fa2e` → `b25b90fa` → `e2311f4d` → `52ba854c` → `affc212f` → `40e93b1` → `61fe10e4` → `85bf2f43` → `8608058d` → `85b7cefc` → `69d7f4e0` → `c9a8ceba` → `1e962327` → `55e0f3fe` → `f83a5f7f` → `7325d2b0` → `c0b0af35` → `4e9b6169` → `7ec50dd6` → `806e20f7` → `77165370` → `d7248d5b` → `1f010a4e` → `50bdb677` → `34f9b3fa` → `e613a98f`），每次都是博客自己往前推；
 > **每一次换基准都要重读受影响的那几篇**，否则登记表就在说一件已经改过的事。
 > ★ **2026-12-07 换到 `c7c2fa2e` 时逐条重读了 `agent-evaluation` §4.10 的条目状态**：**只有第 8 条变了**
 > （未修 → 已修，博客跟上 R420a），与登记表的 **13 / 2 / 1** 完全吻合。
@@ -501,9 +501,9 @@
 | agent-skills | 4.6 | 6 | 0 | 0 | 6 | 0 |
 | agent-tool-calling | 4.9 | 13 | 0 | 1 | 12 | 0 |
 | intent-recognition | 4.9 | 5 | 0 | 0 | 5 | 0 |
-| memory-compression | 4.11 | 17 | 4 | 2 | 11 | 0 |
+| memory-compression | 4.11 | 17 | 4 | 3 | 10 | 0 |
 | task-decomposition | 4.10 | 14 | 2 | 2 | 10 | 0 |
-| **小计** | | **134** | **23** | **10** | **101** | **0** |
+| **小计** | | **134** | **23** | **11** | **100** | **0** |
 
 > ★ **这张表是「当前状态」**（2026-12-07，R420e 之后），与 §六 的分篇小结在**条数（不含 §2.2 的正文散落条目）上逐篇一致** ——
 > 两处对不上就是其中一处过期了。**基准读数**（博客 `603bb77f` 当时的分类）留在 §2.4 作历史形态；
@@ -694,7 +694,7 @@
 > **这张表的数与对方当前标签是逐条相等的**（标签门禁 `scripts/check-blog-gap-labels.py` 核着），
 > ⇒ **上游那一轴的判定记在 §7.2 与 §六，不在这三个数里** —— 别拿这里的数去解释上游修了没有。
 
-**★ 当前状态（2026-12-07，R420r 之后 + 第二十五次重读，基线 `34f9b3fa`）：已修 31 / 部分修 10 / 未修 115 / 过期 0**（31 + 10 + 115 = 156 ✓）
+**★ 当前状态（2026-12-07，R420s 之后 + 第二十六次重读，基线 `e613a98f`）：已修 31 / 部分修 11 / 未修 114 / 过期 0**（31 + 11 + 114 = 156 ✓）
 
 > ★ **这一套与上面那个基线读数不是同一套条目**：基线读数（17 / 6 / 130）是在博客 `603bb77f` 的
 > **153 条**那一套上读出来的；现在这一套是 **156 条** —— 博客的 agent-memory 表自己长了 2 行
@@ -713,6 +713,18 @@
 > ⇒ 当前状态 **30 / 9 / 116 = 155** ✓；§2.1 小计 **22 / 9 / 102 = 133** ✓。
 > ⇒ ★ **升的是「部分修」不是「已修」**：那条正文里「**需要人工重跑重写才能反映当前参考模型的能力**」
 > **仍字面成立**（补齐出处 = 重跑一次 rollout）⇒ 按文章当前措辞（Lesson 1786）**封顶就是部分修**。
+>
+> ⇒ ★ **2026-12-07 第二十六次重读（基线 `e613a98f`，对方第四十二轮）：一格标签变了** ——
+> **memory-compression §4.11 第 8 条**（「记忆侧的 NOOP 兜底会丢掉整块内容」）由「未修」改成「**（部分修好）**」⇒ **部分修 2 → 3、未修 11 → 10** ⇒ ★ **§2.1 的数动了**（23 / 10 / 101 → **23 / 11 / 100**，条数 134 不变）⇒ **§2.4 当前状态 31 / 10 / 115 → 31 / 11 / 114**（156 不变）。
+> ⇒ ★ **它跟的是我方 R420r**：那一格原文写着「**记忆侧压缩至今没有自己的计数器**」⇒ 对方第四十二轮把三个计数器接进文章，并把那一格判成「部分修好」—— ★ **它点名的残余是「记忆侧至今没有自己的保真度量具」** ⇒ **那一半仍然开着** ⇒ **上游那一轴我们也判部分修** ⇒ **两轴在这里合上**（不是分叉）。
+> ⇒ ★ **同一轮对方还做了两件事**：① 把我方 R420r 的三个计数器接进**评测篇 / 观测成本篇 / 分解篇**的清单（计数器 31 → 34、快照 38 → 41）—— ★ **数字对得上**；② 按我们给的分层写法改了**两处绝对句**（任务拆分篇 §4.7、工具调用篇 §4.9 第 12 / 13 条）⇒ **那两格标签未变 ⇒ §2.1 不动**。
+> ⇒ ★ **2026-12-07 R420s（波次 35）又关掉了上游的三条** —— 沙箱篇的三格：
+> **凭据过滤规则**（回源核出的是**三份**不是两份，收成一份）、
+> **命令白名单 `CommandAllowlist` 接线**（通用引擎上了生产路径）、
+> **bash 输出硬上限**（见 §7.2 第 58–60 条）
+> ⇒ ★ **这三个数一个没动**（已修 31 / 部分修 10 / 未修 115）—— 对方那三格的**标签**还没改
+> ⇒ **两轴仍然分叉**：按我们自己的判据（升「已修」要求它点名的每一句残余都不再字面成立），
+> 上游这一轴它们**已经关了**；对方那一轴它们**还是未修** ⇒ **等对方改标签时 §2.1 跟着动**。
 
 > 相对基线（17 / 6 / 130）多出来的，都是这几轮关掉的：
 > **agent-evaluation**（R419u 关判定/判官/成本上限/权限策略/按任务结果表/pass@k，
@@ -759,7 +771,7 @@
 
 ## 三、已修的 17 条
 
-> ★ **本表是**基线那一套**（博客 `603bb77f` 当时的 17 条）** —— 当前的已修数是 **30**
+> ★ **本表是**基线那一套**（博客 `603bb77f` 当时的 17 条）** —— 当前的已修数是 **31**
 > （§2.1 与 §十）；**这之后关掉的那些在 §2.4 逐条列着**。★ **本轮的两处改判见 §7.2 第 46 条**
 > （一条由未修改已修、一条由已修改部分修 ⇒ **已修总数不变**）。
 
@@ -785,9 +797,7 @@
 
 ## 四、部分修的 6 条
 
-> ★ **本表是基线那一套的 6 条** —— 当前的**部分修是 8 条**：多了 `agent-evaluation` 的
-> 「CI 不真跑评测套件 + merge gate 未接」，以及 **`memory-compression` 第 15 条**
-> （本轮由已修改判，见 §7.2 第 46 条）。未列入本表的条目在 §六 的分篇小结里。
+> ★ **本表是基线那一套的 6 条** —— 当前的**部分修条数见 §2.4 的当前状态行**（那里才是那一份数）⇒ ★ **这里不再写死那个数**：写死就是**第二份会漂的数**（它已经漂过一次：这里写的是 8，而 §2.4 早已是 10）。多出来的那几条逐条列在 §六 的分篇明细里。
 
 | # | 文章 | 博客原话 | 修了什么 / 还差什么 |
 |---|---|---|---|
@@ -927,19 +937,19 @@ A2A 服务端仍挂 `echoHandler()`、任务状态仍在内存、认证只有声
 推理预算没有下发通道（`ChatClient.Options` 无字段；★ **对方第三十八轮续把这句收窄了，我方回源核成立**：`SpringAiChatClient` 的构造确实只设 model / maxTokens / temperature，**请求本身带着这两个**，但 `forProvider` 下发的是**模型注册表里的 `maxOutput`** 与**写死的 `1.0`** —— 不是 `Variant` 上那两个旋钮；而 `reasoningBudget` / `extendedThinking` **在整个 provider 适配层里连字段都没有**（只存在于 `Variant` / `VariantSpec` / `ModelSpec` / `ProviderRegistry` 这一层））；`Variant` 的四个旋钮全是展示值；推理不是事件流里的一等公民；按模型分叉的提示词（`HarnessProfile` / `BuiltinProfiles`）整族不可达；没有按任务类型分档的判定层；推理参数变更没有可观测性；三种硬约束的优先序没写下来；上下文剩余量没进预算体系；预算耗尽没有降级路径。
 
 ### agent-sandbox-isolation（15 条，1 已修 + 14 未修；条数 = §2.1 的 10 条 + §2.2 的 5 条）
-嵌入式解释器整条没接线（`aethercode-partner-quickjs` 46 个 main 文件、**0 个测试**、无任何模块把它列为依赖、默认执行器是抛异常的桩）；后端 execute 没边界；命令文本检查是启发式的；写入树外没观测；凭据过滤规则两份（bash 按「名字包含」，hook 按「后缀命中 + 词边界」）；`CommandAllowlist` 没接线；hook 子进程那一档没接线（`Manager.HooksManager` 三个静态工厂零调用方）；bash 输出无硬上限；bash 描述写「Default timeout 30s」而实际默认 180 000 ms（★ **已修（R420q）** —— 描述广告的默认值现在由代码的常量算出，见 §7.2 第 56 条；★ **对方第四十一轮（`50bdb677`）把这一格的标签也改了**：「未修」→「已修」⇒ **§2.1 的数跟着动了** —— 这是上游先修、对方跟改之后的那一次）；TypeScript 侧没有执行沙箱的概念。
+嵌入式解释器整条没接线（`aethercode-partner-quickjs` 46 个 main 文件、**0 个测试**、无任何模块把它列为依赖、默认执行器是抛异常的桩）；后端 execute 没边界；命令文本检查是启发式的；写入树外没观测；凭据过滤规则**原有三份**（bash 按「名字包含」、hook 按「后缀命中 + 词边界」、talon 后端按「名字包含且大小写敏感」）★ **已修（R420s）** —— 三份收成一份，见 §7.2 第 58 条；★ 对方那一格的**标签**还没改 ⇒ **§2.1 的数不动**（两轴分叉）；`CommandAllowlist` **原来没接线** ★ **已修（R420s）** —— 通用引擎上了生产路径，见 §7.2 第 59 条；★ 对方那一格的**标签**还没改 ⇒ §2.1 的数不动；hook 子进程那一档没接线（`Manager.HooksManager` 三个静态工厂零调用方）；bash 输出**原来无硬上限** ★ **已修（R420s）** —— 见 §7.2 第 60 条；★ 对方那一格的**标签**还没改 ⇒ §2.1 的数不动；bash 描述写「Default timeout 30s」而实际默认 180 000 ms（★ **已修（R420q）** —— 描述广告的默认值现在由代码的常量算出，见 §7.2 第 56 条；★ **对方第四十一轮（`50bdb677`）把这一格的标签也改了**：「未修」→「已修」⇒ **§2.1 的数跟着动了** —— 这是上游先修、对方跟改之后的那一次）；TypeScript 侧没有执行沙箱的概念。
 
 ### agent-skills（6 条，全未修；第 6 条含 4 条子链）
 主会话看不到技能目录；没有任何工具能读到技能正文；被截断的描述**模型这一侧**读不回来（★ 文章这一轮自己把「任何路径都取不回来」收窄成了「模型这一侧」—— 客户端那侧 `listSkills` 给的是未截断的描述 ⇒ 状态不变，仍是未修）；deepagents 那套会重复注入；桌面端只有客户端方法没有面板；四套实现并存、★ **四套全是死的**（`SkillMarketplace.fromDirs` / `SkillRegistry.loadDir → SkillComposer.forCwd` / `SkillLoad.listSkills` / `SkillTrustScreen` 四组）—— ★ **对方第三十八轮续把这里从「三套是死的」改成「四套全是死的」，回源核成立**：四组的构造点逐一实测，**全部落在自身文件里**（`new SkillMarketplace(` 只在 `SkillMarketplace.fromDirs` 内、`new SkillComposer(` 只在 `SkillComposer.forCwd` 内、而 `forCwd` 的两条链路都没有生产调用方、`SkillLoad` / `SkillTrustScreen` 只被自己引用）⇒ **状态仍是未修**（这一条讲的是技能面断，不是这几套实现的死活）。★ **对方第四十轮（`1f010a4e`）把这一句收窄了**：「而 `fromDirs` 没有任何调用方」→「而 `fromDirs` **除了它自己的单测之外**没有任何调用方」⇒ **与我们的登记不冲突**（我们写的是「四组的构造点**全部落在自身文件里**」，本身就含它自己的单测）⇒ **判定不变，仍是未修 ⇒ §2.1 的数一个不动**。
 
 ### agent-tool-calling（13 条，0 已修 + 1 部分修 + 12 未修）
-枚举值没有机器可校验（除 `file_write.mode` 外，闭集参数全靠描述约束）；六份状态词表宽严不一（`SubTodoWriteTool` 接受 6 值、描述只列 5 值）；角色参数静默降级为 `GENERAL_PURPOSE`；`ToolAdapter` 那条路径无参数校验；权限判定在参数校验之前；裁剪只裁权限不裁选择空间；prompt 指向一处不存在的 schema；bash 超时描述与实现不同步；两套工具词汇表并存（code 模块是桩）；返回值没有结构化契约；技能按需暴露只做了一半；反思回路没接进生产路径；工具级超时兜底没接线；★ **描述与实现不同步没有检查**（★ **对方第四十一轮（`50bdb677`）把这一格从「未修」改成「部分修好」** —— 它的原话是「现在有一道通用门禁……**但这道门禁只管「默认值」这一类**」⇒ 说的正是 §7.2 第 56 条那道 `check-tool-description-truth.py`，而它点名的另外两处漂移（`spawn_agent` 的「Prior round」痕迹、system prompt 指向一处不存在的 schema）**仍开着** ⇒ **判部分修** ⇒ §2.1 的数跟着动了）。★ **同一篇的第 12 条还有一处绝对句，我们回源核过是假的**：`SelfCorrectionLoop` 那一格写「构造点全在测试代码里……**生产路径零调用方**」—— 前半句**对**（`new SelfCorrectionLoop<>(…)` 确实只在 `src/test`），后半句**不对**：`src/main` 里的 `AgentRuntime` **持有**它（字段 + getter + Builder setter）、`RuntimeTrace.absorb` **把一次尝试折进轨迹** ⇒ 构造点在测试里，但**引用在生产代码里** ⇒ 准确写法是「L1 有引用、L2 无生产构造点、L3 走不到」⇒ ★ **与任务拆分篇 §4.7 那一格讲的正是同一件事，而那篇的写法是对的** ⇒ 「同一件事，两篇里有一篇更粗」；这一格对方还没改 ⇒ **判定不变，仍是未修**）。
+枚举值没有机器可校验（除 `file_write.mode` 外，闭集参数全靠描述约束）；六份状态词表宽严不一（`SubTodoWriteTool` 接受 6 值、描述只列 5 值）；角色参数静默降级为 `GENERAL_PURPOSE`；`ToolAdapter` 那条路径无参数校验；权限判定在参数校验之前；裁剪只裁权限不裁选择空间；prompt 指向一处不存在的 schema；bash 超时描述与实现不同步；两套工具词汇表并存（code 模块是桩）；返回值没有结构化契约；技能按需暴露只做了一半；反思回路没接进生产路径；工具级超时兜底没接线；★ **描述与实现不同步没有检查**（★ **对方第四十一轮（`50bdb677`）把这一格从「未修」改成「部分修好」** —— 它的原话是「现在有一道通用门禁……**但这道门禁只管「默认值」这一类**」⇒ 说的正是 §7.2 第 56 条那道 `check-tool-description-truth.py`，而它点名的另外两处漂移（`spawn_agent` 的「Prior round」痕迹、system prompt 指向一处不存在的 schema）**仍开着** ⇒ **判部分修** ⇒ §2.1 的数跟着动了）。★ **同一篇的第 12 条还有一处绝对句，我们回源核过是假的**：`SelfCorrectionLoop` 那一格写「构造点全在测试代码里……**生产路径零调用方**」—— 前半句**对**（`new SelfCorrectionLoop<>(…)` 确实只在 `src/test`），后半句**不对**：`src/main` 里的 `AgentRuntime` **持有**它（字段 + getter + Builder setter）、`RuntimeTrace.absorb` **把一次尝试折进轨迹** ⇒ 构造点在测试里，但**引用在生产代码里** ⇒ 准确写法是「L1 有引用、L2 无生产构造点、L3 走不到」⇒ ★ **与任务拆分篇 §4.7 那一格讲的正是同一件事，而那篇的写法是对的** ⇒ 「同一件事，两篇里有一篇更粗」；★ **对方第四十二轮（`e613a98f`）已经按这个分层写法改了**（正文现在是「生产代码里有引用、没有构造点……走不到生产路径上」）⇒ ★ **标签没变（仍是未修）⇒ §2.1 的数不动**，但**那处绝对句已经收掉了**）。
 
 ### intent-recognition（5 条，全未修）
 规则表是语言特定的；领域轴没有「创作 / 设计」这一行（★ 文章这一轮自己改正了那一格：原先的括注「靠能力轴兜住落盘」**不成立** —— 那句没点名落点，能力轴按「请求点名了它的落点」判「不改工作树」，于是给的是**只读姿态**，**什么也没落盘** ⇒ 我们的存疑成立）；能力轴还没上 wire；子句切分是启发式的；TUI 侧没有判定展示面。
 
-### memory-compression（17 条，4 已修 + 2 部分修 + 11 未修）
-**「压得对不对」的量具有了**（R419q：`CompactionFidelityProbe` + `compact/probe` RPC + `MetricsCollector` 的 `fidelityProbes` / `lastFidelityScore` —— ★ **这一条我们此前一直计未修，是本轮订正的**）；触发带已收成一条（原先三条，见 §三 第 16 条）；「预检门判据 == 压缩器判据」现在**有断言**了（§三 第 17 条）；`compact/run` 不再是空回复、`compact/reset` 清的标志真的会置位（见 §三 第 14–15 条 —— ★ **但那一格现在是「部分修」**：文章当前那一格写的是「（部分修好）压缩控制面修好了一半」，它点名的残余与 §三 第 15 条自己写的「还差一半」是同一件事；见 §7.2 第 46 条）；熔断半衰期没上线；摘要超预算静默丢且无计数器；**记忆侧压缩现在真的调模型了**（★ **已修（R420p）** —— core 的 `ChatClient` 加了单发 `complete(prompt)`、两个桥接 lambda 改调它、stdio 那条守护进程路也装了 resolver；见 §7.2 第 2 条 —— ★ **但对方文章那一格的标签还没改 ⇒ §2.1 的数一个没动**；★ **对方第四十轮（`1f010a4e`）的正文已经接上了这一条**（「现在这条路接上了」「兜底从常态降成了降级」「同一座桥的第二份拷贝也收掉了」）⇒ **两轴在正文上已经一致，只剩标签没动** ⇒ **§2.1 的数仍然一个不动**）；没有选择性遗忘判据（`SelectiveForgettingPolicy` 无生产构造点）；transcript 侧与记忆侧没有统一的「压缩质量」概念；五个 `implements Compactor` + `AutoCompact` 只有一条在跑；便宜模型通道是孤儿；量 token 的尺子都不数 `ToolUseBlock.input`；L1 落盘不按会话分目录；摘要超预算连日志都没有。**「压缩前的快照写了但没接线」已修**（见 §三 第 6 条）。
+### memory-compression（17 条，4 已修 + 3 部分修 + 10 未修）
+**「压得对不对」的量具有了**（R419q：`CompactionFidelityProbe` + `compact/probe` RPC + `MetricsCollector` 的 `fidelityProbes` / `lastFidelityScore` —— ★ **这一条我们此前一直计未修，是本轮订正的**）；触发带已收成一条（原先三条，见 §三 第 16 条）；「预检门判据 == 压缩器判据」现在**有断言**了（§三 第 17 条）；`compact/run` 不再是空回复、`compact/reset` 清的标志真的会置位（见 §三 第 14–15 条 —— ★ **但那一格现在是「部分修」**：文章当前那一格写的是「（部分修好）压缩控制面修好了一半」，它点名的残余与 §三 第 15 条自己写的「还差一半」是同一件事；见 §7.2 第 46 条）；熔断半衰期没上线；摘要超预算静默丢且无计数器；**记忆侧压缩现在真的调模型了**（★ **已修（R420p）** —— core 的 `ChatClient` 加了单发 `complete(prompt)`、两个桥接 lambda 改调它、stdio 那条守护进程路也装了 resolver；见 §7.2 第 2 条 —— ★ **但对方文章那一格的标签还没改 ⇒ §2.1 的数一个没动**；★ **对方第四十轮（`1f010a4e`）的正文已经接上了这一条**（「现在这条路接上了」「兜底从常态降成了降级」「同一座桥的第二份拷贝也收掉了」）⇒ **两轴在正文上已经一致，只剩标签没动** ⇒ **§2.1 的数仍然一个不动**；★ **对方第四十二轮（`e613a98f`）把这一格的标签改成了「（部分修好）」** ⇒ **§2.1 的数跟着动了**（部分修 2 → 3、未修 11 → 10）⇒ ★ **它点名的残余是「记忆侧至今没有自己的保真度量具」** ⇒ **那一半仍然开着** ⇒ **上游那一轴我们同样判部分修** ⇒ **两轴在这里合上**）；没有选择性遗忘判据（`SelectiveForgettingPolicy` 无生产构造点）；transcript 侧与记忆侧没有统一的「压缩质量」概念；五个 `implements Compactor` + `AutoCompact` 只有一条在跑；便宜模型通道是孤儿；量 token 的尺子都不数 `ToolUseBlock.input`；L1 落盘不按会话分目录；摘要超预算连日志都没有。**「压缩前的快照写了但没接线」已修**（见 §三 第 6 条）。
 
 ### task-decomposition（14 + 10 条，2 已修 + 2 部分修 + 10 未修 + 1 已修 + 9 未修；条数 = §2.1 的 14 条 + §2.2 的 10 条）
 > ★ **口径提示（R420g 订正后）**：§4.10 的 14 条里，**第 3 / 6 / 11 条的标题都被文章改写过**
@@ -1107,6 +1117,10 @@ TUI 侧：记忆面板「打开某一行」→ `memory/get` 带 key ⇒ 这是�
 ⑥ ★ **门禁**（新增 `scripts/check-desktop-rpc-surface.py`）：桌面的**生产调用点 ⊆ daemon 的服务面**、**mock ⊆ daemon 的服务面**、**`RpcMethod` 清单 == 真实调用点**（双向）、**`rpc/` 下每个模块都有生产 import 方**、**清单本身被生产代码 import** ⇒ **五条**都核；并且**报出它测到了几条**（测不到 = 退出码 2，**不是绿**）⇒ 这一类洞以后**不会再靠 mock 遮住**。⑦ ★ **补两处「登记里点过、但修完仍然成立」的残余**：**① 桌面端那个 `useRpcSubscription` hook 零调用** ⇒ 连同它的**「源码文本级存在性测试」**（只断言文件存在 + 含有某几个字符串，生产代码一行都不用）一起删掉 —— ★ **那种测试会把死代码钉成绿的**，比没有测试更坏；★ 顺带查出**TUI 那一份同样零 import**（提到它的只有注释与 TUI 自己的两个门禁脚本）⇒ **本轮未动 TUI**（另一个模块、另一套门禁），**记在案**；**② `RpcMethod` 修成 24 个真名字之后仍然全仓零 import** ⇒ 现在 `rpc/client.ts` 的 `call(method)` **按 `RpcMethod` 标注** ⇒ **清单成了编译期契约**：发明一个 daemon 不答的名字**编译不过**（编译期清单与运行期门禁各管一头，谁也替代不了谁）。⑧ ★ **「形状」是同一个洞的安静那一半**：方法名对上之后，逐个回源对 daemon 的 Java 源码（24 个方法的**读什么参数 / 回什么字段**）⇒ **对出三处仍在说谎的地方** —— `createSession` 的返回里**没有 `note`**（daemon 发的是 `reason`，外加 `worktree` / `active` / `isolated`）、`setModel` 的**成功分支没有 `ok`**（daemon 回 `{ sessionId, model }`，只有错误分支带 `ok: false`）、`cancel` 还带一个 `continuationStopped` ⇒ 三处都改，**并用源码 pin 钉住**（新增 `rpcShapeR420n.test.ts`）；★ **mock 当时也在替产品发明字段**（`createSession` 造 `note`、`setModel` 造 `ok: true`）⇒ 一并按 daemon 的形状改掉。★ ★ **对方第三十九轮（`d7248d5b`）把这一条的标题改写了**：「桌面端的 Continue / Pause / Stop 三个按钮**发的是守护进程从不应答的方法**」→「**桌面端的 Continue / Pause / Stop 三个按钮，界面上根本找不到。**」，并把**三块分开写**（它自己先说「这一条要分两半说」，随后点出**更要紧的第三半**）⇒ **方法名那半与传输那半我们 R420n 已修**（传输改走 Tauri IPC、方法名改成 daemon 真有的、mock 只实现真方法、清单成编译期契约），**第三半——那三个按钮压根没有被挂载——仍然成立**（`SessionControl` 在生产代码里**没有任何渲染点**；★ **这一点我们第 31 波就实测过、并写在本行的 ② 里**）⇒ ★ **按对方现在的措辞这一条仍开着** ⇒ **本行从「已修」降为「部分修」**（用我们自己的判据：「点名的每一句残余都不再字面成立」）；★ **对方的标签也仍是未修 ⇒ §2.1 的数一个没动** —— **两轴在这里分叉，登记把它记下来**，不靠改数去掩盖。 | `TaskMethods.registerAll` / `rpc/client.ts` / `rpc/queries.ts` / `rpc/mutations.ts` / `rpc/types.ts` / `MockRpcServer` / `SessionControl` / `SessionDetailsDrawer` / `scripts/check-desktop-rpc-surface.py` |
 | 56 | **已修（R420q）—— ★ **对方第四十一轮（`50bdb677`）把标签跟改了**（沙箱篇第 9 条：「未修」→「已修」；工具调用篇第 8 条：「未修」→「部分修好」）⇒ **§2.1 的数因此动了**（见第二十四次重读）—— 工具的自我描述和实际默认值对不上：bash 的描述写「Default timeout 30s」，而代码用的是 180 000 ms** —— ★ **模型读的就是这一句** ⇒ 它对「这条命令跑不跑得完」/「这个沙箱边界有多紧」的判断，建立在一个**不存在的数**上。**同一个数被抄了两遍**：描述里一遍、代码里一遍 —— R139 提超时的时候只改了代码那一遍。⇒ **修法不是把那个数改对，是消灭那份拷贝**：默认值只留在**一个常量**里，描述（schema / 工具描述 / 报错文案）由它**算出**，代码也用它 ⇒ 不存在第二份拷贝，也就不存在漂移。★ **同类要一起看**：只修那个**说谎的**不够 —— 当时还相等、但同样是两份拷贝的还有六个工具（`GlobTool` / `GrepTool` / `WebSearchTool` / `ScholarSearchTool` / `WebFetchTool` / `HistorySearchTool`），它们离漂移只差一次改动。★ **一条 pin 当时钉的是拷贝**：`BashToolR139DefaultTimeoutTest` 断的是源码里的字面量 `"180 000 (3 min)"` —— **断拷贝的 pin 看不见拷贝漂移** ⇒ 它现在改断**运行时**的 schema，而且断「意思」（那个数 + 几分钟）而不是「拼写」（带不带千分位空格）。**新增门禁** `scripts/check-tool-description-truth.py`（**通用**：扫全部工具源码 —— **描述里不得重抄常量的值**、**被描述说出的默认值必须是常量而不是裸字面量**；先剥注释再查 ⇒ javadoc 里的历史数字不算契约；报出它检查了几条）+ **四项反向验全咬**；另有一个按**符号**取真相的运行时测试（`ToolDescriptionDefaultsR420qTest` —— 测试里若自己抄一遍 200，那就是又多一份拷贝） | `BashTool.DEFAULT_TIMEOUT_MS` / `BashTool.build` / `GlobTool.MAX_RESULTS` / `GrepTool.MAX_RESULTS` / `WebSearchTool.DEFAULT_NUM_RESULTS` / `ScholarSearchTool.DEFAULT_NUM_RESULTS` / `WebFetchTool.MAX_BODY_CHARS` / `HistorySearchTool.DEFAULT_MAX_RESULTS` / `scripts/check-tool-description-truth.py` |
 | 57 | **已修（R420r，B23）—— 记忆侧压缩至今没有自己的计数器** —— 对方第四十轮（`1f010a4e`）新点出的一条子命题：★ **`MetricsCollector` 里与压缩有关的计数器全是 transcript 侧的**（`l1Offloads` / `l2Microcompacted` / `l3DedupHits` / `l4Strips` / `l5Compacts` / `lastCompactionTokens` / `compactFailures` / `fidelityProbes` / `lastFidelityScore` …），**记忆侧一个都没有** ⇒ 后果很具体：「**记忆侧从没压缩过**」与「**记忆侧压了五次、五次都退回了占位行**」在计数器里**长得一模一样**，而这两种失败的修法是**相反**的（前者是阈值问题，后者是接线问题）⇒ 一条**新的子命题**（对方文章那一篇的编号清单里没有它 ⇒ **§2.1 的数不动**）。⇒ **修法**：core `MetricsCollector` 新增三个计数器（`memoryCompressions` / `memoryModelSummaries` / `memoryTagOnlyFallbacks`）+ 快照键（**常量**，不是字面量）；memory 模块新增上报缝 `MemoryCompressionReporter.record(boolean usedModelSummary)`；★ **两个决策点都要上报** —— `ProjectMemoryStore.compressChangeBlock`（**唯一活着的生产路**）与 `ProjectMemoryCompressor.maybeCompress`（另一条）⇒ 少一个就是一个**有盲区的计数器**；daemon 在 `buildMemoryStore` 里把上报器装到**两个持有者**上（压缩器 + 分层存储），★ **上报器在「压缩发生时」才解析 collector**（采集器在装配时可能还不存在）⇒ 否则它会永远报进虚空。★ **顺带修掉一个真缺陷**：模型回一个**空串**时，旧代码把那空串原样写进变更块 —— **行数保住了、内容没了**，而 tag-only 兜底（至少还写着「压掉了几条」）被跳过 ⇒ 现在**空回答当失败**，与计数器口径一致（**文件里是什么，计数器就报什么**） | `MetricsCollector.memoryCompressions` / `MetricsCollector.incMemoryCompression` / `MetricsCollector.MEMORY_COMPRESSIONS` / `MemoryCompressionReporter.record` / `ProjectMemoryStore.setCompressionReporter` / `ProjectMemoryCompressor.setCompressionReporter` / `LayeredMemoryStore.setCompressionReporter` / `AetherCodeMethods.metricsCollectorField` / `DaemonRunner.buildMemoryStore` / `scripts/check-memory-compress-wiring.py` |
+
+| 58 | **已修（R420s，B24）—— 凭据名的规则有 THREE 份，而且互相矛盾** —— 对方沙箱篇第 5 条写的是「凭据过滤规则有**两份**（bash 按『名字包含』，hook 按『后缀命中 + 词边界』）」⇒ ★ **回源核出的是三份**：除那两份外，`aethercode-talon` 的 `RuntimeEnv` 还有第三份（substring，且**大小写敏感**，多知道 `AUTHORIZATION` / `BEARER` / `OAUTH` 三个标记）⇒ 后果是**双向**的：`MYTOKEN` 被 shell 剔掉却交给 hook 子进程；`HTTP_AUTHORIZATION` 被 talon 后端剔掉却**留给了 shell 子进程**；小写的 `my_api_key` 过了 talon 却没逃过 shell。★ **修法**：core 新增 `CredentialNames`（**唯一一份**规则 = 三份历史规则的**并集**，且大小写不敏感）；`BashTool` / `hooks.Env` / `RuntimeEnv` 三处全部委派；talon 的公开常量 `BACKEND_ENV_SECRET_MARKERS` 保留（它是那个模块对外表面的一部分）但**值由唯一那份算出来** ⇒ 列表不再写第二遍。★ **并集是安全方向**：比三份都严 = 三条路同时改行为；比其中一份松 = 漏。★ **顺带一个自证**：本轮的第一版测试把 `SSH_PRIVATE_KEY` 当成漏网案例，**被测试自己判红** —— 旧的 hook 规则还有一条「裸 `KEY` 后缀」判定，它两个路都剔 ⇒ **我方的记忆也会错，判据要落到代码上** | `CredentialNames.isCredentialName` / `CredentialNames.sanitize` / `BashTool.isCredentialName` / `hooks.Env.isSecretEnv` / `RuntimeEnv.isScrubbedBackendEnvKey` |
+| 59 | **已修（R420s，B25）—— 通用的拒绝引擎存在，却没人用；跑着的是 shell 自己那份** —— 对方沙箱篇第 6 条：`CommandAllowlist` 类写好了、拒绝优先的语义也对，但**没有任何生产代码构造它、也没有生产判定读它**；生产里挡命令的是 `BashTool` 自己那份内置拒绝表 ⇒ **两套规则并存但只有一套在跑**，而没用上的那套才是通用的那套。★ **修法不是「再接一次」**，是**让通用引擎成为在跑的那一套**：bash 的拒绝表改写成 `CommandAllowlist` 的 deny 规则（同样的模式、同样的理由、同样的顺序），`checkDenylist` 改走该引擎 ⇒ **一个引擎、一份规则表**，通用引擎上了生产路径。★ 顺带两件事：① `CommandAllowlist.Decision` 现在**带上命中的那条规则** —— 否则调用方为了在拒绝文案里点名模式，得自己再跑一遍匹配（= 第二份判定）；② **修前** `BashTool.isDenylisted` 是个**零调用方的私有方法**（死代码）⇒ **已删** | `CommandAllowlist.Decision` / `BashTool.buildDenylist` / `BashTool.checkDenylist` |
+| 60 | **已修（R420s，B26）—— shell 的输出没有硬上限** —— 对方沙箱篇第 8 条：工具把 stdout / stderr **无界地收进内存**；下游的 transcript 裁剪有 10 000 字符的落盘阈值，但**在工具返回到裁剪之间**的那一段是敞开的 ⇒ `yes` / `cat /dev/urandom` 这类命令能把守护进程的堆吃穿，而那道阈值**根本没有机会跑**。★ **修法**：加一个**常量** `BashTool.MAX_CAPTURED_OUTPUT_CHARS`（★ **那个数只在代码里有一份**，文档只点名常量、不复述数值）；drain 线程**照读不追加**（关掉流会打断孩子的管道 ⇒ 命令反而死得莫名其妙），并在结果里**明说被截断了** —— 一份看起来完整但被截过的输出，比一份大的输出更坏（模型会把「只有这些」当成事实）；工具描述由那个常量**算出来** （★ 模型读的就是描述） | `BashTool.MAX_CAPTURED_OUTPUT_CHARS` / `BashTool.drain` |
 
 **第 25 条的默认规则集是量过的，不是抄论文的严重度**（2026-12-05 补记）：
 `RedFlagDetector` 给 `BRACKET_IMBALANCE` 标的是 HIGH，但它数的是**整条响应**里的括号 ——
@@ -1318,12 +1332,13 @@ JSON-RPC 信封 2→4、server 2→4、protocol 主源码 86→87 一起订正�
 
 ## 十、还剩什么（下一轮从这里开始）
 
-**博客条目**：156 条里**已修 31 / 部分修 10 / 未修 115**（2026-12-07，R420r 之后 + 第二十四次重读；基线读数 17 / 6 / 130 仍留在 §2.4 作历史形态 —— ★ **那是 153 条那一套**，与现在这套**不是同一套条目**，两个数都不许混用）。★ **R420p 又关掉了上游的一条**（§7.2 第 2 条：记忆侧压缩的单发通道），**但这三个数一个没动** —— 对方文章那一格的标签还没改 ⇒ **两轴此刻分叉**：上游那一轴的判定在 §7.2 与 §六。
-已修的是这 156 条里挑出来的「一改就能关掉」的那些；剩下 115 条按分篇看集中在
+**博客条目**：156 条里**已修 31 / 部分修 11 / 未修 114**（2026-12-07，R420s 之后 + 第二十六次重读；基线读数 17 / 6 / 130 仍留在 §2.4 作历史形态 —— ★ **那是 153 条那一套**，与现在这套**不是同一套条目**，两个数都不许混用）。★ **R420p 又关掉了上游的一条**（§7.2 第 2 条：记忆侧压缩的单发通道），**但这三个数一个没动** —— 对方文章那一格的标签还没改 ⇒ **两轴此刻分叉**：上游那一轴的判定在 §7.2 与 §六。★ **R420s 又关掉了上游的三条**（§7.2 第 58–60 条：凭据规则收成一份 / 拒绝表走通用引擎 / bash 输出硬上限），**这三个数还是一个没动** —— 对方那三格的标签还没改 ⇒ **分叉继续**。
+★ **第二十六次重读（基线 `e613a98f`）动了一格**：memory-compression 第 8 条 未修 → 部分修 ⇒ **部分修 10 → 11、未修 115 → 114** ⇒ 上面这三个数跟着动了 ⇒ ★ **那不是「我们改了登记」，是「对方改了标签」** —— 两轴在那一格合上了。★ **分篇那个「剩下 N 条」的清单也是对方那一轴**（11 个数相加 = 115，与 §2.4 的「未修 115」逐条相等）⇒ **它不动**；上游那一轴的逐条账在 §六 与 §7.2。
+已修的是这 156 条里挑出来的「一改就能关掉」的那些；剩下 114 条按分篇看集中在
 **agent-sandbox-isolation（14）、agent-interop-protocols（15）、agent-tool-calling（12）、
-memory-compression（11）、task-decomposition（19）、agent-memory（11）、
+memory-compression（10）、task-decomposition（19）、agent-memory（11）、
 agent-reasoning-budget（9）、agent-observability-cost（7）、agent-skills（6）、
-intent-recognition（5）、agent-permission（6）**（★ 这 11 个数相加 = **115**，与 §2.4 的「未修 115」逐条相等 —— 原来这里写的是「118」，**它自己就对不上**了）。★ **agent-evaluation 那一篇现在「未修」是 0 条**：tau3 那一格在 **R420k** 就由「未修」升成了「**部分修**」（出处三槽位补齐要重跑一次 rollout ⇒ 按文章当前措辞封顶就是部分修），⇒ 「还剩 1 条（tau3 写死）」这句**已经过期** —— 见 §7.2 第 50 条。★ **agent-evaluation 的第 11 条在 R420i 关掉了一半**（CI 现在真跑评测套件、
+intent-recognition（5）、agent-permission（6）**（★ 这 11 个数相加 = **114**，与 §2.4 的「未修 114」逐条相等 —— 原来这里写的是「118」，**它自己就对不上**了）。★ **agent-evaluation 那一篇现在「未修」是 0 条**：tau3 那一格在 **R420k** 就由「未修」升成了「**部分修**」（出处三槽位补齐要重跑一次 rollout ⇒ 按文章当前措辞封顶就是部分修），⇒ 「还剩 1 条（tau3 写死）」这句**已经过期** —— 见 §7.2 第 50 条。★ **agent-evaluation 的第 11 条在 R420i 关掉了一半**（CI 现在真跑评测套件、
 merge gate 已接），但**按文章当前措辞它仍是「部分修」**（`eval/compare` 仍未进 CI 那条路、
 真模型评测仍不进 CI）⇒ **三个数一个没动**（已修 30 / 部分修 8 / 未修 117）。★ **DRBench 那条已于 R419z 关掉**
 （Java 入口不再给没评分的运行发 0 分：没评分就**不写** `reward.json`，只写 `scored: false`
