@@ -93,6 +93,24 @@ class PublicSurfaceManifestR420cTest {
             "aethercode/aethercode-protocol/src/main/java/org/aethercode/protocol/methods/AetherCodeMethods.java";
     private static final String METRICS =
             "aethercode/aethercode-core/src/main/java/org/aethercode/core/metrics/MetricsCollector.java";
+    /** R420f: the sandbox's allowlist — a list of TOOL NAMES, and its VALUE moved. */
+    private static final String SANDBOX =
+            "aethercode/aethercode-core/src/main/java/org/aethercode/core/eval/EvalSandbox.java";
+    /** R420f: the capability table — coverage is judged BY TOOL NAME. */
+    private static final String APPLICABILITY =
+            "aethercode/aethercode-core/src/main/java/org/aethercode/core/eval/EvalMetricApplicability.java";
+    /** R420f: the Harbor adapter's own exit code — NOT the CLI's five. */
+    private static final String DRBENCH =
+            "aethercode/aethercode-evals/src/main/java/org/aethercode/evals/harbor_adapters/drbench/templates/DrbenchJudge.java";
+
+    /**
+     * R420f: the categories R420c put in the manifest. Every category BEYOND
+     * this set was added later, and the scope note has to NAME each of them —
+     * that is how the note stays exhaustive without carrying a count.
+     */
+    private static final List<String> ORIGINAL_CATEGORIES = List.of(
+            "metrics_snapshot_keys", "eval_rpc_methods", "eval_cli_commands",
+            "eval_cli_options", "eval_exit_codes", "eval_api", "eval_modules");
 
     // ------------------------------------------------------------------
     // the manifest itself
@@ -108,7 +126,9 @@ class PublicSurfaceManifestR420cTest {
 
         for (String name : List.of("metrics_snapshot_keys", "eval_rpc_methods",
                 "eval_cli_commands", "eval_cli_options", "eval_exit_codes",
-                "eval_api", "eval_modules")) {
+                "eval_api", "eval_modules",
+                "eval_tool_names", "eval_rpc_aliases", "eval_report_fields",
+                "eval_exit_codes_harbor")) {
             JsonNode node = categories.path(name);
             assertThat(node.isMissingNode() || node.isNull())
                     .as("★ THE CATEGORY MUST EXIST ★ the manifest is missing '%s'", name)
@@ -152,6 +172,33 @@ class PublicSurfaceManifestR420cTest {
 
         assertThat(declared)
                 .as("an exit code is part of the contract — a client branches on it")
+                .isEqualTo(fromSource);
+    }
+
+    @Test
+    void theHarborExitCodesAreExactlyTheOnesThatAdapterDeclares() {
+        Map<String, Integer> fromSource = new TreeMap<>();
+        Matcher m = Pattern.compile(
+                "public\\s+static\\s+final\\s+int\\s+(EXIT_[A-Z_]+)\\s*=\\s*(\\d+)\\s*;")
+                .matcher(codeOf(DRBENCH));
+        while (m.find()) fromSource.put(m.group(1), Integer.parseInt(m.group(2)));
+
+        assertThat(fromSource)
+                .as("★ THE GATE MUST FIND ITS INPUT ★ the adapter must still declare "
+                        + "its exit code under this name")
+                .isNotEmpty();
+
+        Map<String, Integer> declared = new TreeMap<>();
+        manifest().path("categories").path("eval_exit_codes_harbor")
+                .fields().forEachRemaining(e ->
+                        declared.put(e.getKey(), e.getValue().asInt()));
+
+        assertThat(declared)
+                .as("★ THIS CATEGORY IS SEPARATE ON PURPOSE ★ EXIT_NOT_SCORED is 2 and "
+                        + "the CLI's EXIT_CONFIG is also 2 — same digit, different "
+                        + "programs. One flat map would make a downstream read that as a "
+                        + "conflict; two categories say what is true, which is that each "
+                        + "program picks its own exit codes")
                 .isEqualTo(fromSource);
     }
 
@@ -215,6 +262,176 @@ class PublicSurfaceManifestR420cTest {
     }
 
     // ------------------------------------------------------------------
+    // R420f: the categories that were MISSING — and one of them was
+    // missing a whole DIMENSION, not just a few names
+    // ------------------------------------------------------------------
+
+    /**
+     * ★ A LIST OF SYMBOLS CANNOT SEE A CHANGE OF VALUE ★ the manifest
+     * declared {@code EvalSandbox#DEFAULT_ALLOWED_TOOLS} — the SYMBOL.
+     * R420e changed its VALUE (the allowlist grew from five names to
+     * seven) and a downstream diffing the manifest saw **nothing**.
+     * ⇒ The tool NAMES themselves are quotable, so they are declared as
+     * names, and the extraction reads them out of the source in BOTH
+     * directions.
+     */
+    @Test
+    void theToolNamesAreExactlyTheOnesTheCapabilityTableAndTheSandboxName() {
+        // (1) the names the capability table judges coverage by
+        Map<String, String> constants = new TreeMap<>();
+        Matcher cm = Pattern.compile(
+                "public\\s+static\\s+final\\s+String\\s+([A-Z_]+)\\s*=\\s*\"([^\"]*)\"\\s*;")
+                .matcher(codeOf(APPLICABILITY));
+        while (cm.find()) constants.put(cm.group(1), cm.group(2));
+
+        Set<String> fromSource = new TreeSet<>();
+        for (String value : constants.values()) fromSource.add(value);
+
+        // (2) the names the sandbox allows — the allowlist is written with
+        //     a mix of literals and constant references, and BOTH spellings
+        //     are the same name ⇒ the references have to be resolved.
+        String sandbox = codeOf(SANDBOX);
+        int at = sandbox.indexOf("DEFAULT_ALLOWED_TOOLS");
+        assertThat(at)
+                .as("★ THE GATE MUST FIND ITS INPUT ★ the sandbox must still declare "
+                        + "the allowlist under this name")
+                .isGreaterThan(-1);
+        int open = sandbox.indexOf("(", at);
+        int close = matchingParen(sandbox, open);
+        String block = sandbox.substring(open + 1, close);
+        for (String literal : quoted(block)) fromSource.add(literal);
+        Matcher refs = Pattern.compile("EvalMetricApplicability\\.([A-Z_]+)")
+                .matcher(block);
+        while (refs.find()) {
+            String name = refs.group(1);
+            assertThat(constants)
+                    .as("★ THE ALLOWLIST REFERENCES A CONSTANT THAT DOES NOT EXIST ★ "
+                            + "the name cannot be resolved, so it cannot be declared")
+                    .containsKey(name);
+            fromSource.add(constants.get(name));
+        }
+
+        assertThat(declared("eval_tool_names"))
+                .as("★ A TOOL NAME IS PART OF THE CONTRACT ★ the capability layer "
+                        + "judges coverage BY NAME, so a renamed tool silently changes "
+                        + "what 'covered' means — and a downstream quotes these names "
+                        + "verbatim. The manifest must list them as names, not only "
+                        + "as the symbol that holds them")
+                .isEqualTo(new ArrayList<>(fromSource));
+    }
+
+    @Test
+    void theRpcAliasesAreExactlyTheNonSlashNamesTheProtocolRegisters() {
+        Set<String> fromSource = new TreeSet<>();
+        Matcher m = Pattern.compile(
+                "\"((?:eval\\.[A-Za-z]+)|evalRunTest|agent\\.run)\"")
+                .matcher(codeOf(PROTOCOL));
+        while (m.find()) fromSource.add(m.group(1));
+
+        assertThat(fromSource)
+                .as("★ THE GATE MUST FIND ITS INPUT ★ a protocol that registers no "
+                        + "alias would make the comparison vacuous")
+                .isNotEmpty();
+
+        assertThat(declared("eval_rpc_aliases"))
+                .as("★ THE SAME ENTRY POINT, ANOTHER SPELLING ★ the protocol registers "
+                        + "both 'eval/compare' and 'eval.compare' (and 'evalRunTest', "
+                        + "and 'agent.run') — a downstream quotes whichever spelling it "
+                        + "saw, so the manifest has to carry them too")
+                .isEqualTo(new ArrayList<>(fromSource));
+    }
+
+    @Test
+    void everyDeclaredReportFieldStillExists() {
+        JsonNode fields = manifest().path("categories").path("eval_report_fields");
+        List<String> missing = new ArrayList<>();
+
+        for (JsonNode entry : fields) {
+            String field = entry.path("field").asText();
+            String source = entry.path("source").asText();
+            if (!codeOf(source).contains(field)) {
+                missing.add(field + " (" + source + ")");
+            }
+        }
+
+        assertThat(missing)
+                .as("★ A DECLARED FIELD THAT NO LONGER EXISTS IS A PROMISE THE CODE "
+                        + "DOES NOT KEEP ★ the downstream would keep quoting it")
+                .isEmpty();
+    }
+
+    /**
+     * ★ A COUNT IN A DOCUMENT IS A SECOND NUMBER ★ the scope note said
+     * "three categories" while R420f added four, and nothing caught it: a
+     * count cannot be recomputed from the file it is written in. Both
+     * numbers were self-consistent to their own reader — the prose said
+     * three, the categories said four — and the build was green.
+     *
+     * <p>⇒ The repair is structural, not corrective: the note NAMES the
+     * categories instead of COUNTING them (a name is checkable, a count
+     * is not), the gate derives "which categories are new" from the
+     * manifest itself (the R420c seven are the baseline), and the note is
+     * forbidden from carrying a count at all.
+     *
+     * <p>★ AND THE NAMES ARE COMPARED TWO WAYS ★ the first version of
+     * this gate only asked "does the note mention this name anywhere?" —
+     * which was satisfied by a name that appears in the note's PROSE but
+     * is missing from the ENUMERATION. That check passed while the
+     * enumeration was wrong, so the enumeration itself is what gets
+     * extracted and compared: every new category must be listed in it, and
+     * every name in it must be a real category.
+     */
+    @Test
+    void theScopeNoteNamesEveryCategoryAddedAfterTheBaselineAndNeverCountsThem() {
+        String note = manifest().path("scope_note_added_in_r420f").asText();
+
+        Set<String> added = new TreeSet<>();
+        java.util.Iterator<String> names = manifest().path("categories").fieldNames();
+        while (names.hasNext()) added.add(names.next());
+        added.removeAll(ORIGINAL_CATEGORIES);
+
+        // the enumeration: the names the note LISTS, not the names it mentions
+        int marker = note.indexOf("R420f added");
+        assertThat(marker)
+                .as("★ THE GATE MUST FIND ITS INPUT ★ the note must still open with "
+                        + "the sentence that enumerates the categories")
+                .isGreaterThan(-1);
+        String tail = note.substring(marker);
+        int colon = tail.indexOf(':');
+        int dot = tail.indexOf('.', Math.max(colon, 0));
+        assertThat(colon)
+                .as("★ THE NOTE MUST ENUMERATE ★ the enumeration is the text between "
+                        + "the first ':' and the first '.' after 'R420f added'")
+                .isGreaterThan(-1);
+        assertThat(dot)
+                .as("★ THE NOTE MUST ENUMERATE ★ the enumeration must end at a '.'")
+                .isGreaterThan(colon);
+
+        Set<String> enumerated = new TreeSet<>();
+        for (String part : tail.substring(colon + 1, dot).split(",")) {
+            String trimmed = part.trim();
+            if (!trimmed.isEmpty()) enumerated.add(trimmed);
+        }
+
+        assertThat(enumerated)
+                .as("★ THE ENUMERATION IS THE SCOPE ★ it must list EXACTLY the "
+                        + "categories added after the baseline — a category left out is "
+                        + "a category whose scope nobody stated, and a name that is "
+                        + "not a category is a promise the manifest does not keep")
+                .isEqualTo(added);
+
+        Matcher count = Pattern.compile(
+                "\\b(one|two|three|four|five|six|seven|eight|nine|ten|[0-9]+)\\s+"
+                        + "categor(?:y|ies)\\b", Pattern.CASE_INSENSITIVE).matcher(note);
+        assertThat(count.find())
+                .as("★ THE NOTE MUST NOT COUNT ITS OWN CATEGORIES ★ a count cannot be "
+                        + "recomputed from the file it lives in, so it drifts silently — "
+                        + "this note said three while four were added. Names are "
+                        + "checkable; counts are not")
+                .isFalse();
+    }
+
+    // ------------------------------------------------------------------
     // the curated categories: every declared symbol still exists
     // ------------------------------------------------------------------
 
@@ -275,7 +492,8 @@ class PublicSurfaceManifestR420cTest {
 
     @Test
     void theListsAreSortedSoTheDiffStaysReadable() {
-        for (String name : List.of("eval_rpc_methods", "eval_cli_commands", "eval_cli_options")) {
+        for (String name : List.of("eval_rpc_methods", "eval_cli_commands",
+                "eval_cli_options", "eval_rpc_aliases", "eval_tool_names")) {
             List<String> declared = declared(name);
             List<String> sorted = new ArrayList<>(declared);
             java.util.Collections.sort(sorted);

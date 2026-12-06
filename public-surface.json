@@ -137,6 +137,78 @@
           "maven-shade-plugin"
         ]
       }
-    ]
-  }
+    ],
+    "eval_tool_names": [
+      "file_edit",
+      "file_read",
+      "file_write",
+      "glob",
+      "grep",
+      "spawn_agent",
+      "sub_todo_write",
+      "todo_write"
+    ],
+    "eval_rpc_aliases": [
+      "agent.run",
+      "eval.compare",
+      "eval.judge",
+      "eval.lastReport",
+      "eval.listCategories",
+      "evalRunTest"
+    ],
+    "eval_report_fields": [
+      {
+        "field": "metrics_not_applicable",
+        "source": "aethercode/aethercode-core/src/main/java/org/aethercode/core/eval/AgentRunner.java"
+      },
+      {
+        "field": "metrics_not_applicable_reason",
+        "source": "aethercode/aethercode-core/src/main/java/org/aethercode/core/eval/AgentRunner.java"
+      },
+      {
+        "field": "notApplicableMetrics",
+        "source": "aethercode/aethercode-protocol/src/main/java/org/aethercode/protocol/methods/AetherCodeMethods.java"
+      },
+      {
+        "field": "capability_coverage",
+        "source": "aethercode/aethercode-core/src/main/java/org/aethercode/core/eval/AgentRunner.java"
+      },
+      {
+        "field": "capability_coverage_reason",
+        "source": "aethercode/aethercode-core/src/main/java/org/aethercode/core/eval/AgentRunner.java"
+      },
+      {
+        "field": "capabilities_not_applicable",
+        "source": "aethercode/aethercode-core/src/main/java/org/aethercode/core/eval/AgentRunner.java"
+      },
+      {
+        "field": "capabilityCoverage",
+        "source": "aethercode/aethercode-protocol/src/main/java/org/aethercode/protocol/methods/AetherCodeMethods.java"
+      },
+      {
+        "field": "notApplicableCapabilities",
+        "source": "aethercode/aethercode-protocol/src/main/java/org/aethercode/protocol/methods/AetherCodeMethods.java"
+      },
+      {
+        "field": "notApplicableCapabilityReason",
+        "source": "aethercode/aethercode-protocol/src/main/java/org/aethercode/protocol/methods/AetherCodeMethods.java"
+      },
+      {
+        "field": "byTask",
+        "source": "aethercode/aethercode-protocol/src/main/java/org/aethercode/protocol/methods/AetherCodeMethods.java"
+      },
+      {
+        "field": "byRun",
+        "source": "aethercode/aethercode-protocol/src/main/java/org/aethercode/protocol/methods/AetherCodeMethods.java"
+      },
+      {
+        "field": "byCategory",
+        "source": "aethercode/aethercode-protocol/src/main/java/org/aethercode/protocol/methods/AetherCodeMethods.java"
+      }
+    ],
+    "eval_exit_codes_harbor": {
+      "EXIT_NOT_SCORED": 2
+    }
+  },
+  "scope_note_added_in_r420f": "R420f added these categories: eval_tool_names, eval_rpc_aliases, eval_report_fields, eval_exit_codes_harbor. eval_tool_names and eval_rpc_aliases are MECHANICALLY extracted from the source and compared in BOTH directions, so the manifest is a CACHE of the extraction, not a second hand-written truth. eval_report_fields is CURATED (there are hundreds of report fields) and can only be checked ONE way: every declared field must still exist in the source. The boundary answer: the non-slash RPC spellings (eval.compare / evalRunTest / agent.run) ARE in scope - they are the same evaluation entry points; DrbenchJudge's EXIT_NOT_SCORED is in scope too (it is an evaluation-side exit code) and is extracted separately from the CLI's five. eval_exit_codes_harbor is a separate category on purpose: EXIT_NOT_SCORED is 2 and the CLI's EXIT_CONFIG is also 2 — same digit, different programs. Flattening them into one map would make a downstream read that as a conflict; keeping them apart says what is true, which is that the two programs choose their own exit codes."
 }

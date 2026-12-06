@@ -762,6 +762,7 @@ starts from the truth):
 | 22 | **the public surface was never declared, so a quoted document silently became "a spelling that no longer exists"** (a downstream article quotes this repository verbatim — code blocks, command names, exit codes, RPC method names; when a quoted symbol changes that article does not break, and the gate that would notice lives in the other repository) | 23 | `R420c` |
 | 23 | **the default build's green/red depended on the provider's mood** (three evaluation tests could call a real model, and the rule was spelled three ways — one of which had already drifted: the two single-call smoke tests still ran whenever the credential was present, which is exactly the machine that would pay for it; the provider answered 429 on 2026-12-06 and the whole reactor went red for a reason that had nothing to do with the code) | 24 | `R420d` |
 | 24 | **the eval sandbox had no tool that could spawn a sub-agent** (so the multi-agent question was never asked — `subTasksStarted` / `subTasksEnded` / `subAgentsSpawned` were structurally zero; and the capability layer read the sandbox's ALLOWLIST, which is an upper bound, so "covered" was a claim about what was permitted rather than about what the run could do) | 25 | `R420e` |
+| 25 | **the public-surface manifest listed SYMBOLS, so it could not see a VALUE move — and several kinds of quotable surface were missing outright** (the sandbox allowlist grew from five tool names to seven and the manifest diff showed nothing; the protocol registers eleven evaluation RPC names and the manifest carried five; no report field name was registered at all; the Harbor adapter's own exit code was never registered) | 26 | `R420f` |
 
 **⇒ The order for the next round:** A1 is DONE (R419u — and the
 claim itself was corrected on the way: the evaluation LOOP was always
@@ -905,15 +906,34 @@ verdict is answered by the tool set the model actually saw).
 ★ **But "can be measured" is not "has a score"**: a real-model run is
 still opt-in (`aethercode.evals.realLlm` **AND** a credential), so this
 round closed **reachability**, not **a number from a real model**.
+**⇒ Wave 25 closed the manifest's holes** (R420f): a list of
+SYMBOLS cannot see a change of VALUE — and R420e changed the VALUE of
+`EvalSandbox#DEFAULT_ALLOWED_TOOLS` (the allowlist grew from five tool
+names to seven), so a downstream diffing the manifest saw **nothing**
+about the very sentence it quotes. The manifest now carries the tool
+NAMES (`eval_tool_names`), the non-slash RPC spellings the protocol
+registers (`eval_rpc_aliases`), and the report / run-metadata field names
+(`eval_report_fields`), and the Harbor adapter's own exit code
+(`eval_exit_codes_harbor`). ★ **The check is chosen per category, not
+uniformly**: whatever is MECHANICALLY extracted (tool names, RPC aliases,
+the Harbor exit code) is a CACHE of the extraction and the comparison runs
+in BOTH directions; what is CURATED (there are hundreds of report fields)
+can only be checked ONE way. ★ **The scope question the downstream left open is
+answered**: the non-slash spellings (`eval.compare` / `evalRunTest` /
+`agent.run`) ARE the same evaluation entry points ⇒ **in scope**;
+`DrbenchJudge`'s `EXIT_NOT_SCORED` is an evaluation-side exit code ⇒
+**in scope too**, extracted separately from the CLI's five (its own
+category: `EXIT_NOT_SCORED` is 2 and the CLI's `EXIT_CONFIG` is also 2 —
+same digit, different programs, and one flat map would read as a
+conflict). ★ **Reverse-checked**: one more tool name in the allowlist ⇒
+the manifest gate goes red (**that is the hole this round closes** — a
+value now moves the manifest); one RPC alias missing from the manifest ⇒
+red; a report field that does not exist ⇒ red; the Harbor exit code's
+value changed ⇒ red.
 
-**⇒ The order for the next round** — the counts moved with R420e (the
-agent-evaluation entry is now **14 fixed / 1 partial / 1 open**): R420b
-closed "say what it never covered", R420e closed the other half — "let
-the evaluation cover multi-agent at all" — **and closed its
-precondition** ("covered" is answered by the pool the model actually
-saw, not by the allowlist). Those were **two different things**, and the
-second one carried a third inside it — which is why it could not be
-closed by re-reading the allowlist.
+**⇒ The order for the next round** — the counts did not move with
+R420f (it closed a manifest hole, not a blog entry): the agent-evaluation
+entry is still **14 fixed / 1 partial / 1 open**. The order stays:
 
 1. **CI really runs the evaluation suite, and the merge gate is
    wired** — first step: `eval/compare` into the CI baseline replay.
