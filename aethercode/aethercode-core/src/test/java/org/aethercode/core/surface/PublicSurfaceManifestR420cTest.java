@@ -75,7 +75,10 @@ import static org.assertj.core.api.Assertions.assertThat;
  *   <li>the exit codes are exactly the ones the CLI declares;</li>
  *   <li>the CLI commands and options are exactly the ones the CLI
  *       dispatches / accepts;</li>
- *   <li>the metrics snapshot keys are exactly the public constants;</li>
+ *   <li>the metrics snapshot keys are exactly the ones the snapshot
+ *       PUBLISHES (R420l — the extraction used to read the file's String
+ *       constants, which covered four names of the published set and one
+ *       name that is not a snapshot key at all);</li>
  *   <li>every declared API symbol still exists;</li>
  *   <li>every declared module entry point still exists;</li>
  *   <li>the run's metadata keys are exactly the ones the runner puts into
@@ -160,7 +163,9 @@ class PublicSurfaceManifestR420cTest {
                 "eval_exit_codes_harbor", "eval_run_meta_keys",
                 "eval_check_kinds", "eval_error_prefixes", "eval_tiering_fields",
                 "intent_profile_names", "intent_kind_names",
-                "rpc_method_names", "rpc_method_names_not_served")) {
+                "rpc_method_names", "rpc_method_names_not_served",
+                "metrics_snapshot_key_symbols", "metrics_fidelity_probe_keys",
+                "metrics_extras_container_keys")) {
             JsonNode node = categories.path(name);
             assertThat(node.isMissingNode() || node.isNull())
                     .as("★ THE CATEGORY MUST EXIST ★ the manifest is missing '%s'", name)
@@ -411,24 +416,150 @@ class PublicSurfaceManifestR420cTest {
                 .isEqualTo(new ArrayList<>(fromSource));
     }
 
+    // ------------------------------------------------------------------
+    // R420l: THE SNAPSHOT KEYS ARE THE KEYS THE SNAPSHOT PUBLISHES
+    // ------------------------------------------------------------------
+
+    /**
+     * R420l: the keys {@code MetricsCollector.snapshot()} PUBLISHES, mapped
+     * to the constant they are published by — or {@code ""} when they are
+     * published as a literal.
+     *
+     * <p>★ WHY NOT THE CONSTANTS ★ the old extraction read the file's
+     * {@code public static final String} declarations. Those cover FOUR names
+     * of the published set, and one of the four ({@code aethercode.metrics})
+     * is not a snapshot key at all: it is the key the metrics collector is
+     * <b>stored under</b> in the context extras. So the category was named
+     * after the snapshot's keys while measuring something else ⇒ the
+     * thirty-odd names the snapshot really publishes were invisible, and one
+     * of them could be renamed without the manifest noticing.
+     *
+     * <p>The snapshot publishes with {@code put(...)}: most keys as literals,
+     * three as constant references — so both spellings are read and the
+     * constant references are resolved to their values.
+     */
+    private static Map<String, String> snapshotPublished() {
+        String code = codeOf(METRICS);
+        int at = code.indexOf("public Map<String, Object> snapshot()");
+        assertThat(at)
+                .as("★ THE GATE MUST FIND ITS INPUT ★ MetricsCollector must still declare "
+                        + "snapshot()")
+                .isGreaterThan(-1);
+        int open = code.indexOf('{', at);
+        String body = code.substring(open, matchingBrace(code, open) + 1);
+
+        Map<String, String> constants = stringConstants(code);
+        Map<String, String> out = new TreeMap<>();
+        Matcher m = Pattern
+                .compile("m\\.put\\(\\s*(\"[^\"]*\"|[A-Z][A-Z0-9_]*)\\s*,")
+                .matcher(body);
+        while (m.find()) {
+            String arg = m.group(1);
+            boolean literal = arg.startsWith("\"");
+            String name = literal ? arg.substring(1, arg.length() - 1) : constants.get(arg);
+            if (name == null) {
+                throw new AssertionError("the snapshot publishes a constant this gate cannot "
+                        + "resolve: " + arg);
+            }
+            out.put(name, literal ? "" : "MetricsCollector." + arg);
+        }
+        assertThat(out)
+                .as("★ THE EXTRACTION MUST SEE SOMETHING ★ an empty extraction would make "
+                        + "every comparison over it vacuous")
+                .isNotEmpty();
+        return out;
+    }
+
+    /**
+     * R420l: the upstream ruled (2026-12-07) that the two SESSION-SIDE
+     * compression-fidelity gauges are not part of the metrics snapshot key
+     * list. They are registered in their OWN category instead, so that
+     * renaming one of them is still caught — the ruling moves them out of
+     * THIS list, it does not make them invisible.
+     */
+    private static final List<String> SESSION_SIDE_FIDELITY_KEYS =
+            List.of("fidelityProbes", "lastFidelityScore");
+
     @Test
-    void theMetricsSnapshotKeysAreExactlyThePublicConstants() {
+    void theMetricsSnapshotKeysAreExactlyTheOnesTheSnapshotPublishes() {
+        Set<String> expected = new TreeSet<>(snapshotPublished().keySet());
+        expected.removeAll(SESSION_SIDE_FIDELITY_KEYS);
+
+        assertThat(declared("metrics_snapshot_keys"))
+                .as("★ A SNAPSHOT KEY IS A WIRE NAME ★ the value is what a client reads. "
+                        + "The old extraction read the file's String CONSTANTS, so the list "
+                        + "covered four names of the published set — and one of those four is "
+                        + "not a snapshot key at all — while every other published name was "
+                        + "invisible: a key the downstream quotes verbatim could be renamed "
+                        + "and the manifest would not notice")
+                .isEqualTo(new ArrayList<>(expected));
+    }
+
+    @Test
+    void theMetricsSnapshotKeySymbolsAreExactlyTheOnesPublishedByAConstant() {
         Map<String, String> fromSource = new TreeMap<>();
-        Matcher m = Pattern.compile(
-                "public\\s+static\\s+final\\s+String\\s+([A-Z_]+)\\s*=\\s*\"([^\"]*)\"\\s*;")
-                .matcher(codeOf(METRICS));
-        while (m.find()) fromSource.put(m.group(2), "MetricsCollector." + m.group(1));
+        for (Map.Entry<String, String> e : snapshotPublished().entrySet()) {
+            if (!e.getValue().isEmpty()) fromSource.put(e.getKey(), e.getValue());
+        }
 
         Map<String, String> declared = new TreeMap<>();
-        manifest().path("categories").path("metrics_snapshot_keys")
-                .fields().forEachRemaining(e ->
-                        declared.put(e.getKey(), e.getValue().asText()));
+        manifest().path("categories").path("metrics_snapshot_key_symbols")
+                .fields().forEachRemaining(e -> declared.put(e.getKey(), e.getValue().asText()));
 
         assertThat(declared)
-                .as("★ A SNAPSHOT KEY IS A WIRE NAME ★ the value is what a client reads; "
-                        + "the symbol is where it comes from — the downstream quotes the "
-                        + "value and needs to know the symbol moved")
+                .as("★ A KEY WITH A CONSTANT IS A KEY PLUS ITS SYMBOL ★ the downstream quotes "
+                        + "the value and needs to know the symbol moved. Most published keys "
+                        + "have no constant at all, so the category is the SUBSET that does — "
+                        + "it is not the list of published keys")
                 .isEqualTo(fromSource);
+    }
+
+    @Test
+    void theFidelityProbeKeysAreTheSessionSideOnesAndAreStillPublished() {
+        assertThat(snapshotPublished().keySet())
+                .as("★ THE RULED-OUT PAIR MUST STILL BE PUBLISHED ★ they are not in "
+                        + "metrics_snapshot_keys (the upstream ruled on 2026-12-07 that the "
+                        + "session-side gauges are not part of it), so their own category is "
+                        + "the only place that would notice one of them being renamed")
+                .containsAll(SESSION_SIDE_FIDELITY_KEYS);
+
+        assertThat(declared("metrics_fidelity_probe_keys"))
+                .as("★ THE PAIR IS ITS OWN CATEGORY ★ it says what the ruling said: they are "
+                        + "not snapshot keys, they are the compression policy's own gauges")
+                .isEqualTo(new ArrayList<>(new TreeSet<>(SESSION_SIDE_FIDELITY_KEYS)));
+
+        assertThat(declared("metrics_snapshot_keys"))
+                .as("★ THE RULED-OUT PAIR MUST NOT BE IN THE SNAPSHOT LIST ★ the ruling was "
+                        + "about THIS list")
+                .doesNotContainAnyElementsOf(SESSION_SIDE_FIDELITY_KEYS);
+    }
+
+    @Test
+    void theExtrasContainerKeyIsNotASnapshotKey() {
+        Map<String, String> constants = stringConstants(codeOf(METRICS));
+        String extras = constants.get("EXTRAS_KEY");
+        assertThat(extras)
+                .as("★ THE GATE MUST FIND ITS INPUT ★ MetricsCollector must still declare "
+                        + "EXTRAS_KEY")
+                .isNotNull();
+
+        Map<String, String> declared = new TreeMap<>();
+        manifest().path("categories").path("metrics_extras_container_keys")
+                .fields().forEachRemaining(e -> declared.put(e.getKey(), e.getValue().asText()));
+
+        Map<String, String> fromSource = new TreeMap<>();
+        fromSource.put(extras, "MetricsCollector.EXTRAS_KEY");
+
+        assertThat(declared)
+                .as("★ THE EXTRAS KEY IS NOT A SNAPSHOT KEY ★ it is the key the metrics "
+                        + "collector is STORED under in the context extras; the old category "
+                        + "listed it as if it were a published name")
+                .isEqualTo(fromSource);
+
+        assertThat(declared("metrics_snapshot_keys"))
+                .as("★ AND IT MUST NOT BE IN THE SNAPSHOT LIST EITHER ★ it is not published "
+                        + "by snapshot() — putting it there would make the category lie")
+                .doesNotContain(extras);
     }
 
     // ------------------------------------------------------------------
@@ -849,7 +980,8 @@ class PublicSurfaceManifestR420cTest {
                 "eval_cli_options", "eval_rpc_aliases", "eval_tool_names",
                 "eval_run_meta_keys", "eval_check_kinds", "eval_error_prefixes",
                 "eval_tiering_fields", "intent_profile_names", "intent_kind_names",
-                "rpc_method_names", "rpc_method_names_not_served")) {
+                "rpc_method_names", "rpc_method_names_not_served",
+                "metrics_snapshot_keys", "metrics_fidelity_probe_keys")) {
             List<String> declared = declared(name);
             List<String> sorted = new ArrayList<>(declared);
             java.util.Collections.sort(sorted);

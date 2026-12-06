@@ -749,42 +749,73 @@ no longer counts a refusal as a call** (a refused tool never ran). The
 check kinds are now a **closed set** registered in the public-surface
 manifest (`eval_check_kinds`, both directions).
 
-### B14 · The metrics snapshot publishes 38 keys; the manifest registers 4 — because the extraction reads the wrong thing
+### B14 · CLOSED (R420l) — the metrics snapshot publishes 38 keys; the manifest now registers the ones it PUBLISHES
 
-**Shape:** the manifest's `metrics_snapshot_keys` category is EXTRACTED from
-`MetricsCollector`'s **public String constants** — four of them
-(`subTasksStarted`, `subTasksEnded`, `subAgentsSpawned`, `aethercode.metrics`).
-But the snapshot is **published** with `put("key", ...)` **literals**: 38
-keys, of which only three have a constant at all.
+**Shape (what was wrong):** the manifest's `metrics_snapshot_keys` category
+was EXTRACTED from `MetricsCollector`'s **public String constants** — four of
+them (`subTasksStarted`, `subTasksEnded`, `subAgentsSpawned`,
+`aethercode.metrics`). But the snapshot is **published** with `put("…")`
+**literals**: 38 keys, of which only three have a constant at all.
 
-⇒ **34 published keys are not in the manifest**, and nothing in the build
-notices — because the extraction is compared against the same constants it
-was extracted from. ⇒ **the extraction is not measuring the surface**: the
-category is named after the snapshot's keys and claims the value is "what
-a client reads", yet most published keys have no constant, and the one
-entry that is not a snapshot key at all (`aethercode.metrics` is the
-**extras-container** key — `ctx.setExtra(EXTRAS_KEY, metrics)`) is in the
-list.
+⇒ **34 published keys were not in the manifest**, and nothing in the build
+noticed — because the extraction was compared against the same constants it
+was extracted from. ⇒ **the extraction was not measuring the surface**: the
+category is named after the snapshot's keys and claims the value is "what a
+client reads", yet most published keys have no constant, and the one entry
+that is not a snapshot key at all (`aethercode.metrics` is the
+**extras-container** key — `extras.put(EXTRAS_KEY, metricsCollector)`) was in
+the list.
 
-**⇒ the downstream quotes the invisible ones.** The observability article
-quotes `fidelityProbes` and `lastFidelityScore` verbatim (in a code
-block) — those are two of the 34. Renaming either is silent: the manifest
-cannot see it, and the downstream's own token gate has to carry the row
+⇒ **the downstream quotes the invisible ones.** The observability article
+quotes `fidelityProbes` and `lastFidelityScore` verbatim (in a code block)
+— those were two of the 34. Renaming either was silent: the manifest could
+not see it, and the downstream's own token gate had to carry the row
 instead.
 
-**⇒ FIX SHAPE (R420l — the round AFTER the tau3 wave, which took R420k):** extract the category from the keys the snapshot
-**PUBLISHES** (`MetricsCollector.snapshot()`'s `put("…")` literals) and
-compare it in **both directions** — the rule the tool names, the RPC
-aliases, the run metadata keys and the check kinds already follow. The
-category's shape has to allow a key **without** a constant (34 of the 38
-have none), so "key → constant" becomes "key (+ optional constant)". The
-extras-container key does not belong to this category at all and must go
-where it is true.
+**⇒ FIXED IN R420l:** the category is now extracted from the keys the
+snapshot **PUBLISHES** (`MetricsCollector.snapshot()`'s `put(…)` literals,
+with the constant references resolved) and compared in **both directions** —
+the rule the tool names, the RPC aliases, the run metadata keys and the
+check kinds already follow. The shape has to allow a key **without** a
+constant (35 of the 38 have none), so "key → constant" becomes "key (+ an
+optional constant)", split across two categories:
 
-**⇒ ORDERING:** this is a hole in **our own** surface, not one of the
-blog's items ⇒ it does not displace the agreed order (tau3 next). It is
-recorded here so it is not lost, and the downstream's two long-term rows
-stay until it lands.
+| category | what it holds | size |
+|---|---|---|
+| `metrics_snapshot_keys` | the published keys, EXCEPT the two the upstream ruled out of this list | 36 |
+| `metrics_snapshot_key_symbols` | the published keys that DO have a constant, mapped to the constant's symbol | 3 |
+| `metrics_fidelity_probe_keys` | the two SESSION-SIDE compression-fidelity gauges | 2 |
+| `metrics_extras_container_keys` | the key the metrics collector is STORED under in the context extras | 1 |
+
+★ **The upstream ruling (2026-12-07):** the two session-side gauges are NOT
+part of `metrics_snapshot_keys` — so they are not in that list. ★ **But they
+are registered in their OWN category**, because "not in this list" must not
+mean "invisible": the downstream quotes both of them verbatim, and the whole
+point of this category is that a name nobody has quoted yet cannot be
+renamed unnoticed. ⇒ **if the ruling meant "not in the manifest at all",
+dropping `metrics_fidelity_probe_keys` is a one-line change.**
+
+★ **The extras-container key** (`aethercode.metrics`) does not belong to the
+snapshot category at all — it is the key the collector is STORED under — and
+now has a category that says so.
+
+★ **The gate grew from one assertion to four** (the published set / the
+constant symbols / the ruled-out pair / the extras key), and the reverse
+verification ran **six** mutations: rename a published literal key, add a
+published key, drop a key from the manifest, put the extras key back into
+the snapshot list, break the ruled-out pair, change a constant's value.
+★ **八项破坏实测**：**六项里五项只让对应那一条断言变红**（改一个已发布键的名 / 新增一个已发布键 / 清单少登记一个 / 把那一对改错 / 改一个常量的值）；**第 4 项（把 extras 键塞回快照键）让三条变红** —— 因为那**一个**破坏同时违反了**三条各自为真**的规则（extras 键不得在快照清单 / 清单必须有序 / 清单必须等于发布面）⇒ **不是空转，是三条都成立**。★ 为把口径钉死，补测两项：**插在有序位置** ⇒ 变红**两条**（去掉「有序」那条）；**从它自己的类别里删掉** ⇒ 变红**两条**（extras 那条 + 「**类别不得为空**」那条 —— **空的类别正是那条断言存在的理由**）.
+
+★ **And the gate bit on its first round**, as it did when it was written: the
+scope note's enumeration came out with a doubled colon (`are::`) because the
+anchor already carries one — a red build for a typo in a sentence, which is
+the whole point of a gate that reads the file it lives in.
+
+**=> ORDERING:** DONE (R420l) — it was a hole in **our own** surface, not one
+of the blog's items, so it never displaced the agreed order: it ran after
+the tau3 wave (R420k) and before the article-by-article push.
+
+---
 
 ### B15 · The tau3 tiering's measurement was never identified -- filling the two empty slots needs a re-run
 
