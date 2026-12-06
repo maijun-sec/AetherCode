@@ -386,14 +386,25 @@ final class DaemonRunner {
         // on-disk session, and in the live case a TRASHED one).
         restoreActiveSession(engine, "stdio");
 
+        // R420p: install a chat client resolver on the
+        // stdio path too. Only the HTTP+WS path had one, so on
+        // this path the memory-side compressor's one-shot call
+        // had nowhere to go — the daemon the TUI drives would
+        // keep the tag-only fallback for good. The resolver
+        // hands back the engine's OWN client: it is the client
+        // this daemon is already talking to, it follows a model
+        // switch (setChatClient rebinds it), and it needs no
+        // provider registry — installing one here would also
+        // re-point the engine's compact registry, which is a
+        // different round's business.
+        methods.setChatClientResolver((providerModel) -> engine.chatClient());
         // wire the 3-layer memory facade. The base
         // directory defaults to ~/.aethercode; the chat
         // client for the LLM-driven project-memory
-        // compressor is null on the stdio path (the
-        // compressor will fall back to the tag-only
-        // "[compressed: N entries]" line — the user
-        // can plumb a richer client by calling
-        // AetherCodeMethods.setMemoryStore later).
+        // compressor comes from the resolver installed
+        // above — when it is missing (no engine client, a
+        // failing call) the compressor falls back to the
+        // tag-only "[compressed: N entries]" line.
         org.aethercode.memory.LayeredMemoryStore memoryStore =
                 buildMemoryStore(methods, java.nio.file.Path.of(
                         System.getProperty("user.home")).resolve(".aethercode"));
@@ -2014,28 +2025,28 @@ final class DaemonRunner {
         org.aethercode.memory.SessionMemoryStore sessionStore =
                 new org.aethercode.memory.SessionMemoryStore(dbFile);
         org.aethercode.memory.ProjectMemoryCompressor.ChatClient client = prompt -> {
-            // Wire-through: the methods object may
-            // have a chatClientResolver (set by the
-            // HTTP+WS path for the R127 round). When it
-            // does, the resolver builds a real ChatClient.
-            // The core ChatClient interface has a
-            // stream(messages, systemPrompt, tools) method
-            // but no single-shot complete(prompt) — the
-            // ProjectMemoryCompressor therefore falls back
-            // to the tag-only "[compressed: N entries]"
-            // line. The user can plumb a richer path by
-            // supplying a custom ChatClient to the
-            // LayeredMemoryStore constructor (e.g. one
-            // that wraps a Spring-AI completion
-            // endpoint). This R127 round keeps the
-            // default conservative.
+            // Wire-through: the methods object may have a
+            // chatClientResolver (installed on the HTTP+WS
+            // path, and — since R420p — on the stdio path
+            // too). When it does, the resolver builds a real
+            // ChatClient.
+            //
+            // R420p: core's ChatClient grew a single-shot
+            // complete(prompt) (a default method over
+            // stream), so the model is ACTUALLY reached now.
+            // Before this, EVERY branch returned empty —
+            // resolver null, chat null, the normal branch, the
+            // catch branch — which is why the memory-side
+            // compression fidelity was permanently 0. The
+            // deliberate negative paths stay: no resolver, no
+            // client, and a failing call all fall back to the
+            // tag-only "[compressed: N entries]" line.
             var resolver = methods.chatClientResolverField();
             if (resolver == null) return java.util.Optional.empty();
             try {
                 var chat = resolver.apply(methods.currentProviderName() + "/" + methods.currentModelId());
                 if (chat == null) return java.util.Optional.empty();
-                LOG.debug("compressor chat client lacks complete() — using tag-only fallback");
-                return java.util.Optional.empty();
+                return chat.complete(prompt);
             } catch (Exception e) {
                 LOG.warn("compressor chat failed: {}", e.getMessage());
                 return java.util.Optional.empty();

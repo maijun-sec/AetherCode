@@ -1202,6 +1202,41 @@ keep returning empty, and the fallback line must stay.
 **=> ORDERING:** first in the next wave -- it is the only register item
 that is both a real capability gap and cheap to close.
 
+**★ DONE (R420p) ★** the fix is the cheap shape the entry above names:
+core's `ChatClient` gained a `default` single-shot `complete(prompt)`
+(it runs one user message through `stream(...)` and concatenates the
+text deltas, so every implementation inherits it for free; a call that
+ended in an error is judged by the engine's own `isErrorOutcome()`,
+not by a prefix match on the wire string). Both lambdas now call it,
+and the deliberate negative paths -- no resolver, no client, a failing
+call -- still return empty, with the tag-only line intact.
+
+★ **AND THE SECOND HALF OF THE SAME GAP WAS CLOSED WITH IT**: only the
+HTTP+WS daemon installed a chat client resolver, so on the stdio path
+(the daemon the TUI drives) the one-shot call had nowhere to go -- a
+fix on one path only would have left the symptom standing. The stdio
+path now installs a resolver too, handing back the engine's OWN client
+(it follows a model switch and needs no provider registry).
+
+★ **AND THE SAME BRIDGE'S SECOND COPY WAS CLOSED WITH IT** ★ the eval
+side (`core.eval.ChatClientJudge`) carried its OWN streaming-to-one-shot
+bridge -- the same truth as core's new `complete(prompt)`, in a second
+place. Two copies of one truth drift, and the copy that drifts is the
+one nobody reads twice, so the judge now DELEGATES, and the fallback it
+alone carried (some providers deliver the whole answer in the final
+blocks and no deltas at all) moved into the one implementation. The only
+behaviour change: a call that ended in an error hands back NOTHING
+instead of half an answer, so the judge falls back to its fail-closed
+0.5 instead of scoring half an answer as if it were a verdict.
+
+=> **the gate**: `scripts/check-memory-compress-wiring.py` (seven
+invariants: the capability is declared / it really collects the text /
+the RPC-side wiring calls it / the daemon-side wiring calls it / BOTH
+daemon paths install a resolver / the memory module's contract is
+still the single-shot one / the JUDGE's bridge DELEGATES to that one
+implementation), with nine reverse fixtures -- every one of them
+turns the gate red.
+
 ---
 
 ## C. Deliberately out of scope
@@ -1278,6 +1313,7 @@ starts from the truth):
 | 28 | **CI only replayed a recorded baseline, and the merge gate was not wired — so the gate could not have been falsifiable** (the replay pins the ARITHMETIC but runs nothing: a sandbox that stopped rewriting paths, a file tool that broke and an engine that stopped executing tool calls are all invisible to it; and the safety score it would have read was built on a trace that never recorded the sandbox's REFUSALS — the one event the safety category is about — so 「nothing was attempted」 and 「everything was refused」 were the same number) | 29 | `R420i` |
 | 30 | **the public-surface manifest recorded the snapshot keys by CONSTANT, not by what is published -- so 34 published keys were absent from it** (the category read `MetricsCollector`'s constant references instead of its `put` literals; the four keys it did carry included one that is not a snapshot key at all -- it is the extras container's key) | 30 | `554edbb9` |
 | 31 | **the desktop's whole `rpc/` layer was fictional** (the transport endpoint did not exist under any configuration, ten of the twenty-four production call sites named methods the daemon does not serve, the mock supplied the twenty-one methods the product lacks, and the method list nobody imported was a lie at the type level) | 31 | `170285f2` |
+| 32 | **B21** (the memory-side compression could never reach the model -- its fidelity was permanently 0: core's `ChatClient` had no single-shot `complete(prompt)`, so BOTH production wirings returned empty on every branch; and only the HTTP+WS daemon installed a resolver at all, so the stdio path had nowhere to go) | 32 | *this round* |
 | 27 | **the register's own last article was re-read, and the re-read found that a total can agree while the SET does not** (the downstream's `agent-memory` table grew from 13 rows to 15 — one row split into a fixed half and a partly-fixed half, one new gap added — and our register had been carrying 13 items of its OWN membership: two rows the downstream had listed for rounds and we had never counted, and one we had taken from the prose instead of the table ⇒ two 13s, three items apart; the same round surfaced a real write-only path — the session-scoped `MEMORY.md` the daemon's extractor writes and nothing reads) | 28 | `R420h` |
 
 **⇒ The order for the next round:** A1 is DONE (R419u — and the

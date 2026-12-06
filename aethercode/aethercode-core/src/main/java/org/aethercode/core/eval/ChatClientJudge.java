@@ -23,11 +23,6 @@
 package org.aethercode.core.eval;
 
 import org.aethercode.core.llm.ChatClient;
-import org.aethercode.core.message.ContentBlock;
-import org.aethercode.core.message.Message;
-import org.aethercode.core.stream.StreamEvent;
-
-import java.util.List;
 
 /**
  * R419u: the bridge from the production chat client to the eval
@@ -56,30 +51,24 @@ public final class ChatClientJudge implements LlmClient {
     @Override
     public String complete(String prompt, int maxTokens) {
         if (client == null || prompt == null) return "";
-        StringBuilder sb = new StringBuilder();
-        StringBuilder fallback = new StringBuilder();
-        client.stream(List.of(Message.userText(prompt)), "", List.of())
-                .forEach(e -> {
-                    if (e instanceof StreamEvent.TextDelta td) {
-                        sb.append(td.text() == null ? "" : td.text());
-                    } else if (e instanceof StreamEvent.RunEnd re) {
-                        // Some providers deliver the whole answer in the
-                        // final blocks and no deltas at all. Keep it as
-                        // a fallback so the judge is not left with an
-                        // empty answer.
-                        for (ContentBlock b : re.finalBlocks()) {
-                            if (b instanceof ContentBlock.TextBlock tb) {
-                                fallback.append(tb.text() == null ? "" : tb.text());
-                            }
-                        }
-                    }
-                });
-        String text = sb.toString();
-        if (text.isBlank()) text = fallback.toString();
+        // ★ ONE IMPLEMENTATION ★ the streaming→one-shot bridge now
+        // lives in core's ChatClient.complete(prompt) — this adapter
+        // used to carry a SECOND copy of it (two copies of one truth
+        // drift, and the copy that drifts is the one nobody reads
+        // twice). The rule that some providers deliver the whole
+        // answer in the final blocks and no deltas at all came from
+        // HERE; it now lives with the bridge.
+        //
+        // ★ ONE BEHAVIOUR CHANGE ★ a call that ended in an error used
+        // to hand back whatever partial text had arrived; it now
+        // hands back nothing ⇒ the judge's fail-closed default
+        // (0.5) applies instead of scoring half an answer as if it
+        // were a verdict. ("没量到" ≠ "量到了一个偏高的分".)
+        //
         // ★ THE TOKEN CAP IS NOT ENFORCED HERE ★ the chat-client
         // API has no token parameter, and truncating the judge's
         // answer by characters would cut the score line off the
         // end. The provider's own limit applies.
-        return text;
+        return client.complete(prompt).orElse("");
     }
 }

@@ -22,12 +22,14 @@
 
 package org.aethercode.core.llm;
 
+import org.aethercode.core.message.ContentBlock;
 import org.aethercode.core.message.Message;
 import org.aethercode.core.stream.StreamEvent;
 import org.aethercode.core.tool.Tool;
 
 import java.util.List;
 import java.util.Map;
+import java.util.Optional;
 import java.util.stream.Stream;
 
 /**
@@ -60,6 +62,87 @@ public interface ChatClient {
      * compact / context module to budget tokens.
      */
     String modelId();
+
+    /**
+     * R420p: ONE-SHOT completion — ask the model one question and take the
+     * answer back as text.
+     *
+     * <p>★ WHY THIS IS A DEFAULT METHOD ★ the wire has exactly ONE shape
+     * ({@link #stream(List, String, List)}), so a single-shot call is that
+     * shape with one user message, no tools, and the text deltas
+     * concatenated. Every existing implementation therefore inherits a real
+     * one-shot capability for free — and the two callers that needed it (the
+     * memory-side compressor, on both wirings) stop having to fake one.
+     *
+     * <p>★ WHY IT MIRRORS {@code SessionTitleSummarizer.summarize} ★ that is
+     * the repository's existing one-shot shape: collect
+     * {@link StreamEvent.TextDelta}, and treat a terminal
+     * {@link StreamEvent.RunEnd} whose
+     * {@link StreamEvent.RunEnd#isErrorOutcome()} is true as a failure —
+     * the engine's OWN classification (R743 / R750d), not a hand-rolled
+     * prefix match.
+     *
+     * <p>★ ★ ONE IMPLEMENTATION ★ ★ the judge's bridge
+     * ({@code core.eval.ChatClientJudge}) used to carry its own copy of
+     * this bridge; it now DELEGATES here. Two copies of one truth drift,
+     * and the copy that drifts is the one nobody reads twice.
+     *
+     * <p>★ WHAT IT DOES NOT HIDE ★ a transport that throws propagates the
+     * throw (the caller decides whether to log it and fall back); an
+     * <em>empty</em> answer is the signal for "there is nothing to use
+     * here", which is what a caller falls back from.
+     *
+     * @param prompt the instruction the model sees — it carries its own
+     *                instructions, so no system prompt is sent
+     * @return the model's text, or empty when there is none: a blank prompt,
+     *         a client that produced no text, or a call that ended in an error
+     */
+    default Optional<String> complete(String prompt) {
+        return complete(prompt, null);
+    }
+
+    /**
+     * {@link #complete(String)} with an explicit system prompt.
+     *
+     * @param systemPrompt the system prompt, or {@code null} for none
+     */
+    default Optional<String> complete(String prompt, String systemPrompt) {
+        if (prompt == null || prompt.isBlank()) return Optional.empty();
+        StringBuilder deltas = new StringBuilder();
+        StringBuilder finalBlocks = new StringBuilder();
+        boolean[] failed = {false};
+        try (Stream<StreamEvent> events =
+                     stream(List.of(Message.userText(prompt)), systemPrompt, List.of())) {
+            events.forEach(ev -> {
+                if (ev instanceof StreamEvent.TextDelta td) {
+                    deltas.append(td.text() == null ? "" : td.text());
+                } else if (ev instanceof StreamEvent.RunEnd re) {
+                    // The transport reports failures as a terminal
+                    // event rather than by throwing — ask the
+                    // engine's own classifier, not a prefix match.
+                    if (re.isErrorOutcome()) failed[0] = true;
+                    // ★ SOME PROVIDERS DELIVER THE WHOLE ANSWER IN THE
+                    // FINAL BLOCKS AND NO DELTAS AT ALL ★ keep them as a
+                    // fallback, or the caller is left with nothing.
+                    // (This rule came from the judge bridge, which had
+                    // carried its own copy of it — see the R420p note.)
+                    for (ContentBlock b : re.finalBlocks()) {
+                        if (b instanceof ContentBlock.TextBlock tb) {
+                            finalBlocks.append(tb.text() == null ? "" : tb.text());
+                        }
+                    }
+                }
+            });
+        }
+        // ★ A CALL THAT ENDED IN AN ERROR HAS NO ANSWER ★ not even a
+        // partial one: handing back half an answer lets a caller
+        // measure something that never arrived.
+        if (failed[0]) return Optional.empty();
+        String text = deltas.toString();
+        if (text.isBlank()) text = finalBlocks.toString();
+        text = text.trim();
+        return text.isEmpty() ? Optional.empty() : Optional.of(text);
+    }
 
     /** Common parameters; transport-agnostic. R136.4: the
      *  record now also carries {@code contextWindow} so

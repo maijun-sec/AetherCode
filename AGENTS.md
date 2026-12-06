@@ -202,6 +202,36 @@ memory at `C:\Users\maijun\.minimax\agents\mavis\memory\MEMORY.md`.
   标注 ⇒ 发明一个 daemon 不答的名字**编译不过**；负向探针必须**显式
   cast 并把理由写在旁边**。
 
+- **一个只提供「流式」形状的接口，会把每个「单发」调用方逼成假实现**
+  （R420p；实测）：`core.llm.ChatClient` 只有
+  `stream(messages, systemPrompt, tools)`，而记忆侧压缩器要的是**单发**
+  `Optional<String> complete(String prompt)` ⇒ 两个生产桥接 lambda 的
+  **每一条分支**都 `return Optional.empty()`（resolver 为 null、chat 为
+  null、正常分支、catch 分支）⇒ **压缩的保真度恒为 0**。★ **这不是
+  「有没有接上模型」的问题，是接口形状问题** —— 接上了也还是兜底 ⇒
+  **读法要改**：看到「取决于配置」的抱怨，先去查**那条路上到底有没有
+  那个形状**，别急着找开关。⇒ **修法**：给接口加一个 `default` 单发
+  方法（走 `stream` 拼文本增量 ⇒ **每个实现白拿**），桥接方改调它；
+  **故意留着的负路径**（没 resolver / 没 client / 调用失败）仍回 empty、
+  兜底那一行仍在。★ **一条腿 ≠ 能力**：stdio 那条守护进程路**原本根本
+  没有 resolver**（只有 HTTP+WS 那条装了）⇒ 只修接口，症状在另一条路上
+  原样存在 ⇒ **两条路都要装**。★ **一份真相只能有一份拷贝**：那座
+  「流式→单发」桥在 `core.eval.ChatClientJudge` 里**已经有第二份** ⇒
+  判官桥改为**委派**（它那份独有的「只在终局 final blocks 里给答案」
+  的兜底收进唯一那份实现）⇒ ★ **唯一的行为变化**：失败的调用不再返回
+  半句 ⇒ 判官因此走 fail-closed 的 0.5，而不是把半句当判定。**门禁**
+  `scripts/check-memory-compress-wiring.py`（七条不变量 + 九项反向验全咬）。
+
+- **★ 补丁脚本会把整个文件的行尾改掉**（R420p 踩过）：Python 的
+  `Path.read_text()` 是 **universal newlines** —— 读进来的 `\r\n` 被翻译成
+  `\n`，再 `write_text()` 写回去，**整个文件就变成 LF 了** ⇒
+  `git diff --stat` 显示「改了 4400 行」，而你只动了 20 行。★ 本仓
+  `DaemonRunner.java` 就是 CRLF 的（HEAD 里 2206 行全是 CRLF）⇒
+  **判据**：`git diff --stat` 的行数**对不上你的改动量**，就是行尾被改了
+  ⇒ **按字节还原**（`\n` → `\r\n`），**不要**用 `git checkout` 把自己的
+  改动一起丢掉。⇒ **补丁脚本必须**：`open(path, newline="")` 读写
+  （不翻译），或**先按字节读、判 EOL、按原样写回**。
+
 - **`memory/*` RPC gap (Lesson 1022)**: pre-R720 the RPC methods
   existed in `MemoryMethods.registerAll()` but `DaemonRunner`
   never called it AND `HttpJsonRpcServer` had no `memory/*`

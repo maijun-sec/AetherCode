@@ -8089,7 +8089,16 @@ public class AetherCodeMethods {
      *  Falls back to NOOP if no chat client is wired —
      *  the compressor then produces the tag-only
      *  fallback ("[compressed: N entries]") and the
-     *  caller knows to expect a brief summary. */
+     *  caller knows to expect a brief summary.
+     *
+     *  <p>★ R420p: the wired client is now really used ★
+     *  core's {@link org.aethercode.core.llm.ChatClient} grew a
+     *  single-shot {@code complete(prompt)} (a default method over
+     *  {@code stream}), so the model IS reached. Before this, EVERY
+     *  branch of this lambda returned empty — resolver null, chat
+     *  null, the normal branch, the catch branch — which is why
+     *  the memory-side compression fidelity was permanently 0. The
+     *  negative paths stay exactly as they were. */
     private ProjectMemoryCompressor.ChatClient compressorChatClient() {
         if (chatClientResolver == null) return ProjectMemoryCompressor.NOOP;
         // We don't have a "current provider" hook in
@@ -8103,23 +8112,13 @@ public class AetherCodeMethods {
             try {
                 var client = chatClientResolver.apply(providerModel);
                 if (client == null) return java.util.Optional.empty();
-                // The core ChatClient interface has a
-                // stream(messages, systemPrompt, tools) method
-                // — no single-shot complete(prompt). We can't
-                // bridge that here without bringing the
-                // streaming engine into the memory module
-                // (a chicken-and-egg: the compressor runs in
-                // the middle of a daemon turn, the chat
-                // client is busy driving the model). The
-                // ProjectMemoryCompressor falls back to the
-                // tag-only "[compressed: N entries]" line in
-                // this case — the user can plumb a richer
-                // completion path by passing a custom
-                // ChatClient at the LayeredMemoryStore
-                // constructor (the SpringAiChatClient
-                // resolver is the default).
-                LOG.debug("compressor chat client lacks complete() — using tag-only fallback");
-                return java.util.Optional.empty();
+                // R420p: the one-shot call now exists, so the
+                // model is actually reached. The deliberate
+                // negative paths are untouched: no resolver
+                // (NOOP above), no client (here), and a
+                // failing call (the catch below) all fall back
+                // to the tag-only "[compressed: N entries]" line.
+                return client.complete(prompt);
             } catch (Exception e) {
                 LOG.warn("compressor chat failed: {}", e.getMessage());
                 return java.util.Optional.empty();

@@ -56,6 +56,16 @@ import java.util.function.BiFunction;
  * oldest block into a single "[compressed: N entries]" line
  * when no chat client is wired.
  *
+ * <p>★ R420p: the tag-only line is the FALLBACK, not the default
+ * ★ core's {@link org.aethercode.core.llm.ChatClient} grew a
+ * single-shot {@code complete(prompt)} (a default method over
+ * {@code stream}), and both production wirings
+ * ({@code DaemonRunner.buildMemoryStore} and
+ * {@code AetherCodeMethods.compressorChatClient}) call it — so the
+ * model IS reached now. What is left of the tag-only pass is the
+ * deliberate negative path: no resolver, no client, or a failing
+ * call.
+ *
  * <p>Threading: a single per-file lock prevents two parallel
  * appends from racing through the threshold gate at the same
  * time. The lock is per-compressor, not per-daemon, so two
