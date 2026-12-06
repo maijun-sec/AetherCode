@@ -1,9 +1,15 @@
 # 博客「没做到位」清单 → AetherCode 现状核查
 
 > 核查日期：2026-12-05（§7.1c 于同日补记 R419c；§7.2 于同日补记 R419d–R419o 十二个修复波次）
-> 核查基准：AetherCode `HEAD = 4fbbfde7`（含 R419 `5e4e631` / R419b–R419y；R419u–R419y 见 §7.2 第 33–37 条）
-> 博客基准：`maijun-sec.github.io` **`ccab6d94`**（2026-12-07 的 HEAD）——
-> 正文一律用 `git show ccab6d94:_posts/…` 取，不读磁盘（该仓工作区有未提交改动）。
+> 核查基准：AetherCode `HEAD = 7dfc3ad5`（R419z；R419u–R419z 见 §7.2 第 33–38 条，R420a 见第 39 条）
+> 博客基准：`maijun-sec.github.io` **`46a39845`**（2026-12-07 的 HEAD）——
+> 正文一律用 `git show 46a39845:_posts/…` 取，不读磁盘（该仓工作区有未提交改动）。
+>
+> ★ **基准换过两次**（`ccab6d94` → `56e2df5d` → `46a39845`），每次都是博客自己往前推；
+> **每一次换基准都要重读受影响的那几篇**，否则登记表就在说一件已经改过的事。
+> ★ **两个数不是同一个数**：「相对 `603bb77f` 动过 **11 篇**」是**那次全量重核的范围**（11 篇已逐条重核）；
+> 「相对**当前基线** `46a39845`」是**漂移检查的范围**（现在为 0 篇）。
+> 下一个读的人若把两者当成同一个数，就会以为「11 篇已重核」等于「现在没有漂移」。
 >
 > ★ 前一个基准 `603bb77f` 之后博客动过 **11 篇**（2026-12-07 实测；先前记的是 9 篇，
 > 本轮又多了 `git-ai-authorship` 与 `tdd-for-ai-agents`） ★
@@ -48,7 +54,7 @@
 
 | 文章 | 章节 | 条数 | 已修 | 部分修 | 未修 | 描述已过期 |
 |---|---|---:|---:|---:|---:|---:|
-| agent-evaluation | 4.10 | 16 | 12 | 2 | 2 | 0 |
+| agent-evaluation | 4.10 | 16 | 13 | 2 | 1 | 0 |
 | agent-interop-protocols | 4.8 | 14 | 0 | 0 | 14 | 0 |
 | agent-memory | 4.12 | 13 | 1 | 3 | 9 | 0 |
 | agent-observability-cost | 4.10 | 8 | 1 | 0 | 7 | 0 |
@@ -60,9 +66,9 @@
 | intent-recognition | 4.9 | 5 | 0 | 0 | 5 | 0 |
 | memory-compression | 4.11 | 17 | 4 | 1 | 12 | 0 |
 | task-decomposition | 4.10 | 14 | 3 | 2 | 9 | 0 |
-| **小计** | | **131** | **22** | **8** | **101** | **0** |
+| **小计** | | **131** | **23** | **8** | **100** | **0** |
 
-> ★ **这张表是「当前状态」**（2026-12-07，R419z 之后），与 §六 的分篇小结**逐篇一致** ——
+> ★ **这张表是「当前状态」**（2026-12-07，R420a 之后），与 §六 的分篇小结**逐篇一致** ——
 > 两处对不上就是其中一处过期了。**基准读数**（博客 `603bb77f` 当时的分类）留在 §2.4 作历史形态；
 > 两个数都不许混用。
 > ★ 口径：**B7 / B4 / B5 / B11 / B6 / A9 / B8 / B9 等属论文清单或 backlog 项，不计入这张表**。
@@ -73,6 +79,8 @@
 > 写假 0 分，见 §7.2 第 38 条）、**已修 11 → 12**；「拆分那三个计数器」那条**仍是部分修** ——
 > 「0 与『没量到』长得一样」这个缺陷关掉了，但**评测依然量不到拆分**（白名单里还是没有能派活的东西），
 > 这两半要分开说。
+> ★ **2026-12-07 R420a 再改一格**：**未修 2 → 1**、**已修 12 → 13**（`Cli` 的两个发现接口不再是空桩，
+> 且它有了真能跑的入口，见 §7.2 第 39 条）；**只剩 tau3 写死那一条**。小计相应变成 **23 / 8 / 100**。
 
 ### 2.2 正文里散落的额外条目（4.6–4.9 / 4.8–4.9）
 
@@ -108,16 +116,17 @@
 >
 > ★ **注意别用旧数** ★「未修 145 / 过期 0」是 **R419d 之前**的历史形态；下面是**当前状态**。
 
-**★ 当前状态（2026-12-07，R419z 之后 + 11 篇重核）：已修 30 / 部分修 8 / 未修 115 / 过期 0**（30 + 8 + 115 = 153 ✓）
+**★ 当前状态（2026-12-07，R420a 之后 + 11 篇重核）：已修 31 / 部分修 8 / 未修 114 / 过期 0**（31 + 8 + 114 = 153 ✓）
 
 > 相对基线（17 / 6 / 130）多出来的，都是这几轮关掉的：
 > **agent-evaluation**（R419u 关判定/判官/成本上限/权限策略/按任务结果表/pass@k，
 > R419w 关分类目录与桌面面板，R419x 关 trace 与安全检查，R419y 关掉「区间与 MDE 没人印」那条尾巴，
-> **R419z 关掉「DRBench 的 Java 入口写全 0 分」**）
-> ⇒ 该篇从 **0 已修** 变成 **12 已修 + 2 部分修 + 2 未修**（共 16 条，博客把第 6 条拆成了两条）；
+> **R419z 关掉「DRBench 的 Java 入口写全 0 分」**，
+> **R420a 关掉「`Cli` 的两个发现接口是空桩，且它没有可执行入口」**）
+> ⇒ 该篇从 **0 已修** 变成 **13 已修 + 2 部分修 + 1 未修**（共 16 条，博客把第 6 条拆成了两条）；
 > **checkpoint-in-ai-agents A9**（R419r 链接安全的恢复）⇒ **已修 +1**。
 > **agent-permission 由 7 条改 6 条** ⇒ **未修 −1**（**当初就数错了**，不是漂移）。
-> ⇒ 净变化：**已修 +13、部分修 +2、未修 −15**（17 → 30 / 6 → 8 / 130 → 115）。
+> ⇒ 净变化：**已修 +14、部分修 +2、未修 −16**（17 → 31 / 6 → 8 / 130 → 114）。
 > ★ 计数口径不变：**B7 / B4 / B5 / B11 / B6 / A9 / B8 / B9 等属论文清单或 backlog 项，不计入 153**；
 > R419u–R419y 里凡来自论文清单的（如 R419q 的保真探针）也不计入。
 > ⇒ **分篇明细以 §六 为准**，总数是各篇相加；两者对不上就是明细过期了。
@@ -203,7 +212,7 @@
 
 ## 六、分篇小结（只说「现在怎么样」，不重复「当时怎么样」）
 
-### agent-evaluation（16 条里关了 12 条，部分修 2 条，剩 2 条）
+### agent-evaluation（16 条里关了 13 条，部分修 2 条，剩 1 条）
 
 **已修（R419f + R419u）**：**判定动作在仓内了** —— `DeterministicEvaluator` 有生产调用方（`AgentRunner.judge`），确定性检查真的跑起来，「没检查」不再算通过（R419f）；**判官协议也进仓**（`eval/judge` 两条传输 + `ChatClientJudge` 桥接生产的流式协议），`llm-judge` 的请求不再回「无判定」；评测**跑在自己的引擎上** ⇒ **成本不再是恒 0**（此前记账根本没被触发）、**上限在过程中真的会停**、**权限策略接上了**、检查改成**三态**（没信号 ≠ 通过）、报告带**按任务的结果表**与**实测** pass@k / pass^k、评测侧有了自己的计数器、`TraceRecorder` 改听执行器真正读的那套钩子（R419u）。
 
@@ -215,7 +224,9 @@
 
 **已修（R419z）**：**「没量到」不再长得像「量到 0」** —— 三处同一形状的缺陷：① **评测侧那三个分解计数器不再被发布成 0**。沙箱只有 5 个文件工具（没有计划工具、没有派活工具），所以 `subTasksStarted` / `subTasksEnded` / `subAgentsSpawned` 在每次评测里必然是 0 —— 而 0 读起来是「量到了 0」（这个 agent 从不委派），真相是「这轮没法委派」⇒ 新增 `core.eval.EvalMetricApplicability`（能力 ⇒ 计数器的表）：**量不到的计数器直接不发**（缺失比 0 更像「没量到」），**发不出去的那些连名字带原因一起发**（`metrics_not_applicable` / `metrics_not_applicable_reason`），报告级再汇总一次（`notApplicableMetrics`），**桌面面板把它印在报告抬头**（博客 §4.10 建议 1「把『评测只够得着这五个文件工具』印在报告抬头」—— 现在印的是具体哪几个计数器没量到 + 为什么）。② **沙箱边界从「钉一个文件」升级成「包级反向不变量」**：R419x 只钉了 `EvalSandbox.java` 不碰用户的 `AETHERCODE_ALLOW_ANY_PATH` 逃生口 ⇒ 现在评测包内**任何**文件都不得碰逃生口、不得依赖 tools 模块（边界住在 core）；白名单**恰好** 5 个文件工具；调用方**只能减不能增**（`EvalSandbox.at` 原先能传任意白名单 —— 一个能放宽沙箱的洞，现已改成与默认集求交）。③ **DRBench 的 Java 入口不再给没评分的运行发 0 分**：原先 `DrbenchJudge.main` 调 `compute(null)` ⇒ 一张全 0 的表 ⇒ 写进 `reward.json` ⇒ Harbor 读到的就是「这个 run 得了 0 分」，与「这个 run 没被评分」无法区分 ⇒ 现在**没评分就不写 `reward.json`**（只写 `scored: false` 的 breakdown 并以非零码退出），有了上游分数才算分（缺哪一项会被点名），`compute(null)` 直接抛 `NotScoredException`。★ 顺带补上 R419y 的两处漏网：`accuracyTaskCount` / `accuracyMinDetectableEffect` **算出来了却没上线路**（协议层没 put）。★ **顺带查出第四处（回源核出来的，不是博客写的）**：`aethercode-evals` 的 surefire 排除规则 `**/Drbench*Test.java` **在仓里匹配不到任何文件**（它写给已经不在的 adapter 测试）⇒ 它**默默吃掉了本轮新写的测试类** —— 那条测试编译通过、class 在、定向跑有报告，**但整轮 reactor 里它根本没跑**，所以 evals 的例数与上一轮一模一样。⇒ 规则收窄到具体文件名，并加门禁 `SurefireExcludeScopeR419zTest`（匹配排除模式却不在「故意排除清单」上的测试文件 ⇒ 变红）。★ 这条的形状值得单独记：**「例数没变」既可能是「没加新东西」，也可能是「新东西没跑」** —— 两者在报告上一模一样。★ 顺带修掉一条**上一轮就存在的偶发红**：`MemoryCapabilityTest.forgettingScoreWeightsSumToOne` 把墙上时钟读了三次再断言分数恰好是 `1.0`（容差 `1e-9`，而 recency 的时间常数是 30 天 ⇒ 那个容差等价于「两次读时钟之间不许超过 2.6 ms」）⇒ 改成只读一次时钟。
 
-**仍开着（2 条）**：`Cli` 的两个发现接口是空桩（`list evals` / `list models` 永远空，且 `Cli` 没有可执行入口 —— 它调的 Python 脚本仓内并不存在）、tau3 写死。
+**已修（R420a）**：**`Cli` 的两个发现接口不再是空桩，而且它有了真能跑的入口** —— 四件事叠在一起：① `Cli.listKnownModels()` / `listKnownEvals()` 都 `return List.of()`，并把「回上游 monorepo 的事实源」写进 javadoc（**空列表与「压根没看」长得一模一样**）；② `list categories` 经 `Radar.allCategories()` 读 `/io/deepagents/evals/categories.json`，而**那个文件只在 `src/test/resources` 里** ⇒ 生产 jar 里 `Radar` 的静态初始化就抛；③ `Radar` 自带**第二份分类目录**（上游 Python 套件的 8 个轴），而 daemon 的目录在 `core.eval.EvalCategories` —— **R419w 收拢过三份，漏掉了跨模块的这一份**；④ 模块**不产出可执行 jar**，所有命令都去调 `uv run python scripts/*.py` —— **仓里既没有 `tests/evals` 也没有 `pyproject.toml`**。⇒ 修法：`list models` 读 `core.providers.ProviderRegistry`（**daemon 自己 advertise 的那一份**）、`list categories` 读 `core.eval.EvalCategories`（唯一目录）、`list evals` 读**随包发布的清单** `evals/catalog.json`（新增 `org.aethercode.evals.evals.EvalCatalog`：18 条评测，每条点名**真的存在**的 runner 类与它覆盖的能力类别）；`Radar` 的轴改读 `EvalCategories`（**没有文件可丢、没有静态初始化可抛**），并把「没测到的类别」从 `0.0` 改成 `null`（**0 与『没量到』不能长得一样**，R419z 的同一条纪律）；模块产**可执行 jar**（shade + `Main-Class`），`catalog` / `model-groups` / `radar` 改成 **Java 原生**（文档由唯一目录渲染，`--check` 做漂移检测）；确实需要上游 Python 套件的 `run` / `trials` / `aggregate` **先去找它**（`--harness-root` / `AETHERCODE_EVALS_HARNESS` / 逐级向上找），**找不到就明说并用专门的退出码 `EXIT_HARNESS_ABSENT = 4`** —— 不是「评测失败」（1），更不是「成功」（0）。★ 顺带删掉一个**永远不会匹配任何东西的过滤器**（`list models --group` 过滤的是上游套件的 model group，本仓没有这个概念 ⇒ 改成 `--variant`，即质量档位）；顺带修掉一个**「有 main 就能 java -jar」的错误假设**（`Cli.main` 返回 `int`，而 JVM 启动器只认 `public static void main` ⇒ 新增 `CliLauncher` 转发并 `System.exit`）；顺带修掉**表格按 `String.length()` 补空格**（中文占两列而 `length()` 只算一个 ⇒ 列在读者真正要扫的那一列参差）。
+
+**仍开着（1 条）**：tau3 子集的分层是写死的历史数据，需要人工重跑重写才能反映当前参考模型的能力。
 **部分修（2 条）**：CI 仍**不真跑一遍评测套件**（跑的是记录基线的重放）、「safety < 0.95 阻止 merge」未接 merge gate；**拆分那三个计数器** —— 准确说：**现在不再是 0**（量不到就不发，并点名说明原因），但**评测依然量不到拆分**（沙箱工具池里还是没有能派子任务的工具 ⇒ 子任务压根不会发生，多 agent 场景的分层成本在评测里仍无处可查）—— 「0 与『没量到』长得一样」这半截关掉了，「评测量不到拆分」这半截还开着。
 ★ **博客第 14 条的尾巴已在 R419y 关掉**（Wilson 区间与 MDE 现在在报告里，run × 类别矩阵也进了 `byRun`）；博客那边还没跟上这一轮。
 
@@ -378,6 +389,7 @@ TUI 侧：记忆面板「打开某一行」→ `memory/get` 带 key ⇒ 这是�
 | 37 | **已修（R419y）—— 报告只给一个点估计：区间与 MDE 算了没印，差异小于 MDE 也一律被当成「改进」** —— 博客（评测篇 §3.3 / §3.9）要的是三样东西：**点估计（通过率）**、**区间（Wilson 置信区间）**、**可检测下限（MDE）**，并且「**差异小于 MDE 一律标注为「读不出」**」。⇒ 回源核源码：这两个公式**本来就在仓里**（`aethercode-evals` 的 `harbor.Stats`），**却零调用方** —— 公式在仓内，能力不在；而报告只印 `A1 = 0.90`，读的人无从知道这个数背后是 9 次运行还是 900 次，两份报告的差也一律被读成「变好了」。⇒ 修法：① 公式搬进 core（`core.eval.EvalStatistics`，**evals 那份副本已删** —— 一份实现，不两份）；② **每个类别带 Wilson 区间**（`wilsonLow` / `wilsonHigh` / `ciText`）与**任务数**（同一个任务跑多次 ⇒ 区间其实比印出来的更宽，任务数让读者看得出重复有多少）；③ **报告带 MDE**（按**任务数**算：`MDE = 1.96·√(0.5/n)`）—— 30 道题的评测集只能读出 25 个点以上的差异；④ 新增 `core.eval.EvalComparison` 与 RPC **`eval/compare`**（stdio + HTTP，两条传输同一份实现）：两份报告的差**小于 MDE 一律标「读不出」**，**只有一份报告时明说「没有第二份可比」**而不是报一个 0 差异；⑤ **套件级判定放在「准确率分」上，不放在加权总分上** —— 总分按权重缩放，一份只跑了 A1 的套件里 A1 涨 80 点总分只涨 8，拿它去和不加权的 MDE 比是**拿两个不同的量比较**；准确率没有被测到时（A9 这类非准确率类别单独跑）套件级判定**不存在**，而不是「差为 0」。★ 顺带补上**第三维**：报告原来只有类别维与任务维，**重复维在聚合时丢了**（run 索引只在聚合期间存在）⇒ 现在 `byRun` 一行一次重复，`CategoryCell.score()` 为 `null` 表示「这次没覆盖这个类别」，**不是「得了零分」** | `EvalStatistics` / `EvalStatistics.wilsonCi` / `EvalStatistics.minDetectableEffect` / `EvalStatistics.describeDelta` / `EvalComparison.compare` / `ScoreAggregator.EvalReport` / `ScoreAggregator.CategoryStats` / `ScoreAggregator.RunStats` / `AetherCodeMethods.evalCompare` / `AetherCodeMethods.evalReportToMap` / `HttpJsonRpcServer.dispatch` / `EvalStatisticsR419yTest` / `EvalReportUncertaintyR419yTest` / `EvalComparisonR419yTest` / `AetherCodeMethodsEvalUncertaintyR419yTest` / `HttpJsonRpcServerEvalUncertaintyR419yTest` / `EvalPanelR419y.test.ts` |
 
 | 38 | **已修（R419z）—— 「没量到」和「量到 0」长得一模一样** —— 博客（评测篇 §4.10 第 12 条 + 第 15 条 + 建议 1）说的是同一件事的三个面：① **评测侧的分解计数器仍然是 0**（沙箱白名单里只有五个文件工具，**没有能派子任务的工具**，子任务压根不会发生）——「计数器在那儿」和「数得出来」是两件事；② **DRBench 的 Java 入口写出的是全 0 分**（`DrbenchJudge.main` 调 `compute(null)`，而 `compute` 对 `null` 直接返回 `zeroRewards()`；真正打分在验证环境的 Python 入口里）—— 于是一条**没被评分**的 run 和一条**得了零分**的 run 在 Harbor 眼里完全一样；③ 建议 1：**把「评测只够得着这五个文件工具」印在报告抬头** —— 不能让读者以为测的是「agent 能不能完成任务」。⇒ 回源核源码，三处都成立，且**回源时还查出第四处**：R419y 的 `accuracyTaskCount` / `accuracyMinDetectableEffect` **算出来了却没上线路**（协议层 `evalReportToMap` 根本没 put ⇒ 客户端看得到套件 MDE，看不到真正管套件级判定的那个 MDE）。⇒ 修法：① 新增 `core.eval.EvalMetricApplicability`（**能力 ⇒ 计数器的表**，一处，不是三处字面量）：按运行自己的工具池算出「哪些计数器这轮压根动不了」，**这些计数器直接不发**（**缺失比 0 更像「没量到」** —— 0 在 metrics 快照里是一个数，读者会当成测量），**发不出去的那些连名字带原因一起发**（`metrics_not_applicable` / `metrics_not_applicable_reason`），**报告级再汇总一次**（`EvalReport.notApplicableMetrics`），**桌面面板把它印在报告抬头**（具体哪几个计数器没量到 + 为什么：白名单里没有能派活的东西）。★ **诚实地说清楚哪半截还开着**：**「0 与『没量到』长得一样」关掉了**，**「评测依然量不到拆分」没关**（白名单里还是没有能派子任务的工具）⇒ 该条**仍是部分修**。② **沙箱边界从「钉一个文件」升级成「包级反向不变量」**：R419x 的门禁只钉了 `EvalSandbox.java` 不碰用户的 `AETHERCODE_ALLOW_ANY_PATH` 逃生口 —— **一个文件不是边界**（新加一个类就能把它绕过去）⇒ 现在评测包内**任何**文件都不得碰逃生口、不得依赖 tools 模块（边界住在 core）、白名单**恰好** 5 个文件工具；顺手堵上 `EvalSandbox.at` 的**放宽洞**（原先能传任意白名单 ⇒ 现在与默认集求交，**只能减不能增**）。③ **DRBench 入口不再写假 0 分**：**没评分就不写 `reward.json`**（只写 `scored: false` 的 breakdown，并以非零码退出 —— 退出码、breakdown、文件缺失，三处各说一次），有了上游分数才算分（**缺哪一项会被点名**，`compute(null)` 与不完整分数都抛 `NotScoredException`）；入口的四个路径改为**可覆盖**，否则它在容器外**根本没法被执行**，也就没法被断言。★ 顺带补上 R419y 漏网的两个字段上线 | `EvalMetricApplicability` / `EvalMetricApplicability.notApplicable` / `EvalMetricApplicability.publishedMetrics` / `MetricsCollector.SUB_TASKS_STARTED` / `AgentRunner.runInSandbox` / `ScoreAggregator.EvalReport.notApplicableMetrics` / `AetherCodeMethods.evalReportToMap` / `EvalSandbox.at` / `EvalSandbox.onlyAllowed` / `EvalSandboxBoundaryR419zTest` / `EvalMetricApplicabilityR419zTest` / `JavaSourceScanner.codeOnly` / `JavaSourceScanner.javaFiles` / `JavaSourceScannerTest` / `DrbenchJudge.run` / `DrbenchJudge.compute` / `DrbenchJudge.readUpstreamScores` / `DrbenchJudge.NotScoredException` / `DrbenchJudgeR419zTest` / `SurefireExcludeScopeR419zTest` / `EvalPanel.tsx` / `EvalPanelR419z.test.ts` |
+| 39 | **已修（R420a）—— 评测 CLI 的两个发现接口是空桩，而且它没有可执行入口** —— 博客（评测篇 §4.10 第 8 条 + §4.9）说的是**四件叠在一起的事**：① `Cli.listKnownModels()` 与 `Cli.listKnownEvals()` 都 `return List.of()`，并把「回上游 monorepo 的事实源」写进 javadoc —— **空列表与「压根没看」长得一模一样**；② `list categories` 经 `Radar.allCategories()` 读 `/io/deepagents/evals/categories.json`，而**那个文件只在 `src/test/resources` 里** ⇒ 生产 jar 里 `Radar` 的静态初始化就抛 `IllegalStateException`（而且 `ExceptionInInitializerError` 会把整个类在 JVM 里废掉）；③ `Radar` 自带**第二份分类目录**（上游 Python 套件的 8 个轴），而 daemon 的目录在 `core.eval.EvalCategories`（A1–A14）—— **R419w 收拢过三份，漏掉了跨模块的这一份**（跨模块的那份最容易活下来，因为它「不在 daemon 那边」）；④ 模块**不产出可执行 jar**，`Cli.main` 没有任何东西能启动它，所有命令都去调 `uv run python scripts/*.py` —— **仓里既没有 `tests/evals` 目录，也没有 `pyproject.toml`**。⇒ 修法：① `list models` 读 `core.providers.ProviderRegistry`（**daemon 自己 advertise 的那一份** ⇒ CLI 与 daemon 不可能再列出不同的模型）；② `list categories` 读 `core.eval.EvalCategories`（唯一目录）；③ `list evals` 读**随包发布的清单** `evals/catalog.json`（新增 `org.aethercode.evals.evals.EvalCatalog`：18 条评测，每条点名**真的存在**的 runner 类与它覆盖的能力类别，可覆盖多个类别、也可一个都不覆盖）；④ `Radar` 的轴改读 `EvalCategories` ⇒ **没有文件可丢、没有静态初始化可抛**，并把「没测到的类别」从 `0.0` 改成 `null`（**0 与『没量到』不能长得一样**，R419z 的同一条纪律）；⑤ 模块产**可执行 jar**（shade + `Main-Class`），`catalog` / `model-groups` / `radar` 改成 **Java 原生**（文档由唯一目录渲染，`--check` 做漂移检测）；⑥ 确实需要上游 Python 套件的 `run` / `trials` / `aggregate` **先去找它**（`--harness-root` / `AETHERCODE_EVALS_HARNESS` / 逐级向上找），**找不到就明说并用专门的退出码 `EXIT_HARNESS_ABSENT = 4`** —— 不是「评测失败」（1），更不是「成功」（0）。⇒ 门禁 `EvalCatalogManifestR420aTest` **双向**核对：清单里的 runner 类必须存在、仓里每个能力测试类必须在清单里、类别必须存在于 `EvalCategories`、**模块内不得再出现第二份 `categories.json`**、`Radar` 不得再读 classpath 资源取轴。★ 顺带删掉一个**永远不会匹配任何东西的过滤器**（`list models --group` 过滤的是上游套件的 model group，本仓没有这个概念 ⇒ 改成 `--variant`，即质量档位）；顺带修掉一个**「有 main 就能 java -jar」的错误假设**（`Cli.main` 返回 `int`，而 JVM 启动器只认 `public static void main(String[])` ⇒ `java -jar` 报「找不到主类」并退 1，读起来像构建坏了 ⇒ 新增 `CliLauncher` 转发并 `System.exit(Cli.main(args))`，门禁钉住这个签名）；顺带修掉**表格按 `String.length()` 补空格**（中文占两列而 `length()` 只算一个 ⇒ 列在读者真正要扫的那一列参差） | `Cli.listKnownModels` / `Cli.listKnownEvals` / `Cli.loadCategories` / `Cli.listKnownCategories` / `Cli.harnessRoot` / `Cli.renderEvalCatalogMarkdown` / `Cli.renderModelGroupsMarkdown` / `Cli.displayWidth` / `EvalCatalog` / `EvalCatalog.all` / `EvalCatalog.byKind` / `EvalCatalog.byCategory` / `Radar.allCategories` / `Radar.evalCategories` / `CliLauncher.main` / `EvalCategories.weightedCategories` / `EvalCatalogManifestR420aTest` / `aethercode-evals/src/main/resources/evals/catalog.json` |
 
 **第 25 条的默认规则集是量过的，不是抄论文的严重度**（2026-12-05 补记）：
 `RedFlagDetector` 给 `BRACKET_IMBALANCE` 标的是 HIGH，但它数的是**整条响应**里的括号 ——
@@ -513,15 +525,16 @@ R419c 的做法是**绕过这个冲突**（让被判分的那批绕开召回器�
 
 ## 十、还剩什么（下一轮从这里开始）
 
-**博客条目**：153 条里**已修 30 / 部分修 8 / 未修 115**（2026-12-07，R419z 之后 + 11 篇重核；基线读数 17 / 6 / 130 仍留在 §2.4 作历史形态，两个数都不许混用）。
-已修的是这 153 条里挑出来的「一改就能关掉」的那些；剩下 115 条按分篇看集中在
+**博客条目**：153 条里**已修 31 / 部分修 8 / 未修 114**（2026-12-07，R420a 之后 + 11 篇重核；基线读数 17 / 6 / 130 仍留在 §2.4 作历史形态，两个数都不许混用）。
+已修的是这 153 条里挑出来的「一改就能关掉」的那些；剩下 114 条按分篇看集中在
 **agent-sandbox-isolation（15）、agent-interop-protocols（14）、agent-tool-calling（13）、
 memory-compression（12）、task-decomposition（18）、agent-memory（9）、
 agent-reasoning-budget（9）、agent-observability-cost（7）、agent-skills（6）、
-intent-recognition（5）、agent-permission（5）**，以及 **agent-evaluation 还剩 2 条**
-（`Cli` 的两个发现接口是空桩 / tau3 写死）。★ **DRBench 那条已于 R419z 关掉**
+intent-recognition（5）、agent-permission（5）**，以及 **agent-evaluation 还剩 1 条**
+（tau3 写死）。★ **DRBench 那条已于 R419z 关掉**
 （Java 入口不再给没评分的运行发 0 分：没评分就**不写** `reward.json`，只写 `scored: false`
-的 breakdown 并以非零码退出；见 §7.2 第 38 条）。
+的 breakdown 并以非零码退出；见 §7.2 第 38 条）。★ **`Cli` 那条已于 R420a 关掉**
+（两个发现接口接上本仓的事实源，且 CLI 有了真能跑的入口；见 §7.2 第 39 条）。
 
 **backlog（`gap-register-r419-backlog.md`）里还没做的**：
 
@@ -544,12 +557,12 @@ intent-recognition（5）、agent-permission（5）**，以及 **agent-evaluatio
 ⇒ 那个容差等价于「两次读时钟之间不许超过 2.6 ms」，**一个 GC 停顿就足以让它变红**
 （实测两次跑的差值不同 ⇒ 依赖外部量，不是产品错）⇒ 改成**只读一次时钟**，断言守的还是原来那条不变量。
 
-**顺序**：**A1 已于 R419u 修完**（口径纠正 + 六条缺陷，详见 §7.2 第 33 条）。**A10 也已于 R419v 修完**（口径纠正：**不是两套，是三套** hook 机制；死的那套已删并用反向不变量钉住，移植稿加 `README.md` 贴标签，详见 §7.2 第 34 条；**「一次工具调用挂住」仍无保护**）。**评测侧的目录 / 判定 / 可达性 / 回归 已于 R419w 修完**（分类目录收进唯一一处、闸门判定只有 daemon 一份、桌面面板从死变活、CI 有了分数回归门禁，详见 §7.2 第 35 条）。**评测的受限沙箱工具池已于 R419x 修完**（空工具池 → 白名单沙箱：路径被改写进每次运行的新目录、`files_were_moved` 从「无条件无信号」变成可判定，详见 §7.2 第 36 条）。**「没量到 ≠ 量到 0」已于 R419z 修完**（评测侧的分解计数器不再被发布成 0；沙箱边界升级成包级反向不变量；DRBench 入口不再写假 0 分；详见 §7.2 第 38 条）。**下一轮**是**剩下的 115 条注册表条目，按分篇从多到少逐条推**（先做 agent-sandbox-isolation 的 15 条与 agent-interop-protocols 的 14 条）。
+**顺序**：**A1 已于 R419u 修完**（口径纠正 + 六条缺陷，详见 §7.2 第 33 条）。**A10 也已于 R419v 修完**（口径纠正：**不是两套，是三套** hook 机制；死的那套已删并用反向不变量钉住，移植稿加 `README.md` 贴标签，详见 §7.2 第 34 条；**「一次工具调用挂住」仍无保护**）。**评测侧的目录 / 判定 / 可达性 / 回归 已于 R419w 修完**（分类目录收进唯一一处、闸门判定只有 daemon 一份、桌面面板从死变活、CI 有了分数回归门禁，详见 §7.2 第 35 条）。**评测的受限沙箱工具池已于 R419x 修完**（空工具池 → 白名单沙箱：路径被改写进每次运行的新目录、`files_were_moved` 从「无条件无信号」变成可判定，详见 §7.2 第 36 条）。**「没量到 ≠ 量到 0」已于 R419z 修完**（评测侧的分解计数器不再被发布成 0；沙箱边界升级成包级反向不变量；DRBench 入口不再写假 0 分；详见 §7.2 第 38 条）。**评测 CLI 的发现接口与入口已于 R420a 修完**（`list models` / `list categories` / `list evals` 全部接上本仓的事实源；模块产可执行 jar；需要上游 Python 套件的命令会明说并给专门的退出码；详见 §7.2 第 39 条）。**下一轮**是**剩下的 114 条注册表条目，按分篇从多到少逐条推**（先做 agent-sandbox-isolation 的 15 条与 agent-interop-protocols 的 14 条）。
 B9 已于 R419s 修完（**可调用**，但产品里还没有东西用它）；A9 与 B8 已于 R419r 修完；
-**评测那一篇（agent-evaluation）已于 R419z 把 16 条里的 14 条关掉**（判定进仓 / 判官接线 /
+**评测那一篇（agent-evaluation）已于 R420a 把 16 条里的 15 条关掉**（判定进仓 / 判官接线 /
 成本上限会中断 / 权限策略有主 / trace 不再恒空 / 分类目录只剩一份 / 桌面面板接进应用 /
 CI 有分数回归 / 报告带区间与 MDE / 差异小于 MDE 标「读不出」/ 安全检查有信号了 /
-评测拿的是受限沙箱工具池 / DRBench 不再写假 0 分），**只剩 2 条**
-（`Cli` 的两个发现接口是空桩且它没有可执行入口 / tau3 写死）；
+评测拿的是受限沙箱工具池 / DRBench 不再写假 0 分 / **`Cli` 的发现接口接上本仓事实源且有可执行入口**），
+**只剩 1 条**（tau3 写死）；
 **另有 2 条仍是部分修**：CI 不真跑评测套件 + merge gate 未接；以及「拆分那三个计数器」——
 **「0 与『没量到』长得一样」已关**，**「评测量不到拆分」仍开着**（沙箱里没有能派活的东西）。

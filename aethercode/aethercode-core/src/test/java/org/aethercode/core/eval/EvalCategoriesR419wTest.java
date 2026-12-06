@@ -95,6 +95,28 @@ class EvalCategoriesR419wTest {
     }
 
     @Test
+    void theWeightedCategoriesAreTheOnesThatCarryTheScore() {
+        // R420a: "the categories the score is computed from" — the
+        // weighted ones. A11-A14 are declared and measured but carry
+        // weight 0, so a chart of them would have four axes that cannot
+        // move the total.
+        List<EvalCategories.Category> weighted = EvalCategories.weightedCategories();
+        assertThat(weighted).as("there must be weighted categories").isNotEmpty();
+        assertThat(weighted).allSatisfy(c ->
+                assertThat(c.weight()).as("category %s is weighted", c.id()).isGreaterThan(0.0));
+        Set<String> weightedIds = weighted.stream()
+                .map(EvalCategories.Category::id).collect(Collectors.toSet());
+        assertThat(weightedIds)
+                .as("the weighted categories are A1-A10")
+                .isEqualTo(Set.of("A1", "A2", "A3", "A4", "A5", "A6", "A7", "A8", "A9", "A10"));
+        // ★ the weighted set is NOT the accuracy set ★ A8 and A9 carry
+        // weight but feed their own gates. Two questions, two lists.
+        assertThat(weightedIds).isNotEqualTo(
+                EvalCategories.accuracyCategories().stream()
+                        .map(EvalCategories.Category::id).collect(Collectors.toSet()));
+    }
+
+    @Test
     void theAggregatorReadsTheCatalog() {
         // ★ ONE SOURCE ★ the aggregator's public weight map IS the
         // catalog's map — not a second map that happens to agree.

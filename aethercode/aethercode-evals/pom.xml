@@ -161,6 +161,19 @@
             <groupId>org.slf4j</groupId>
             <artifactId>slf4j-api</artifactId>
         </dependency>
+        <!--
+            R420a: A BINDING, so the CLI does not print "No SLF4J providers
+            were found" on every invocation. slf4j-simple writes to STDERR
+            (never stdout), so the machine-readable output of the JSON
+            modes stays clean; the level is pinned to WARN in
+            src/main/resources/simplelogger.properties.
+        -->
+        <dependency>
+            <groupId>org.slf4j</groupId>
+            <artifactId>slf4j-simple</artifactId>
+            <version>${slf4j.version}</version>
+            <scope>runtime</scope>
+        </dependency>
 
         <dependency>
             <groupId>org.junit.jupiter</groupId>
@@ -186,6 +199,49 @@
 
     <build>
         <plugins>
+            <!--
+                R420a: THE EVAL CLI GETS AN ENTRY POINT ★ `Cli` used to
+                be a class with a `main` that nothing could launch: the
+                module shipped a plain jar, so the only way in was
+                `java -cp ... org.aethercode.evals.evals.Cli`, and the
+                commands it offered shelled out to Python scripts that
+                are not in this repository. Now the module produces a
+                runnable jar whose Main-Class is the eval CLI, and the
+                discovery commands answer from this repository.
+            -->
+            <plugin>
+                <groupId>org.apache.maven.plugins</groupId>
+                <artifactId>maven-shade-plugin</artifactId>
+                <executions>
+                    <execution>
+                        <phase>package</phase>
+                        <goals>
+                            <goal>shade</goal>
+                        </goals>
+                        <configuration>
+                            <createDependencyReducedPom>false</createDependencyReducedPom>
+                            <transformers>
+                                <transformer
+                                    implementation="org.apache.maven.plugins.shade.resource.ManifestResourceTransformer">
+                                    <mainClass>org.aethercode.evals.evals.CliLauncher</mainClass>
+                                </transformer>
+                                <transformer
+                                    implementation="org.apache.maven.plugins.shade.resource.ServicesResourceTransformer"/>
+                            </transformers>
+                            <filters>
+                                <filter>
+                                    <artifact>*:*</artifact>
+                                    <excludes>
+                                        <exclude>META-INF/*.SF</exclude>
+                                        <exclude>META-INF/*.DSA</exclude>
+                                        <exclude>META-INF/*.RSA</exclude>
+                                    </excludes>
+                                </filter>
+                            </filters>
+                        </configuration>
+                    </execution>
+                </executions>
+            </plugin>
             <!--
                 R-radar-2: the evals module is self-contained (no other
                 module depends on it), so compile + test in the normal

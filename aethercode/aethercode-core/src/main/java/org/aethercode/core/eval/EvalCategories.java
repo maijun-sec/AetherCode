@@ -163,6 +163,22 @@ public final class EvalCategories {
     }
 
     /**
+     * the categories that CARRY the score — the ones whose weight is
+     * above zero.
+     *
+     * <p>★ WHY THIS IS NOT THE SAME LIST AS {@link #accuracyCategories()}
+     * ★ A8 (safety) and A9 (cost) carry weight but feed their own
+     * gates, so they are weighted without being accuracy-relevant;
+     * A11-A14 feed no gate at all. A chart that wants "the axes that
+     * can move the total" needs THIS list; a gate that wants "the
+     * categories the accuracy floor applies to" needs the other one.
+     * Two questions, two lists — one catalog underneath both.</p>
+     */
+    public static List<Category> weightedCategories() {
+        return ALL.stream().filter(c -> c.weight() > 0.0).toList();
+    }
+
+    /**
      * id → weight, for the aggregator.
      *
      * <p>Includes every declared category (the zero-weight ones

@@ -757,6 +757,7 @@ starts from the truth):
 | 17 | **the confined eval tool pool** (the eval engine was offered no tools, so its trace was empty) | 18 | `R419x` |
 | 18 | **the uncertainty of an eval score** (Wilson interval + MDE were in the repo but nothing called them; a difference below the MDE was reported as an improvement) | 19 | `R419y` |
 | 19 | **"not measured" looked exactly like "measured zero"** (the eval published structural zeros for counters its sandbox could never move; the sandbox boundary was pinned on ONE file; the DRBench entry point wrote a zero reward for runs it could not score) | 20 | `R419z` |
+| 20 | **the eval CLI's discovery interfaces were stubs and it had no entry point** (both `list` targets returned an empty list; the category list it read lived in `src/test/resources`, so the production jar threw on class init; the module shipped no runnable jar and every command shelled out to Python scripts that are not in this repository) | 21 | `R420a` |
 
 **⇒ The order for the next round:** A1 is DONE (R419u — and the
 claim itself was corrected on the way: the evaluation LOOP was always

@@ -32,8 +32,8 @@ import java.io.PrintStream;
 import java.nio.charset.StandardCharsets;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Map;
 import java.util.concurrent.atomic.AtomicInteger;
-import java.util.concurrent.atomic.AtomicReference;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
@@ -94,42 +94,41 @@ class CliTest {
     }
 
     @Test
-    void customShellRunnerIsUsedByCmdRun() {
-        // Use `catalog --check` (no --dry-run). catalog has no remainder, so
-        // its options parse normally, and without --dry-run the shell seam
-        // is invoked exactly once.
+    void catalogDoesNotInvokeTheShell() {
+        // R420a: `catalog` used to shell out to `uv run python
+        // scripts/generate_eval_catalog.py` — a script that is not in this
+        // repository. It is now generated in Java from the one catalog, so
+        // the shell seam must stay untouched.
         AtomicInteger calls = new AtomicInteger();
-        AtomicReference<List<String>> lastCmd = new AtomicReference<>();
         ShellRunner recorder = (cmd, cwd) -> {
             calls.incrementAndGet();
-            lastCmd.set(cmd);
             return 0;
         };
         int rc = Cli.main(
                 new String[]{"catalog", "--check"},
                 new PrintStream(new ByteArrayOutputStream(), true, StandardCharsets.UTF_8),
                 recorder);
-        assertEquals(Cli.EXIT_OK, rc);
-        assertEquals(1, calls.get(), "shellRunner must be invoked exactly once for `catalog --check`");
-        List<String> cmd = lastCmd.get();
-        assertNotNull(cmd);
-        assertTrue(cmd.contains("scripts/generate_eval_catalog.py"),
-                "argv must reference the catalog script: " + cmd);
-        assertTrue(cmd.contains("--check"), "argv must carry --check: " + cmd);
+        assertEquals(Cli.EXIT_CONFIG, rc,
+                "catalog --check with no EVAL_CATALOG.md on disk is a drift failure");
+        assertEquals(0, calls.get(), "catalog must not shell out any more");
     }
 
     @Test
-    void customShellRunnerExitCode1SurfacesAsEvalFailures() {
-        // Same shape: catalog without --dry-run makes the shell runner rc
-        // bubble up to EXIT_EVAL_FAILURES (catalog uses EXIT_EVAL_FAILURES
-        // for non-check failures; check failures map to EXIT_CONFIG but
-        // we don't pass --check here).
-        ShellRunner fail = (cmd, cwd) -> 1;
+    void runWithoutTheHarnessReportsTheHarnessAbsent() throws java.io.IOException {
+        // R420a: the upstream Python harness is not part of this
+        // repository. The command has to SAY so, with its own exit code —
+        // not report a failed evaluation (1) and not report success (0).
+        // The harness root is given explicitly (and is empty) so the
+        // assertion does not depend on the neighbourhood.
+        AtomicInteger calls = new AtomicInteger();
+        java.nio.file.Path empty = java.nio.file.Files.createTempDirectory("r420a-no-harness");
         int rc = Cli.main(
-                new String[]{"catalog"},
+                new String[]{"run", "--model", "anthropic:claude-sonnet-4-6",
+                        "--harness-root", empty.toString()},
                 new PrintStream(new ByteArrayOutputStream(), true, StandardCharsets.UTF_8),
-                fail);
-        assertEquals(Cli.EXIT_EVAL_FAILURES, rc);
+                (cmd, cwd) -> { calls.incrementAndGet(); return 1; });
+        assertEquals(Cli.EXIT_HARNESS_ABSENT, rc);
+        assertEquals(0, calls.get(), "nothing may be executed when the harness is absent");
     }
 
     /* ------------------------- arg validation ------------------------- */
@@ -194,19 +193,24 @@ class CliTest {
     /* ------------------------- list subcommand ------------------------- */
 
     @Test
-    void listCategoriesTextModePrintsOnePerLine() {
+    void listCategoriesTextModePrintsTheCanonicalCatalog() {
+        // R420a: the categories come from core.eval.EvalCategories — the
+        // ONE catalog — not from the eval module's own (deleted) copy.
         String result = captureStdout((out, runner) -> Cli.main(new String[]{"list", "categories"}, out, runner));
         String[] parts = result.split("\\|\\|", 2);
         int rc = Integer.parseInt(parts[0]);
         String body = parts[1];
         assertEquals(Cli.EXIT_OK, rc);
-        for (String cat : Radar.allCategories()) {
-            assertTrue(body.contains(cat), "list categories output must contain " + cat + " (got: " + body + ")");
+        for (var c : org.aethercode.core.eval.EvalCategories.all()) {
+            assertTrue(body.contains(c.id()),
+                    "list categories must contain " + c.id() + " (got: " + body + ")");
+            assertTrue(body.contains(c.name()),
+                    "list categories must contain " + c.name() + " (got: " + body + ")");
         }
     }
 
     @Test
-    void listCategoriesJsonModeReturnsArray() {
+    void listCategoriesJsonModeReturnsObjects() {
         String result = captureStdout((out, runner) -> Cli.main(
                 new String[]{"list", "categories", "--json"}, out, runner));
         String[] parts = result.split("\\|\\|", 2);
@@ -215,7 +219,9 @@ class CliTest {
         assertEquals(Cli.EXIT_OK, rc);
         assertTrue(body.startsWith("["), "json mode emits an array: " + body);
         assertTrue(body.endsWith("]"));
-        assertTrue(body.contains("\"memory\""), "array must list known categories: " + body);
+        assertTrue(body.contains("\"A8\""), "array must list the known categories: " + body);
+        assertTrue(body.contains("\"weight\""), "rows carry the weight: " + body);
+        assertTrue(body.contains("\"hard_floor\""), "rows carry the floor: " + body);
     }
 
     @Test
@@ -227,19 +233,26 @@ class CliTest {
     }
 
     @Test
-    void listModelsReturnsEmptyRegistry() {
-        // listKnownModels() is a stub returning []. We assert the CLI
-        // doesn't blow up; the empty result is the contract.
+    void listModelsReturnsTheDaemonRegistry() {
+        // R420a: the models come from core.providers.ProviderRegistry — the
+        // registry the daemon advertises over `listProviders`. An empty
+        // list here would say "this product has no models".
         String result = captureStdout((out, runner) -> Cli.main(new String[]{"list", "models"}, out, runner));
         String[] parts = result.split("\\|\\|", 2);
-        assertEquals(Cli.EXIT_OK, parts[0] == null ? -1 : Integer.parseInt(parts[0]));
+        assertEquals(Cli.EXIT_OK, Integer.parseInt(parts[0]));
+        String body = parts[1];
+        assertFalse(body.isBlank(), "list models must print something");
+        assertTrue(body.contains("spec"), "the table names the column: " + body);
     }
 
     @Test
-    void listEvalsReturnsEmptyRegistry() {
+    void listEvalsReturnsTheCorpus() {
         String result = captureStdout((out, runner) -> Cli.main(new String[]{"list", "evals"}, out, runner));
         String[] parts = result.split("\\|\\|", 2);
         assertEquals(Cli.EXIT_OK, Integer.parseInt(parts[0]));
+        String body = parts[1];
+        assertFalse(body.isBlank(), "list evals must print something");
+        assertTrue(body.contains("capability."), "the corpus has capability evals: " + body);
     }
 
     /* ------------------------- buildSingleTrialArgv ------------------------- */
@@ -357,10 +370,12 @@ class CliTest {
 
     @Test
     void runDryRunJsonModeEmitsObject() {
-        // `catalog` (no remainder) supports --json + --dry-run cleanly. Use
-        // it to assert the dry-run JSON path end-to-end.
+        // `run --dry-run --json` emits the argv it WOULD have run, as an
+        // object. (The catalog command's dry-run now prints the generated
+        // document instead — it has no argv any more.)
         String result = captureStdout((out, runner) -> Cli.main(
-                new String[]{"catalog", "--dry-run", "--json"}, out, runner));
+                new String[]{"run", "--model", "anthropic:claude-sonnet-4-6",
+                        "--dry-run", "--json"}, out, runner));
         String[] parts = result.split("\\|\\|", 2);
         assertEquals(Cli.EXIT_OK, Integer.parseInt(parts[0]));
         String body = parts[1].trim();
@@ -370,38 +385,87 @@ class CliTest {
     }
 
     @Test
-    void catalogDryRunEmitsCommand() {
+    void catalogDryRunEmitsTheGeneratedDocument() {
+        // R420a: the document is rendered in Java from the one catalog.
         String result = captureStdout((out, runner) -> Cli.main(
                 new String[]{"catalog", "--dry-run"}, out, runner));
         String body = result.split("\\|\\|", 2)[1];
-        assertTrue(body.contains("generate_eval_catalog.py"), body);
+        assertTrue(body.contains("EvalCategories"), "the document names its source: " + body);
+        assertTrue(body.contains("| A1 |"), "the document lists the categories: " + body);
     }
 
     @Test
-    void radarDryRunEmitsCommand() {
-        // `radar` also has a remainder; use model-groups instead which is
-        // a clean dry-run surface for the chart-generator argv shape.
+    void radarDryRunEmitsTheLayout() {
+        // R420a: the radar layout is computed in Java (Radar), not by a
+        // Python chart script that is not in this repository.
         String result = captureStdout((out, runner) -> Cli.main(
-                new String[]{"model-groups", "--dry-run"}, out, runner));
+                new String[]{"radar", "--toy", "--dry-run"}, out, runner));
         String body = result.split("\\|\\|", 2)[1];
-        assertTrue(body.contains("generate_model_groups.py"), body);
+        assertTrue(body.contains("\"categories\""), body);
+        assertTrue(body.contains("\"series\""), body);
     }
 
     @Test
-    void modelGroupsDryRunEmitsCommand() {
+    void modelGroupsDryRunEmitsTheGeneratedDocument() {
         String result = captureStdout((out, runner) -> Cli.main(
                 new String[]{"model-groups", "--dry-run"}, out, runner));
         String body = result.split("\\|\\|", 2)[1];
-        assertTrue(body.contains("generate_model_groups.py"), body);
+        assertTrue(body.contains("ProviderRegistry"), "the document names its source: " + body);
+        assertTrue(body.contains("| model |"), "the document lists the models: " + body);
+    }
+
+    /* ------------------------- table rendering ------------------------- */
+
+    @Test
+    void displayWidthCountsWideCharactersAsTwoColumns() {
+        // R420a: the category names are Chinese, and a CJK ideograph
+        // takes TWO terminal columns while String.length() counts one.
+        assertEquals(2, Cli.displayWidth("A1"));
+        assertEquals(8, Cli.displayWidth("任务规划"));
+        assertEquals(8, Cli.displayWidth("多 agent"));
+        assertEquals(0, Cli.displayWidth(""));
+        assertEquals(0, Cli.displayWidth(null));
+    }
+
+    @Test
+    void tableColumnsLineUpWhenACellIsWide() {
+        // A table padded by String.length() is not a fixed-width table:
+        // the columns drift apart exactly where the content is the thing
+        // a reader scans.
+        java.io.ByteArrayOutputStream buf = new java.io.ByteArrayOutputStream();
+        PrintStream out = new PrintStream(buf, true, StandardCharsets.UTF_8);
+        Cli.emitTable(
+                List.of(Map.of("id", "A1", "name", "任务规划"),
+                        Map.of("id", "A10", "name", "workflow")),
+                List.of("id", "name"), out);
+        out.flush();
+        String[] lines = buf.toString(StandardCharsets.UTF_8).split("\\R");
+        assertTrue(lines.length >= 4, "header + rule + two rows: " + buf);
+        // the prefix before the second column is ASCII in every line, so
+        // the character index IS the column offset
+        int headerIdx = lines[0].indexOf("name");
+        int row1Idx = lines[2].indexOf("任务规划");
+        int row2Idx = lines[3].indexOf("workflow");
+        assertEquals(headerIdx, row1Idx,
+                "every row's second column must start at the same offset: " + buf);
+        assertEquals(headerIdx, row2Idx,
+                "every row's second column must start at the same offset: " + buf);
     }
 
     /* ------------------------- listKnownModels ------------------------- */
 
     @Test
-    void listKnownModelsIsEmptyByContract() {
-        // Stub for the Python model registry; CI must treat empty as
-        // "fall back to the upstream source of truth".
-        assertTrue(Cli.listKnownModels().isEmpty());
+    void listKnownModelsIsNotEmpty() {
+        // R420a: this used to be a stub returning [] — the CLI's answer to
+        // "which models can I run" was "none", while the daemon was
+        // advertising a whole catalogue. It now reads the daemon's own
+        // registry.
+        List<Map<String, Object>> models = Cli.listKnownModels();
+        assertFalse(models.isEmpty(), "the model catalogue must not be empty");
+        assertTrue(models.stream().allMatch(m -> m.containsKey("spec")),
+                "rows carry a spec: " + models);
+        assertTrue(models.stream().anyMatch(m -> m.get("variants") instanceof List<?> v && !v.isEmpty()),
+                "every model can run at some quality variant: " + models);
     }
 
     /* ------------------------- parser unit tests ------------------------- */
@@ -495,33 +559,50 @@ class CliTest {
     @Test
     void parserParsesListModelsWithFilters() {
         // R-bugfix-2: the parser descends into nested subs so `list models`
-        // sees the --group / --provider / --json options declared on the
+        // sees the --variant / --provider / --json options declared on the
         // `models` sub-subcommand. Filters must end up on the parsed object.
+        // R420a: `--group` (a Python-suite model group) is gone; the Java
+        // port's grouping axis is the quality variant.
         Parser parser = Cli.buildParser();
         java.util.Optional<Parsed> parsed = parser.parse(
-                new String[]{"list", "models", "--group", "set0", "--provider", "anthropic", "--json"},
+                new String[]{"list", "models", "--variant", "high", "--provider", "anthropic", "--json"},
                 new PrintStream(new ByteArrayOutputStream(), true, StandardCharsets.UTF_8));
         assertTrue(parsed.isPresent(),
-                "list models --group --provider must parse cleanly");
+                "list models --variant --provider must parse cleanly");
         Parsed p = parsed.get();
         assertEquals("models", p.listTarget);
-        assertEquals("set0", p.group);
+        assertEquals("high", p.variant);
         assertEquals("anthropic", p.provider);
         assertTrue(p.json);
     }
 
     @Test
-    void parserParsesListEvalsWithCategory() {
-        // R-bugfix-2: same descent-into-nested-subs fix; --category on
-        // `list evals` is now visible to the parser.
+    void parserRejectsTheRemovedGroupOption() {
+        // R420a: `--group` filtered on a Python-suite concept this
+        // repository does not have. A filter that can never match is
+        // worse than no filter, so the option is gone — and saying so is
+        // better than accepting it and matching nothing.
         Parser parser = Cli.buildParser();
         java.util.Optional<Parsed> parsed = parser.parse(
-                new String[]{"list", "evals", "--category", "memory"},
+                new String[]{"list", "models", "--group", "set0"},
                 new PrintStream(new ByteArrayOutputStream(), true, StandardCharsets.UTF_8));
-        assertTrue(parsed.isPresent(), "list evals --category must parse");
+        assertTrue(parsed.isEmpty(), "--group must be rejected");
+        assertEquals(Cli.EXIT_CONFIG, parser.lastExitCode());
+    }
+
+    @Test
+    void parserParsesListEvalsWithCategoryAndKind() {
+        // R-bugfix-2: same descent-into-nested-subs fix; --category and
+        // --kind on `list evals` are visible to the parser.
+        Parser parser = Cli.buildParser();
+        java.util.Optional<Parsed> parsed = parser.parse(
+                new String[]{"list", "evals", "--category", "A3", "--kind", "capability"},
+                new PrintStream(new ByteArrayOutputStream(), true, StandardCharsets.UTF_8));
+        assertTrue(parsed.isPresent(), "list evals --category --kind must parse");
         Parsed p = parsed.get();
         assertEquals("evals", p.listTarget);
-        assertEquals("memory", p.category);
+        assertEquals("A3", p.category);
+        assertEquals("capability", p.kind);
     }
 
     @Test
@@ -571,28 +652,54 @@ class CliTest {
     /* ------------------------- aggregate subcommand ------------------------- */
 
     @Test
-    void aggregateInvokesShellExactlyOnce() {
+    void aggregateWithoutTheHarnessReportsTheHarnessAbsent() throws java.io.IOException {
+        // R420a: the reports `aggregate` reads are written by the upstream
+        // harness. Without it there is nothing to aggregate — and an empty
+        // aggregate must not be reported as a score. The harness root is
+        // given explicitly (and is empty) so the assertion does not depend
+        // on what happens to be checked out next to the repository.
         AtomicInteger calls = new AtomicInteger();
-        int rc = Cli.main(new String[]{"aggregate", "/tmp/in"},
+        java.nio.file.Path empty = java.nio.file.Files.createTempDirectory("r420a-no-harness");
+        int rc = Cli.main(new String[]{
+                        "aggregate", "/tmp/in", "--harness-root", empty.toString()},
                 new PrintStream(new ByteArrayOutputStream(), true, StandardCharsets.UTF_8),
                 (cmd, cwd) -> { calls.incrementAndGet(); return 0; });
-        // aggregate runs the shell, then exitCodeFromSummary. With rc=0
-        // and no summary file, exit code is EXIT_OK (per exitCodeFromSummary).
-        assertEquals(1, calls.get());
-        assertEquals(Cli.EXIT_OK, rc);
+        assertEquals(Cli.EXIT_HARNESS_ABSENT, rc);
+        assertEquals(0, calls.get(), "nothing may be executed when the harness is absent");
     }
 
     @Test
-    void aggregateWithDryRunEmitsCommand() {
-        // `aggregate` has no --dry-run flag (intentional: the subcommand
-        // runs an in-process script). Confirm it still works and routes
-        // through the shell seam.
-        String result = captureStdout((out, runner) -> Cli.main(
-                new String[]{"aggregate", "/tmp/in"}, out, runner));
-        String[] parts = result.split("\\|\\|", 2);
-        // It invokes the shell with rc=0, then exitCodeFromSummary returns
-        // OK (no summary file). The captured body is empty for aggregate.
-        assertEquals(Cli.EXIT_OK, Integer.parseInt(parts[0]));
+    void aggregateWithTheHarnessInvokesTheShellOnce() throws java.io.IOException {
+        // R420a: when the harness IS present the command still works the
+        // way it always did — it just has to be told where the harness is.
+        AtomicInteger calls = new AtomicInteger();
+        java.nio.file.Path harness = java.nio.file.Files.createTempDirectory("r420a-harness");
+        try {
+            java.nio.file.Files.createDirectories(harness.resolve("scripts"));
+            java.nio.file.Files.writeString(harness.resolve("scripts/run_trials.py"), "# stub\n");
+            int rc = Cli.main(new String[]{
+                            "aggregate", "/tmp/in", "--harness-root", harness.toString()},
+                    new PrintStream(new ByteArrayOutputStream(), true, StandardCharsets.UTF_8),
+                    (cmd, cwd) -> { calls.incrementAndGet(); return 0; });
+            assertEquals(1, calls.get(), "the shell seam is used once");
+            assertEquals(Cli.EXIT_OK, rc, "no summary file -> OK (exitCodeFromSummary)");
+        } finally {
+            deleteTree(harness);
+        }
+    }
+
+    private static void deleteTree(java.nio.file.Path root) {
+        try (java.util.stream.Stream<java.nio.file.Path> walk = java.nio.file.Files.walk(root)) {
+            walk.sorted(java.util.Comparator.reverseOrder()).forEach(p -> {
+                try {
+                    java.nio.file.Files.deleteIfExists(p);
+                } catch (java.io.IOException ignored) {
+                    // best effort
+                }
+            });
+        } catch (java.io.IOException ignored) {
+            // best effort
+        }
     }
 
     @Test

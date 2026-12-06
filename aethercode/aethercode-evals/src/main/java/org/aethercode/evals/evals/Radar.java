@@ -24,9 +24,9 @@ package org.aethercode.evals.evals;
 
 import com.fasterxml.jackson.core.type.TypeReference;
 import com.fasterxml.jackson.databind.ObjectMapper;
+import org.aethercode.core.eval.EvalCategories;
 
 import java.io.IOException;
-import java.io.InputStream;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.ArrayList;
@@ -50,45 +50,54 @@ import java.util.Map;
  * Python port.</p>
  *
  * <p>Java 21 port of {@code deepagents_evals.radar}.</p>
+ *
+ * <p>★ R420a: THE AXES COME FROM THE ONE CATALOG ★ this class used to
+ * read its own {@code categories.json} — a SECOND list of evaluation
+ * categories, living in the eval module while the daemon's catalog
+ * ({@code core.eval.EvalCategories}) lived in core. R419w had already
+ * collapsed three copies of that list into one; this one survived
+ * because it sat in a different module, and because the file it read
+ * shipped only under {@code src/test/resources} — so in a production
+ * jar the static initializer threw, and every command that touched it
+ * died with an {@code ExceptionInInitializerError}. Two copies of a
+ * catalog do not agree for long, and a missing copy does not fail
+ * quietly.</p>
+ *
+ * <p>⇒ The axes are now {@link EvalCategories}: the same catalog the
+ * score is computed from, the same one the protocol layer publishes,
+ * and the same one the desktop panel renders. There is no file to lose
+ * and nothing to load, so there is no initializer that can throw. The
+ * upstream Python suite's own axis names are gone with the file: they
+ * described a suite this repository does not contain, and nothing here
+ * read them.</p>
  */
 public final class Radar {
 
-    private static final String CATEGORIES_RESOURCE = "/io/deepagents/evals/categories.json";
     private static final ObjectMapper MAPPER = new ObjectMapper();
 
-    private static final List<String> ALL_CATEGORIES;
-    private static final List<String> EVAL_CATEGORIES;
-    private static final Map<String, String> CATEGORY_LABELS;
+    /** every capability category id, in id order. */
+    private static final List<String> ALL_CATEGORIES = EvalCategories.all().stream()
+            .map(EvalCategories.Category::id)
+            .toList();
 
-    static {
-        Map<String, Object> raw;
-        try (InputStream in = openCategoriesStream()) {
-            if (in == null) {
-                throw new IllegalStateException(
-                        "categories.json not found on the classpath; ensure the deepagents-evals"
-                                + " module is installed with its resource files");
-            }
-            raw = MAPPER.readValue(in, new TypeReference<Map<String, Object>>() {});
-        } catch (IOException e) {
-            throw new IllegalStateException("Failed to parse categories.json: " + e.getMessage(), e);
+    /**
+     * the categories the radar charts by default: the ones that CARRY
+     * the score. A11-A14 are declared and measured but carry weight 0,
+     * so they would add four axes that cannot move the total.
+     */
+    private static final List<String> EVAL_CATEGORIES = EvalCategories.weightedCategories().stream()
+            .map(EvalCategories.Category::id)
+            .toList();
+
+    /** category id -> display name. */
+    private static final Map<String, String> CATEGORY_LABELS = buildLabels();
+
+    private static Map<String, String> buildLabels() {
+        Map<String, String> labels = new LinkedHashMap<>();
+        for (EvalCategories.Category c : EvalCategories.all()) {
+            labels.put(c.id(), c.name());
         }
-        ALL_CATEGORIES = List.copyOf(toStringList(raw.get("categories")));
-        if (raw.get("radar_categories") instanceof List<?> rc) {
-            EVAL_CATEGORIES = List.copyOf(toStringList(rc));
-        } else {
-            EVAL_CATEGORIES = ALL_CATEGORIES;
-        }
-        if (raw.get("labels") instanceof Map<?, ?> lm) {
-            Map<String, String> labels = new LinkedHashMap<>();
-            for (Map.Entry<?, ?> e : lm.entrySet()) {
-                if (e.getKey() != null && e.getValue() != null) {
-                    labels.put(e.getKey().toString(), e.getValue().toString());
-                }
-            }
-            CATEGORY_LABELS = Collections.unmodifiableMap(labels);
-        } else {
-            CATEGORY_LABELS = Map.of();
-        }
+        return Collections.unmodifiableMap(labels);
     }
 
     /** Color scheme for a radar chart. */
@@ -230,7 +239,13 @@ public final class Radar {
             String color = t.colors().get(idx % t.colors().size());
             List<Double> values = new ArrayList<>(cats.size() + 1);
             for (String c : cats) {
-                values.add(r.scores().getOrDefault(c, 0.0));
+                // ★ R420a: A CATEGORY THE RUN NEVER COVERED IS NOT A
+                // ZERO ★ the summary simply has no score for it, and
+                // 0.0 there says "this category scored zero" — a claim
+                // about the agent, when the truth is about the
+                // coverage. A null entry means "not measured", and the
+                // chart draws a gap instead of a point at the centre.
+                values.add(r.scores().get(c));
             }
             values.add(values.get(0));
             series.add(new RadarLayout.SeriesLayout(r.model(), values, color));
@@ -286,45 +301,36 @@ public final class Radar {
         return out;
     }
 
-    /** Generate toy eval data for experimentation. */
+    /**
+     * Generate toy eval data for experimentation.
+     *
+     * <p>★ R420a: THE TOY DATA COVERS THE CANONICAL AXES ★ it used to
+     * be a hand-written table on the upstream Python suite's axis names
+     * — a second copy of the category list, in a third place (a data
+     * literal). Now the axes come from
+     * {@link EvalCategories#weightedCategories()} and the scores are a
+     * fixed ladder, so the toy data cannot drift away from the catalog
+     * it is supposed to illustrate. Fixed, not random: a chart you
+     * cannot reproduce is not a chart you can compare.</p>
+     */
     public static List<ModelResult> toyData() {
-        return List.of(
-                new ModelResult(
-                        "anthropic:claude-sonnet-4-6",
-                        Map.of(
-                                "file_operations", 0.92,
-                                "retrieval", 0.76,
-                                "tool_use", 0.85,
-                                "memory", 0.83,
-                                "conversation", 0.80,
-                                "summarization", 0.90)),
-                new ModelResult(
-                        "openai:gpt-5.4",
-                        Map.of(
-                                "file_operations", 0.88,
-                                "retrieval", 0.72,
-                                "tool_use", 0.86,
-                                "memory", 0.79,
-                                "conversation", 0.75,
-                                "summarization", 0.85)),
-                new ModelResult(
-                        "google_genai:gemini-2.5-pro",
-                        Map.of(
-                                "file_operations", 0.85,
-                                "retrieval", 0.68,
-                                "tool_use", 0.80,
-                                "memory", 0.80,
-                                "conversation", 0.70,
-                                "summarization", 0.88)),
-                new ModelResult(
-                        "anthropic:claude-opus-4-6",
-                        Map.of(
-                                "file_operations", 0.95,
-                                "retrieval", 0.81,
-                                "tool_use", 0.90,
-                                "memory", 0.90,
-                                "conversation", 0.85,
-                                "summarization", 0.94)));
+        List<String> cats = EVAL_CATEGORIES;
+        String[] models = {
+                "anthropic:claude-sonnet-4-6",
+                "openai:gpt-5.4",
+                "google_genai:gemini-2.5-pro",
+                "anthropic:claude-opus-4-6"
+        };
+        List<ModelResult> out = new ArrayList<>(models.length);
+        for (int m = 0; m < models.length; m++) {
+            Map<String, Double> scores = new LinkedHashMap<>();
+            for (int c = 0; c < cats.size(); c++) {
+                double v = 0.92 - 0.03 * m - 0.01 * c;
+                scores.put(cats.get(c), Math.max(0.0, Math.min(1.0, v)));
+            }
+            out.add(new ModelResult(models[m], scores));
+        }
+        return out;
     }
 
     /**
@@ -365,36 +371,5 @@ public final class Radar {
             name = name.substring(0, maxLen - 3) + "...";
         }
         return name;
-    }
-
-    private static List<String> toStringList(Object value) {
-        if (!(value instanceof List<?> list)) {
-            return List.of();
-        }
-        List<String> out = new ArrayList<>(list.size());
-        for (Object o : list) {
-            if (o != null) {
-                out.add(o.toString());
-            }
-        }
-        return out;
-    }
-
-    private static InputStream openCategoriesStream() {
-        // 1) Classpath resource shipped in this module.
-        InputStream in = Radar.class.getResourceAsStream(CATEGORIES_RESOURCE);
-        if (in != null) {
-            return in;
-        }
-        // 2) Adjacent on-disk `categories.json` (development layout).
-        Path adjacent = Path.of("categories.json");
-        if (Files.isRegularFile(adjacent)) {
-            try {
-                return Files.newInputStream(adjacent);
-            } catch (IOException e) {
-                return null;
-            }
-        }
-        return null;
     }
 }

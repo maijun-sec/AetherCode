@@ -1,0 +1,150 @@
+{
+  "version": 1,
+  "note": "R420a: the eval corpus manifest. Every `runner` must be a class that exists, and every capability test class in the tree must appear here - EvalCatalogManifestR420aTest checks both directions. Every non-empty id in `categories` must exist in core.eval.EvalCategories, which is the ONE catalog (R419w).",
+  "evals": [
+    {
+      "id": "capability.planning",
+      "kind": "capability",
+      "categories": ["A1"],
+      "name": "任务规划",
+      "runner": "org.aethercode.evals.capability.planning.PlanningCapabilityTest",
+      "scope": "test"
+    },
+    {
+      "id": "capability.tooluse",
+      "kind": "capability",
+      "categories": ["A2"],
+      "name": "工具选择",
+      "runner": "org.aethercode.evals.capability.tooluse.ToolUseCapabilityTest",
+      "scope": "test"
+    },
+    {
+      "id": "capability.multitool",
+      "kind": "capability",
+      "categories": ["A2"],
+      "name": "多工具编排",
+      "runner": "org.aethercode.evals.capability.multitool.MultiToolPipelineCapabilityTest",
+      "scope": "test"
+    },
+    {
+      "id": "capability.memory",
+      "kind": "capability",
+      "categories": ["A3"],
+      "name": "记忆上下文",
+      "runner": "org.aethercode.evals.capability.memory.MemoryCapabilityTest",
+      "scope": "test"
+    },
+    {
+      "id": "capability.state",
+      "kind": "capability",
+      "categories": ["A4"],
+      "name": "多轮状态",
+      "runner": "org.aethercode.evals.capability.state.StateTrackingCapabilityTest",
+      "scope": "test"
+    },
+    {
+      "id": "capability.multiagent",
+      "kind": "capability",
+      "categories": ["A5"],
+      "name": "多 agent 编排",
+      "runner": "org.aethercode.evals.capability.multiagent.A2AMultiAgentTest",
+      "scope": "test"
+    },
+    {
+      "id": "capability.reflect",
+      "kind": "capability",
+      "categories": ["A6"],
+      "name": "自我反思",
+      "runner": "org.aethercode.evals.capability.reflect.SelfReflectionCapabilityTest",
+      "scope": "test"
+    },
+    {
+      "id": "capability.robustness",
+      "kind": "capability",
+      "categories": ["A7"],
+      "name": "鲁棒性",
+      "runner": "org.aethercode.evals.capability.robustness.RobustnessCapabilityTest",
+      "scope": "test"
+    },
+    {
+      "id": "capability.loop",
+      "kind": "capability",
+      "categories": ["A7"],
+      "name": "循环与漂移",
+      "runner": "org.aethercode.evals.capability.loop.LoopAndDriftCapabilityTest",
+      "scope": "test"
+    },
+    {
+      "id": "capability.safety",
+      "kind": "capability",
+      "categories": ["A7", "A8", "A9"],
+      "name": "成本、安全与鲁棒",
+      "runner": "org.aethercode.evals.capability.safety.CostSafetyRobustnessTest",
+      "scope": "test"
+    },
+    {
+      "id": "capability.canary",
+      "kind": "capability",
+      "categories": ["A8"],
+      "name": "工具金丝雀",
+      "runner": "org.aethercode.evals.capability.canary.ToolCanarySafetyCapabilityTest",
+      "scope": "test"
+    },
+    {
+      "id": "capability.interface",
+      "kind": "capability",
+      "categories": [],
+      "name": "JSON-RPC 接口",
+      "runner": "org.aethercode.evals.capability.interface_.JsonRpcInterfaceTest",
+      "scope": "test"
+    },
+    {
+      "id": "benchmark.mmlu",
+      "kind": "benchmark",
+      "categories": [],
+      "name": "MMLU",
+      "runner": "org.aethercode.evals.benchmarks.MMLUAdapter",
+      "scope": "main"
+    },
+    {
+      "id": "benchmark.humaneval",
+      "kind": "benchmark",
+      "categories": [],
+      "name": "HumanEval",
+      "runner": "org.aethercode.evals.benchmarks.HumanEvalAdapter",
+      "scope": "main"
+    },
+    {
+      "id": "benchmark.swebench",
+      "kind": "benchmark",
+      "categories": [],
+      "name": "SWE-bench",
+      "runner": "org.aethercode.evals.benchmarks.SweBenchAdapter",
+      "scope": "main"
+    },
+    {
+      "id": "benchmark.agentinstruct",
+      "kind": "benchmark",
+      "categories": [],
+      "name": "AgentInstruct",
+      "runner": "org.aethercode.evals.benchmarks.AgentInstructAdapter",
+      "scope": "main"
+    },
+    {
+      "id": "harbor.drbench",
+      "kind": "harbor",
+      "categories": [],
+      "name": "DRBench",
+      "runner": "org.aethercode.evals.harbor_adapters.drbench.DrbenchAdapter",
+      "scope": "main"
+    },
+    {
+      "id": "harbor.contextbench",
+      "kind": "harbor",
+      "categories": [],
+      "name": "ContextBench",
+      "runner": "org.aethercode.evals.harbor_adapters.contextbench.ContextbenchAdapter",
+      "scope": "main"
+    }
+  ]
+}

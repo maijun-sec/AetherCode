@@ -40,6 +40,7 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertNotSame;
+import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertSame;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
@@ -47,58 +48,51 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 /**
  * Tests for {@link Radar} — radar chart layout / theme / data loaders.
  *
- * <p>The static initializer in {@link Radar} reads
- * {@code /io/deepagents/evals/categories.json} from the classpath. A
- * test fixture ships in {@code src/test/resources/io/deepagents/evals/categories.json}
- * so the layout is exercised end-to-end (the alternative — adjacent
- * {@code categories.json} on disk — is fragile under
- * {@code mvn test} which switches cwd to the module dir).</p>
+ * <p>R420a: the axes come from {@code core.eval.EvalCategories} — the
+ * ONE catalog. This test used to depend on a fixture under
+ * {@code src/test/resources/io/deepagents/evals/categories.json}, which
+ * was a second copy of a list that lives in core, and which shipped
+ * only under {@code src/test/resources} — so in a production jar the
+ * class's static initializer threw. There is no fixture any more.</p>
  *
  * <p>R-radar-2: bring {@code aethercode-evals} test count from 0 to 50+.</p>
  */
 class RadarTest {
 
     @Test
-    void allCategoriesLoadedFromClasspathResource() {
-        // The fixture under src/test/resources/io/deepagents/evals/categories.json
-        // declares 8 categories. Update this assertion if the fixture changes.
+    void allCategoriesComeFromTheCoreCatalog() {
+        // R420a: the axes are the canonical capability categories, not a
+        // list of this module's own.
         List<String> all = Radar.allCategories();
-        assertEquals(8, all.size());
-        assertTrue(all.contains("file_operations"));
-        assertTrue(all.contains("retrieval"));
-        assertTrue(all.contains("tool_use"));
-        assertTrue(all.contains("memory"));
-        assertTrue(all.contains("conversation"));
-        assertTrue(all.contains("summarization"));
-        assertTrue(all.contains("long_horizon"));
-        assertTrue(all.contains("planning"));
+        assertEquals(org.aethercode.core.eval.EvalCategories.all().size(), all.size());
+        assertTrue(all.contains("A1"));
+        assertTrue(all.contains("A8"));
+        assertTrue(all.contains("A14"));
     }
 
     @Test
-    void evalCategoriesSubsetIsSixFromFixture() {
-        // fixture's `radar_categories` is the 6-axis subset (the 2 long_horizon
-        // / planning axes drop off the chart).
+    void evalCategoriesAreTheWeightedOnes() {
+        // R420a: the charted axes are the categories that CARRY the score.
+        // A11-A14 are declared and measured but have weight 0, so they
+        // would add four axes that cannot move the total.
         List<String> eval = Radar.evalCategories();
-        assertEquals(6, eval.size());
-        assertFalse(eval.contains("long_horizon"),
-                "long_horizon is in allCategories() but not the radar chart");
-        assertFalse(eval.contains("planning"));
+        assertEquals(
+                org.aethercode.core.eval.EvalCategories.weightedCategories().size(),
+                eval.size());
+        assertFalse(eval.contains("A11"), "A11 carries no weight, so it is not an axis");
+        assertFalse(eval.contains("A14"), "A14 carries no weight, so it is not an axis");
+        assertTrue(eval.contains("A1"));
+        assertTrue(eval.contains("A10"));
     }
 
     @Test
-    void evalCategoriesDefaultsToAllCategoriesWhenRadarFieldAbsent() {
-        // Sanity: the evalCategories() initializer falls back to ALL_CATEGORIES
-        // when no `radar_categories` key is present. We can't reset the
-        // static state here, so this just asserts the contract on the
-        // populated code path -- the fallback is exercised in a separate
-        // manual check when the fixture is stripped.
+    void evalCategoriesAreASubsetOfAllCategories() {
         assertTrue(Radar.evalCategories().size() <= Radar.allCategories().size());
     }
 
     @Test
     void categoryLabelsMapCoversAllCategories() {
         Map<String, String> labels = Radar.categoryLabels();
-        // fixture labels every category
         for (String cat : Radar.allCategories()) {
             assertTrue(labels.containsKey(cat),
                     "missing label for " + cat);
@@ -194,12 +188,12 @@ class RadarTest {
     void generateRadarCustomTitleAndTheme() {
         RadarLayout layout = Radar.generateRadar(
                 Radar.toyData(),
-                List.of("file_operations", "tool_use"),
+                List.of("A1", "A2"),
                 "My Title",
                 "dark");
         assertEquals("My Title", layout.title());
         assertEquals("dark", layout.theme());
-        assertEquals(List.of("file_operations", "tool_use"), layout.categories());
+        assertEquals(List.of("A1", "A2"), layout.categories());
     }
 
     @Test
@@ -243,17 +237,20 @@ class RadarTest {
     }
 
     @Test
-    void generateRadarMissingCategoryBecomesZero() {
-        // Model has no score for `retrieval` -> the value at that angle is 0.0.
-        ModelResult sparse = new ModelResult("sparse", Map.of("memory", 0.5));
+    void generateRadarMissingCategoryIsNotMeasured() {
+        // R420a: a category the run never covered is NOT a zero score.
+        // 0.0 there would say "this category scored zero" — a claim about
+        // the agent, when the truth is about the coverage. The value is
+        // null, and the chart draws a gap.
+        ModelResult sparse = new ModelResult("sparse", Map.of("A3", 0.5));
         RadarLayout layout = Radar.generateRadar(
                 List.of(sparse),
-                List.of("memory", "retrieval"),
+                List.of("A3", "A4"),
                 "sparse", "light");
         SeriesLayout s = layout.series().get(0);
-        // 3 values: memory, retrieval, closing duplicate of memory
+        // 3 values: A3, A4, closing duplicate of A3
         assertEquals(0.5, s.values().get(0));
-        assertEquals(0.0, s.values().get(1));
+        assertNull(s.values().get(1), "a category with no score is not measured, not zero");
         assertEquals(0.5, s.values().get(2));
     }
 
@@ -309,14 +306,14 @@ class RadarTest {
     }
 
     @Test
-    void toyDataHasFourModelsAcrossSixCategories() {
+    void toyDataHasFourModelsAcrossTheChartedCategories() {
         List<ModelResult> data = Radar.toyData();
         assertEquals(4, data.size());
         for (ModelResult r : data) {
             assertTrue(r.model().contains(":"),
                     "toyData model must be provider:model: " + r.model());
-            assertEquals(6, r.scores().size(),
-                    "toyData entries cover the 6 radar categories");
+            assertEquals(Radar.evalCategories().size(), r.scores().size(),
+                    "toyData entries cover every charted category");
             for (double v : r.scores().values()) {
                 assertTrue(v >= 0.0 && v <= 1.0,
                         "score must be in [0,1]: " + v);

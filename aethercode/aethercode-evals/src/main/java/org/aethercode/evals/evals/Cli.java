@@ -24,6 +24,11 @@ package org.aethercode.evals.evals;
 
 import com.fasterxml.jackson.core.type.TypeReference;
 import com.fasterxml.jackson.databind.ObjectMapper;
+import org.aethercode.core.eval.EvalCategories;
+import org.aethercode.core.providers.ModelSpec;
+import org.aethercode.core.providers.ProviderRegistry;
+import org.aethercode.core.providers.ProviderSpec;
+import org.aethercode.core.providers.Variant;
 
 import java.io.IOException;
 import java.io.PrintStream;
@@ -42,17 +47,41 @@ import java.util.TreeSet;
 /**
  * Unified, agent-friendly CLI for the Deep Agents evaluation suite.
  *
- * <p>Java 21 port of {@code deepagents_evals.cli}. Wraps the scattered
- * Makefile targets and {@code scripts/*.py} entry points behind a single
- * CLI with discoverable subcommands and machine-readable output.
- * Subcommands: {@code run}, {@code trials}, {@code aggregate},
- * {@code radar}, {@code catalog}, {@code model-groups}, {@code list}.</p>
+ * <p>Java 21 port of {@code deepagents_evals.cli}. Subcommands:
+ * {@code run}, {@code trials}, {@code aggregate}, {@code radar},
+ * {@code catalog}, {@code model-groups}, {@code list}.</p>
  *
- * <p>The actual subprocess execution of {@code uv run pytest ...} and
- * {@code scripts/run_trials.py} is delegated to {@link ShellRunner};
- * the default implementation uses {@link ProcessBuilder}. Tests can
- * swap the implementation by passing a custom runner to
- * {@link #main(String[], PrintStream, ShellRunner)}.</p>
+ * <p>★ R420a: THE CLI RUNS ON ITS OWN ★ this class used to be a thin
+ * wrapper around {@code uv run pytest ...} and {@code scripts/*.py} —
+ * scripts that belong to the upstream Python monorepo and are NOT in
+ * this repository. So every command that actually did something was
+ * wired to a program that could not exist here, and the two discovery
+ * commands were stubs returning empty lists. The CLI had no entry
+ * point and no answers.</p>
+ *
+ * <p>⇒ The commands that CAN be answered from this repository now
+ * answer from it:</p>
+ * <ul>
+ *   <li>{@code list categories} — the ONE catalog,
+ *       {@code core.eval.EvalCategories} (the same one the score is
+ *       computed from and the protocol layer publishes);</li>
+ *   <li>{@code list models} — {@code core.providers.ProviderRegistry},
+ *       the same registry the daemon advertises over
+ *       {@code listProviders};</li>
+ *   <li>{@code list evals} — {@link EvalCatalog}, the manifest that
+ *       ships with this module;</li>
+ *   <li>{@code catalog} / {@code model-groups} — generated (and
+ *       drift-checked) in Java, from those same two sources;</li>
+ *   <li>{@code radar} — the layout is computed in Java by
+ *       {@link Radar}.</li>
+ * </ul>
+ *
+ * <p>⇒ The commands that genuinely need the upstream Python harness
+ * ({@code run}, {@code trials}, {@code aggregate}) now SAY SO, with
+ * {@link #EXIT_HARNESS_ABSENT} and a pointer at the Java-native path
+ * (the daemon's {@code eval/run} + {@code eval/aggregate} RPC). They
+ * do not pretend to have run something they cannot run, and they do
+ * not exit 0.</p>
  */
 public final class Cli {
 
@@ -64,9 +93,29 @@ public final class Cli {
     public static final int EXIT_CONFIG = 2;
     /** No usable reports were produced. */
     public static final int EXIT_NO_REPORTS = 3;
+    /**
+     * R420a: the command needs the upstream Python evaluation harness,
+     * which is not part of this repository.
+     *
+     * <p>★ WHY A SEPARATE CODE ★ "the thing you asked for is not here"
+     * is not a configuration error (2) and not a failed evaluation (1).
+     * Folding it into either one teaches the caller the wrong thing:
+     * a CI step that treats 1 as "the eval failed" would report a
+     * failing suite for a suite that never started.</p>
+     */
+    public static final int EXIT_HARNESS_ABSENT = 4;
 
     /** When set, used as the default value for {@code --model} on {@code run} and {@code trials}. */
     public static final String MODEL_ENV_VAR = "DEEPAGENTS_EVALS_MODEL";
+
+    /**
+     * R420a: when set, points at the upstream Python evaluation harness.
+     *
+     * <p>The harness is NOT part of this repository; it lives in the
+     * Python monorepo. This variable is how a developer who has it
+     * checked out tells the CLI where it is.</p>
+     */
+    public static final String HARNESS_ENV_VAR = "AETHERCODE_EVALS_HARNESS";
 
     /** Eval tier marker values recognized by {@code --eval-tier}. */
     public static final List<String> KNOWN_TIERS = List.of("baseline", "hillclimb");
@@ -157,7 +206,17 @@ public final class Cli {
 
     /* ----------------------------- subcommands ----------------------------- */
 
-    /** {@code run} subcommand. */
+    /**
+     * {@code run} subcommand — one evaluation trial of the upstream suite.
+     *
+     * <p>★ R420a: THIS ONE REALLY NEEDS THE UPSTREAM PYTHON HARNESS ★
+     * the suite it drives ({@code tests/evals} + {@code uv run pytest})
+     * belongs to the Python monorepo. When the harness is not next to
+     * this checkout the command says so and exits
+     * {@link #EXIT_HARNESS_ABSENT} — it does not report a failure for
+     * a suite that never started, and it does not report success
+     * either.</p>
+     */
     public static int cmdRun(Parsed args, Parser parser, PrintStream out, ShellRunner shellRunner) {
         validateModel(args, parser);
         List<String> cmd = buildSingleTrialArgv(args);
@@ -169,7 +228,11 @@ public final class Cli {
             }
             return EXIT_OK;
         }
-        int rc = shellRunner.run(cmd, null);
+        Path harness = harnessRoot(args, "tests/evals");
+        if (harness == null) {
+            return harnessAbsent("run", cmd, out, args.json);
+        }
+        int rc = shellRunner.run(cmd, harness);
         if (args.json) {
             Map<String, Object> payload = new LinkedHashMap<>();
             payload.put("model", args.model);
@@ -180,7 +243,14 @@ public final class Cli {
         return rc == 0 ? EXIT_OK : EXIT_EVAL_FAILURES;
     }
 
-    /** {@code trials} subcommand. */
+    /**
+     * {@code trials} subcommand — N trials of the upstream suite, aggregated.
+     *
+     * <p>★ R420a: SAME HARNESS DEPENDENCY AS {@code run} ★ see
+     * {@link #cmdRun}. {@code --dry-run} still prints the argv, because
+     * "here is what it would have run" is useful even when the suite is
+     * not here.</p>
+     */
     public static int cmdTrials(Parsed args, Parser parser, PrintStream out, ShellRunner shellRunner) {
         validateModel(args, parser);
         List<String> rtArgv = new ArrayList<>();
@@ -225,14 +295,25 @@ public final class Cli {
             }
             return EXIT_OK;
         }
-        int rc = shellRunner.run(rtArgv, null);
+        Path harness = harnessRoot(args, "scripts/run_trials.py");
+        if (harness == null) {
+            return harnessAbsent("trials", rtArgv, out, args.json);
+        }
+        int rc = shellRunner.run(rtArgv, harness);
         if (rc != 0) {
             return EXIT_NO_REPORTS;
         }
         return exitCodeFromSummary(resolveSummaryPath(args), out);
     }
 
-    /** {@code aggregate} subcommand. */
+    /**
+     * {@code aggregate} subcommand — aggregate the upstream suite's trial reports.
+     *
+     * <p>★ R420a: THE REPORTS IT AGGREGATES COME FROM THE HARNESS ★
+     * {@code scripts/run_trials.py} writes them, so without the harness
+     * there is nothing to aggregate and the command says so rather than
+     * reporting an empty aggregate as a score.</p>
+     */
     public static int cmdAggregate(Parsed args, PrintStream out, ShellRunner shellRunner) {
         List<String> rtArgv = new ArrayList<>();
         rtArgv.addAll(List.of("--aggregate-only", args.aggregateDir.toString()));
@@ -242,7 +323,11 @@ public final class Cli {
         if (args.json) {
             rtArgv.add("--json");
         }
-        int rc = shellRunner.run(rtArgv, null);
+        Path harness = harnessRoot(args, "scripts/run_trials.py");
+        if (harness == null) {
+            return harnessAbsent("aggregate", rtArgv, out, args.json);
+        }
+        int rc = shellRunner.run(rtArgv, harness);
         if (rc != 0) {
             return EXIT_NO_REPORTS;
         }
@@ -252,52 +337,157 @@ public final class Cli {
         return exitCodeFromSummary(summaryPath, out);
     }
 
-    /** {@code radar} subcommand. */
+    /**
+     * {@code radar} subcommand — the chart layout, computed in Java.
+     *
+     * <p>★ R420a: NO PYTHON, NO matplotlib ★ the upstream port shelled
+     * out to {@code scripts/generate_radar.py}; the layout itself was
+     * always computed in Java ({@link Radar}). So the command now does
+     * the Java half and writes the layout as JSON — which is what the
+     * plotting back-end needs anyway.</p>
+     */
     public static int cmdRadar(Parsed args, PrintStream out, ShellRunner shellRunner) {
-        List<String> cmd = new ArrayList<>();
-        cmd.addAll(List.of("uv", "run", "--extra", "charts", "python", "scripts/generate_radar.py"));
+        List<Radar.ModelResult> results;
         if (args.toy) {
-            cmd.add("--toy");
+            results = Radar.toyData();
+        } else {
+            Path summary = args.summary != null ? args.summary : Path.of("evals_summary.json");
+            if (!Files.isRegularFile(summary)) {
+                out.println("error: no summary to chart: " + summary);
+                return EXIT_CONFIG;
+            }
+            try {
+                results = Radar.loadResultsFromSummary(summary);
+            } catch (IOException e) {
+                out.println("error: cannot read " + summary + ": " + e.getMessage());
+                return EXIT_CONFIG;
+            }
         }
-        if (args.summary != null) {
-            cmd.addAll(List.of("--summary", args.summary.toString()));
-        }
-        if (args.results != null) {
-            cmd.addAll(List.of("--results", args.results.toString()));
+        Radar.RadarLayout layout = Radar.generateRadar(
+                results, null,
+                args.title == null ? "Eval Results" : args.title,
+                args.theme == null ? "light" : args.theme);
+        String json = jsonOf(layout);
+        if (args.dryRun) {
+            out.println(json);
+            return EXIT_OK;
         }
         if (args.output != null) {
-            cmd.addAll(List.of("-o", args.output.toString()));
+            try {
+                Files.writeString(args.output, json);
+            } catch (IOException e) {
+                out.println("error: cannot write " + args.output + ": " + e.getMessage());
+                return EXIT_CONFIG;
+            }
+            out.println("wrote " + args.output);
+            return EXIT_OK;
         }
-        cmd.addAll(args.extra);
-        return shellOut(cmd, args.dryRun, args.json, out, shellRunner, EXIT_EVAL_FAILURES);
+        out.println(json);
+        return EXIT_OK;
     }
 
-    /** {@code catalog} subcommand. */
+    /**
+     * {@code catalog} subcommand — generate (or drift-check) the category catalog.
+     *
+     * <p>★ R420a: GENERATED FROM THE ONE CATALOG ★ the upstream port
+     * shelled out to {@code scripts/generate_eval_catalog.py}. The
+     * content is now rendered here, from
+     * {@code core.eval.EvalCategories} — the same list the score is
+     * computed from — so the file cannot disagree with the catalog
+     * without {@code --check} saying so.</p>
+     */
     public static int cmdCatalog(Parsed args, PrintStream out, ShellRunner shellRunner) {
-        List<String> cmd = new ArrayList<>();
-        cmd.addAll(List.of("uv", "run", "python", "scripts/generate_eval_catalog.py"));
-        if (args.check) {
-            cmd.add("--check");
+        String content = renderEvalCatalogMarkdown();
+        Path target = args.output != null ? args.output : Path.of("EVAL_CATALOG.md");
+        if (args.dryRun) {
+            out.println(content);
+            return EXIT_OK;
         }
-        int nonzero = args.check ? EXIT_CONFIG : EXIT_EVAL_FAILURES;
-        return shellOut(cmd, args.dryRun, args.json, out, shellRunner, nonzero);
+        if (args.check) {
+            if (!Files.isRegularFile(target)) {
+                out.println("error: " + target + " does not exist");
+                return EXIT_CONFIG;
+            }
+            try {
+                String existing = Files.readString(target);
+                if (!existing.equals(content)) {
+                    out.println("error: " + target + " has drifted from the catalog");
+                    return EXIT_CONFIG;
+                }
+            } catch (IOException e) {
+                out.println("error: cannot read " + target + ": " + e.getMessage());
+                return EXIT_CONFIG;
+            }
+            out.println("ok: " + target + " matches the catalog");
+            return EXIT_OK;
+        }
+        try {
+            Files.writeString(target, content);
+        } catch (IOException e) {
+            out.println("error: cannot write " + target + ": " + e.getMessage());
+            return EXIT_CONFIG;
+        }
+        out.println("wrote " + target);
+        return EXIT_OK;
     }
 
-    /** {@code model-groups} subcommand. */
+    /**
+     * {@code model-groups} subcommand — generate (or drift-check) the model groups.
+     *
+     * <p>★ R420a: GENERATED FROM THE REGISTRY THE DAEMON ADVERTISES ★
+     * the upstream port shelled out to
+     * {@code scripts/generate_model_groups.py}. The groups are now
+     * rendered here, from {@code core.providers.ProviderRegistry} — the
+     * same registry behind the daemon's {@code listProviders} RPC — so
+     * this file cannot list a model the daemon would refuse.</p>
+     */
     public static int cmdModelGroups(Parsed args, PrintStream out, ShellRunner shellRunner) {
-        List<String> cmd = new ArrayList<>();
-        cmd.addAll(List.of("uv", "run", "python", "scripts/generate_model_groups.py"));
-        if (args.check) {
-            cmd.add("--check");
+        String content = renderModelGroupsMarkdown();
+        Path target = args.output != null ? args.output : Path.of("MODEL_GROUPS.md");
+        if (args.dryRun) {
+            out.println(content);
+            return EXIT_OK;
         }
-        int nonzero = args.check ? EXIT_CONFIG : EXIT_EVAL_FAILURES;
-        return shellOut(cmd, args.dryRun, args.json, out, shellRunner, nonzero);
+        if (args.check) {
+            if (!Files.isRegularFile(target)) {
+                out.println("error: " + target + " does not exist");
+                return EXIT_CONFIG;
+            }
+            try {
+                String existing = Files.readString(target);
+                if (!existing.equals(content)) {
+                    out.println("error: " + target + " has drifted from the model registry");
+                    return EXIT_CONFIG;
+                }
+            } catch (IOException e) {
+                out.println("error: cannot read " + target + ": " + e.getMessage());
+                return EXIT_CONFIG;
+            }
+            out.println("ok: " + target + " matches the model registry");
+            return EXIT_OK;
+        }
+        try {
+            Files.writeString(target, content);
+        } catch (IOException e) {
+            out.println("error: cannot write " + target + ": " + e.getMessage());
+            return EXIT_CONFIG;
+        }
+        out.println("wrote " + target);
+        return EXIT_OK;
     }
 
-    /** {@code list} subcommand. */
+    /**
+     * {@code list} subcommand.
+     *
+     * <p>★ R420a: EVERY TARGET ANSWERS FROM THIS REPOSITORY ★ the
+     * categories come from {@code core.eval.EvalCategories}, the models
+     * from {@code core.providers.ProviderRegistry}, the evals from
+     * {@link EvalCatalog}. None of them is a placeholder list, and none
+     * of them is a second copy of a list that lives somewhere else.</p>
+     */
     public static int cmdList(Parsed args, PrintStream out) {
         return switch (args.listTarget) {
-            case "categories" -> emitList(Radar.allCategories(), args.json, out);
+            case "categories" -> emitCategories(args, out);
             case "tiers" -> emitList(KNOWN_TIERS, args.json, out);
             case "models" -> emitListModels(args, out);
             case "evals" -> emitListEvals(args, out);
@@ -354,13 +544,13 @@ public final class Cli {
             args.model = env;
             return;
         }
-        List<String> sampleGroups = new ArrayList<>();
+        List<String> sampleVariants = new ArrayList<>();
         try {
             List<Map<String, Object>> models = listKnownModels();
             Set<String> all = new TreeSet<>();
             for (Map<String, Object> m : models) {
-                Object groups = m.get("groups");
-                if (groups instanceof List<?> g) {
+                Object variants = m.get("variants");
+                if (variants instanceof List<?> g) {
                     for (Object x : g) {
                         if (x != null) {
                             all.add(x.toString());
@@ -368,14 +558,14 @@ public final class Cli {
                     }
                 }
             }
-            sampleGroups = all.stream().limit(8).toList();
+            sampleVariants = all.stream().limit(8).toList();
         } catch (Exception ex) {
-            System.err.println("warning: could not enumerate model groups for help text: " + ex.getMessage());
+            System.err.println("warning: could not enumerate model variants for help text: " + ex.getMessage());
         }
-        String extra = sampleGroups.isEmpty()
+        String extra = sampleVariants.isEmpty()
                 ? ""
-                : "\n  Known model groups (run `deepagents-evals list models --group <name>`): "
-                        + String.join(", ", sampleGroups);
+                : "\n  Quality variants (run `deepagents-evals list models --variant <name>`): "
+                        + String.join(", ", sampleVariants);
         parser.error(
                 "error: --model is required (or set " + MODEL_ENV_VAR + "). "
                         + "Example: --model claude-sonnet-4-6" + extra);
@@ -415,39 +605,255 @@ public final class Cli {
         return EXIT_OK;
     }
 
-    /** Run an external command, honoring dry-run / JSON modes. */
-    public static int shellOut(
-            List<String> cmd, boolean dryRun, boolean jsonMode, PrintStream out,
-            ShellRunner runner, int nonzeroExit) {
-        if (dryRun) {
-            if (jsonMode) {
-                emitJson(Map.of("dry_run", true, "argv", cmd, "cwd", "_EVALS_DIR"), out);
-            } else {
-                out.println("$ " + String.join(" ", cmd));
-            }
-            return EXIT_OK;
+    /* ----------------------------- upstream harness ----------------------------- */
+
+    /**
+     * Where the upstream Python evaluation harness might live.
+     *
+     * <p>★ R420a: FIND IT, DON'T ASSUME IT ★ the commands that drive
+     * the upstream suite ({@code uv run pytest tests/evals}) work
+     * perfectly well IF the harness is on disk. So the CLI looks for it
+     * — {@code --harness-root}, then {@link #HARNESS_ENV_VAR}, then the
+     * working directory and its ancestors — and only reports its absence
+     * when the lookup really came up empty.</p>
+     *
+     * @param marker the path that has to exist for this to count as the
+     *               harness root (e.g. {@code scripts/run_trials.py})
+     * @return the harness root, or null when there is none
+     */
+    public static Path harnessRoot(Parsed args, String marker) {
+        List<Path> candidates = new ArrayList<>();
+        if (args.harnessRoot != null) {
+            // ★ AN EXPLICIT ROOT IS THE WHOLE ANSWER ★ if the caller
+            // named a root and the marker is not in it, that is the
+            // answer — falling through to "search the neighbourhood"
+            // would run somebody else's suite and report it as theirs.
+            return Files.exists(args.harnessRoot.resolve(marker)) ? args.harnessRoot : null;
         }
-        int rc = runner.run(cmd, null);
-        return rc == 0 ? EXIT_OK : nonzeroExit;
+        String env = System.getenv(HARNESS_ENV_VAR);
+        if (env != null && !env.isBlank()) {
+            candidates.add(Path.of(env));
+        }
+        Path cwd = Path.of("").toAbsolutePath();
+        for (Path p = cwd; p != null; p = p.getParent()) {
+            candidates.add(p);
+        }
+        for (Path c : candidates) {
+            if (c == null) {
+                continue;
+            }
+            if (Files.exists(c.resolve(marker))) {
+                return c;
+            }
+        }
+        return null;
+    }
+
+    /**
+     * Report that the command needs the upstream Python harness, which
+     * is not part of this repository.
+     *
+     * <p>★ WHY THIS IS NOT "EXIT_OK" ★ the command did not run, and
+     * nothing was measured. Exiting 0 would tell a CI step "the eval
+     * passed" for an eval that never started — the exact shape R419z
+     * had to fix on the metrics side, one layer up.</p>
+     */
+    private static int harnessAbsent(String command, List<String> argv, PrintStream out, boolean jsonMode) {
+        String message = "the upstream Python evaluation harness is not part of this repository"
+                + " (it lives in the Python monorepo's scripts/*.py and tests/evals);"
+                + " the Java-native path is the daemon's eval/run + eval/aggregate RPC";
+        if (jsonMode) {
+            Map<String, Object> payload = new LinkedHashMap<>();
+            payload.put("ok", false);
+            payload.put("error", message);
+            payload.put("exit_code", EXIT_HARNESS_ABSENT);
+            payload.put("would_run", argv);
+            emitJson(payload, out);
+        } else {
+            out.println("error: " + message);
+            out.println("would have run: " + String.join(" ", argv));
+        }
+        return EXIT_HARNESS_ABSENT;
+    }
+
+    /* ----------------------------- generated documents ----------------------------- */
+
+    /**
+     * Render the category catalog as markdown.
+     *
+     * <p>★ R420a: GENERATED FROM THE CATALOG ★ every row is projected
+     * from {@code core.eval.EvalCategories}, so this document cannot
+     * claim a category the daemon does not have. {@code --check}
+     * compares the file on disk with this text, which is how a drifted
+     * document gets caught.</p>
+     */
+    public static String renderEvalCatalogMarkdown() {
+        StringBuilder sb = new StringBuilder();
+        sb.append("# Evaluation categories\n\n");
+        sb.append("Generated by `aethercode-evals catalog`. Source of truth: ")
+                .append("`core.eval.EvalCategories`.\n\n");
+        sb.append("| id | name | weight | hard floor | gate | description |\n");
+        sb.append("|---|---|---:|---:|---|---|\n");
+        for (EvalCategories.Category c : EvalCategories.all()) {
+            sb.append("| ").append(c.id())
+                    .append(" | ").append(c.name())
+                    .append(" | ").append(c.weight())
+                    .append(" | ").append(c.hardFloor())
+                    .append(" | ").append(c.gate())
+                    .append(" | ").append(c.description())
+                    .append(" |\n");
+        }
+        return sb.toString();
+    }
+
+    /**
+     * Render the model groups as markdown.
+     *
+     * <p>★ R420a: GENERATED FROM THE REGISTRY THE DAEMON ADVERTISES ★
+     * one section per provider, one row per model. The models listed are
+     * the models the daemon would accept, because they come from the
+     * same registry.</p>
+     */
+    public static String renderModelGroupsMarkdown() {
+        StringBuilder sb = new StringBuilder();
+        sb.append("# Model groups\n\n");
+        sb.append("Generated by `aethercode-evals model-groups`. Source of truth: ")
+                .append("`core.providers.ProviderRegistry` (the daemon's `listProviders` registry).\n\n");
+        Map<String, List<Map<String, Object>>> byProvider = new LinkedHashMap<>();
+        for (Map<String, Object> model : listKnownModels()) {
+            byProvider.computeIfAbsent(
+                    String.valueOf(model.get("provider")), k -> new ArrayList<>()).add(model);
+        }
+        for (Map.Entry<String, List<Map<String, Object>>> e : byProvider.entrySet()) {
+            sb.append("## ").append(e.getKey()).append("\n\n");
+            sb.append("| model | default | context | max output | in $/1k | out $/1k | variants |\n");
+            sb.append("|---|:--:|---:|---:|---:|---:|---|\n");
+            for (Map<String, Object> model : e.getValue()) {
+                sb.append("| ").append(model.get("model"))
+                        .append(" | ").append(Boolean.TRUE.equals(model.get("default")) ? "yes" : "")
+                        .append(" | ").append(model.get("context"))
+                        .append(" | ").append(model.get("max_output"))
+                        .append(" | ").append(model.get("input_per_1k_usd"))
+                        .append(" | ").append(model.get("output_per_1k_usd"))
+                        .append(" | ").append(joinList(model.get("variants")))
+                        .append(" |\n");
+            }
+            sb.append("\n");
+        }
+        return sb.toString();
+    }
+
+    private static String joinList(Object value) {
+        if (!(value instanceof List<?> list)) {
+            return "";
+        }
+        List<String> parts = new ArrayList<>(list.size());
+        for (Object o : list) {
+            if (o != null) {
+                parts.add(o.toString());
+            }
+        }
+        return String.join(", ", parts);
+    }
+
+    /** Serialize an object as one JSON line. */
+    private static String jsonOf(Object payload) {
+        try {
+            return MAPPER.writeValueAsString(payload);
+        } catch (IOException e) {
+            return "{\"error\":\"" + e.getMessage().replace("\"", "'") + "\"}";
+        }
     }
 
     /* ----------------------------- discovery ----------------------------- */
 
-    /** Return the canonical list of eval categories from {@code categories.json}. */
+    /**
+     * Return the canonical list of eval categories.
+     *
+     * <p>★ R420a: THE ONE CATALOG ★ this used to read the eval module's
+     * own {@code categories.json} — a second copy of a list that lives
+     * in core, and a file that shipped only under {@code src/test/resources},
+     * so the answer depended on how the CLI was launched. Now it reads
+     * {@code core.eval.EvalCategories}: the same list the score is
+     * computed from, the protocol layer publishes and the desktop panel
+     * renders.</p>
+     */
     public static List<String> loadCategories() {
-        return Radar.allCategories();
+        return EvalCategories.all().stream()
+                .map(EvalCategories.Category::id)
+                .toList();
     }
 
     /**
-     * Return all eval-tagged models with their groups and provider labels.
+     * Return the capability categories with their weights, floors and gates.
      *
-     * <p>Returns an empty list when the registry is unreachable; the
-     * Python port raises here so the caller can choose how to surface
-     * the failure. Callers that need a hard failure should call
-     * {@link #listKnownModels()} (TODO: port strict variant).</p>
+     * <p>★ R420a: READ FROM THE CATALOG, NOT A LITERAL ★ the rows are
+     * projected from {@code core.eval.EvalCategories}, so this command
+     * cannot list a category the daemon does not have, nor omit one it
+     * does.</p>
+     */
+    public static List<Map<String, Object>> listKnownCategories() {
+        List<Map<String, Object>> out = new ArrayList<>();
+        for (EvalCategories.Category c : EvalCategories.all()) {
+            Map<String, Object> row = new LinkedHashMap<>();
+            row.put("id", c.id());
+            row.put("name", c.name());
+            row.put("weight", c.weight());
+            row.put("hard_floor", c.hardFloor());
+            row.put("gate", c.gate());
+            row.put("description", c.description());
+            out.add(row);
+        }
+        return out;
+    }
+
+    /**
+     * Return every model the daemon can talk to, with its provider, the
+     * quality variants it can run at, and its context / price.
+     *
+     * <p>★ R420a: THE SAME REGISTRY THE DAEMON ADVERTISES ★ this used
+     * to be a stub returning an empty list, and its javadoc pointed at
+     * "the Python model registry". The registry that actually exists is
+     * {@code core.providers.ProviderRegistry} — the one behind the
+     * daemon's {@code listProviders} RPC. Reading it here means the CLI
+     * and the daemon cannot advertise different models, which is the
+     * failure R419w had to fix on the category list.</p>
+     *
+     * <p>★ WHY THE COLUMNS CHANGED ★ the upstream port's columns
+     * ({@code spec}, {@code display_name}, {@code provider_label},
+     * {@code groups}) describe a Python registry this repository does not
+     * have: there is no model "group" here. The Java port's grouping
+     * axis is the quality VARIANT ({@code low} / {@code medium} /
+     * {@code high} / {@code xhigh}), so the columns name what actually
+     * exists.</p>
      */
     public static List<Map<String, Object>> listKnownModels() {
-        return List.of();
+        List<Map<String, Object>> out = new ArrayList<>();
+        ProviderRegistry registry = ProviderRegistry.loadBundled();
+        for (ProviderSpec provider : registry.list()) {
+            for (ModelSpec model : provider.models()) {
+                Map<String, Object> row = new LinkedHashMap<>();
+                row.put("spec", provider.name() + ":" + model.id());
+                row.put("provider", provider.name());
+                row.put("model", model.id());
+                row.put("default", model.isDefault());
+                row.put("context", model.context());
+                row.put("max_output", model.maxOutput());
+                row.put("input_per_1k_usd", model.inputPer1k());
+                row.put("output_per_1k_usd", model.outputPer1k());
+                row.put("variants", variantNames(model));
+                out.add(row);
+            }
+        }
+        return out;
+    }
+
+    private static List<String> variantNames(ModelSpec model) {
+        List<Variant> variants = model.variants();
+        if (variants == null || variants.isEmpty()) {
+            return List.of();
+        }
+        return variants.stream().map(Variant::name).toList();
     }
 
     /** Emit a list either as one item per line or as a JSON array. */
@@ -462,6 +868,16 @@ public final class Cli {
         return EXIT_OK;
     }
 
+    private static int emitCategories(Parsed args, PrintStream out) {
+        List<Map<String, Object>> cats = listKnownCategories();
+        if (args.json) {
+            emitJson(cats, out);
+        } else {
+            emitTable(cats, List.of("id", "name", "weight", "hard_floor", "gate"), out);
+        }
+        return EXIT_OK;
+    }
+
     private static int emitListModels(Parsed args, PrintStream out) {
         List<Map<String, Object>> models;
         try {
@@ -470,12 +886,12 @@ public final class Cli {
             System.err.println("error: failed to load model registry: " + ex.getMessage());
             return EXIT_CONFIG;
         }
-        if (args.group != null) {
-            String g = args.group;
+        if (args.variant != null) {
+            String v = args.variant;
             models = models.stream()
                     .filter(m -> {
-                        Object groups = m.get("groups");
-                        return groups instanceof List<?> gs && gs.contains(g);
+                        Object variants = m.get("variants");
+                        return variants instanceof List<?> vs && vs.contains(v);
                     })
                     .toList();
         }
@@ -491,7 +907,7 @@ public final class Cli {
         if (args.json) {
             emitJson(models, out);
         } else {
-            emitTable(models, List.of("spec", "display_name", "provider_label", "groups"), out);
+            emitTable(models, List.of("spec", "default", "context", "max_output", "variants"), out);
         }
         return EXIT_OK;
     }
@@ -507,28 +923,48 @@ public final class Cli {
         if (args.category != null) {
             String c = args.category;
             evals = evals.stream()
-                    .filter(e -> c.equals(e.get("category")))
+                    .filter(e -> {
+                        Object cats = e.get("categories");
+                        return cats instanceof List<?> cs && cs.contains(c);
+                    })
+                    .toList();
+        }
+        if (args.kind != null) {
+            String k = args.kind;
+            evals = evals.stream()
+                    .filter(e -> k.equals(e.get("kind")))
                     .toList();
         }
         if (args.json) {
             emitJson(evals, out);
         } else {
-            emitTable(evals, List.of("category", "name", "path", "line"), out);
+            emitTable(evals, List.of("id", "kind", "categories", "name", "scope"), out);
         }
         return EXIT_OK;
     }
 
     /**
-     * Return all discovered eval functions with their categories.
+     * Return every eval in the corpus, projected from {@link EvalCatalog}.
      *
-     * <p>Stub: the Python port reuses an AST walker from
-     * {@code scripts/generate_eval_catalog.py}. The Java port has no
-     * equivalent walker (and the test corpus is Python), so this returns
-     * an empty list and callers should fall back to the source of truth
-     * in the upstream monorepo.</p>
+     * <p>★ R420a: NOT A STUB ★ it used to return an empty list and tell
+     * callers to "fall back to the source of truth in the upstream
+     * monorepo" — which is the same answer as "there are no evals",
+     * wearing a hat. The corpus is listed by
+     * {@link EvalCatalog}, which ships with this module.</p>
      */
     public static List<Map<String, Object>> listKnownEvals() {
-        return List.of();
+        List<Map<String, Object>> out = new ArrayList<>();
+        for (EvalCatalog.Entry e : EvalCatalog.all()) {
+            Map<String, Object> row = new LinkedHashMap<>();
+            row.put("id", e.id());
+            row.put("kind", e.kind());
+            row.put("categories", e.categories());
+            row.put("name", e.name());
+            row.put("runner", e.runner());
+            row.put("scope", e.scope());
+            out.add(row);
+        }
+        return out;
     }
 
     /** Emit a list of rows as a fixed-width table. */
@@ -538,10 +974,10 @@ public final class Cli {
         }
         Map<String, Integer> widths = new LinkedHashMap<>();
         for (String col : columns) {
-            int max = col.length();
+            int max = displayWidth(col);
             for (Map<String, Object> row : rows) {
                 Object v = row.get(col);
-                int len = v == null ? 0 : v.toString().length();
+                int len = v == null ? 0 : displayWidth(v.toString());
                 if (len > max) {
                     max = len;
                 }
@@ -576,11 +1012,52 @@ public final class Cli {
         }
     }
 
+    /**
+     * R420a: the width of a string AS THE TERMINAL SHOWS IT.
+     *
+     * <p>★ WHY NOT {@code String.length()} ★ the category names are
+     * Chinese, and a CJK ideograph occupies TWO terminal columns while
+     * {@code length()} counts one. So a table padded by
+     * {@code String.length()} is not a fixed-width table: its columns
+     * drift apart exactly where the content is the one thing a reader
+     * scans. The categories are the payload of {@code list categories},
+     * so this is the one table that must line up.</p>
+     */
+    static int displayWidth(String s) {
+        if (s == null || s.isEmpty()) {
+            return 0;
+        }
+        int width = 0;
+        int i = 0;
+        while (i < s.length()) {
+            int cp = s.codePointAt(i);
+            i += Character.charCount(cp);
+            width += isWide(cp) ? 2 : 1;
+        }
+        return width;
+    }
+
+    /** the code points that take two terminal columns. */
+    private static boolean isWide(int cp) {
+        return (cp >= 0x1100 && cp <= 0x115F)        // Hangul Jamo
+                || (cp >= 0x2E80 && cp <= 0x303E)   // CJK radicals, Kangxi, punctuation
+                || (cp >= 0x3041 && cp <= 0x33FF)   // Hiragana .. CJK compatibility
+                || (cp >= 0x3400 && cp <= 0x4DBF)   // CJK extension A
+                || (cp >= 0x4E00 && cp <= 0x9FFF)   // CJK unified ideographs
+                || (cp >= 0xA000 && cp <= 0xA4CF)   // Yi
+                || (cp >= 0xAC00 && cp <= 0xD7A3)   // Hangul syllables
+                || (cp >= 0xF900 && cp <= 0xFAFF)   // CJK compatibility ideographs
+                || (cp >= 0xFE30 && cp <= 0xFE6F)   // CJK compatibility forms
+                || (cp >= 0xFF00 && cp <= 0xFF60)   // fullwidth forms
+                || (cp >= 0xFFE0 && cp <= 0xFFE6);
+    }
+
     private static String pad(String s, int width) {
-        if (s.length() >= width) {
+        int len = displayWidth(s);
+        if (len >= width) {
             return s;
         }
-        return s + " ".repeat(width - s.length());
+        return s + " ".repeat(width - len);
     }
 
     /** Compact one-line JSON emit. */
@@ -626,9 +1103,20 @@ public final class Cli {
         public Path output;
         public List<String> extra = new ArrayList<>();
         public boolean check;
-        public String group;
+        /**
+         * R420a: the quality variant filter. The upstream port had
+         * {@code --group} (a Python-suite model group); this repository
+         * has no such grouping, so the axis is the VARIANT — the
+         * low/medium/high/xhigh tiers a model can run at.
+         */
+        public String variant;
         public String provider;
         public String category;
+        public String kind;
+        /** R420a: where the upstream Python harness lives, if it is here. */
+        public Path harnessRoot;
+        public String title;
+        public String theme;
         public boolean remainder;
         public String remainderKey;
     }
@@ -647,6 +1135,7 @@ public final class Cli {
             Sub run = addSub("run", "Run the eval suite once.");
             addSharedRunOptions(run);
             run.addValue("--report", null, "Per-run JSON report (sets --evals-report-file).");
+            run.addValue("--harness-root", null, "Where the upstream Python harness lives.");
             run.addRemainder("pytest_extra");
 
             Sub trials = addSub("trials", "Run the eval suite N times and aggregate.");
@@ -655,17 +1144,21 @@ public final class Cli {
             trials.addValue("--out-dir", null, "Output directory.");
             trials.addValue("--summary-out", null, "Aggregated summary path.");
             trials.addValue("--retry-failed", null, "Path to a trials summary or report directory.");
+            trials.addValue("--harness-root", null, "Where the upstream Python harness lives.");
             trials.addRemainder("pytest_extra");
 
             Sub aggregate = addSub("aggregate", "Aggregate existing trial reports.");
             aggregate.addValue("directory", null, "Directory to recursively scan for reports.");
             aggregate.addValue("--summary-out", null, "Aggregated summary path.");
+            aggregate.addValue("--harness-root", null, "Where the upstream Python harness lives.");
             aggregate.addFlag("--json", "Emit JSON output.");
 
-            Sub radar = addSub("radar", "Generate a radar chart.");
+            Sub radar = addSub("radar", "Generate a radar chart layout (computed in Java).");
             radar.addFlag("--toy", "Use toy data.");
             radar.addValue("--summary", null, "Path to evals_summary.json.");
             radar.addValue("--results", null, "Path to per-trial results JSON.");
+            radar.addValue("--title", null, "Chart title.");
+            radar.addValue("--theme", null, "Chart theme (light / dark).");
             radar.addValue("-o", "--output", "Output file path.");
             radar.addFlag("--dry-run", "Print command instead of running.");
             radar.addFlag("--json", "Emit machine-readable JSON.");
@@ -673,12 +1166,14 @@ public final class Cli {
 
             Sub catalog = addSub("catalog", "Regenerate or check EVAL_CATALOG.md.");
             catalog.addFlag("--check", "Check mode (drift detection).");
-            catalog.addFlag("--dry-run", "Print command instead of running.");
+            catalog.addFlag("--dry-run", "Print the document instead of writing it.");
+            catalog.addValue("-o", "--output", "Output file path.");
             catalog.addFlag("--json", "Emit machine-readable JSON.");
 
             Sub modelGroups = addSub("model-groups", "Regenerate or check MODEL_GROUPS.md.");
             modelGroups.addFlag("--check", "Check mode (drift detection).");
-            modelGroups.addFlag("--dry-run", "Print command instead of running.");
+            modelGroups.addFlag("--dry-run", "Print the document instead of writing it.");
+            modelGroups.addValue("-o", "--output", "Output file path.");
             modelGroups.addFlag("--json", "Emit machine-readable JSON.");
 
             Sub list = addSub("list", "Discover categories / tiers / models / evals.");
@@ -689,12 +1184,13 @@ public final class Cli {
             list.addFlag("--json", null);
             list.addSub("categories", "List eval categories.").addFlag("--json", null);
             list.addSub("tiers", "List eval tiers.").addFlag("--json", null);
-            Sub listModels = list.addSub("models", "List eval-tagged models.");
-            listModels.addValue("--group", null, "Filter by group (e.g. set0).");
+            Sub listModels = list.addSub("models", "List the models the daemon can talk to.");
+            listModels.addValue("--variant", null, "Filter by quality variant (low / medium / high / xhigh).");
             listModels.addValue("--provider", null, "Filter by provider prefix.");
             listModels.addFlag("--json", null);
-            Sub listEvals = list.addSub("evals", "List discovered eval functions.");
-            listEvals.addValue("--category", null, "Filter by category.");
+            Sub listEvals = list.addSub("evals", "List the evals in the corpus.");
+            listEvals.addValue("--category", null, "Filter by capability category (A1 ... A14).");
+            listEvals.addValue("--kind", null, "Filter by kind (capability / benchmark / harbor).");
             listEvals.addFlag("--json", null);
         }
 
@@ -881,9 +1377,13 @@ public final class Cli {
                         return false;
                     }
                 }
-                case "--group" -> parsed.group = value;
+                case "--variant" -> parsed.variant = value;
                 case "--provider" -> parsed.provider = value;
                 case "--category" -> parsed.category = value;
+                case "--kind" -> parsed.kind = value;
+                case "--harness-root" -> parsed.harnessRoot = Path.of(value);
+                case "--title" -> parsed.title = value;
+                case "--theme" -> parsed.theme = value;
                 default -> {
                     return false;
                 }
