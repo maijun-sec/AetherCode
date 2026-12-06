@@ -45,10 +45,19 @@ public class WebSearchTool {
 
     public static final String NAME = "web_search";
 
+    /** ★ R420q: THE TWO NUMBERS OF THIS TOOL, EACH IN ONE PLACE ★
+     *  the description used to state them as literals ("Default 5. Capped
+     *  at 20.") while the code carried its own copies ⇒ two copies of
+     *  one truth, and the copy nobody reads twice is the one the MODEL
+     *  reads. Both are now computed from these. */
+    public static final int DEFAULT_NUM_RESULTS = 5;
+    public static final int MAX_NUM_RESULTS = 20;
+
     public static Tool build() {
         var props = new LinkedHashMap<String, Map<String, Object>>();
         props.put("query",       Tools.stringProp("Search query."));
-        props.put("num_results", Tools.intProp("Optional cap. Default 5. Capped at 20."));
+        props.put("num_results", Tools.intProp("Optional cap. Default " + DEFAULT_NUM_RESULTS
+                + ". Capped at " + MAX_NUM_RESULTS + "."));
         Map<String, Object> schema = Tools.objectSchema(props, "query");
         return Tools.build(new ToolDef(
                 NAME,
@@ -64,9 +73,9 @@ public class WebSearchTool {
         if (query == null || query.isBlank()) {
             return Tool.ToolResult.error("query is required");
         }
-        int num = input.get("num_results") instanceof Number n ? n.intValue() : 5;
+        int num = input.get("num_results") instanceof Number n ? n.intValue() : DEFAULT_NUM_RESULTS;
         if (num < 1) num = 1;
-        if (num > 20) num = 20;  // hard cap so a runaway model doesn't burn API quota
+        if (num > MAX_NUM_RESULTS) num = MAX_NUM_RESULTS;  // hard cap so a runaway model doesn't burn API quota
         String brave = System.getenv("AETHERCODE_BRAVE_API_KEY");
         String serper = System.getenv("AETHERCODE_SERPER_API_KEY");
         if (brave == null || brave.isBlank()) {

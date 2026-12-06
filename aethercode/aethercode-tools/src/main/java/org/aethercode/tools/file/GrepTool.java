@@ -44,19 +44,19 @@ import java.util.stream.Stream;
 public class GrepTool {
 
     public static final String NAME = "grep";
-    private static final int MAX_RESULTS = 200;
+    public static final int MAX_RESULTS = 200;
 
     public static Tool build() {
         var props = new LinkedHashMap<String, Map<String, Object>>();
         props.put("pattern",     Tools.stringProp("Java regular expression."));
         props.put("base_dir",    Tools.stringProp("Optional base directory. Defaults to the working directory."));
         props.put("include",     Tools.stringProp("Optional file glob to include, e.g. '*.java'."));
-        props.put("max_results", Tools.intProp("Optional cap. Defaults to 200."));
+        props.put("max_results", Tools.intProp("Optional cap. Defaults to " + MAX_RESULTS + "."));
         Map<String, Object> schema = Tools.objectSchema(props, "pattern");
         return Tools.build(new ToolDef(
                 NAME,
                 "Recursively grep a directory for a regex. Returns path:line:content. " +
-                        "Cap 200 by default.",
+                        "Cap " + MAX_RESULTS + " by default.",
                 schema,
                 (input, ctx) -> CompletableFuture.completedFuture(call(input, ctx))
         ));

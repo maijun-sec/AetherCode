@@ -933,10 +933,10 @@ coupling it was meant to remove. Slug uniqueness is checkable from the
 register; "this slug still points at the thing we registered" is checkable
 only by the human who chose it.
 
-**Why it is its own round:** 87 item-level rows carry an identity today
-(§2.3 8 + §三 17 + §四 6 + §五 1 + §7.2 55). Each needs a slug **chosen on
+**Why it is its own round:** 88 item-level rows carry an identity today
+(§2.3 8 + §三 17 + §四 6 + §五 1 + §7.2 56). Each needs a slug **chosen on
 purpose**, and a bulk-generated set would be derived from the current text --
-i.e. the failure, spelled differently. One round, 87 decisions, plus the
+i.e. the failure, spelled differently. One round, 88 decisions, plus the
 uniqueness gate.
 
 ★ **R420m: the per-section counts above are now CHECKED, not remembered.**
@@ -1239,6 +1239,44 @@ turns the gate red.
 
 ---
 
+### B22 - The tools' own descriptions stated a default the code did not use
+
+**Shape:** the bash tool's `description()` said "Default timeout 30s" while
+the schema said `180 000` and the code used `180_000` -- the timeout was
+raised in R139 and only the CODE side of it was raised. The model reads the
+description, so the model was judging a sandbox boundary that did not
+exist. The deeper shape is that the number was written in TWO places: the
+description and the code. Two copies of one truth drift, and the copy
+nobody reads twice is the one the model reads.
+
+**=> the fix is not correcting the number, it is DELETING the copy:** the
+default lives in ONE constant, and the descriptions (the schema, the tool
+description, the error text) are COMPUTED from it. The same number then
+cannot be wrong in one place and right in the other.
+
+**=> the siblings were fixed with it.** Six more tools carried the same
+number twice -- `GlobTool` / `GrepTool` / `WebSearchTool` /
+`ScholarSearchTool` / `WebFetchTool` / `HistorySearchTool`. They were not
+lying YET, which is exactly why they are the dangerous ones: they were one
+change away from the same drift.
+
+**=> a pin was pinning a copy.** `BashToolR139DefaultTimeoutTest` asserted
+that the SOURCE contains the literal `"180 000 (3 min)"`. A pin on a copy
+cannot see the copy drift -- that is why the defect next to it went
+unnoticed. It now measures the RUNTIME schema, and it measures the
+MEANING (the number and the minutes) rather than one SPELLING of the
+number (a thousands separator is not the contract).
+
+**=> the gate answers the other half of the question.** "Is the advertised
+number the real one?" is a RUNTIME property (a test that reads the
+constants BY SYMBOL -- a test spelling `200` itself would be one more
+copy). "Is the number a second copy?" is a SOURCE property (a gate). The
+gate (`scripts/check-tool-description-truth.py`) scans every tool source,
+strips the comments FIRST (a javadoc quoting the old number is history,
+not a contract), and reports how many defaults it examined.
+
+---
+
 ## C. Deliberately out of scope
 
 Recorded so they are not re-proposed every round:
@@ -1314,6 +1352,7 @@ starts from the truth):
 | 30 | **the public-surface manifest recorded the snapshot keys by CONSTANT, not by what is published -- so 34 published keys were absent from it** (the category read `MetricsCollector`'s constant references instead of its `put` literals; the four keys it did carry included one that is not a snapshot key at all -- it is the extras container's key) | 30 | `554edbb9` |
 | 31 | **the desktop's whole `rpc/` layer was fictional** (the transport endpoint did not exist under any configuration, ten of the twenty-four production call sites named methods the daemon does not serve, the mock supplied the twenty-one methods the product lacks, and the method list nobody imported was a lie at the type level) | 31 | `170285f2` |
 | 32 | **B21** (the memory-side compression could never reach the model -- its fidelity was permanently 0: core's `ChatClient` had no single-shot `complete(prompt)`, so BOTH production wirings returned empty on every branch; and only the HTTP+WS daemon installed a resolver at all, so the stdio path had nowhere to go) | 32 | *this round* |
+| 33 | **B22** (the tools' own descriptions stated a default the code did not use -- bash said "Default timeout 30s" while the code used 180 000, and the MODEL reads the description; the same number was written in two places, and six more tools carried the same shape while still being equal) | 33 | *this round* |
 | 27 | **the register's own last article was re-read, and the re-read found that a total can agree while the SET does not** (the downstream's `agent-memory` table grew from 13 rows to 15 — one row split into a fixed half and a partly-fixed half, one new gap added — and our register had been carrying 13 items of its OWN membership: two rows the downstream had listed for rounds and we had never counted, and one we had taken from the prose instead of the table ⇒ two 13s, three items apart; the same round surfaced a real write-only path — the session-scoped `MEMORY.md` the daemon's extractor writes and nothing reads) | 28 | `R420h` |
 
 **⇒ The order for the next round:** A1 is DONE (R419u — and the

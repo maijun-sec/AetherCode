@@ -47,17 +47,18 @@ import java.util.stream.Stream;
 public class GlobTool {
 
     public static final String NAME = "glob";
-    private static final int MAX_RESULTS = 200;
+    public static final int MAX_RESULTS = 200;
 
     public static Tool build() {
         var props = new LinkedHashMap<String, Map<String, Object>>();
         props.put("pattern",      Tools.stringProp("Glob pattern, e.g. '**/*.java' or 'src/**/pom.xml'."));
         props.put("base_dir",     Tools.stringProp("Optional base directory. Defaults to the working directory."));
-        props.put("max_results",  Tools.intProp("Optional cap. Defaults to 200."));
+        props.put("max_results",  Tools.intProp("Optional cap. Defaults to " + MAX_RESULTS + "."));
         Map<String, Object> schema = Tools.objectSchema(props, "pattern");
         return Tools.build(new ToolDef(
                 NAME,
-                "List files matching a glob. Recursive, sorted, capped at 200 results by default.",
+                "List files matching a glob. Recursive, sorted, capped at "
+                        + MAX_RESULTS + " results by default.",
                 schema,
                 (input, ctx) -> CompletableFuture.completedFuture(call(input, ctx))
         ));

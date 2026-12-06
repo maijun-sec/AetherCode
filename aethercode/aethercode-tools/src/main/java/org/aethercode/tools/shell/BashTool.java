@@ -71,6 +71,24 @@ public class BashTool {
     private static final Logger LOG = LoggerFactory.getLogger(BashTool.class);
 
     /**
+     * ★ R420q: THE DEFAULT TIMEOUT — ONE NUMBER, NOT FOUR COPIES ★
+     * the timeout was raised from 30 s to 180 s (a fresh {@code mvn test}
+     * needs 1-2 minutes just for the dependency download, and with 30 s
+     * the model would time out, re-run the same command, time out again
+     * and loop until {@code loop_detected}). ★ AND WHEN IT WAS RAISED,
+     * THE DESCRIPTION WAS NOT RAISED WITH IT: the schema said
+     * {@code 180 000}, the code used {@code 180 000}, and the one
+     * sentence the MODEL reads still said "Default timeout 30s".
+     *
+     * <p>★ WHY A CONSTANT ★ a number written twice is two copies of one
+     * truth, and the copy that drifts is the one nobody reads twice —
+     * the model reads the description, not the schema. The description
+     * is therefore COMPUTED from this constant: there is no literal
+     * timeout left anywhere in it to fall behind.
+     */
+    public static final int DEFAULT_TIMEOUT_MS = 180_000;
+
+    /**
      * ★ R417: THE ENVIRONMENT VARIABLE THAT NAMES THE SCRATCH AREA ★
      * the shell child is told where the session's own scratch directory
      * is, so a command that needs a temporary file can put it there
@@ -106,7 +124,8 @@ public class BashTool {
         // typical maven build plenty of headroom. The
         // caller can still pass timeout_ms explicitly
         // to override.
-        props.put("timeout_ms", Tools.intProp("Optional timeout in milliseconds. Default 180 000 (3 min)."));
+        props.put("timeout_ms", Tools.intProp("Optional timeout in milliseconds. Default "
+                + DEFAULT_TIMEOUT_MS + " (" + (DEFAULT_TIMEOUT_MS / 60_000) + " min)."));
         props.put("cwd",        Tools.stringProp("Optional working directory. Default: current directory."));
         Map<String, Object> boolSchema = new LinkedHashMap<>();
         boolSchema.put("type", "boolean");
@@ -125,7 +144,8 @@ public class BashTool {
         Map<String, Object> schema = Tools.objectSchema(props, "command");
         Tool built = Tools.build(new ToolDef(
                 NAME,
-                "Run a shell command. Returns stdout, stderr, and exit code. Default timeout 30s. " +
+                "Run a shell command. Returns stdout, stderr, and exit code. Default timeout "
+                + (DEFAULT_TIMEOUT_MS / 1000) + "s. " +
                 "Prior round: streams output line-by-line and respects abort signals. Set " +
                 "background=true to run detached (returns job id).",
                 schema,
@@ -195,7 +215,8 @@ public class BashTool {
                     "accepted parameters:\n" +
                     "  - command (string, required): the shell command to run\n" +
                     "  - cwd (string, optional): working directory, default = engine cwd\n" +
-                    "  - timeout_ms (integer, optional): max runtime in ms, default 180000\n" +
+                    "  - timeout_ms (integer, optional): max runtime in ms, default "
+                    + DEFAULT_TIMEOUT_MS + "\n" +
                     "  - stream (boolean, optional): stream stdout chunks live, default true\n" +
                     "  - background (boolean, optional): run in background, default false\n" +
                     "fix: re-read the tool schema in the system prompt and re-emit the call with the `command` parameter set.\n" +
@@ -203,7 +224,7 @@ public class BashTool {
         }
         // default 180_000 (3 min) instead of 30_000.
         // See the schema doc above for the rationale.
-        int timeout = input.get("timeout_ms") instanceof Number n ? n.intValue() : 180_000;
+        int timeout = input.get("timeout_ms") instanceof Number n ? n.intValue() : DEFAULT_TIMEOUT_MS;
         File cwd = input.containsKey("cwd") && input.get("cwd") != null
                 ? new File((String) input.get("cwd"))
                 : defaultCwd(ctx);

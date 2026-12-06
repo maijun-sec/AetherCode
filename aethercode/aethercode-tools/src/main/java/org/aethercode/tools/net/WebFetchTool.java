@@ -59,8 +59,13 @@ import java.util.concurrent.CompletableFuture;
 public class WebFetchTool {
 
     public static final String NAME = "web_fetch";
+
+    /** ★ R420q: THE READ TIMEOUT, IN ONE PLACE ★ its description said
+     *  "Default 60." while the code carried its own 60 ⇒ two copies of
+     *  one truth. */
+    public static final int DEFAULT_TIMEOUT_S = 60;
     private static final Logger LOG = LoggerFactory.getLogger(WebFetchTool.class);
-    private static final int MAX_BODY_CHARS = 30_000;
+    public static final int MAX_BODY_CHARS = 30_000;
     private static final OkHttpClient HTTP = new OkHttpClient.Builder()
             .connectTimeout(Duration.ofSeconds(15))
             .readTimeout(Duration.ofSeconds(60))
@@ -73,8 +78,9 @@ public class WebFetchTool {
     public static Tool build() {
         var props = new LinkedHashMap<String, Map<String, Object>>();
         props.put("url", Tools.stringProp("HTTP/HTTPS URL to fetch."));
-        props.put("max_chars", Tools.intProp("Optional truncation cap. Default 30 000."));
-        props.put("timeout_s", Tools.intProp("Optional read timeout in seconds. Default 60."));
+        props.put("max_chars", Tools.intProp("Optional truncation cap. Default " + MAX_BODY_CHARS + "."));
+        props.put("timeout_s", Tools.intProp("Optional read timeout in seconds. Default "
+                + DEFAULT_TIMEOUT_S + "."));
         Map<String, Object> schema = Tools.objectSchema(props, "url");
         return Tools.build(new ToolDef(
                 NAME,
@@ -91,7 +97,7 @@ public class WebFetchTool {
             return Tool.ToolResult.error("url is required");
         }
         int cap = input.get("max_chars") instanceof Number n ? n.intValue() : MAX_BODY_CHARS;
-        int timeoutS = input.get("timeout_s") instanceof Number n ? n.intValue() : 60;
+        int timeoutS = input.get("timeout_s") instanceof Number n ? n.intValue() : DEFAULT_TIMEOUT_S;
         URI uri;
         try { uri = URI.create(url); }
         catch (Exception e) { return Tool.ToolResult.error("invalid url: " + e.getMessage()); }

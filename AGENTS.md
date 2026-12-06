@@ -222,6 +222,22 @@ memory at `C:\Users\maijun\.minimax\agents\mavis\memory\MEMORY.md`.
   半句 ⇒ 判官因此走 fail-closed 的 0.5，而不是把半句当判定。**门禁**
   `scripts/check-memory-compress-wiring.py`（七条不变量 + 九项反向验全咬）。
 
+- **★ 同一个数写两遍，它迟早会不一样；模型读的那一遍更容易被忘掉**
+  （R420q；实测）：bash 工具的 `description()` 写着「Default timeout 30s」，
+  而 schema 与代码都是 180 000 —— R139 提超时的时候**只改了代码那一遍**。
+  ⇒ **模型读的是描述** ⇒ 它对「这条命令跑不跑得完」的判断建立在**一个不存在的数**上。
+  ⇒ **判据**：凡是一个默认值 / 上限 / 阈值**同时出现在描述与代码里**，它就是
+  **两份拷贝** ⇒ 改成「**一个常量 + 描述由它算出来**」。
+  ⇒ ★ **同类要一起看**：只修那个**说谎的**不够 —— 当时还相等、但同样抄了两遍的
+  还有六个工具（`GlobTool` / `GrepTool` / `WebSearchTool` / `ScholarSearchTool` /
+  `WebFetchTool` / `HistorySearchTool`），它们离漂移只差一次改动。
+  ⇒ ★ **一条 pin 可能正在钉一个拷贝**：`BashToolR139DefaultTimeoutTest` 断的是
+  源码里的字面量 —— **断拷贝的 pin 看不见拷贝漂移** ⇒ 改断**运行时**，而且断
+  **意思**（那个数 + 几分钟）而不是**拼写**（带不带千分位空格）。
+  ⇒ ★ **两种问题要两种门禁**：「广告的数 == 用的数」是**运行时**性质（测试，
+  且按**符号**取真相 —— 测试里自己抄一遍 200 就是又多一份拷贝）；「这个数是不是
+  被抄了第二遍」是**源码**性质（门禁，先剥注释 ⇒ javadoc 里的历史数字不算契约）。
+
 - **★ 补丁脚本会把整个文件的行尾改掉**（R420p 踩过）：Python 的
   `Path.read_text()` 是 **universal newlines** —— 读进来的 `\r\n` 被翻译成
   `\n`，再 `write_text()` 写回去，**整个文件就变成 LF 了** ⇒

@@ -104,6 +104,11 @@ public final class HistorySearchTool {
     public static final int MAX_RESULTS_CEILING = 200;
     /** how much of a matching message is quoted back. */
     private static final int EXCERPT_CHARS = 400;
+    /** ★ R420q: THE TWO ZEROS, EACH IN ONE PLACE ★ their descriptions said
+     *  "Defaults to 0." while the code carried its own 0 ⇒ two copies of
+     *  one number. Both are now computed from these. */
+    public static final int DEFAULT_OFFSET = 0;
+    public static final int DEFAULT_CONTEXT_MESSAGES = 0;
 
     private HistorySearchTool() {}
 
@@ -119,12 +124,14 @@ public final class HistorySearchTool {
                 "Optional. Return only the number of matches — no content. "
                         + "Use this to check whether something is in the history at all."));
         props.put("offset", Tools.intProp(
-                "Optional. Skip this many matches before returning. Defaults to 0."));
+                "Optional. Skip this many matches before returning. Defaults to "
+                        + DEFAULT_OFFSET + "."));
         props.put("max_results", Tools.intProp(
-                "Optional. How many matches to return. Defaults to 50, capped at 200."));
+                "Optional. How many matches to return. Defaults to " + DEFAULT_MAX_RESULTS
+                        + ", capped at " + MAX_RESULTS_CEILING + "."));
         props.put("context_messages", Tools.intProp(
                 "Optional. How many surrounding messages to include with each match. "
-                        + "Defaults to 0."));
+                        + "Defaults to " + DEFAULT_CONTEXT_MESSAGES + "."));
         props.put("session_id", Tools.stringProp(
                 "Optional. Search a different session's transcript. Defaults to the current one."));
         Map<String, Object> schema = Tools.objectSchema(props, "pattern");
@@ -173,9 +180,10 @@ public final class HistorySearchTool {
         }
         boolean ignoreCase = bool(input, "ignore_case", true);
         boolean countOnly = bool(input, "count_only", false);
-        int offset = intVal(input, "offset", 0);
+        int offset = intVal(input, "offset", DEFAULT_OFFSET);
         int maxResults = Math.min(MAX_RESULTS_CEILING, Math.max(1, intVal(input, "max_results", DEFAULT_MAX_RESULTS)));
-        int contextMessages = Math.min(20, Math.max(0, intVal(input, "context_messages", 0)));
+        int contextMessages = Math.min(20, Math.max(0,
+                intVal(input, "context_messages", DEFAULT_CONTEXT_MESSAGES)));
         String sessionId = str(input, "session_id");
 
         // which transcript?

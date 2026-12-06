@@ -47,10 +47,18 @@ public class ScholarSearchTool {
 
     public static final String NAME = "google_scholar";
 
+    /** ★ R420q: THE TWO NUMBERS OF THIS TOOL, EACH IN ONE PLACE ★
+     *  same shape as the other tools of this round: the description
+     *  stated them, the code carried them, and they were two copies
+     *  of one truth. */
+    public static final int DEFAULT_NUM_RESULTS = 5;
+    public static final int MAX_NUM_RESULTS = 50;
+
     public static Tool build() {
         var props = new LinkedHashMap<String, Map<String, Object>>();
         props.put("query",       Tools.stringProp("Search query: title words, author name, topic, ArXiv id, or DOI."));
-        props.put("num_results", Tools.intProp("Optional cap on number of results. Default 5. Max 50."));
+        props.put("num_results", Tools.intProp("Optional cap on number of results. Default "
+                + DEFAULT_NUM_RESULTS + ". Max " + MAX_NUM_RESULTS + "."));
         Map<String, Object> schema = Tools.objectSchema(props, "query");
         return Tools.build(new ToolDef(
                 NAME,
@@ -67,9 +75,9 @@ public class ScholarSearchTool {
         if (query == null || query.isBlank()) {
             return Tool.ToolResult.error("query is required");
         }
-        int num = input.get("num_results") instanceof Number n ? n.intValue() : 5;
+        int num = input.get("num_results") instanceof Number n ? n.intValue() : DEFAULT_NUM_RESULTS;
         if (num < 1) num = 1;
-        if (num > 50) num = 50;
+        if (num > MAX_NUM_RESULTS) num = MAX_NUM_RESULTS;
         String apiKey = System.getenv("SEMANTIC_SCHOLAR_API_KEY");
         try {
             List<Map<String, String>> papers = new GoogleScholarClient(apiKey).search(query, num);
