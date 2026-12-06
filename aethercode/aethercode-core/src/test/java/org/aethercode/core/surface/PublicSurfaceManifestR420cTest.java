@@ -113,6 +113,15 @@ class PublicSurfaceManifestR420cTest {
     /** R420k: the tau3 tiering — the record whose components are the wire names. */
     private static final String TAU3 =
             "aethercode/aethercode-evals/src/main/java/org/aethercode/evals/evals/Tau3Subset.java";
+    /** R420m: the intent layer's PROFILE names — a CLOSED set written in ONE place. */
+    private static final String PROFILE_REGISTRY =
+            "aethercode/aethercode-core/src/main/java/org/aethercode/core/profile/ProfileRegistry.java";
+    /** R420m: the intent classifier's KIND tokens — a CLOSED set written in ONE place. */
+    private static final String INTENT_CLASSIFIER =
+            "aethercode/aethercode-core/src/main/java/org/aethercode/core/intent/IntentClassifier.java";
+    /** R420m: the HTTP transport's hand-rolled switch — the SECOND registration surface. */
+    private static final String HTTP_SERVER =
+            "aethercode/aethercode-protocol/src/main/java/org/aethercode/protocol/http/HttpJsonRpcServer.java";
 
     /**
      * R420g: the note no longer belongs to one round - it enumerates every
@@ -149,7 +158,9 @@ class PublicSurfaceManifestR420cTest {
                 "eval_api", "eval_modules",
                 "eval_tool_names", "eval_rpc_aliases", "eval_report_fields",
                 "eval_exit_codes_harbor", "eval_run_meta_keys",
-                "eval_check_kinds", "eval_error_prefixes", "eval_tiering_fields")) {
+                "eval_check_kinds", "eval_error_prefixes", "eval_tiering_fields",
+                "intent_profile_names", "intent_kind_names",
+                "rpc_method_names", "rpc_method_names_not_served")) {
             JsonNode node = categories.path(name);
             assertThat(node.isMissingNode() || node.isNull())
                     .as("★ THE CATEGORY MUST EXIST ★ the manifest is missing '%s'", name)
@@ -176,6 +187,132 @@ class PublicSurfaceManifestR420cTest {
                         + "TOLD ABOUT ★ add it to %s (the downstream diffs that file)",
                         MANIFEST)
                 .isEqualTo(new ArrayList<>(fromSource));
+    }
+
+    // ------------------------------------------------------------------
+    // R420m: the scope grew from the evaluation subsystem to the WHOLE
+    // product — the intent layer and the daemon's RPC names are quoted
+    // downstream just as much as the eval CLI's commands are.
+    // ------------------------------------------------------------------
+
+    /**
+     * R420m: THE INTENT LAYER'S PROFILE NAMES ARE A CLOSED SET.
+     *
+     * <p>★ WHY THIS CATEGORY EXISTS ★ a downstream document spells a profile
+     * by name — {@code builder}, {@code researcher}, {@code navigator} — and a
+     * renamed profile turns that document into a description of a spelling
+     * that no longer exists, without a word of warning. The nine names live
+     * in ONE place ({@code ProfileRegistry}'s constants), so the list is a
+     * CACHE of that place and the comparison runs in BOTH directions.
+     */
+    @Test
+    void theIntentProfileNamesAreExactlyTheOnesTheRegistryDeclares() {
+        Set<String> fromSource = new TreeSet<>();
+        Matcher m = Pattern.compile("new\\s+Profile\\(\\s*\"([^\"]+)\"")
+                .matcher(codeOf(PROFILE_REGISTRY));
+        while (m.find()) fromSource.add(m.group(1));
+
+        assertThat(fromSource)
+                .as("★ THE GATE MUST SEE SOMETHING ★ if the registry's shape "
+                        + "changed, this comparison would be vacuously true")
+                .isNotEmpty();
+
+        assertThat(declared("intent_profile_names"))
+                .as("★ A PROFILE NAME THAT IS NOT DECLARED IS A NAME NOBODY WAS "
+                        + "TOLD ABOUT ★ add it to %s; a name the list names but "
+                        + "the registry does not declare is a promise the code "
+                        + "does not keep", MANIFEST)
+                .isEqualTo(new ArrayList<>(fromSource));
+    }
+
+    /**
+     * R420m: THE INTENT CLASSIFIER'S KIND TOKENS ARE A CLOSED SET.
+     *
+     * <p>★ WHY A TOKEN AND NOT THE ENUM CONSTANT ★ the wire carries the
+     * second constructor argument ({@code CODE_CHANGE("代码生成",
+     * "code_change")}), so {@code code_change} is the token a downstream
+     * document quotes. The seven tokens live in ONE place (the enum), so the
+     * comparison runs in BOTH directions.
+     */
+    @Test
+    void theIntentKindNamesAreExactlyTheOnesTheClassifierDeclares() {
+        Set<String> fromSource = new TreeSet<>();
+        String body = enumBody(codeOf(INTENT_CLASSIFIER), "enum Kind");
+        Matcher m = Pattern.compile("^\\s+[A-Z_]+\\(\\s*\"[^\"]*\"\\s*,\\s*\"([a-z_][a-z0-9_]*)\"\\s*\\)",
+                Pattern.MULTILINE).matcher(body);
+        while (m.find()) fromSource.add(m.group(1));
+
+        assertThat(fromSource)
+                .as("★ THE GATE MUST SEE SOMETHING ★ if the enum's shape "
+                        + "changed, this comparison would be vacuously true")
+                .isNotEmpty();
+
+        assertThat(declared("intent_kind_names"))
+                .as("★ A KIND TOKEN THAT IS NOT DECLARED IS A TOKEN NOBODY WAS "
+                        + "TOLD ABOUT ★ add it to %s; a token the list names but "
+                        + "the classifier does not declare is a promise the code "
+                        + "does not keep", MANIFEST)
+                .isEqualTo(new ArrayList<>(fromSource));
+    }
+
+    /**
+     * R420m: THE DAEMON'S RPC NAMES — THE TWO REGISTRATION SURFACES, BOTH WAYS.
+     *
+     * <p>★ WHY THIS IS NOT ONE PLACE ★ the daemon registers its methods
+     * TWICE: the stdio dispatcher takes {@code dispatcher.register(name, …)}
+     * calls, and the HTTP transport runs a hand-rolled {@code switch} over
+     * the method name. They are maintained in parallel and they DRIFT —
+     * {@code compact/probe} answered on stdio and -32601'd on HTTP for
+     * months; {@code listMemoryFiles} answered on HTTP and -32601'd on
+     * stdio. A downstream document that quotes a name is quoting something
+     * that may only work on the transport its author happened to use.
+     *
+     * <p>★ AND THE NAMES THAT EXIST BUT ANSWER NOTHING ★ a class that
+     * declares {@code registerAll(JsonRpcDispatcher)} but that production
+     * code never instantiates registers nothing at all — the R371 shape,
+     * where a test that built the object under test made its assertion
+     * structurally incapable of failing. Those names are listed too, in
+     * their own category, so the downstream can tell a SPELLING from a
+     * CAPABILITY.
+     */
+    @Test
+    void theRpcMethodNamesAreExactlyTheOnesTheDaemonServes() {
+        Map<String, Set<String>> declaredBy = declaredDispatcherNames();
+        Set<String> http = httpCaseLabels();
+        Set<String> instantiated = instantiatedClassNames();
+
+        Set<String> notServed = new TreeSet<>();
+        for (Map.Entry<String, Set<String>> e : declaredBy.entrySet()) {
+            boolean wired = false;
+            for (String owner : e.getValue()) {
+                if (instantiated.contains(owner)) { wired = true; break; }
+            }
+            if (!wired) notServed.add(e.getKey());
+        }
+
+        Set<String> served = new TreeSet<>(declaredBy.keySet());
+        served.addAll(http);
+        served.removeAll(notServed);
+
+        assertThat(declared("rpc_method_names"))
+                .as("★ THE SERVED SURFACE ★ an RPC name the daemon answers to "
+                        + "but the list does not name is a symbol nobody was told "
+                        + "about; a name the list names but no transport answers "
+                        + "to is a promise the daemon does not keep")
+                .isEqualTo(new ArrayList<>(served));
+
+        assertThat(declared("rpc_method_names_not_served"))
+                .as("★ THE DECLARED-BUT-DEAD SURFACE ★ a class that production "
+                        + "code never instantiates registers nothing, so its names "
+                        + "answer -32601 on EVERY transport — the downstream has "
+                        + "to be able to tell that apart from a working name")
+                .isEqualTo(new ArrayList<>(notServed));
+
+        // the two categories partition the declared surface: no name may be
+        // in both, and no name may be in neither.
+        Set<String> both = new TreeSet<>(served);
+        both.retainAll(notServed);
+        assertThat(both).as("a name cannot be served and not served").isEmpty();
     }
 
     @Test
@@ -711,7 +848,8 @@ class PublicSurfaceManifestR420cTest {
         for (String name : List.of("eval_rpc_methods", "eval_cli_commands",
                 "eval_cli_options", "eval_rpc_aliases", "eval_tool_names",
                 "eval_run_meta_keys", "eval_check_kinds", "eval_error_prefixes",
-                "eval_tiering_fields")) {
+                "eval_tiering_fields", "intent_profile_names", "intent_kind_names",
+                "rpc_method_names", "rpc_method_names_not_served")) {
             List<String> declared = declared(name);
             List<String> sorted = new ArrayList<>(declared);
             java.util.Collections.sort(sorted);
@@ -751,6 +889,109 @@ class PublicSurfaceManifestR420cTest {
     /** the file's code with comments dropped and literal contents KEPT. */
     private static String codeOf(String relativePath) {
         return JavaSourceScanner.codeWithLiterals(read(repoRoot().resolve(relativePath)));
+    }
+
+    // ------------------------------------------------------------------
+    // R420m: the extraction helpers the three new categories share
+    // ------------------------------------------------------------------
+
+    /**
+     * The body of one enum declaration — so a gate can read the enum's
+     * constants without also matching a same-shaped constant somewhere
+     * else in the file.
+     */
+    private static String enumBody(String code, String declaration) {
+        int at = code.indexOf(declaration);
+        assertThat(at)
+                .as("★ THE GATE MUST FIND ITS INPUT ★ the enum '%s' is not in the file",
+                        declaration)
+                .isGreaterThan(-1);
+        int open = code.indexOf('{', at);
+        return code.substring(open, matchingBrace(code, open) + 1);
+    }
+
+    /** every production .java file under {@code aethercode/}. */
+    private static List<Path> mainJavaSources() {
+        Path root = repoRoot().resolve("aethercode");
+        List<Path> out = new ArrayList<>();
+        try {
+            for (Path p : JavaSourceScanner.javaFiles(root)) {
+                String s = p.toString().replace('\\', '/');
+                if (s.contains("/src/main/java/")) out.add(p);
+            }
+        } catch (Exception e) {
+            throw new AssertionError("must walk the production sources: " + e, e);
+        }
+        return out;
+    }
+
+    /**
+     * Every {@code dispatcher.register(name, …)} in production code, mapped to
+     * the class that declares it. The name may be a literal or a
+     * {@code String} constant, so the constants of the declaring file are
+     * resolved first — a constant reference is how most of the namespaced
+     * surfaces are written ({@code dispatcher.register(METHOD_GET, …)}).
+     */
+    private static Map<String, Set<String>> declaredDispatcherNames() {
+        Map<String, Set<String>> out = new TreeMap<>();
+        Pattern p = Pattern.compile("dispatcher\\.register\\(\\s*([A-Za-z_\"][^,)]*?)\\s*,");
+        for (Path file : mainJavaSources()) {
+            String code = JavaSourceScanner.codeWithLiterals(read(file));
+            Map<String, String> constants = stringConstants(code);
+            Matcher m = p.matcher(code);
+            while (m.find()) {
+                String arg = m.group(1).trim();
+                String name = arg.startsWith("\"")
+                        ? arg.substring(1, arg.length() - 1)
+                        : constants.get(arg);
+                if (name != null) {
+                    out.computeIfAbsent(name, k -> new TreeSet<>())
+                            .add(classNameOf(file));
+                }
+            }
+        }
+        return out;
+    }
+
+    /** the {@code String NAME = "value"} constants of one file. */
+    private static Map<String, String> stringConstants(String code) {
+        Map<String, String> out = new TreeMap<>();
+        Matcher m = Pattern.compile("\\bString\\s+([A-Z][A-Z0-9_]*)\\s*=\\s*\"([^\"]*)\"")
+                .matcher(code);
+        while (m.find()) out.put(m.group(1), m.group(2));
+        return out;
+    }
+
+    /** the method names the HTTP transport's switch answers to. */
+    private static Set<String> httpCaseLabels() {
+        Set<String> out = new TreeSet<>();
+        Matcher m = Pattern.compile("case\\s+\"([^\"]+)\"\\s*->").matcher(codeOf(HTTP_SERVER));
+        while (m.find()) out.add(m.group(1));
+        return out;
+    }
+
+    /**
+     * The simple names of every class production code constructs. ★ WHY THIS
+     * IS THE "IS IT WIRED" SIGNAL ★ a class that production code never
+     * instantiates cannot have registered anything on the dispatcher, so
+     * the names it declares are dead on EVERY transport. The fully
+     * qualified {@code new org.aethercode…EnsembleRpc(…)} counts too, which
+     * is why the qualified prefix is matched and only the last segment kept.
+     */
+    private static Set<String> instantiatedClassNames() {
+        Set<String> out = new TreeSet<>();
+        Pattern p = Pattern.compile("new\\s+((?:[A-Za-z_][A-Za-z0-9_]*\\.)*)([A-Za-z_][A-Za-z0-9_]*)\\s*\\(");
+        for (Path file : mainJavaSources()) {
+            Matcher m = p.matcher(JavaSourceScanner.codeWithLiterals(read(file)));
+            while (m.find()) out.add(m.group(2));
+        }
+        return out;
+    }
+
+    /** the class a production source file declares — its file stem. */
+    private static String classNameOf(Path file) {
+        String name = file.getFileName().toString();
+        return name.endsWith(".java") ? name.substring(0, name.length() - 5) : name;
     }
 
     private static String read(Path file) {

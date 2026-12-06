@@ -147,7 +147,9 @@ class AetherCodeMethodsR124Test {
         assertHasTag("listWorkflows", AetherCodeMethods.TAG_WORKFLOW);
         assertHasTag("runWorkflow", AetherCodeMethods.TAG_WORKFLOW);
         assertHasTag("listMemory", AetherCodeMethods.TAG_MEMORY);
-        assertHasTag("writeMemory", AetherCodeMethods.TAG_MEMORY);
+        // R420m: was "writeMemory" — a name no RPC answers to. The live
+        // one is the file-based writeMemoryFile.
+        assertHasTag("writeMemoryFile", AetherCodeMethods.TAG_MEMORY);
         assertHasTag("listSkills", AetherCodeMethods.TAG_SKILL);
         assertHasTag("listAgents", AetherCodeMethods.TAG_AGENT);
         assertHasTag("listProjects", AetherCodeMethods.TAG_PROJECT);

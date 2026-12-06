@@ -313,9 +313,18 @@ public class AetherCodeMethods {
         m.put("listCwdFiles",                          new String[]{TAG_READ, TAG_WORKFLOW});
         // Memory
         m.put("listMemory",                            new String[]{TAG_READ, TAG_MEMORY});
-        m.put("readMemory",                            new String[]{TAG_READ, TAG_MEMORY});
-        m.put("writeMemory",                           new String[]{TAG_WRITE, TAG_MEMORY});
         m.put("deleteMemory",                          new String[]{TAG_WRITE, TAG_MEMORY});
+        // R420m: the FILE-based memory surface is readMemoryFile /
+        // writeMemoryFile / deleteMemoryFile / listMemoryFiles. The
+        // map used to advertise readMemory / writeMemory — names no
+        // RPC has ever answered to (the file-based handlers are the
+        // real ones), so /api/methods listed two spellings that
+        // -32601 on BOTH transports while the four live names were
+        // missing from the map entirely.
+        m.put("listMemoryFiles",                       new String[]{TAG_READ, TAG_MEMORY});
+        m.put("readMemoryFile",                        new String[]{TAG_READ, TAG_MEMORY});
+        m.put("writeMemoryFile",                       new String[]{TAG_WRITE, TAG_MEMORY});
+        m.put("deleteMemoryFile",                      new String[]{TAG_WRITE, TAG_MEMORY});
         // Skills
         m.put("listSkills",                            new String[]{TAG_READ, TAG_SKILL});
         m.put("getSkillBody",                          new String[]{TAG_READ, TAG_SKILL});
@@ -347,7 +356,12 @@ public class AetherCodeMethods {
         m.put("compact/getSnapshot",                   new String[]{TAG_READ});
         m.put("query",                                 new String[]{TAG_WRITE});
         m.put("cancel",                                new String[]{TAG_WRITE});
-        m.put("setCwd",                                new String[]{TAG_WRITE});
+        // R420m: setCwd is GONE from this map. It was a real RPC in
+        // the T-1xx era, but the desktop now routes a cwd change
+        // through the Rust `bindSessionCwd` command, which lands on
+        // `switchProject` (aethercode-desktop/src-tauri/src/lib.rs).
+        // No transport registers `setCwd` any more, so advertising it
+        // here meant /api/methods listed a name that -32601s on both.
         // T-500 / design.md §5.4: the namespaced memory/*
         // surface (T-070..T-075). Read vs write split
         // matches the existing getMemory/setMemory split.
@@ -2034,6 +2048,12 @@ public class AetherCodeMethods {
         // over the same per-scope dirs the engine reads via
         // MemoryPaths.
         dispatcher.register("listMemory",   this::listMemory);
+        // R420m: listMemoryFiles — the FILE-based listing the
+        // desktop's MemoryPanel calls (aethercode-desktop/src/lib/methods.ts).
+        // The HTTP switch has served it since R92; the stdio dispatcher
+        // did NOT register it, so the TUI (stdio) could not ask for the
+        // list at all. Same handler, one registration per transport.
+        dispatcher.register("listMemoryFiles",   this::listMemoryFiles);
         dispatcher.register("readMemoryFile",   this::readMemoryFile);
         dispatcher.register("writeMemoryFile",  this::writeMemoryFile);
         dispatcher.register("deleteMemoryFile", this::deleteMemoryFile);

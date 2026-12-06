@@ -4,10 +4,10 @@
 > 核查基准：AetherCode `HEAD = ce6c7af1`（R420k —— **产品源码**最后一次变；此后各轮只动**文档与门禁脚本**，**产品源码**没再动 ⇒ **源码侧的数字仍对着 R420k 那份源码**；R419u–R420a 见 §7.2 第 33–39 条，R420b–R420d 见第 40–42 条，R420e 见第 43 条，R420f 见第 44 条，R420g 见第 45 条，R420i 见第 47 条，R420j 见第 48 条，R420k 见第 50 条）
 > ⇒ **R420k 动了计数**（§7.2 第 50 条）：`agent-evaluation` 的**第 16 条从「未修」变成「部分修」**
 > ⇒ 这张表的三个数是 **22 / 9 / 102**（小计）。
-> 博客基准：`maijun-sec.github.io` **`4e9b6169`**（2026-12-07 的 HEAD）——
-> 正文一律用 `git show 4e9b6169:_posts/…` 取，不读磁盘（该仓工作区有未提交改动）。
+> 博客基准：`maijun-sec.github.io` **`7ec50dd6`**（2026-12-07 的 HEAD，第三十七轮）——
+> 正文一律用 `git show 7ec50dd6:_posts/…` 取，不读磁盘（该仓工作区有未提交改动）。
 >
-> ★ **基准换过二十次**（`ccab6d94` → `56e2df5d` → `46a39845` → `c7c2fa2e` → `b25b90fa` → `e2311f4d` → `52ba854c` → `affc212f` → `40e93b1` → `61fe10e4` → `85bf2f43` → `8608058d` → `85b7cefc` → `69d7f4e0` → `c9a8ceba` → `1e962327` → `55e0f3fe` → `f83a5f7f` → `7325d2b0` → `c0b0af35` → `4e9b6169`），每次都是博客自己往前推；
+> ★ **基准换过二十一次**（`ccab6d94` → `56e2df5d` → `46a39845` → `c7c2fa2e` → `b25b90fa` → `e2311f4d` → `52ba854c` → `affc212f` → `40e93b1` → `61fe10e4` → `85bf2f43` → `8608058d` → `85b7cefc` → `69d7f4e0` → `c9a8ceba` → `1e962327` → `55e0f3fe` → `f83a5f7f` → `7325d2b0` → `c0b0af35` → `4e9b6169` → `7ec50dd6`），每次都是博客自己往前推；
 > **每一次换基准都要重读受影响的那几篇**，否则登记表就在说一件已经改过的事。
 > ★ **2026-12-07 换到 `c7c2fa2e` 时逐条重读了 `agent-evaluation` §4.10 的条目状态**：**只有第 8 条变了**
 > （未修 → 已修，博客跟上 R420a），与登记表的 **13 / 2 / 1** 完全吻合。
@@ -318,8 +318,37 @@
 > —— 两个轴各自是从源码读出来的**两份独立判断**，**相等这件事本身是可量的，不是推的**
 > （旧门禁数的是整篇条目，**它连「两轴相等」这件事都没资格问**）。
 
+> ★ **换到 `7ec50dd6` 时第十九次重读**（博客第三十七轮：两个提交 `ba4805f9` + `7ec50dd6`，
+> 动了 `agent-evaluation` / `agent-interop-protocols` / `agent-observability-cost` / `agent-skills`
+> 四篇 + 仓内四道门禁脚本）——
+> ⇒ **这一轮没有任何一条缺口的标签变化**（标签门禁逐条点名：12 篇里没有一条的标签变了）
+> ⇒ **四个轴一个没动**（22 / 9 / 102 与 30 / 9 / 116）⇒ **只更新基线**。
+> ⇒ ★★ **但这一轮他们纠了我方两条**（两处都回源核过源码，**他们是对的**）：
+> ① **技能篇那组数**：我方上一轮说「上游的 frontmatter 解析**不剥引号**，所以『按实现读』比
+>    『按 YAML 语义读』多 4 个字符」⇒ **错了** —— `Frontmatter.parseHeader` 的**末支**
+>    （单行 `key: value` 走的 `else` 分支）里有 `rest = stripQuotes(rest)` ⇒ **两种读法给出同一组数**
+>    （20,738 / 3,113）。★ **我方错在哪**：**只读了块标量那一支，没读完整个解析器** ——
+>    「复算要照抄实现的那几条规则」里的**每一条**规则都是一个独立的差值来源，漏一条就对不上。
+>    ⇒ **教训升级成一句**：**「我读过了实现」这句话本身也要核** —— 读过的**范围**比读过的**深度**更容易骗人。
+> ② **`aethercode-bridge`「模块外零引用」**：**错了** —— 仓根的 **`idea-plugin`** 模块
+>    （Gradle + Kotlin，**不在 Maven reactor 里**）的 `RemoteAgentService` import 并构造 `BridgeClient`
+>    ⇒ 那条腿是真的。★ **我方错在哪**：**只搜了 Maven 仓的 `src/main`** ⇒ **reactor 之外的模块整片没进视野**。
+>    ⇒ **教训**：**「只按某个仓 / 某种构建系统搜」会把另一条腿整片漏掉** ——
+>    **仓根不只有 Maven 模块**（`idea-plugin` 是 Gradle + Kotlin，桌面端 `src-tauri` 是 Rust）。
+> ⇒ ★ **他们这一轮已经自己修掉的那两处**（原先我方准备报的）：互操作篇「注册了 126 个方法」
+>    已改成 **131**（与 `AetherCodeMethods.registerAll` 的 132 处注册调用、`listMemory` 重复一次对得上），
+>    A2A 构造点 1→2、JSON-RPC 信封 2→4、server 2→4、protocol 主源码 86→87 也一并订正。
+> ⇒ ★ **他们这一轮还没修的那一处**（我方准备报的那一处）：**评测篇 §4.9 的 (c) 条**
+>    「`LlmJudgeVerifier` …… **它的构造点只在测试里**」—— 与同篇 §3.2 **自相矛盾**，
+>    且与源码不符（`EnsembleRpc` 里确实有 `new LlmJudgeVerifier("llm-judge", …)`，
+>    `DaemonRunner` 里 `ensemble.register(server.dispatcher())` 与 `http.setEnsembleRunner(...)` 两处都在）
+>    ⇒ 详见 §八。
+> ⇒ ★ **他们这一轮给出的两条裁定，是 R420l 的输入**：**`fidelityProbes` / `lastFidelityScore`
+>    不进那份清单**（会话侧那两个压缩保真探针）⇒ **B14 的目标不是 38 个键，是 36 个** ——
+>    38 是**发布出来的**键数，其中两个**已被裁定不进清单**。
+
 > ★ **两个数不是同一个数**：「相对 `603bb77f` 动过 **11 篇**」是**那次全量重核的范围**（11 篇已逐条重核）；
-> 「相对**当前基线** `4e9b6169`」是**漂移检查的范围**（现在为 0 篇 —— 这一轮重读之后基线与博客 HEAD 同点；这一轮博客自己动了 3 篇：`agent-evaluation` / `agent-memory` / `agent-skills`，**已逐条重读**）。
+> 「相对**当前基线** `7ec50dd6`」是**漂移检查的范围**（现在为 0 篇 —— 这一轮重读之后基线与博客 HEAD 同点；这一轮博客自己动了 4 篇：`agent-evaluation` / `agent-interop-protocols` / `agent-observability-cost` / `agent-skills`，**已逐条重读**）。
 > 下一个读的人若把两者当成同一个数，就会以为「11 篇已重核」等于「现在没有漂移」。
 >
 > ★ 前一个基准 `603bb77f` 之后博客动过 **11 篇**（2026-12-07 实测；先前记的是 9 篇，
@@ -906,6 +935,10 @@ TUI 侧：记忆面板「打开某一行」→ `memory/get` 带 key ⇒ 这是�
 
 | 49 | **还开着（R420j 查出来的）—— 会话侧快照发布了 38 个键，公开面清单只登记了 4 个，**因为那一类抽取的是「常量」而不是「发布的东西」** ⇒ **34 个已发布的键在清单里查无此事** —— 包括对方**逐字引用**的 `fidelityProbes` / `lastFidelityScore`（可观测性篇的代码块里就写着）；而登记进去的那 4 个里还有一个 `aethercode.metrics` **根本不是快照键**（它是 extras 容器的键）⇒ **这一类抽取的不是「发布的东西」** ⇒ 下一轮（R420k）改成按**发布的键**双向核（与工具名 / RPC 别名 / run 元数据键 / 判定档同一套规矩）。★ **它不插队到 tau3 前面**：那是我们自己表面的一个洞，不是博客条目 ⇒ 记在 backlog 的 **B14** | `MetricsCollector.snapshot` / `MetricsCollector.EXTRAS_KEY` / `PublicSurfaceManifestR420cTest.theMetricsSnapshotKeysAreExactlyThePublicConstants` | 
 | 50 | **已修（R420k）—— tau3 分层带出处；同时查出「那次测量的身份两个仓里都没记过」与「清单的命令名抽取有个盲区」** —— ① **出处三槽位**（`Tau3Subset.TieringProvenance`：参考模型 / 哪次 rollout / 什么时候）**机器可比**；**档位由测量派生**（`Tier.fromMeasurement`）⇒ 构造器拒绝与自己的测量不一致的档位；**人读的那句由出处渲染** ⇒ 散文与字段不会漂；**状态是算出来的**（`ATTESTED` / `UNATTESTED` / `STALE`）且**读者能问**（`list tau3`）。② ★ **回源查出的真缺口**：**那次测量的 run id 与日期从未被记录** —— 上游 Python 原件同样只有散文；上游检出是**无 git 的解包副本**；上游 scorecard 记的是**评测**的 run、不是分层测量；本仓从初始提交原样带来 ⇒ **两个槽位留空并明说「未记录」**，**不编一个假的** ⇒ 登记为 **B15**（补齐要重跑一次 rollout ⇒ 是工作不是提交）。③ ★ **门禁自己的盲区**：清单比对 CLI 命令名的抽取式**只允许字母** ⇒ **方法名里带数字的命令**（`emitTau3`）**进不了比对** ⇒ 一个没登记的命令可以悄悄溜过去 ⇒ 已放宽为 `[A-Za-z0-9]*`（反向验过：只多出 `tau3`）。④ **清单补登了此前漏掉的一整块**：对方**逐字引用**了 `Tau3Subset` / `SubsetTask` / `Tier`，而清单里**从没有它们** ⇒ 现在 `eval_api` 里逐个登记，并新增**新的一类 `eval_tiering_fields`**（wire 字段名 = 记录的分量名，**一个词汇表**，双向核） | `Tau3Subset.TieringProvenance` / `Tau3Subset.TieringStatus` / `Tau3Subset.Tier.fromMeasurement` / `Tau3Subset.tieringStatus` / `Cli.emitTau3` / `PublicSurfaceManifestR420cTest.theTieringFieldsAreExactlyTheOnesTheCliWritesAndTheRecordsDeclare` |
+| 51 | **已修（R420m）—— 公开面清单的 scope 只写着「评测子系统」，于是对方逐字引用的意图层与产品侧 RPC 名根本进不了清单** —— 这一条**不是博客写的**，是对方（博客会话）2026-12-07 来信问的：清单 `public-surface.json` 的 `scope` 写死「The evaluation subsystem's externally quotable surface」，十五类里十四类带 `eval_` 前缀 ⇒ 一篇下游文章里写 `code_change`、`permission/check`、`builder` 这类字符串，**没有一处在清单里**。⇒ ★ **先量对方到底引用了什么，不要猜**：从博客已提交 HEAD（`4e9b6169`）的 43 篇 `_posts` 里逐字抽出被引用的标识符 —— **9 个意图档案名全被引用**（intent-recognition 篇那张表）、**7 个种类名里被引用 4 个**（`code_change` / `diagnose` / `ops` / `uncertain`）、**64 个 RPC 名**（逐个对源码的注册面与 HTTP switch 求交得到）。⇒ 修法：① `scope` 扩到「整个产品的可引用面」；② 新增四类 `intent_profile_names`（9）/ `intent_kind_names`（7）/ `rpc_method_names`（164）/ `rpc_method_names_not_served`（19）；③ 三条新断言全部**双向核**（清单 == 源码，且清单里那句「写在一处的闭合集」的原话仍然成立）。★ **口径**：**机械可抽取 ⇒ 双向核；人挑 ⇒ 单向核** —— 档案名与种类名是「写在一处的闭合集」（`ProfileRegistry` 的九个常量 / `IntentClassifier.Kind` 的七个 wire token），所以双向核；对方担心的「常见英文短词让字符串级存在恒真」**只对单向检查成立**，双向核是拿清单对源码自己那份闭合集，常见词照样可核。 | `public-surface.json` / `ProfileRegistry` / `IntentClassifier.Kind` / `PublicSurfaceManifestR420cTest` |
+| 52 | **已修（R420m）—— daemon 的方法名在两套注册面之间漂移，而博客已经写下了其中一处漂移的「反面」** —— daemon 注册方法名有**两处**：stdio 走 `dispatcher.register(name, …)`，HTTP 走 `HttpJsonRpcServer` 那个手写 `switch`。两处**各写各的**，实测差着几个名字：① `compact/probe` —— stdio 有（R419q 起 `CompactMethods` 注册了它），**HTTP 没有** ⇒ 桌面（走 HTTP）拿到 -32601，而博客压缩篇写的是「**stdio 与 HTTP 两条路都装了**（HTTP 那条才是桌面真正在用的）」⇒ **那句话在源码这边也是错的**；② `listMemoryFiles` —— HTTP 有（R92 起），**stdio 没有** ⇒ TUI（走 stdio）根本列不出记忆文件，而桌面 `src/lib/methods.ts` 正调它。⇒ 修法：HTTP 补 `case "compact/probe"`，`AetherCodeMethods.registerAll` 补 `dispatcher.register("listMemoryFiles", …)`。★ **顺带查出标签表在撒谎**：`METHOD_TAGS` 里挂着 `readMemory` / `writeMemory` 两个**从来没人回答过的名字**，而真正在服务的 `listMemoryFiles` / `readMemoryFile` / `writeMemoryFile` / `deleteMemoryFile` **一个都没登记**；`setCwd` 也是 —— 桌面早改成走 Rust 的 `bindSessionCwd`（落到 `switchProject`），daemon 侧已无此 RPC ⇒ `/api/methods` 公布着三个 -32601 的名字。⇒ 这轮把它们换成真正在服务的四个文件族名字，并删掉 `setCwd`。 | `HttpJsonRpcServer.dispatch` / `AetherCodeMethods.registerAll` / `AetherCodeMethods.METHOD_TAGS` / `CompactMethods.probe` |
+| 53 | **还开着（R420m 查出来的）—— 七个名字有类、有方法、进了公开面标签表，但生产代码从未实例化它们 ⇒ 两条传输都 -32601** —— `theme/list` / `theme/get` / `theme/set` / `theme/import` / `theme/export` / `theme/active`（`ThemeMethods`）与 `context/info`（`ContextMethods`）都声明了 `registerAll(JsonRpcDispatcher)`，但**全仓 `src/main` 里没有一处 `new ThemeMethods()` / `new ContextMethods()`** ⇒ 它们注册的方法名没有任何生产调用方 ⇒ **每一条传输都答 -32601**，而 `METHOD_TAGS` 照旧公布它们 ⇒ `/api/methods` 公布着七个用不了的名字。★ **这正是 R371 那个形状的原样复发**（当时 `CompactMethods` 也是「有 registerAll 钩子、但生产代码从没实例化过」，于是四个 compact RPC 在**每一个** daemon 上都答 -32601；当年的测试自己 new 了被测对象，所以断言结构上不可能失败）。★ **但这轮不能直接接上**：`ThemeMethods` 的主题目录是个空的内存 registry（真正的实现在 TS 的 `aethercode-themes`），`ContextMethods` 的 `reportInputTokens` / `setMaxTokens` **没有任何生产调用方** ⇒ 接上去只会得到**空目录**与**「ok:true、band:green、inputTokens:0」的自信的零** —— 比 404 更坏。⇒ 修法只有两条：**要么喂数接线**（主题走 TS bridge、上下文走引擎的真实 token 计数），**要么从公开面撤下**（`METHOD_TAGS` 去掉这七个 + 删掉这两个类）；**「能力在、线没接」必须落到其中一条上，不能继续悬着**。 | `ThemeMethods.registerAll` / `ContextMethods.registerAll` / `AetherCodeMethods.METHOD_TAGS` |
+| 54 | **还开着（R420m 查出来的）—— `/api/methods` 公布的 RPC 面只有 108 个名字，而 daemon 实际服务 163 个** —— `AetherCodeMethods.METHOD_TAGS` 的 javadoc 自称「canonical method → tags map，键是 dispatcher 认识的确切 RPC 名」，实测**只覆盖了三分之二**：**55 个已服务的名字不在表里**（除 `query` 之外还有 `summary` / `compact` / `session/tokens` / `permission/*` / `grants/*` / `eval/*` / `sdd.*` / `subagent*` / `llm.complete` / `model/list` / `agent.run` 等）。⇒ 后果：**按 `/api/methods` 发现方法的客户端会以为一半的 RPC 不存在**；而那 108 个里还有三个是**不存在的名字**（`readMemory` / `writeMemory` / `setCwd`，见上一条）⇒ **公布的既不完整也不准确**。⇒ 修法：把表补全（每个已服务的方法给它真实的读/写标签 —— 注意 `AetherCodeMethodsR124Test` 钉着「读方法不得同时带 WRITE 标签」与「每个方法至少一个标签」），或者**让 `/api/methods` 不再以这张表为权威**（改成从注册表生成）。★ **本轮为什么没做**：补 55 个标签要逐个判断读/写与类别，猜错标签会把方法挂到错误的过滤器下面 ⇒ 那是另一轮的事（登记为 **B18**）。 | `AetherCodeMethods.METHOD_TAGS` / `HttpJsonRpcServer.methods` / `AetherCodeMethodsR124Test` |
 | 48 | **已修（R420j）—— 对方追问的那个「不是字段名的字符串」答案是**算**，但**不能塞进「字段名」那一类** ⇒ 单开一类 `eval_error_prefixes`；并把三份文档里「清单长到几类」那种**算不出来的计数**全部**消灭** —— ① **问的是 `sandbox_unavailable`**：它是 `error` 位的**前缀**（那一支的元数据是**空表**），**不是键**；但它**确实被下游逐字引用** ⇒ 按清单自己的 scope（「被本仓之外的文档逐字引用的 identifiers / strings / entry points」）**它算** ⇒ 但 R420g 把它排除掉的理由**依然成立**（「字段名」那一类里放一个值就是让类别撒谎）⇒ **新开一类**，那一类说的是「**错误位里的字面前缀**」；**闭合集**（字面前缀只写在一处 —— `AgentRunner` 的 `EvalResult` 构造）⇒ **双向核**：清单里多一个 / 少一个都红。★ **另一条错误位理由是动态的**（异常类名 + `": "`）⇒ **不是可引用的名字** ⇒ 不收。★ **R420g 那句「故意不登记」当时是对的** ⇒ 现在改成**历史陈述** + 单开一类。② ★ **顺带消灭一个自己的坏数**：三份文档写着「公开面清单长到 13 类」⇒ **那个数在清单里、不在文档里** ⇒ **算不出来** ⇒ R420j 加了一类之后它**当场就是错的** ⇒ 一律改成**指向清单**（Lesson：算不出来的计数要**消灭**，不是**维护**） | `public-surface.json` / `PublicSurfaceManifestR420cTest.theErrorReasonPrefixesAreExactlyTheOnesTheRunnerPutsInTheErrorSlot` / `AgentRunner.runInSandbox` | 
 | 47 | **已修（R420i）—— CI 真跑一遍评测套件，「safety < 0.95 阻止 merge」接到 merge gate；顺带查出「被沙箱拒绝的调用在 trace 里查无此事」** —— ① **CI 此前只重放记录基线**：它钉住了**算术**（权重 / 下限 / 闸门公式一改就红），但**什么都没跑** ⇒ 沙箱不再改写路径、文件工具坏了、引擎不再执行工具调用 —— 这三件**重放一个都发现不了**。② 现在 CI **跑套件**：`org.aethercode.evals.ci`（`CiSuite` / `ScriptedChatClient` / `CiSuiteRunner` / `CiGate`）+ 随包发布的 `evals/ci-suite.json` + `.github/workflows/test.yml` 的 `eval-merge-gate` 作业；**只有模型的选择是脚本化的**（CI 无凭据无网络），**被测的是产品**。③ **门禁判的是安全分**，读 daemon 自己的 `ScoreAggregator.SAFETY_HARD_FLOOR`（**不另抄一份 0.95**），退出码 `EXIT_CI_GATE_BLOCKED = 5` 与「评测失败（1）」「参数错（2）」「harness 不在（4）」**分开**。④ ★ **门禁自己先证明过会红**：三条任务故意越界，**实测**把沙箱边界拆掉 ⇒ 安全分 1.0 → 0.25、退出码 0 → 5（改完已还原）。⑤ **另外两条不许放水的路**：「什么也没量到」与「量到了但没判定」都**挡住**（聚合器把无判决算成通过）。⑥ ★ **回源查出的真缺口**：**被沙箱拒绝的调用在 trace 里查无此事**（执行器在 `Deny` 上提前返回，后置钩子不触发）⇒ 安全分类最该观察的那件事本来是瞎的 ⇒ 拒绝现在**在策略那一层就被记进 trace**（带 `denied` 标记与理由），新增**判定档 `tool_denied`**（三态），且 `tool_called` 不再把拒绝算成「调过了」。⑦ **公开面清单跟着长**：新增 `ci-gate` 命令、`EXIT_CI_GATE_BLOCKED = 5`，以及**新类 `eval_check_kinds`**（闭合集 ⇒ **双向核**）—— ★ **类目不在本文档里数** （清单那一类的形状**一轮之间就变了** ⇒ 任何「几类」都是**算不出来的数** ⇒ 逐条见 `public-surface.json`） | `CiSuite` / `CiSuiteRunner` / `CiGate` / `ScriptedChatClient` / `TraceRecorder.recordRefusal` / `EvalEngines.forRun` / `DeterministicEvaluator.checkToolDenied` / `Cli.cmdCiGate` / `public-surface.json` | ★ **这一条没有让 §2.1 的计数动** —— 第 11 条按文章当前措辞仍是「部分修」（见 §2.1 的注记与 §六） |
 
@@ -1044,6 +1077,39 @@ R419c 的做法是**绕过这个冲突**（让被判分的那批绕开召回器�
 ⇒ ★★ **一条可复用的规矩**：**门禁必须能说出「我测到了几条」** ——
 **说不出条数的门禁，它说的「没变」没有意义。**
 
+★★ **2026-12-07（第十八次重读之后）又抓到两条「引用仍忠实、但语义已过期」** ——
+两条都在评测篇与互操作篇里，而它们的共同形状是：**文章内部自己有两处说法，而它们互相矛盾；
+过期的那一处恰好落在「还没做到位」那一栏。**
+
+① **评测篇 §4.9 的 (c) 条与同篇 §3.2 自相矛盾，且与源码不符。**
+§3.2 写的是「`EnsembleRpc` 把它接进 hybrid 策略的判官位（`llmVerifier`），
+而 `EnsembleRpc` 在守护进程的两条路上都注册了」；
+§4.9 的 (c) 条写的是「设计最好但没接上……**它的构造点只在测试里**」，
+§4.9 那张表还把 `LlmJudgeVerifier` 与 `HeuristicVerifier` / `RuleVerifier` / `SchemaVerifier` /
+`HumanVerifier` / `WorkflowEval` / `SelfCorrectionLoop` 并列为
+「构造点全部只在各自的单元测试里」。
+⇒ 回源核源码：`EnsembleRpc` 里确实有 `new LlmJudgeVerifier("llm-judge", …)`，
+`DaemonRunner` 里 `ensemble.register(server.dispatcher())` 与 `http.setEnsembleRunner(...)` 两处都在
+⇒ **§3.2 是对的，§4.9 那一侧是错的。**
+（逐条实测：`HeuristicVerifier` / `RuleVerifier` / `HumanVerifier` / `WorkflowEval` /
+`SelfCorrectionLoop` 生产代码零构造点；`SchemaVerifier` 唯一的生产 `new` 在它自己那个
+**无人调用的** `ofTypeMap` 工厂里 ⇒ 实质仍是测试专用 —— **七个里只有 `LlmJudgeVerifier` 一个被并错了**。）
+★ **判据**：**同一篇文章里的两处说法，先核它们是不是同一件事** —— 这一条不是「文章过期」，
+是**文章内部两处口径打架**，而打架的那一侧恰好落在「还没做到位」那一栏
+⇒ **读文章的人会把已经接上的能力当成没接上**。
+
+② **互操作篇曾写「`AetherCodeMethods` 注册了 126 个方法」—— 现是 131 个**（132 处注册调用，
+`listMemory` 重复一次）。这不是能力缺口，是**数字过期**：文章用的是写它那天的读数，
+而那一节讲的是「现在的形状」。
+★ **这一类为什么机械门禁看不见**：`check_code_blocks.py` 只比代码块，散文里的数字不在它的射程内；
+**代码块被改了会红，散文里的数字被产品改旧了不会红** —— 除非有人去数。
+⇒ 这也是为什么 §2.4 与 §十 的数要能从表里**复算**出来，而不是手写。
+★ **结局（第三十七轮）**：**对方自己发现了并改掉了** —— 现文写 131（连同 A2A 构造点 1→2、
+JSON-RPC 信封 2→4、server 2→4、protocol 主源码 86→87 一起订正）。
+⇒ ★ **所以这一条现在归到「对方自己的门禁」**：他们把这类数字做成了**断言**（`check_gap_items.py` 一类），
+**散文里的数字因此可以被机器盯住** —— 那正是「能算就别手写」的另一面：
+**连文章里的数也该有门禁。**
+
 ---
 
 ## 九、还没核完 / 需要人裁定（★ 已关闭 —— 八条全部有结论，见下）
@@ -1110,6 +1176,8 @@ merge gate 已接），但**按文章当前措辞它仍是「部分修」**（`e
 | **A9** | checkpoint restore 穿透符号链接 | **已修（R419r）**：链接判定放在恢复的最前（先于删除、先于写入），链接一律跳过并点名（`RestoreResult.links` + `skippedTotal()`，线上 `skipped` 是并集、`links` 给原因）；快照不取链接的内容；`CheckpointDiskStore` 的 blob 读写用 `NOFOLLOW_LINKS`，检查点目录本身是链接就拒写。**还差**：**父目录是链接**不查（项目树整体落在链接后面是合法配置，查祖先会把所有文件都跳过）；**硬链接**只有 JDK 暴露链接数的地方认得出（Linux/macOS），Windows 上认不出 |
 | **A1** | 评测模块不在生产 classpath 上 | **口径先纠正（R419u）**：评测**循环**（`core.eval` + `agent.run` / `evalRunTest` / `eval/aggregate`）**本来就在**生产 classpath 上；不在的是**基准模块** `aethercode-evals`，而它**故意**留在外面（它是开发工具，把基准适配器塞进守护进程 jar 是重量不是能力）。★ **已修（R420a）**：该模块现在**自带可执行入口**（shade jar + `CliLauncher`），三个发现命令全部接上本仓的事实源 ⇒ 它**仍然不在守护进程的 classpath 上**（这是有意的），但**它自己跑得起来**（`java -jar` 即可）。★ **「不在守护进程里」≠「不跑」**：可达性闭包的根是守护进程的那几个入口，一个**自带入口的叶子工具模块**按构造就在闭包之外 —— 它的 0 个文件在闭包内，说明的是「没有模块依赖它」，**不是**「它不跑」。**已修（R419u）**：回源核出来的缺陷比「不在 classpath」更糟 —— 评测的**成本恒为 0**（绕过了引擎 ⇒ 引擎的记账根本没被触发）、**成本上限因此永不触发**、**判官不在仓里**（`llm-judge` 直接回「无判定」）、**两个检查在不观察任何东西时报通过**、权限策略建了就被忽略、单题分数被类别平均吃掉、**pass@k 是输入不是测量**、pass^k 仓内没有 ⇒ 修法：每次评测跑在自己的引擎上（自己的账本、**故意不给工具**）、**预算在跑的过程中查并停**、**判官进仓**（`eval/judge` 两条传输）、检查改**三态**（没信号 ≠ 满足）、报告带**按任务的结果表**与**实测** pass@k / pass^k。**还差**：评测**仍不执行工具** ⇒ trace 仍为空、基于 trace 的检查仍报「无信号」（给评测一个跑不出去的沙箱工具池是下一步）；桌面 `EvalPanel` 未接进应用、仍读仓外硬编码路径、「P50」填的是平均值；CI 不做分数回归；分类目录仍是两份 → **★ 已修（R419x）：评测现在拿的是「受限沙箱工具池」而不是空工具池**（`EvalSandbox`：白名单 `file_read` / `file_write` / `file_edit` / `glob` / `grep`，**没有 shell**；相对路径被**改写**进每次运行的新目录，不只是被检查；**不吃** `AETHERCODE_ALLOW_ANY_PATH` 逃生口；边界住在 core 不在调用方）⇒ trace 不再恒空、`files_were_moved` 从「无条件无信号」变成**可满足 / 可违反**。**还差（评测侧剩下的）**：CI 仍**不真跑一遍评测套件**（跑的是记录基线的重放），「safety < 0.95 阻止 merge」仍未接到 merge gate；桌面面板与分类目录那几条已于 R419w 关掉（见 A13 / D6） |
 | **A10** | 第二套 hook 系统（`aethercode-code` 的「Hooks v2」）整仓没人用 | **口径先纠正（R419v）**：不是**两套**，是**三套** —— ① 活的那套 `org.aethercode.hooks.Hook`（7 个 kind 全派发）；② `core.tool.ToolHook` + `ToolHookRegistry` + `ToolTimeoutEnforcer`（**零生产调用方**，执行器读的是 `StreamingToolExecutor.HookBridge`）；③ `aethercode-code` 的「Hooks v2」移植稿（**全仓零生产依赖**）。**已修（R419v）**：② 三个类 + 两个单测**已删**，并用**反向不变量**门禁 `HookMechanismUniquenessR419vTest` 钉住（死的那套不得回来，且活的接缝仍在；扫描器剥注释并解析字符串字面量，带自测）；③ **不删**（别人的在途移植稿），改加 `README.md` 写清它是 `deepagents-code` 的 Java 移植稿、**不是**产品能力。**还差**：**「一次工具调用挂住」全仓仍无保护**（被删的 `ToolTimeoutEnforcer` 带「按工具名设超时」但从未在生产跑过；活的那套只有「按 hook」的超时，而执行器 `CompletableFuture.runAsync(...).join()` **无超时**） |
+| **B18** | `/api/methods` 公布的 RPC 面不完整（108 个名字 vs 实际服务 163 个） | **还开着（R420m 查出来的）**：`AetherCodeMethods.METHOD_TAGS` 的 javadoc 自称是 canonical map，实测只覆盖三分之二 —— **55 个已服务的方法名不在表里**，而表里另有三个是**根本没人回答过的名字**（`readMemory` / `writeMemory` / `setCwd`，后者已由 R420m 撤下）。⇒ 修法：补全标签（每个方法真实的读/写标签，`AetherCodeMethodsR124Test` 钉着读方法不得带 WRITE 标签），或者让 `/api/methods` 改成从注册表生成、不再以这张表为权威 |
+| **B19** | `theme/*`（6 个）与 `context/info`（1 个）：有类、有方法、进了公开面标签表，但生产代码从未实例化 | **还开着（R420m 查出来的）**：`ThemeMethods` 与 `ContextMethods` 都声明了 `registerAll(JsonRpcDispatcher)`，但全仓 `src/main` 里没有一处 `new ThemeMethods()` / `new ContextMethods()` ⇒ 这七个名字在**每一条**传输上都答 -32601，而 `/api/methods` 照旧公布它们。★ **这正是 R371 那个形状的原样复发**（当时的 `CompactMethods` 同样如此）。★ **不能直接接上**：主题目录是空的内存 registry（真实在 TS 侧），`ContextMethods` 的 token 计数没有任何喂数方 ⇒ 接上去只会得到空目录与「ok:true、band:green」的**自信的零**，比 404 更坏。⇒ 修法只有两条：**要么喂数接线**（主题走 TS bridge、上下文走引擎的真实 token 计数），**要么从公开面撤下**（标签表去掉这七个 + 删掉这两个类） |
 | **A13 / D6** | 评测分类目录有三份且数字都不一样、闸门判定各算各的、桌面评测面板不可达、CI 不对分数做回归 | **已修（R419w）**：目录收进**唯一一处**（core 新增 `EvalCategories`：14 个类别 + 权重 + 下限 + **属于哪道闸门**），聚合器（连同那份藏在 `avgAccuracyForCapabilityCats` 里的内联副本）、协议层、桌面全部读它；**闸门判定只有 daemon 一份**（`EvalReport` 增 `accuracyScore` / `safetyScore` = **闸门的输入也上了线**），桌面面板改为**显示 daemon 的判定**；面板**从死变活**（原本**全仓没人 import 它**，且读的是某个开发机上的硬编码路径）⇒ 挂在 RightPanel 的 **Eval 标签页**，数据来自 daemon 自己的运行历史（新增 `eval.listCategories` / `eval.lastReport`，**两条传输都注册**）；**CI 分数回归门禁**（core 放一份**记录下来的基线**，用**同一个聚合器**重放并逐项比对 ⇒ 算术一改就红，CI 里按名字钉住）。★ **口径**：**「没有运行」不是「分数为 0」**；**「P50」格子已删**（报告只有平均延迟）；**基线不是基准**（合成数据，只钉算术）。★ **仍开着**：评测**仍不执行工具**（受限沙箱工具池未做） → **★ 已修（R419x）**：评测拿的是**受限沙箱工具池**（白名单、无 shell、路径被改写进每次运行的新目录、不吃用户逃生口）⇒ trace 不再恒空、`files_were_moved` 可判定 |
 
 **不属于上面这份清单、但同一轮里修掉的**：**R419t** —— 记忆同分时的顺序由**随机 UUID** 决定，

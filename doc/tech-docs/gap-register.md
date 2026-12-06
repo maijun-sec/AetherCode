@@ -140,14 +140,15 @@
 | **建议** | 与 A1 一并处理。 |
 | **现状（R419u）** | **已修**：`JudgeClient` 与 `DeterministicEvaluator` 都有了生产调用方 —— 判官由 `eval/judge`（stdio 与 HTTP **两条传输**）与 `AgentRunner.judge` 调用（`ChatClientJudge` 把生产的流式协议桥到判官的一次性接口），确定性判定由 `AgentRunner.judge` 调用 ⇒ **「谁来判分」在生产上现在有答案了：守护进程自己**（用会话那个模型），`llm-judge` 的请求不再回「无判定」。★ **仍无生产调用方的是** `HeuristicVerifier` / `RuleVerifier` / `SchemaVerifier` / `HumanVerifier` / `WorkflowEval` / `SelfCorrectionLoop` —— 那是**另一族**（论文机制），不在本轮范围。★ **R420h 订正一处过期说法**：这一栏原来把 **`LlmJudgeVerifier` 也列在里面** —— **它后来（R419s / B9）接上了生产**：`EnsembleRpc.llmVerifier` 把它装进 hybrid 策略的判官位，而 `EnsembleRpc` **两条传输都注册了**（stdio 的 `ensemble/run`、HTTP 的 `ensemble/run`）⇒ **对方博客第 27 轮把「它也没有生产调用方」那句改掉了，改得对**。★ **但要分清**：那是**多智能体 ensemble 那条线**，**评测判定那条路仍然只有单判官**（`AgentRunner.judge` + `ChatClientJudge`）⇒ 「评测有没有多判官」这道题仍然没被问过。 |
 
-### A11 · `aethercode-bridge` 只被测试引用
+### A11 · `aethercode-bridge` 只被测试引用（★ R420m 订正：**这句话本身是错的**）
 
 | | |
 |---|---|
-| **现象** | 构建图上 `aethercode-evals` 声明了 `aethercode-bridge` 依赖，但代码图上那条边只在测试里通。 |
-| **依据** | `aethercode/aethercode-evals/pom.xml` 有 `org.aethercode:aethercode-bridge` 的 `<dependency>`；`aethercode/aethercode-evals/src/test/java/org/aethercode/evals/sdk/bridge/SdkBridgeInterfaceTest.java` import `org.aethercode.bridge.Blackboard` / `InMemoryBlackboard` / `ReconnectStrategy`；`src/main` 下**一处 import 都没有**。 |
-| **影响** | 桥接模块对生产不可见。 |
-| **建议** | 若这是有意的隔离，在模块 pom 注释里写明。 |
+| **现象** | **原结论错了一半**：`aethercode-evals` 那个依赖确实只在测试里通，但**「桥接模块对生产不可见」不成立** —— 它有生产消费者，只是不在 Maven reactor 里。 |
+| **依据** | `aethercode/aethercode-evals/pom.xml` 有 `org.aethercode:aethercode-bridge` 的 `<dependency>`；`aethercode/aethercode-evals/src/test/java/org/aethercode/evals/sdk/bridge/SdkBridgeInterfaceTest.java` import `org.aethercode.bridge.Blackboard` / `InMemoryBlackboard` / `ReconnectStrategy`；**Maven 各模块的 `src/main` 下**一处 import 都没有 —— **但仓根的 `idea-plugin` 模块有**：`idea-plugin/src/main/kotlin/org/aethercode/idea/bridge/RemoteAgentService.kt` import `org.aethercode.bridge.BridgeClient` 并**构造**它（插件注册的 action 直接调它）。 |
+| **影响** | 桥接模块**对生产可见**（IntelliJ 插件那条腿）；仍然只被测试引用的，是**评测那一侧对它的依赖**。 |
+| **建议** | 同 A5（接线类问题的通用建议）。 |
+| **现状（R420m 订正）** | **对方（博客会话）在第三十七轮指出了这条，并已转给上游** —— 他们那句「只按 Java / Maven 仓搜会漏掉这条腿」是对的，本条据此订正。★ **为什么我方会漏**：**我方只搜了 Maven reactor 的 `src/main`** ⇒ **仓根不只有 Maven 模块** —— `idea-plugin` 是 Gradle + Kotlin，桌面端 `src-tauri` 是 Rust ⇒ **「全仓零引用」这句话，必须先说清搜的是哪个仓、哪种构建系统**，否则它是一个**关于搜索范围的主张**，不是关于代码的事实。★ **仍然成立的那半**：`SwarmCoordinator`（多 agent 那一族）**全仓零构造点**（连测试也没有）⇒ 群协作那一半仍在引擎外。 |
 
 ### A12 · 三套 hook 机制，两套是死的
 

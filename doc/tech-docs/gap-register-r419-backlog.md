@@ -902,16 +902,98 @@ coupling it was meant to remove. Slug uniqueness is checkable from the
 register; "this slug still points at the thing we registered" is checkable
 only by the human who chose it.
 
-**Why it is its own round:** 89 item-level rows carry an identity today
-(§2.3 8 + §三 17 + §四 6 + §五 1 + §7.2 57). Each needs a slug **chosen on
+**Why it is its own round:** 86 item-level rows carry an identity today
+(§2.3 8 + §三 17 + §四 6 + §五 1 + §7.2 54). Each needs a slug **chosen on
 purpose**, and a bulk-generated set would be derived from the current text --
-i.e. the failure, spelled differently. One round, 89 decisions, plus the
+i.e. the failure, spelled differently. One round, 86 decisions, plus the
 uniqueness gate.
+
+★ **R420m: the per-section counts above are now CHECKED, not remembered.**
+They were written by hand and one of them had already gone stale -- "§7.2 57"
+when §7.2 had 50 rows -- so the number nobody recomputes is a number that
+lies. `scripts/check-blog-register-selfcheck.py` now recounts every one of
+those five tables and fails when the prose disagrees, which is the same
+discipline as the manifest's categories: **a count that cannot be recomputed
+from the file it lives in is a second copy of the truth.**
 
 **=> ORDERING:** this does not displace the agreed order (the remaining
 register entries, article by article). It is recorded here because it is a
 JOB, not a commit -- and because until it is done, every cross-round
 comparison has to be re-keyed by hand against wording that may have moved.
+
+---
+
+### B18 · `/api/methods` publishes a third of the RPC surface -- and three names it publishes are not RPCs
+
+**Shape:** `AetherCodeMethods.METHOD_TAGS` is described in its own javadoc as
+the *canonical* method-to-tags map whose "keys are the exact RPC names the
+dispatcher understands". Measured against the daemon's two registration
+surfaces (the stdio dispatcher's `dispatcher.register(...)` calls and
+`HttpJsonRpcServer`'s hand-rolled switch), it carries **108** names while the
+daemon serves **163** -- **55 served names are absent**, and three of the 108
+are **names no transport answers to** (`readMemory` / `writeMemory` -- the
+file-based handlers are `readMemoryFile` / `writeMemoryFile`; `setCwd` -- the
+desktop routes a cwd change through the Rust `bindSessionCwd` command, which
+lands on `switchProject`).
+
+**Why it matters:** `/api/methods` is how a client *discovers* the surface.
+A client that trusts it will conclude that half the RPCs do not exist, and
+that three that are advertised cannot be called. The map is also the one
+place that was supposed to be the single source of truth -- its own javadoc
+says so -- so its incompleteness is invisible: nothing reads it and compares.
+
+**Observed (R420m):** 164 names are now extracted mechanically from the two
+registration surfaces, and the three stale names were dropped from the tag
+map in favour of the four live file-based ones. **The remaining gap is the
+55 names that are served but untagged.**
+
+**The fix:** give every served method a real read/write tag (the R124 test
+pins that a read method must not also carry WRITE, and that every entry has
+at least one tag), or -- better -- stop treating the hand-written map as the
+authority and derive `/api/methods` from the registration tables. Guessing
+55 tags is worse than leaving them out: a wrong tag files a method under
+the wrong filter, and the map is not an authorisation gate, so the error
+would be silent.
+
+**=> ORDERING:** after the remaining register entries, article by article. It
+is recorded here because it is the remaining half of the surface the
+downstream now diffs.
+
+---
+
+### B19 · Seven RPC names have a class, a method and a tag -- and no production caller
+
+**Shape:** `theme/list` / `theme/get` / `theme/set` / `theme/import` /
+`theme/export` / `theme/active` (`ThemeMethods`) and `context/info`
+(`ContextMethods`) each declare a `registerAll(JsonRpcDispatcher)` hook, but
+**production code never instantiates either class** -- there is no
+`new ThemeMethods()` and no `new ContextMethods()` anywhere under `src/main`.
+So the names they register answer `-32601` on **every** transport, while
+`METHOD_TAGS` still advertises them.
+
+**Why it matters:** this is the R371 shape verbatim. `CompactMethods` had the
+same shape until the round that wired it: its `registerAll` hook existed,
+the test that asserted the names called `new CompactMethods().registerAll(d)`
+*itself*, so the assertion was structurally incapable of failing, and the
+four compact RPCs answered `-32601` on every daemon. The test was not wrong;
+it was unable to see the thing it claimed to check.
+
+**Why it cannot simply be wired:** the theme registry is an empty in-memory
+one (the real store lives in the TypeScript `aethercode-themes` module), and
+`ContextMethods.reportInputTokens` / `setMaxTokens` have no production
+caller -- so wiring them yields an **empty catalogue** and a **confident
+zero** (`ok: true`, `band: green`, `inputTokens: 0`). A confident zero is
+worse than a 404: the 404 says "not there", the zero says "measured, and
+fine".
+
+**The fix:** one of two, and it must be one of them -- either feed them
+(themes through the TS bridge, context from the engine's real token counts)
+or withdraw them from the public surface (drop the seven names from the tag
+map and delete the two classes). "The capability is there, the wire is not"
+cannot stay suspended: the wire is what a downstream document quotes.
+
+**=> ORDERING:** with B18 -- both are about the same surface, and the tag map
+is where they meet.
 
 ---
 

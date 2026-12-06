@@ -46,6 +46,7 @@ from pathlib import Path
 
 _HERE = Path(__file__).resolve().parent
 DEFAULT_DOC = _HERE.parent / "doc" / "tech-docs" / "blog-gap-status-2026-12-05.md"
+DEFAULT_BACKLOG = _HERE.parent / "doc" / "tech-docs" / "gap-register-r419-backlog.md"
 
 fail = []
 
@@ -81,9 +82,11 @@ def main():
 
     ap = argparse.ArgumentParser()
     ap.add_argument("--doc", default=None, help="path to the register document")
+    ap.add_argument("--backlog", default=None, help="path to the backlog document")
     args = ap.parse_args()
 
     doc_path = Path(args.doc) if args.doc else DEFAULT_DOC
+    backlog_path = Path(args.backlog) if args.backlog else DEFAULT_BACKLOG
     try:
         text = doc_path.read_text(encoding="utf-8")
     except OSError as exc:
@@ -261,6 +264,58 @@ def main():
             "reader cannot tell which is stale")
     else:
         print("=== §2.1 header claim is scoped to the §2.1 base ===")
+
+    # ------------- R420m: B17's per-section counts must RECOMPUTE -----
+    #  A number that cannot be recomputed from the file it lives in is a
+    #  second copy of the truth. B17's prose said "§7.2 57" when §7.2 had
+    #  50 rows -- and nothing caught it, because nobody recounted.
+    print("=== B17's per-section row counts vs the tables they name ===")
+    try:
+        backlog = backlog_path.read_text(encoding="utf-8")
+    except OSError as exc:
+        print("NOT MEASURED: the backlog document is not readable: %s" % exc)
+        return 2
+
+    # §7.2's rows are split by a blank line (the table was extended over
+    # several rounds), so the contiguous-table helper only sees the first
+    # half — count every numbered row in the section instead.
+    seg_72 = text.split("### 7.2 ", 1)[1].split("\n---", 1)[0]
+    counted = {
+        "§2.3": len(table_after(text, "### 2.3 ", "\n### 2.4")) - 2,
+        "§三": len(table_after(text, "## 三、", "\n## 四、")) - 2,
+        "§四": len(table_after(text, "## 四、", "\n## 五、")) - 2,
+        "§五": len(table_after(text, "## 五、", "\n## 六、")) - 2,
+        "§7.2": len([ln for ln in seg_72.split("\n") if re.match(r"^\|\s*\d+\s*\|", ln)]),
+    }
+
+    m = re.search(
+        r"(\d+)\s+item-level rows carry an identity today\s*\n\s*\(([^)]*)\)",
+        backlog)
+    if m is None:
+        bad("B17: the 'item-level rows' sentence was not found — the gate cannot "
+            "check a number it cannot find")
+    else:
+        stated_total = int(m.group(1))
+        claimed = {}
+        for part in m.group(2).split("+"):
+            part = part.strip()
+            mm = re.match(r"(§[^\s]+)\s+(\d+)$", part)
+            if mm:
+                claimed[mm.group(1)] = int(mm.group(2))
+        for key, want in counted.items():
+            got = claimed.get(key)
+            if got is None:
+                bad("B17: the sentence does not name %s's row count" % key)
+            elif got != want:
+                bad("B17: it says %s has %d rows; the table has %d" % (key, got, want))
+        if claimed and sum(claimed.values()) != stated_total:
+            bad("B17: it says %d item-level rows but the parts sum to %d"
+                % (stated_total, sum(claimed.values())))
+        if claimed and sum(counted.values()) != stated_total:
+            bad("B17: it says %d item-level rows but the tables hold %d"
+                % (stated_total, sum(counted.values())))
+        if not fail:
+            print("  OK B17's counts recompute: %s = %d" % (counted, sum(counted.values())))
 
     print()
     if fail:

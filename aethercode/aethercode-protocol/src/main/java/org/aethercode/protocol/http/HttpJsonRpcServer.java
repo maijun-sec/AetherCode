@@ -1342,6 +1342,14 @@ public final class HttpJsonRpcServer {
             case "compact/status"                     -> routeCompact(m -> m.status(params));
             case "compact/reset"                      -> routeCompact(m -> m.reset(params));
             case "compact/history"                    -> routeCompact(m -> m.history(params));
+            // R420m: compact/probe — the fidelity probe. The stdio
+            // dispatcher has served it since R419q (CompactMethods
+            // registers METHOD_PROBE), but this switch did NOT have
+            // the arm — so the desktop, which speaks HTTP, got
+            // -32601 for a probe the docs already described as
+            // available on BOTH transports. One arm per transport,
+            // same as the four above.
+            case "compact/probe"                      -> routeCompact(m -> m.probe(params));
 
             default -> throw new JsonRpcProtocolException(
                     "unknown method: " + method,
