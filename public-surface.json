@@ -1,6 +1,6 @@
 {
   "manifest_version": 1,
-  "scope": "The evaluation subsystem's externally quotable surface: the identifiers, strings and entry points that documentation OUTSIDE this repository quotes verbatim. When one of them changes, such a document silently becomes 'a spelling that no longer exists' — the article still compiles, the gate that checks it is somewhere else, and nothing is red. This file is the machine-comparable list of them, so a downstream document can diff it instead of waiting to be told.",
+  "scope": "The evaluation subsystem's externally quotable surface: the identifiers, strings and entry points that documentation OUTSIDE this repository quotes verbatim - and, where a surface is a CLOSED set that can be extracted from the source, the WHOLE set, so that a name nobody has quoted yet cannot be renamed unnoticed. When one of them changes, such a document silently becomes 'a spelling that no longer exists' — the article still compiles, the gate that checks it is somewhere else, and nothing is red. This file is the machine-comparable list of them, so a downstream document can diff it instead of waiting to be told.",
   "how_to_use": "git show <commit>:public-surface.json, then diff it against the previous commit's copy. Every difference is a symbol a quoted document has to be re-checked against. The list is enforced by PublicSurfaceManifestR420cTest: adding a public symbol without declaring it here makes the build red, so the list cannot fall behind the code.",
   "categories": {
     "metrics_snapshot_keys": {
@@ -158,28 +158,8 @@
     ],
     "eval_report_fields": [
       {
-        "field": "metrics_not_applicable",
-        "source": "aethercode/aethercode-core/src/main/java/org/aethercode/core/eval/AgentRunner.java"
-      },
-      {
-        "field": "metrics_not_applicable_reason",
-        "source": "aethercode/aethercode-core/src/main/java/org/aethercode/core/eval/AgentRunner.java"
-      },
-      {
         "field": "notApplicableMetrics",
         "source": "aethercode/aethercode-protocol/src/main/java/org/aethercode/protocol/methods/AetherCodeMethods.java"
-      },
-      {
-        "field": "capability_coverage",
-        "source": "aethercode/aethercode-core/src/main/java/org/aethercode/core/eval/AgentRunner.java"
-      },
-      {
-        "field": "capability_coverage_reason",
-        "source": "aethercode/aethercode-core/src/main/java/org/aethercode/core/eval/AgentRunner.java"
-      },
-      {
-        "field": "capabilities_not_applicable",
-        "source": "aethercode/aethercode-core/src/main/java/org/aethercode/core/eval/AgentRunner.java"
       },
       {
         "field": "capabilityCoverage",
@@ -208,7 +188,28 @@
     ],
     "eval_exit_codes_harbor": {
       "EXIT_NOT_SCORED": 2
-    }
+    },
+    "eval_run_meta_keys": [
+      "capabilities_not_applicable",
+      "capability_coverage",
+      "capability_coverage_reason",
+      "checks",
+      "eval_session_id",
+      "event_log",
+      "max_cost_usd",
+      "max_latency_ms",
+      "metrics",
+      "metrics_not_applicable",
+      "metrics_not_applicable_reason",
+      "sandbox_files",
+      "sandbox_root",
+      "verdict",
+      "verdict_no_signal",
+      "verdict_passed",
+      "verdict_score",
+      "verdict_summary",
+      "verdict_violated"
+    ]
   },
-  "scope_note_added_in_r420f": "R420f added these categories: eval_tool_names, eval_rpc_aliases, eval_report_fields, eval_exit_codes_harbor. eval_tool_names and eval_rpc_aliases are MECHANICALLY extracted from the source and compared in BOTH directions, so the manifest is a CACHE of the extraction, not a second hand-written truth. eval_report_fields is CURATED (there are hundreds of report fields) and can only be checked ONE way: every declared field must still exist in the source. The boundary answer: the non-slash RPC spellings (eval.compare / evalRunTest / agent.run) ARE in scope - they are the same evaluation entry points; DrbenchJudge's EXIT_NOT_SCORED is in scope too (it is an evaluation-side exit code) and is extracted separately from the CLI's five. eval_exit_codes_harbor is a separate category on purpose: EXIT_NOT_SCORED is 2 and the CLI's EXIT_CONFIG is also 2 — same digit, different programs. Flattening them into one map would make a downstream read that as a conflict; keeping them apart says what is true, which is that the two programs choose their own exit codes."
+  "scope_note_added_after_r420c": "The categories added after the R420c baseline are: eval_tool_names, eval_rpc_aliases, eval_report_fields, eval_exit_codes_harbor, eval_run_meta_keys. ★ The check is chosen per category, not uniformly: whatever is MECHANICALLY extracted (tool names, RPC aliases, the Harbor exit code, the run metadata keys) is a CACHE of the extraction and the comparison runs in BOTH directions; what is CURATED (the report's field names - there are hundreds of report fields and only some of them are quoted) can only be checked ONE way. ★ The run metadata keys became their own category in R420g: they are a CLOSED set written in ONE place (the runner's meta and errMeta maps), so they CAN be extracted both ways - and while the report fields were curated, a name the downstream quoted that we had not registered was INVISIBLE to us (that is how sandbox_root was missed). ★ The error branch's reason string is NOT a field name: when the sandbox cannot be created, the result carries 'sandbox_unavailable: ' in its ERROR slot and its metadata is EMPTY - so that string is deliberately NOT registered here; the downstream watches it with its own string-level gate, and putting a value where the category says 'field name' would make the category lie. The boundary answer: the non-slash RPC spellings (eval.compare / evalRunTest / agent.run) ARE in scope - they are the same evaluation entry points; DrbenchJudge's EXIT_NOT_SCORED is in scope too (it is an evaluation-side exit code) and is extracted separately from the CLI's five. eval_exit_codes_harbor is a separate category on purpose: EXIT_NOT_SCORED is 2 and the CLI's EXIT_CONFIG is also 2 - same digit, different programs. Flattening them into one map would make a downstream read that as a conflict; keeping them apart says what is true, which is that the two programs choose their own exit codes."
 }

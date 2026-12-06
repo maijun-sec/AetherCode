@@ -763,6 +763,7 @@ starts from the truth):
 | 23 | **the default build's green/red depended on the provider's mood** (three evaluation tests could call a real model, and the rule was spelled three ways — one of which had already drifted: the two single-call smoke tests still ran whenever the credential was present, which is exactly the machine that would pay for it; the provider answered 429 on 2026-12-06 and the whole reactor went red for a reason that had nothing to do with the code) | 24 | `R420d` |
 | 24 | **the eval sandbox had no tool that could spawn a sub-agent** (so the multi-agent question was never asked — `subTasksStarted` / `subTasksEnded` / `subAgentsSpawned` were structurally zero; and the capability layer read the sandbox's ALLOWLIST, which is an upper bound, so "covered" was a claim about what was permitted rather than about what the run could do) | 25 | `R420e` |
 | 25 | **the public-surface manifest listed SYMBOLS, so it could not see a VALUE move — and several kinds of quotable surface were missing outright** (the sandbox allowlist grew from five tool names to seven and the manifest diff showed nothing; the protocol registers eleven evaluation RPC names and the manifest carried five; no report field name was registered at all; the Harbor adapter's own exit code was never registered) | 26 | `R420f` |
+| 26 | **the run-metadata field names were a CURATED category, so a name the downstream quoted and we had not registered was invisible to us — and one of our own register cells was judged against an OLD title** (the downstream named two strings and then CORRECTED their own request: `sandbox_unavailable` is the PREFIX of the error string in the error slot, not a field name, while the real meta keys are the PAIR `sandbox_files` + `sandbox_root` — of which `sandbox_root` nobody had mentioned) | 27 | `R420g` |
 
 **⇒ The order for the next round:** A1 is DONE (R419u — and the
 claim itself was corrected on the way: the evaluation LOOP was always
@@ -931,9 +932,32 @@ value now moves the manifest); one RPC alias missing from the manifest ⇒
 red; a report field that does not exist ⇒ red; the Harbor exit code's
 value changed ⇒ red.
 
-**⇒ The order for the next round** — the counts did not move with
-R420f (it closed a manifest hole, not a blog entry): the agent-evaluation
-entry is still **14 fixed / 1 partial / 1 open**. The order stays:
+**⇒ Wave 26 split the manifest's field category and corrected a register cell**
+(R420g): the categories R420f added were checked **against the manifest** — and a CURATED
+category can only be checked ONE way. That direction catches a name we dropped; it cannot
+catch a name we never took. The downstream named two strings and then **corrected their own
+request**: `sandbox_unavailable` is the PREFIX of the error string in the `error` slot (that
+branch's metadata is EMPTY), so it is **not a field name** — and the real run-meta keys are
+written as a PAIR, `sandbox_files` AND `sandbox_root`, of which nobody had mentioned the
+second. ⇒ **the repair is structural, not corrective**: the run's metadata keys are a CLOSED
+set written in ONE place (the runner's `meta` / `errMeta` maps), so they are mechanically
+extractable and are now compared in BOTH directions as their own category
+(`eval_run_meta_keys`) ⇒ a key nobody has quoted yet cannot be renamed unnoticed. The
+report's field names stay curated and one-way (`eval_report_fields`), and the scope note
+was renamed to say what it now enumerates: every category added after the R420c baseline.
+★ **The same round corrected one of our own cells**: `task-decomposition` #11 had been read
+as "fixed" against its OLD title; the slot was later re-worded to a different gap (the depth
+gate's REFUSAL WORDING, not the depth cap) and the refusal string is still on our HEAD
+(`AgentTool.call` still returns `Flatten your task into a single multi_step subagent.`)
+⇒ it is OPEN, and the cell is corrected. ★ **A cell's status is judged against the
+article's CURRENT wording** — an article re-writes a closed slot into the residual that is
+left, so "that gap was closed" is not "that cell is fixed" ⇒ and note that this class of
+error is **invisible to the drift gate** (the article did not move, so it is byte-identical
+and the gate is green).
+
+**⇒ The order for the next round** — the counts did not move with R420g either (it
+closed a manifest hole and corrected a cell, not a blog entry): the agent-evaluation entry
+is still **14 fixed / 1 partial / 1 open**. The order stays:
 
 1. **CI really runs the evaluation suite, and the merge gate is
    wired** — first step: `eval/compare` into the CI baseline replay.

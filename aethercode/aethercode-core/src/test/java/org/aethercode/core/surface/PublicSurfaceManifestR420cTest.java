@@ -78,6 +78,8 @@ import static org.assertj.core.api.Assertions.assertThat;
  *   <li>the metrics snapshot keys are exactly the public constants;</li>
  *   <li>every declared API symbol still exists;</li>
  *   <li>every declared module entry point still exists;</li>
+ *   <li>the run's metadata keys are exactly the ones the runner puts into
+ *       the run's metadata (R420g - a CLOSED set, so both ways);</li>
  *   <li>and the lists are SORTED, so the diff a downstream reads stays
  *       readable instead of reshuffling on every commit.</li>
  * </ul>
@@ -102,6 +104,18 @@ class PublicSurfaceManifestR420cTest {
     /** R420f: the Harbor adapter's own exit code — NOT the CLI's five. */
     private static final String DRBENCH =
             "aethercode/aethercode-evals/src/main/java/org/aethercode/evals/harbor_adapters/drbench/templates/DrbenchJudge.java";
+    /** R420g: the run's metadata keys — written HERE and nowhere else. */
+    private static final String AGENT_RUNNER =
+            "aethercode/aethercode-core/src/main/java/org/aethercode/core/eval/AgentRunner.java";
+
+    /**
+     * R420g: the note no longer belongs to one round - it enumerates every
+     * category added after the R420c baseline - so the anchor is a phrase,
+     * not a round number. A rename of the phrase turns this gate RED (the
+     * marker is asserted to be found), it never turns it vacuous.
+     */
+    private static final String ENUMERATION_ANCHOR =
+            "categories added after the R420c baseline are:";
 
     /**
      * R420f: the categories R420c put in the manifest. Every category BEYOND
@@ -128,7 +142,7 @@ class PublicSurfaceManifestR420cTest {
                 "eval_cli_commands", "eval_cli_options", "eval_exit_codes",
                 "eval_api", "eval_modules",
                 "eval_tool_names", "eval_rpc_aliases", "eval_report_fields",
-                "eval_exit_codes_harbor")) {
+                "eval_exit_codes_harbor", "eval_run_meta_keys")) {
             JsonNode node = categories.path(name);
             assertThat(node.isMissingNode() || node.isNull())
                     .as("★ THE CATEGORY MUST EXIST ★ the manifest is missing '%s'", name)
@@ -341,6 +355,42 @@ class PublicSurfaceManifestR420cTest {
                 .isEqualTo(new ArrayList<>(fromSource));
     }
 
+    /**
+     * ★ R420g: THE RUN METADATA KEYS ARE A CLOSED SET ⇒ THEY ARE EXTRACTED
+     * BOTH WAYS ★ while the report's field names stayed CURATED (they are
+     * hundreds and only some of them are quoted), a name the downstream
+     * quoted that we had not registered was INVISIBLE to us — that is how
+     * {@code sandbox_root} was missed: it is written as a PAIR with
+     * {@code sandbox_files}, in the same two places, and only one of the two
+     * had been declared.
+     *
+     * <p>⇒ The repair is structural, not corrective: the run's metadata keys
+     * are written in ONE place (the runner's {@code meta} and {@code errMeta}
+     * maps), so the set is CLOSED and can be extracted — and R420f already
+     * said what to do with a mechanically extractable surface: compare it in
+     * BOTH directions, so that a key nobody has quoted yet cannot be renamed
+     * unnoticed.
+     */
+    @Test
+    void theRunMetaKeysAreExactlyTheOnesTheRunnerPutsIntoTheRunMetadata() {
+        Set<String> fromSource = new TreeSet<>();
+        Matcher m = Pattern.compile("\\b\\w*[Mm]eta\\.put\\(\"([^\"]+)\"")
+                .matcher(codeOf(AGENT_RUNNER));
+        while (m.find()) fromSource.add(m.group(1));
+
+        assertThat(fromSource)
+                .as("★ THE GATE MUST FIND ITS INPUT ★ the runner must still put keys "
+                        + "into the run's metadata")
+                .isNotEmpty();
+
+        assertThat(declared("eval_run_meta_keys"))
+                .as("★ A META KEY IS PART OF THE CONTRACT ★ the downstream quotes these "
+                        + "names verbatim, and a key that is in the code but not in the "
+                        + "manifest is a key NOBODY WAS TOLD ABOUT; the set is closed and "
+                        + "extractable, so it is compared in BOTH directions")
+                .isEqualTo(new ArrayList<>(fromSource));
+    }
+
     @Test
     void everyDeclaredReportFieldStillExists() {
         JsonNode fields = manifest().path("categories").path("eval_report_fields");
@@ -383,7 +433,7 @@ class PublicSurfaceManifestR420cTest {
      */
     @Test
     void theScopeNoteNamesEveryCategoryAddedAfterTheBaselineAndNeverCountsThem() {
-        String note = manifest().path("scope_note_added_in_r420f").asText();
+        String note = manifest().path("scope_note_added_after_r420c").asText();
 
         Set<String> added = new TreeSet<>();
         java.util.Iterator<String> names = manifest().path("categories").fieldNames();
@@ -391,10 +441,10 @@ class PublicSurfaceManifestR420cTest {
         added.removeAll(ORIGINAL_CATEGORIES);
 
         // the enumeration: the names the note LISTS, not the names it mentions
-        int marker = note.indexOf("R420f added");
+        int marker = note.indexOf(ENUMERATION_ANCHOR);
         assertThat(marker)
-                .as("★ THE GATE MUST FIND ITS INPUT ★ the note must still open with "
-                        + "the sentence that enumerates the categories")
+                .as("★ THE GATE MUST FIND ITS INPUT ★ the note must still carry the "
+                        + "sentence that enumerates the categories")
                 .isGreaterThan(-1);
         String tail = note.substring(marker);
         int colon = tail.indexOf(':');
@@ -493,7 +543,8 @@ class PublicSurfaceManifestR420cTest {
     @Test
     void theListsAreSortedSoTheDiffStaysReadable() {
         for (String name : List.of("eval_rpc_methods", "eval_cli_commands",
-                "eval_cli_options", "eval_rpc_aliases", "eval_tool_names")) {
+                "eval_cli_options", "eval_rpc_aliases", "eval_tool_names",
+                "eval_run_meta_keys")) {
             List<String> declared = declared(name);
             List<String> sorted = new ArrayList<>(declared);
             java.util.Collections.sort(sorted);
