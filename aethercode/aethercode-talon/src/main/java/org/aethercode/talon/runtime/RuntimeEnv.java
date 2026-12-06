@@ -61,9 +61,23 @@ public final class RuntimeEnv {
             "BASH_ENV", "DYLD_INSERT_LIBRARIES", "DYLD_LIBRARY_PATH", "ENV",
             "LD_LIBRARY_PATH", "LD_PRELOAD", "PYTHONHOME", "PYTHONPATH", "ZDOTDIR");
 
-    public static final String[] BACKEND_ENV_SECRET_MARKERS = {
-            "APIKEY", "API_KEY", "AUTHORIZATION", "BEARER", "CREDENTIAL", "OAUTH",
-            "PASSWORD", "SECRET", "TOKEN"};
+    /**
+     * ★ R420s-A1: THE SECRET MARKERS COME FROM THE ONE RULE ★ the list used
+     * to be spelled out here — a third copy of the credential-name rule
+     * (the shell had one, the hook environment had another) ⇒ and this copy
+     * knew three markers the shell's did not ({@code AUTHORIZATION},
+     * {@code BEARER}, {@code OAUTH}), so an {@code HTTP_AUTHORIZATION}
+     * reached the shell child while the talon backend scrubbed it. It was
+     * also case-SENSITIVE, so a lower-case {@code my_api_key} slipped past
+     * here while the shell caught it.
+     *
+     * <p>⇒ the value is now DERIVED from
+     * {@link org.aethercode.core.security.CredentialNames} — the public
+     * constant stays (it is part of this module's ported surface), but the
+     * list itself is now written down exactly once, in core.
+     */
+    public static final String[] BACKEND_ENV_SECRET_MARKERS =
+            org.aethercode.core.security.CredentialNames.MARKERS.toArray(new String[0]);
 
     public static final String[] RETRYABLE_BAD_REQUEST_MARKERS = {
             "failed to parse", "tool_call", "tool call",
@@ -124,18 +138,26 @@ public final class RuntimeEnv {
         return false;
     }
 
+    /**
+     * ★ R420s-A1: THE SECRET-NAME PART IS THE ONE RULE ★ the "is this name
+     * credential-shaped" question is now asked by
+     * {@link org.aethercode.core.security.CredentialNames} — the same class
+     * the shell and the hook environment ask.
+     *
+     * <p>★ WHAT STAYS HERE ★ two concerns that are NOT about credential
+     * names and must not be folded into that rule: the environment
+     * <b>hijack</b> keys (a child process that can load code through
+     * {@code LD_PRELOAD} / {@code BASH_ENV} / …) and the two tracing
+     * providers' prefixes.
+     */
     public static boolean isScrubbedBackendEnvKey(String key) {
+        if (key == null) return false;
         if (BACKEND_ENV_HIJACK_KEYS.contains(key)) {
             return true;
         }
         if (key.startsWith("LANGSMITH_") || key.startsWith("LANGCHAIN_")) {
             return true;
         }
-        for (String marker : BACKEND_ENV_SECRET_MARKERS) {
-            if (key.contains(marker)) {
-                return true;
-            }
-        }
-        return false;
+        return org.aethercode.core.security.CredentialNames.isCredentialName(key);
     }
 }

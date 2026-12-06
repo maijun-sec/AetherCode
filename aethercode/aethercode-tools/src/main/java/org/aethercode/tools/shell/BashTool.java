@@ -45,6 +45,7 @@ import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicBoolean;
+import java.util.concurrent.atomic.AtomicInteger;
 import java.util.concurrent.atomic.AtomicLong;
 
 /**
@@ -87,6 +88,29 @@ public class BashTool {
      * timeout left anywhere in it to fall behind.
      */
     public static final int DEFAULT_TIMEOUT_MS = 180_000;
+
+    /**
+     * ★ R420s-C1: THE HARD CAP ON CAPTURED OUTPUT ★
+     *
+     * <p>★ WHY ★ the tool used to collect stdout / stderr into memory
+     * <b>without any limit</b>. Downstream there is a 10 000-character
+     * threshold that offloads a bash result to disk
+     * ({@code TranscriptPruner.BASH_OFFLOAD_THRESHOLD_CHARS}) — but that
+     * threshold lives <b>after</b> the tool returns, so the window between
+     * "the child wrote it" and "the transcript prunes it" was open. A command
+     * like {@code yes} or {@code cat /dev/urandom} would grow the daemon's
+     * heap until the process died, and the transcript threshold would never
+     * get a chance to run.
+     *
+     * <p>★ THE SHAPE OF THE FIX ★ the drain thread keeps <b>reading</b>
+     * (closing the stream would kill the child with a broken pipe) but stops
+     <b>appending</b> once the cap is reached, and says so in the output — a
+     * truncated result that looks complete is worse than a large one.
+     *
+     * <p>The cap is per stream (stdout and stderr each get this much), and
+     * it is ONE constant: the tool description quotes it by computing it.
+     */
+    public static final int MAX_CAPTURED_OUTPUT_CHARS = 100_000;
 
     /**
      * ★ R417: THE ENVIRONMENT VARIABLE THAT NAMES THE SCRATCH AREA ★
@@ -146,6 +170,8 @@ public class BashTool {
                 NAME,
                 "Run a shell command. Returns stdout, stderr, and exit code. Default timeout "
                 + (DEFAULT_TIMEOUT_MS / 1000) + "s. " +
+                "At most " + MAX_CAPTURED_OUTPUT_CHARS + " characters per stream are captured; " +
+                "anything beyond that is discarded and the output says so. " +
                 "Prior round: streams output line-by-line and respects abort signals. Set " +
                 "background=true to run detached (returns job id).",
                 schema,
@@ -255,13 +281,16 @@ public class BashTool {
         }
         if (resolvedCwd != null) cwd = resolvedCwd.toFile();
 
-        // denylist with explicit reason. The earlier
-        // isDenylisted() returns boolean only — the model
+        // denylist with explicit reason. An earlier version of
+        // this check answered with a boolean only — the model
         // couldn't tell why the command was refused. R130
         // returns the matched pattern + a human-readable
         // reason so the model can rephrase (e.g. "rm -rf
         // / is refused because it deletes the root
         // filesystem" → "use a scoped rm with a path").
+        // ★ R420s-B1: the rules are now evaluated by the
+        // permission module's `CommandAllowlist` (see
+        // `buildDenylist`) instead of a second loop here.
         DenyReason dr = checkDenylist(command);
         if (dr != null) {
             return Tool.ToolResult.error(
@@ -996,29 +1025,29 @@ public class BashTool {
     /**
      * The environment without the credential-shaped names.
      *
-     * <p>★ ONE RULE, STATED ONCE ★ a name is credential-shaped when it
-     * carries API_KEY / APIKEY / TOKEN / SECRET / PASSWORD / PASSWD /
-     * CREDENTIAL / PRIVATE_KEY. The rule is by NAME and not by value, so
-     * it never has to look at a secret to decide.
+     * <p>★ R420s-A1: THE RULE LIVES IN ONE PLACE ★ it used to be written
+     * out here AND in {@code hooks.Env}, and the two disagreed — so the same
+     * variable had two fates depending on which path it travelled
+     * ({@code MYTOKEN} and {@code MYSECRET} were stripped for the shell and
+     * kept for the hook subprocess). The single answer now lives
+     * in {@link org.aethercode.core.security.CredentialNames}, which is the
+     * union of both historical rules ⇒ no path keeps what another path
+     * strips. The rule is by NAME and not by value, so it never has to look
+     * at a secret to decide.
      */
     static java.util.Map<String, String> sanitizedEnv(java.util.Map<String, String> env) {
-        java.util.Map<String, String> out = new java.util.LinkedHashMap<>();
-        if (env == null) return out;
-        for (java.util.Map.Entry<String, String> e : env.entrySet()) {
-            if (isCredentialName(e.getKey())) continue;
-            out.put(e.getKey(), e.getValue());
-        }
-        return out;
+        return org.aethercode.core.security.CredentialNames.sanitize(env);
     }
 
-    /** Is this an environment variable whose NAME says it carries a secret? */
+    /**
+     * Is this an environment variable whose NAME says it carries a secret?
+     *
+     * <p>★ R420s-A1: DELEGATE, DO NOT RESTATE ★ this method used to carry
+     * its own copy of the marker list. A second copy of a rule is a second
+     * rule that can disagree — and this one did.
+     */
     static boolean isCredentialName(String name) {
-        if (name == null) return false;
-        String n = name.toUpperCase(java.util.Locale.ROOT);
-        return n.contains("API_KEY") || n.contains("APIKEY")
-                || n.contains("TOKEN") || n.contains("SECRET")
-                || n.contains("PASSWORD") || n.contains("PASSWD")
-                || n.contains("CREDENTIAL") || n.contains("PRIVATE_KEY");
+        return org.aethercode.core.security.CredentialNames.isCredentialName(name);
     }
 
     /**
@@ -1349,13 +1378,36 @@ public class BashTool {
         // the process (otherwise the drain thread just sees
         // EOF and exits normally — the process is still running).
         AtomicBoolean cancelObserved = new AtomicBoolean(false);
+        // ★ R420s-C1: THE CAP IS COUNTED, NOT GUESSED ★
+        // `captured` counts the characters this thread has put into the
+        // sink; once it reaches the cap the thread keeps READING (closing
+        // the stream would break the child's pipe) and stops APPENDING.
+        AtomicInteger captured = new AtomicInteger(0);
+        AtomicBoolean truncated = new AtomicBoolean(false);
         Thread t = new Thread(() -> {
             try (BufferedReader r = new BufferedReader(new InputStreamReader(in, StandardCharsets.UTF_8))) {
                 String line;
                 while ((line = r.readLine()) != null) {
-                    synchronized (sink) { sink.append(line).append('\n'); }
-                    if (stream && ctx != null) {
-                        ctx.emit(Message.assistantText("[" + kind + "] " + line));
+                    int room = MAX_CAPTURED_OUTPUT_CHARS - captured.get();
+                    if (room > 0) {
+                        // the last line may straddle the cap: keep the part
+                        // that fits and drop the rest.
+                        String piece = line.length() <= room ? line : line.substring(0, room);
+                        captured.addAndGet(piece.length() + 1);
+                        synchronized (sink) { sink.append(piece).append('\n'); }
+                        if (stream && ctx != null) {
+                            ctx.emit(Message.assistantText("[" + kind + "] " + piece));
+                        }
+                    } else if (truncated.compareAndSet(false, true)) {
+                        // ★ SAY SO ★ a truncated result that looks complete is
+                        // worse than a large one — the model would read it as
+                        // "the command printed only this".
+                        String notice = "[output truncated at " + MAX_CAPTURED_OUTPUT_CHARS
+                                + " characters; the rest was discarded]";
+                        synchronized (sink) { sink.append(notice).append('\n'); }
+                        if (stream && ctx != null) {
+                            ctx.emit(Message.assistantText("[" + kind + "] " + notice));
+                        }
                     }
                     if (ctx != null && ctx.isAborted() && cancelObserved.compareAndSet(false, true)) {
                         // Best-effort kill. The process handle is
@@ -1377,10 +1429,6 @@ public class BashTool {
         t.setDaemon(true);
         t.start();
         return t;
-    }
-
-    private static boolean isDenylisted(String cmd) {
-        return checkDenylist(cmd) != null;
     }
 
     /** a denylist hit with both the matched pattern
@@ -1435,35 +1483,66 @@ public class BashTool {
 
     /** check the denylist (built-in + env-var) and
      *  return the first match with its reason. Returns
-     *  {@code null} when the command is allowed. */
+     *  {@code null} when the command is allowed.
+     *
+     *  ★ R420s-B1: THE DENY LIST RUNS ON THE PERMISSION MODULE'S ENGINE ★
+     *  The rule table used to be walked by a hand-written loop HERE, while
+     *  the permission module carried a second engine
+     *  ({@code org.aethercode.permission.CommandAllowlist}) with the
+     *  right semantics (deny wins over allow) and NO caller at all — so
+     *  "two rule sets exist, only one runs" was literally true, and the
+     *  unused one was the general one.
+     *
+     *  <p>⇒ the table is unchanged (same patterns, same reasons, same
+     *  order), but it is now expressed as {@code CommandAllowlist} rules
+     *  and evaluated by that engine ⇒ there is ONE engine and ONE rule
+     *  set, and the general engine is on the production path.
+     *
+     *  <p>★ THE PATTERN COMES BACK WITH THE VERDICT ★ the refusal message
+     *  names the matched pattern so the model can rephrase; that is why
+     *  {@code CommandAllowlist.Decision} carries the rule's pattern now
+     *  (before this round the matched rule was thrown away, and a caller
+     *  that wanted it had to re-run the matching loop ⇒ a second copy of
+     *  the decision).
+     */
     static DenyReason checkDenylist(String cmd) {
-        // Built-in set first — they have explicit reasons
-        // that the model can act on.
+        // An empty command is refused earlier, by the tool's own argument
+        // check — the denylist has nothing to say about it (and the engine
+        // would answer "empty command", which is not a denylist reason).
+        if (cmd == null || cmd.isEmpty()) return null;
+        org.aethercode.permission.CommandAllowlist.Decision d = buildDenylist().check(cmd);
+        if (d.allowed()) return null;
+        String pattern = d.pattern();
+        if (pattern == null || pattern.isEmpty()) pattern = "(denylist rule)";
+        return new DenyReason(pattern, d.reason());
+    }
+
+    /**
+     * Build the deny list as an allowlist: every rule is a DENY rule, and
+     * the default verdict is ALLOW (so a command that matches nothing is
+     * allowed). The built-in set comes first — those rules carry explicit
+     * reasons the model can act on — and the user's
+     * {@code AETHERCODE_BASH_DENYLIST} extensions are appended, never
+     * substituted.
+     */
+    static org.aethercode.permission.CommandAllowlist buildDenylist() {
+        org.aethercode.permission.CommandAllowlist list = new org.aethercode.permission.CommandAllowlist();
+        list.defaultVerdict(org.aethercode.permission.CommandAllowlist.Verdict.ALLOW);
         for (Object[] entry : BUILTIN_DENY) {
-            String pat = (String) entry[0];
-            String reason = (String) entry[1];
-            try {
-                if (java.util.regex.Pattern.compile(pat).matcher(cmd).find()) {
-                    return new DenyReason(pat, reason);
-                }
-            } catch (Exception ignored) {}
+            list.deny(new org.aethercode.permission.CommandAllowlist.Rule(
+                    org.aethercode.permission.CommandAllowlist.Kind.REGEX,
+                    (String) entry[0], (String) entry[1], true));
         }
-        // User extensions: AETHERCODE_BASH_DENYLIST. These
-        // don't have reasons (the env var is a plain
-        // regex list) so we use a generic "user denylist"
-        // message. The user can opt to add their own
-        // reasons via a config file in a future round.
         String env = System.getenv("AETHERCODE_BASH_DENYLIST");
-        if (env == null || env.isBlank()) return null;
-        for (String pat : env.split(",")) {
-            if (pat.isBlank()) continue;
-            try {
-                if (java.util.regex.Pattern.compile(pat).matcher(cmd).find()) {
-                    return new DenyReason(pat, "matches user denylist pattern");
-                }
-            } catch (Exception ignored) {}
+        if (env != null && !env.isBlank()) {
+            for (String pat : env.split(",")) {
+                if (pat.isBlank()) continue;
+                list.deny(new org.aethercode.permission.CommandAllowlist.Rule(
+                        org.aethercode.permission.CommandAllowlist.Kind.REGEX,
+                        pat, "matches user denylist pattern", true));
+            }
         }
-        return null;
+        return list;
     }
 
     private static String firstLine(String s) {

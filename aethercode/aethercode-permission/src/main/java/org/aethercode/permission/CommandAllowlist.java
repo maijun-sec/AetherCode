@@ -43,10 +43,25 @@ public class CommandAllowlist {
 
     public enum Verdict { ALLOW, DENY }
 
-    public record Decision(Verdict verdict, String reason) {
+    /**
+     * ★ R420s-B1: THE VERDICT CARRIES THE RULE THAT PRODUCED IT ★
+     * <p>The reason alone is not enough for a caller that has to tell the
+     * model <i>which pattern</i> to avoid — the bash tool's refusal message
+     * names the pattern so the model can rephrase. Before this round the
+     * matched rule was thrown away, so a caller could not report it without
+     * re-running the matching loop itself (which would be a SECOND copy of
+     * the decision ⇒ two engines, exactly what this class was meant to
+     * replace).
+     *
+     * <p>The two-argument constructor is kept so existing callers and tests
+     * keep compiling; it means "no rule was named" (the default verdict
+     * applied).
+     */
+    public record Decision(Verdict verdict, String reason, String pattern) {
+        public Decision(Verdict verdict, String reason) { this(verdict, reason, ""); }
         public boolean allowed() { return verdict == Verdict.ALLOW; }
-        public static Decision allow(String r) { return new Decision(Verdict.ALLOW, r); }
-        public static Decision deny(String r)  { return new Decision(Verdict.DENY, r); }
+        public static Decision allow(String r) { return new Decision(Verdict.ALLOW, r, ""); }
+        public static Decision deny(String r)  { return new Decision(Verdict.DENY, r, ""); }
     }
 
     public enum Kind { EXACT, PREFIX, REGEX }
@@ -87,20 +102,24 @@ public class CommandAllowlist {
         // Check for any deny match first
         for (Rule r : rules) {
             if (r.deny() && matches(r, command)) {
-                return Decision.deny(r.reason().isEmpty() ? "blocked by rule" : r.reason());
+                return new Decision(Verdict.DENY,
+                        r.reason().isEmpty() ? "blocked by rule" : r.reason(),
+                        r.pattern());
             }
         }
         // Then any allow match
         for (Rule r : rules) {
             if (!r.deny() && matches(r, command)) {
-                return Decision.allow(r.reason().isEmpty() ? "allowed" : r.reason());
+                return new Decision(Verdict.ALLOW,
+                        r.reason().isEmpty() ? "allowed" : r.reason(),
+                        r.pattern());
             }
         }
         // Fall back to default
         if (defaultVerdict == Verdict.ALLOW) {
-            return Decision.allow("default allow");
+            return new Decision(Verdict.ALLOW, "default allow", "");
         }
-        return Decision.deny("default deny");
+        return new Decision(Verdict.DENY, "default deny", "");
     }
 
     private static boolean matches(Rule r, String command) {

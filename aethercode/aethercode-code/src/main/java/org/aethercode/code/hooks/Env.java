@@ -23,9 +23,7 @@
 package org.aethercode.code.hooks;
 
 import java.util.LinkedHashMap;
-import java.util.Locale;
 import java.util.Map;
-import java.util.Set;
 
 /**
  * Sanitized subprocess environments for Hooks v2 command handlers.
@@ -34,6 +32,16 @@ import java.util.Set;
  * {@code deepagents_code.hooks.env} module. The sanitizer keeps the
  * process environment but strips values whose names look like
  * secrets.</p>
+ *
+ * <p>★ R420s-A1: THE RULE IS NOT WRITTEN HERE ★ this class used to carry
+ * its own marker list — a <b>second</b> copy of the rule the bash tool
+ * also had, and the two disagreed: the bash rule matched by substring, this
+ * one by suffix + word boundary. So the same variable had two fates
+ * ({@code MYTOKEN}, {@code MYAPIKEY} and {@code MYSECRET} were stripped for
+ * the shell and kept for the hook subprocess). ⇒ both paths now ask
+ * {@link org.aethercode.core.security.CredentialNames}, which holds the one
+ * rule (the union of the two historical ones, so no path keeps what another
+ * path strips).</p>
  */
 public final class Env {
 
@@ -43,9 +51,6 @@ public final class Env {
      * dispatcher and the Hooks v2 migration aligned.
      */
     public static final double HOOK_SUBPROCESS_TIMEOUT = 5.0;
-
-    private static final Set<String> SECRET_SUFFIXES = Set.of(
-            "API_KEY", "APIKEY", "KEY", "TOKEN", "SECRET", "PASSWORD", "CREDENTIAL");
 
     private Env() {}
 
@@ -62,36 +67,18 @@ public final class Env {
      */
     public static Map<String, String> sanitizeHookEnviron(Map<String, String> source) {
         Map<String, String> env = source == null ? System.getenv() : source;
-        Map<String, String> out = new LinkedHashMap<>();
-        for (Map.Entry<String, String> e : env.entrySet()) {
-            if (!isSecretEnv(e.getKey())) {
-                out.put(e.getKey(), e.getValue());
-            }
-        }
-        return out;
+        return org.aethercode.core.security.CredentialNames.sanitize(env);
     }
 
     /**
      * Return whether the given environment variable name looks like a
-     * secret. Matches the upstream {@code _is_secret_env} helper.
+     * secret.
+     *
+     * <p>★ R420s-A1: DELEGATE, DO NOT RESTATE ★ the markers live in
+     * {@code CredentialNames}; a second copy of a rule is a second rule that
+     * can disagree — and this one did.</p>
      */
     public static boolean isSecretEnv(String name) {
-        if (name == null) return false;
-        String upper = name.toUpperCase(Locale.ROOT);
-        for (String suffix : SECRET_SUFFIXES) {
-            if (upper.endsWith(suffix)) {
-                // Treat any "PASSWORD" or "CREDENTIAL" as a secret, but
-                // require a separator or word boundary for shorter
-                // suffixes to avoid matching KEY, KEYRING, etc.
-                int suffixStart = upper.length() - suffix.length();
-                if (suffixStart == 0) return true;
-                char prev = upper.charAt(suffixStart - 1);
-                if (prev == '_' || Character.isDigit(prev)) return true;
-                if ("KEY".equals(suffix) || "TOKEN".equals(suffix) || "SECRET".equals(suffix)) {
-                    if (prev == '_') return true;
-                }
-            }
-        }
-        return false;
+        return org.aethercode.core.security.CredentialNames.isCredentialName(name);
     }
 }
