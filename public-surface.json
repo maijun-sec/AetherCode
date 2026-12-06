@@ -1,0 +1,142 @@
+{
+  "manifest_version": 1,
+  "scope": "The evaluation subsystem's externally quotable surface: the identifiers, strings and entry points that documentation OUTSIDE this repository quotes verbatim. When one of them changes, such a document silently becomes 'a spelling that no longer exists' — the article still compiles, the gate that checks it is somewhere else, and nothing is red. This file is the machine-comparable list of them, so a downstream document can diff it instead of waiting to be told.",
+  "how_to_use": "git show <commit>:public-surface.json, then diff it against the previous commit's copy. Every difference is a symbol a quoted document has to be re-checked against. The list is enforced by PublicSurfaceManifestR420cTest: adding a public symbol without declaring it here makes the build red, so the list cannot fall behind the code.",
+  "categories": {
+    "metrics_snapshot_keys": {
+      "aethercode.metrics": "MetricsCollector.EXTRAS_KEY",
+      "subAgentsSpawned": "MetricsCollector.SUB_AGENTS_SPAWNED",
+      "subTasksEnded": "MetricsCollector.SUB_TASKS_ENDED",
+      "subTasksStarted": "MetricsCollector.SUB_TASKS_STARTED"
+    },
+    "eval_rpc_methods": [
+      "eval/aggregate",
+      "eval/compare",
+      "eval/judge",
+      "eval/lastReport",
+      "eval/listCategories"
+    ],
+    "eval_cli_commands": [
+      "aggregate",
+      "catalog",
+      "categories",
+      "evals",
+      "list",
+      "model-groups",
+      "models",
+      "radar",
+      "run",
+      "tiers",
+      "trials"
+    ],
+    "eval_cli_options": [
+      "--category",
+      "--check",
+      "--dry-run",
+      "--eval-category",
+      "--eval-category-exclude",
+      "--eval-tier",
+      "--harness-root",
+      "--json",
+      "--kind",
+      "--model",
+      "--openai-reasoning-effort",
+      "--openrouter-allow-fallbacks",
+      "--openrouter-provider",
+      "--out-dir",
+      "--output",
+      "--provider",
+      "--repl",
+      "--report",
+      "--results",
+      "--retry-failed",
+      "--summary",
+      "--summary-out",
+      "--theme",
+      "--title",
+      "--toy",
+      "--trials",
+      "--variant",
+      "-o"
+    ],
+    "eval_exit_codes": {
+      "EXIT_CONFIG": 2,
+      "EXIT_EVAL_FAILURES": 1,
+      "EXIT_HARNESS_ABSENT": 4,
+      "EXIT_NO_REPORTS": 3,
+      "EXIT_OK": 0
+    },
+    "eval_api": [
+      {
+        "symbol": "org.aethercode.core.eval.EvalCategories#all",
+        "source": "aethercode/aethercode-core/src/main/java/org/aethercode/core/eval/EvalCategories.java"
+      },
+      {
+        "symbol": "org.aethercode.core.eval.EvalMetricApplicability#capabilityCoverage",
+        "source": "aethercode/aethercode-core/src/main/java/org/aethercode/core/eval/EvalMetricApplicability.java"
+      },
+      {
+        "symbol": "org.aethercode.core.eval.EvalMetricApplicability#notApplicable",
+        "source": "aethercode/aethercode-core/src/main/java/org/aethercode/core/eval/EvalMetricApplicability.java"
+      },
+      {
+        "symbol": "org.aethercode.core.eval.EvalMetricApplicability#notApplicableCapabilities",
+        "source": "aethercode/aethercode-core/src/main/java/org/aethercode/core/eval/EvalMetricApplicability.java"
+      },
+      {
+        "symbol": "org.aethercode.core.eval.EvalSandbox#DEFAULT_ALLOWED_TOOLS",
+        "source": "aethercode/aethercode-core/src/main/java/org/aethercode/core/eval/EvalSandbox.java"
+      },
+      {
+        "symbol": "org.aethercode.core.eval.ScoreAggregator#aggregate",
+        "source": "aethercode/aethercode-core/src/main/java/org/aethercode/core/eval/ScoreAggregator.java"
+      },
+      {
+        "symbol": "org.aethercode.core.metrics.MetricsCollector#snapshot",
+        "source": "aethercode/aethercode-core/src/main/java/org/aethercode/core/metrics/MetricsCollector.java"
+      },
+      {
+        "symbol": "org.aethercode.core.providers.ProviderRegistry#loadBundled",
+        "source": "aethercode/aethercode-core/src/main/java/org/aethercode/core/providers/ProviderRegistry.java"
+      },
+      {
+        "symbol": "org.aethercode.evals.evals.Cli#listKnownEvals",
+        "source": "aethercode/aethercode-evals/src/main/java/org/aethercode/evals/evals/Cli.java"
+      },
+      {
+        "symbol": "org.aethercode.evals.evals.Cli#listKnownModels",
+        "source": "aethercode/aethercode-evals/src/main/java/org/aethercode/evals/evals/Cli.java"
+      },
+      {
+        "symbol": "org.aethercode.evals.evals.Cli#main",
+        "source": "aethercode/aethercode-evals/src/main/java/org/aethercode/evals/evals/Cli.java"
+      },
+      {
+        "symbol": "org.aethercode.evals.evals.CliLauncher#main",
+        "source": "aethercode/aethercode-evals/src/main/java/org/aethercode/evals/evals/CliLauncher.java"
+      },
+      {
+        "symbol": "org.aethercode.evals.evals.EvalCatalog#all",
+        "source": "aethercode/aethercode-evals/src/main/java/org/aethercode/evals/evals/EvalCatalog.java"
+      },
+      {
+        "symbol": "org.aethercode.evals.evals.Radar#allCategories",
+        "source": "aethercode/aethercode-evals/src/main/java/org/aethercode/evals/evals/Radar.java"
+      },
+      {
+        "symbol": "org.aethercode.evals.evals.Radar#generateRadar",
+        "source": "aethercode/aethercode-evals/src/main/java/org/aethercode/evals/evals/Radar.java"
+      }
+    ],
+    "eval_modules": [
+      {
+        "artifactId": "aethercode-evals",
+        "source": "aethercode/aethercode-evals/pom.xml",
+        "mainClass": "org.aethercode.evals.evals.CliLauncher",
+        "plugins": [
+          "maven-shade-plugin"
+        ]
+      }
+    ]
+  }
+}

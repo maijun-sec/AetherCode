@@ -132,6 +132,7 @@ memory at `C:\Users\maijun\.minimax\agents\mavis\memory\MEMORY.md`.
   change / breadcrumb). The Java `aethercode-memory` module is
   the production path; the TS variant ships as an npm package
   for the legacy TUI.
+- `public-surface.json` (repository root) — **the publicly quotable surface**: the snapshot key names, the evaluation RPC method names, the eval CLI's commands / options / exit codes, the API symbols external documents quote, and the evaluation module's entry point. A downstream document that quotes this repository verbatim diffs this file between two commits instead of waiting to be told. `PublicSurfaceManifestR420cTest` checks it against the source in **both** directions.
 - `docs/` — R-number design docs. Each round adds a
   `R###-<short-title>.md` to the root of this folder.
 - `r###-commit-msg.txt` — a SCRATCH DRAFT of the commit message for
@@ -431,7 +432,9 @@ memory at `C:\Users\maijun\.minimax\agents\mavis\memory\MEMORY.md`.
   model calls (~270k input tokens) inside the default test run — its own
   javadoc said "run on demand". It is now opt-in via
   `-Daethercode.evals.realLlm=true`; the two single-call smoke tests
-  beside it stay on the env-var gate.
+  beside it stay on the env-var gate. ★ **R420d retired that half**
+  — the rule had been spelled three ways and one of them had already
+  drifted; see Lesson 1766.
   (3) The `@tauri-apps/*` npm packages had floated to newer minors than
   the pinned Rust crates, and **nothing compared the two** — `tauri
   build` failed with "Found version mismatched Tauri packages". The npm
@@ -2217,6 +2220,10 @@ memory at `C:\Users\maijun\.minimax\agents\mavis\memory\MEMORY.md`.
   `BenchmarkReportRealLlmTest` 的守卫是"`MINIMAX_API_KEY` 没设就跳过"——
   **这恰好在最会付钱的机器上不触发**。现在是
   `-Daethercode.evals.realLlm=true` 显式开启。
+  ★ **R420d 补：这条规则当时其实有三份**（贵的那个 opt-in 了，两个"只调一次"的
+  冒烟测试留在 env 门上）—— **「一次调用很便宜」量的不是真正的成本，真正会红的是
+  供应商的限流**（2026-12-06 的 429 让整轮 reactor 挂在 `aethercode-evals` 上）。
+  现在**三条测试共用唯一一份门禁**，且门禁要求 **opt-in 属性 且 凭据**。
   **Lesson 1220 —— "密钥存在"不等于"请运行"。**
 - **同一个东西的两份浮动范围,一定会漂。** `Cargo.toml` 的 `tauri = "2"` 和
   `package.json` 的 `"@tauri-apps/api": "^2.0.0"` 各漂各的,没人比较 →
@@ -7356,3 +7363,68 @@ Doc: `docs/R405-imperative-position.md`.
   ⇒ 推论：**对方文章里的「接下来四件事」往往就是登记表里「还开着的那半截」的更细说法**
   ⇒ 两边对不上时，先怀疑自己那条「部分修」写得不够准。
   ⇒ **Lesson 1761 — 关掉「说清楚」不等于关掉「做得到」；事实变了数没变也要写下来。**
+
+- **★ 通知是没人能查的承诺；清单是构建能查的东西。 ★**（R420c；实测：
+  仓外的博客**逐字引用**本仓的源码 —— 代码块、命令名、退出码、RPC 方法名。
+  被引用的符号一改，那篇文章**不会坏**：它照样编译、照样通顺，
+  只是在描述**一个已经不存在于上游的写法**；而能发现这件事的门禁在**对方那边**，
+  本仓这边**一个字都不会红**。对方 2026-12-07 撞上**两次**：
+  `MetricsCollector` 把三个快照键从字面量提成具名常量、`Cli.listKnownEvals()`
+  从 `return List.of()` 变成真身 —— 文章里贴的代码**当场变成上游不存在的写法**。）
+  ⇒ 推论：**「改完通知一声」是凭记忆** —— 而记忆不可查、不可门禁。
+  ⇒ 推论：能变成**机器可比的清单**，就别做成通知：仓根 `public-surface.json`
+  记下**会被外部引用的那部分面**（快照键名 / RPC 方法名 / CLI 命令与选项 / 退出码 /
+  被引用的类与方法符号 / 模块 pom 的入口与插件），下游 **diff 两个版本之间的这个文件**
+  就知道哪些符号动了 ⇒ 把「事后返工」换成「**事前一个 diff**」。
+  ⇒ **Lesson 1762 — 通知是没人能查的承诺；能变成清单就别做成通知。**
+
+- **★ 一份清单必须双向核对，否则它就是第二份会烂的真相。 ★**（R420c）
+  ⇒ 推论：**代码里有、清单里没有** ⇒ 新增了公开符号却没人被告知 ⇒ 变红；
+  **清单里有、代码里没有** ⇒ 清单成了代码不兑现的承诺 ⇒ 变红。
+  ⇒ 推论：**能机械抽取的那部分，清单就应该是那份抽取的「缓存」**，抽取规则写在门禁里
+  （本轮：RPC 方法名 / 退出码 / CLI 命令 / CLI 选项 / 快照键全部做**完全相等**比对）——
+  否则清单就是第二份**手写**真相，而两份手写真相的代价正是「两边各说各话」。
+  ⇒ 推论：**人选的那部分（被外部引用的符号）只能单向核**，这一点要在清单里写明，
+  否则读的人会以为它也被双向核过了。
+  ⇒ 推论：**清单里的列表必须有序** —— 否则每次提交都重排，下游读不动那个 diff。
+  ⇒ **Lesson 1763 — 清单要双向核对；能抽取的就别手写；人选的那部分要写明它只单向核。**
+
+- **★ 一条从没红过的门禁，它的绿不是证据。 ★**（R420c）
+  ⇒ 推论：**新门禁必须反向验过它会咬** —— 本轮故意删掉清单里一个 RPC 方法名、
+  把一个退出码从 4 改成 5 ⇒ 两条变红 ⇒ 然后把清单**按字节**还原。
+  ⇒ 推论：**还原要按字节** —— 凭肉眼确认「大概回去了」不算还原。
+  ⇒ 推论：**门禁自己也不得空转** —— 清单找不到时**直接失败**，
+  而不是「没找到就当没有」：一个找不到输入的门禁，它的绿什么也不证明。
+  ⇒ **Lesson 1764 — 一条从没红过的门禁，它的绿不是证据；反向验过要连「非空转」一起验。**
+
+- **★ 便宜不是成本；默认构建的绿红只能由本仓代码决定。 ★**（R420d；实测：
+  2026-12-06 供应商 429 ⇒ 整轮 reactor 挂在 `aethercode-evals` 的两条真实 LLM
+  测试上，而诊断（surefire 的 `system-out`）确认**与本仓代码无关**。）
+  ⇒ 推论：「一次调用很便宜，信号值得要」量的不是真正的成本 —— 一次调用是便宜，
+  但**供应商的限流不归本仓管**，而**默认构建的绿红归本仓管**。
+  ⇒ 推论：**判据是「谁决定这次构建是绿还是红」**：默认路径上的任何东西，只要它的
+  状态由第三方决定（供应商的限流、某个密钥在不在某台机器上），它就不该待在默认
+  路径上。
+  ⇒ **Lesson 1765 — 「便宜」不是成本；默认构建的绿红只能由本仓代码决定。**
+
+- **★ 规则一旦被抄了不止一份，就已经有漂移了。 ★**（R420d）
+  ⇒ 推论：R382 只把**贵的那条**（~45 次调用、~270k 输入 token）改成 opt-in，
+  两个「只调一次」的冒烟测试**留在旧规则上** ⇒ 同一件事有**三份规则**，其中
+  **一份已经不一样了**，而**没有任何东西比对过它们**。
+  ⇒ 推论：**收拢规则时要把「当时觉得不用改的那些」一起收** —— 它们当时的理由
+  （「便宜」）当时成立，但那条理由**量错了东西**。
+  ⇒ **Lesson 1766 — 规则一旦被抄了不止一份，就已经有漂移；收拢时连「当时觉得不用改的」一起收。**
+
+- **★ 靠自觉的门禁迟早会被绕过；把不变量做进结构里。 ★**（R420d）
+  ⇒ 推论：把「能不能调模型」写成每个测试自己写的一个 `if`，那是**靠自觉**的门禁 ——
+  下一个写测试的人不会记得写。
+  ⇒ 推论：改成结构：provider 客户端**只有一扇门**（`RealLlmTests.client()` /
+  `RealLlmTests.options()`；别的测试不许自己 `new SpringAiChatClient(...)`），
+  **引擎必须显式声明 options**（默认 options 从环境读凭据 ⇒ 不声明就是继承
+  「这台机器恰好有的东西」，那是门禁看不见的第二扇门）。
+  ⇒ 推论：**「不许出现的东西」要写成门禁，而且门禁必须反向验过会咬** —— 本轮验了
+  三条（删掉一个测试的 optIn 检查 ⇒ 红；让一个测试自己 new 客户端 ⇒ 红；把 `&&`
+  改成 `||` ⇒ 红）。
+  ⇒ 推论：**门禁必须写明自己回答不了什么** —— 它只管「有没有被要求」，不管「该不该
+  调模型」，也看不见从别的路出去的网络调用 ⇒ 它是这个模块的护栏，**不是沙箱**。
+  ⇒ **Lesson 1767 — 把不变量做进结构，别让门禁靠自觉；并且写明门禁回答不了什么。**

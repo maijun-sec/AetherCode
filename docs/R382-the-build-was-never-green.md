@@ -95,6 +95,14 @@ mvn -pl aethercode-evals test -Daethercode.evals.realLlm=true
 同目录里两个**只调一次**的冒烟测试（`MinimaxM3SmokeTest`、
 `EngineQueryRealLlmTest`）保持 env 门 —— 一次调用很便宜，信号值得要。
 
+> **R420d 补记（2026-12-06）.** 上面那个判断后来被证明是**量错了东西**：
+> 「一次调用很便宜」量的不是真正的成本 —— 一次调用确实便宜，但**供应商的限流
+> 不归本仓管**，而**默认构建的绿红归本仓管**。2026-12-06 供应商答 429，整轮
+> reactor 就挂在 `aethercode-evals` 的两条测试上，**与本仓代码无关**。
+> ⇒ 现在三个测试共用**唯一一份**门禁（opt-in 属性 **且** 凭据，缺一不可），
+> 而且门禁是**结构性的**：provider 客户端只有一扇门，模块里的引擎必须显式声明
+> options。
+
 ### 1.3 Tauri 的 npm 包和 Rust crate 版本漂移
 
 **症状.** `npm run tauri:build` 直接失败：

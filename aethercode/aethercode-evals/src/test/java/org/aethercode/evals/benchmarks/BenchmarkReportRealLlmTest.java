@@ -39,8 +39,10 @@ import static org.junit.jupiter.api.Assertions.*;
  * <h2>Why this test exists</h2>
  * {@link MockChatClient} gives a 3.0% baseline (MMLU ~25%, everything else
  * 0% due to format mismatch). Real LLM should beat that on most tasks.
- * Skip when {@code MINIMAX_API_KEY} is unset so CI without secrets still
- * passes.
+ * It runs only when the run was asked for — see the R420d paragraph
+ * below; the old "skip when the credential is unset" rule was not
+ * enough, because the machines that HAVE the credential are exactly
+ * the ones that would pay for it.
  *
  * <h2>Cost</h2>
  * ~270 tasks × ~1k tokens each ≈ 270k input tokens + ~50k output tokens.
@@ -49,9 +51,14 @@ import static org.junit.jupiter.api.Assertions.*;
  * <p><b>R382: opt-in via {@code -Daethercode.evals.realLlm=true}.</b>
  * The default build must not silently spend money or 20 minutes, so this
  * report only runs when the flag is set (and {@code MINIMAX_API_KEY} is
- * present). The two single-call smoke tests next to it
- * ({@link MinimaxM3SmokeTest}, {@link EngineQueryRealLlmTest}) stay on the
- * env-var gate — one call each is cheap and worth the signal.
+ * present). <b>R420d:</b> the two single-call smoke tests next to it
+ * ({@link MinimaxM3SmokeTest}, {@link EngineQueryRealLlmTest}) used to
+ * stay on the env-var gate alone — "one call each is cheap and worth the
+ * signal". That was the wrong trade: cheap is not the problem, the
+ * provider's rate limit is, and the 429 on 2026-12-06 turned the whole
+ * reactor red for a reason that had nothing to do with the code. All
+ * three now ask the same gate, and the gate wants <b>both</b> the flag
+ * and the credential.
  */
 class BenchmarkReportRealLlmTest {
 
@@ -69,21 +76,22 @@ class BenchmarkReportRealLlmTest {
         // this makes the code match that intent. Opt in with:
         //
         //   mvn -pl aethercode-evals test -Daethercode.evals.realLlm=true
-        if (!Boolean.parseBoolean(System.getProperty("aethercode.evals.realLlm", "false"))) {
-            System.out.println("[skip] real-LLM report is opt-in: "
-                    + "re-run with -Daethercode.evals.realLlm=true");
-            return;
-        }
-        String apiKey = System.getenv("MINIMAX_API_KEY");
-        if (apiKey == null || apiKey.isBlank()) {
-            System.out.println("[skip] MINIMAX_API_KEY unset; real-LLM report skipped");
+        //
+        // ★ R420d: THE GATE IS NOW ONE CLASS ★ it used to be spelled
+        // out here, while the two single-call smoke tests next to it
+        // still ran on the env-var alone — three copies of a rule, one
+        // of which had already drifted. `RealLlmTests` is the single
+        // spelling now.
+        if (!RealLlmTests.optIn()) {
+            System.out.println(RealLlmTests.skipMessage("real-LLM report"));
             return;
         }
 
-        SpringAiChatClient client = new SpringAiChatClient(
-            "MiniMax-M3",
-            SpringAiChatClient.minimaxDefaults()
-        );
+        // ★ R420d: THE CLIENT COMES FROM THE ONE DOOR ★ the two
+        // single-call smoke tests used to build their own clients too,
+        // which is why this module had three ways to reach the
+        // provider and only one gate.
+        SpringAiChatClient client = RealLlmTests.client();
         int sampleSize = 5;
         record BenchDef(String name, String dir,
                         java.util.function.Function<java.nio.file.Path, BenchmarkAdapter> factory) {}

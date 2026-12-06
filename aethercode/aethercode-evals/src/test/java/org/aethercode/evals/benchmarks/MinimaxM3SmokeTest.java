@@ -35,21 +35,32 @@ import static org.junit.jupiter.api.Assertions.*;
  * a sensible answer comes back. Run first before the full
  * {@link BenchmarkReportRealLlmTest} so we don't burn 270 calls on a
  * misconfigured provider.
+ *
+ * <p><b>R420d:</b> it needs the opt-in property AND the credential —
+ * one call is cheap, but the provider's rate limit is not something
+ * this repository controls. The provider client comes from the one
+ * gate, {@link RealLlmTests}.
  */
 class MinimaxM3SmokeTest {
 
     @Test
     void minimaxM3AnswersSimpleMMLU() {
-        String apiKey = System.getenv("MINIMAX_API_KEY");
-        if (apiKey == null || apiKey.isBlank()) {
-            System.out.println("[skip] MINIMAX_API_KEY unset");
+        // ★ R420d: THE DEFAULT BUILD MUST NOT REACH THE NETWORK ★ one
+        // call is cheap, but the provider's rate limit is not something
+        // this repository controls — the 429 on 2026-12-06 turned the
+        // whole reactor red for a reason that had nothing to do with
+        // the code. Now it runs only when it is asked for.
+        if (!RealLlmTests.optIn()) {
+            System.out.println(RealLlmTests.skipMessage("minimax M3 smoke"));
             return;
         }
 
-        SpringAiChatClient client = new SpringAiChatClient(
-            "MiniMax-M3",
-            SpringAiChatClient.minimaxDefaults()
-        );
+        // ★ R420d: THE CLIENT COMES FROM THE ONE DOOR ★ building one
+        // here would be a second door, and the gate could not see it —
+        // a gate that only sees the doors it knows about is not a
+        // gate. RealLlmTests.client() refuses to open unless the run
+        // was asked for AND the credential is there.
+        SpringAiChatClient client = RealLlmTests.client();
         BenchmarkLlmAgent agent = new BenchmarkLlmAgent(client,
             "You are a careful multiple-choice test taker. Reply with exactly one letter A, B, C, or D.");
 

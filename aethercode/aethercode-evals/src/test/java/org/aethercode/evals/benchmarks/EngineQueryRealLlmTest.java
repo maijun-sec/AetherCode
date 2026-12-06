@@ -50,16 +50,41 @@ import static org.junit.jupiter.api.Assertions.*;
  * paper-compat tool pool. If anything in the chain is broken (env
  * config, dep wiring, query entry point) this test fails.
  *
- * <p>Skipped when {@code MINIMAX_API_KEY} is unset so CI without
- * secrets still passes.
+ * <p><b>R420d:</b> this test used to run whenever
+ * {@code MINIMAX_API_KEY} was set — so on the machines that DO have
+ * the credential (the ones that would pay for it) it ran inside the
+ * default build, and a provider rate limit could turn the whole
+ * reactor red for a reason that had nothing to do with the code. It
+ * now needs <b>both</b> the opt-in property and the credential, and
+ * the provider options come from the one gate ({@link RealLlmTests}).
  */
 class EngineQueryRealLlmTest {
 
+    /**
+     * ★ R420d: OPTIONS THAT NAME NO PROVIDER ★ a placeholder
+     * credential and an unroutable address. The test that uses them
+     * only asserts which tools the pool holds — nothing here connects
+     * to anything.
+     *
+     * <p>★ WHY IT MATTERS ★ the engine builds its own client, and
+     * the default options read the credential from the environment:
+     * building an engine without saying what it wants used to
+     * <b>throw</b> when {@code MINIMAX_API_KEY} was unset — so a CI
+     * without secrets failed on a test that never talks to a model.
+     */
+    private static final org.aethercode.core.llm.ChatClient.Options NO_PROVIDER =
+        new org.aethercode.core.llm.ChatClient.Options(
+            "no-credential-needed", "https://127.0.0.1:1/v1", 1024, 8192, 1.0);
+
     @Test
     void engineAnswersSimpleQuestionViaRealLlm() {
-        String apiKey = System.getenv("MINIMAX_API_KEY");
-        if (apiKey == null || apiKey.isBlank()) {
-            System.out.println("[skip] MINIMAX_API_KEY unset; engine e2e skipped");
+        // ★ R420d: THE DEFAULT BUILD MUST NOT REACH THE NETWORK ★ this
+        // test used to run whenever MINIMAX_API_KEY was set, which made
+        // the whole reactor's green/red depend on the provider's rate
+        // limit (429 on 2026-12-06 — two failures that had nothing to
+        // do with the code). Now it runs only when it is asked for.
+        if (!RealLlmTests.optIn()) {
+            System.out.println(RealLlmTests.skipMessage("engine e2e"));
             return;
         }
 
@@ -70,9 +95,15 @@ class EngineQueryRealLlmTest {
             org.aethercode.tools.StandardTools.all());
         pool.addAll(new PaperCompatTools().buildAll());
 
+        // ★ R420d: THE ENGINE SAYS WHICH PROVIDER IT USES ★ the
+        // default options read the credential out of the environment,
+        // so an engine that does not declare them inherits "whatever
+        // this machine happens to have" — a second door to the
+        // provider, and the one the gate cannot see.
         AetherCodeEngine engine = AetherCodeEngine.builder()
             .cwd(Path.of(System.getProperty("java.io.tmpdir")))
             .tools(pool)
+            .options(RealLlmTests.options())
             .build();
 
         // Run a trivial query. Should produce TextDelta events with the
@@ -127,9 +158,16 @@ class EngineQueryRealLlmTest {
             org.aethercode.tools.StandardTools.all());
         pool.addAll(new PaperCompatTools().buildAll());
 
+        // ★ R420d: AND IT DOES NOT NEED ONE EITHER ★ this is the
+        // method that used to fail on a CI without secrets: building
+        // an engine with the default options threw when the
+        // credential was missing, even though nothing here reaches a
+        // model. Declaring the options makes the test independent of
+        // the machine it runs on.
         AetherCodeEngine engine = AetherCodeEngine.builder()
             .cwd(Path.of(System.getProperty("java.io.tmpdir")))
             .tools(pool)
+            .options(NO_PROVIDER)
             .build();
 
         List<String> toolNames = engine.tools().stream().map(org.aethercode.core.tool.Tool::name).toList();

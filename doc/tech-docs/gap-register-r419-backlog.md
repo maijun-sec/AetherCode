@@ -759,6 +759,8 @@ starts from the truth):
 | 19 | **"not measured" looked exactly like "measured zero"** (the eval published structural zeros for counters its sandbox could never move; the sandbox boundary was pinned on ONE file; the DRBench entry point wrote a zero reward for runs it could not score) | 20 | `R419z` |
 | 20 | **the eval CLI's discovery interfaces were stubs and it had no entry point** (both `list` targets returned an empty list; the category list it read lived in `src/test/resources`, so the production jar threw on class init; the module shipped no runnable jar and every command shelled out to Python scripts that are not in this repository) | 21 | `R420a` |
 | 21 | **the eval report said which COUNTERS it could not measure, never which CAPABILITIES it never covered** (the reader has to translate instrument names back into capabilities, and that translation table is not in the report — so the reading a scorecard invites is "this suite covered multi-agent delegation and found it unremarkable", which is exactly the wrong reading: the eval sandbox has no tool that can spawn a sub-agent, so the question was never asked) | 22 | `R420b` |
+| 22 | **the public surface was never declared, so a quoted document silently became "a spelling that no longer exists"** (a downstream article quotes this repository verbatim — code blocks, command names, exit codes, RPC method names; when a quoted symbol changes that article does not break, and the gate that would notice lives in the other repository) | 23 | `R420c` |
+| 23 | **the default build's green/red depended on the provider's mood** (three evaluation tests could call a real model, and the rule was spelled three ways — one of which had already drifted: the two single-call smoke tests still ran whenever the credential was present, which is exactly the machine that would pay for it; the provider answered 429 on 2026-12-06 and the whole reactor went red for a reason that had nothing to do with the code) | 24 | `R420d` |
 
 **⇒ The order for the next round:** A1 is DONE (R419u — and the
 claim itself was corrected on the way: the evaluation LOOP was always
@@ -828,6 +830,25 @@ derived from it), the report carries `capabilityCoverage` /
 `notApplicableCapabilities` / a sentence that says what "not covered"
 means, and the desktop panel prints it in words.
 
+**⇒ Wave 23 declared the public surface** (R420c): a downstream
+article quotes this repository verbatim, and when a quoted symbol
+changes that article does not break — it keeps reading well while
+describing a spelling that no longer exists. The list now lives at
+`public-surface.json` in the repository root and is checked against
+the source in both directions by `PublicSurfaceManifestR420cTest`, so
+a downstream document can diff two commits of that file instead of
+waiting to be told.
+
+**⇒ Wave 23 also closed the provider gate** (R420d): the reactor went red on
+two evaluation tests because the provider answered 429 — nothing to do with
+the code, but the build's green/red must not depend on a third party's rate
+limit. The three real-provider tests now share **one** gate (the opt-in
+property **AND** the credential), and the gate is **structural** rather than
+a convention: the provider client has exactly one door, and an engine in
+that module cannot inherit the default provider. The opt-in property and
+the credential are each spelled once, and a repository-level gate checks
+that in both directions.
+
 **⇒ The order for the next round** — unchanged in shape, and the
 counts did not move with R420b (the agent-evaluation entry is still
 **13 fixed / 2 partial / 1 open**): R420b closed "say what it never
@@ -837,7 +858,16 @@ different things, and they must not be merged into one**.
 
 1. **CI really runs the evaluation suite, and the merge gate is
    wired** — first step: `eval/compare` into the CI baseline replay.
+   ★ **R420d is the precondition for this step**: "CI really runs the
+   evaluation" means the CI's green/red is the evaluation's to decide,
+   so the tests that need a credential and the network must already be
+   behind a gate — otherwise the CI's green/red belongs to the
+   provider's rate limit (which is how the 429 on 2026-12-06 turned
+   the whole reactor red).
 2. **tau3** — the layered subset is hard-coded history; it has to
    become a record that carries its source.
 3. **The remaining register entries**, article by article, largest
    first (agent-sandbox-isolation 15, agent-interop-protocols 14).
+4. **Let the evaluation instrument run multi-step tasks** — a tool
+   that can spawn a sub-agent, without giving the sandbox an escape
+   hatch (the "only shrink, never grow" invariant has to survive it).
