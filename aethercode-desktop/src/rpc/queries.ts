@@ -23,21 +23,23 @@
 // The desktop's TanStack Query v5 layer wraps the JsonRpcClient so
 // components get cached, deduped, and re-fetched reads for free.
 // Tests can either install a `MockRpcServer` into a real client
-// (preferred — exercises the full network path) or override the
+// (preferred — exercises the full client surface) or override the
 // `client` prop on `<QueryProvider>` for pure unit tests.
+//
+// ★ THE METHOD NAMES BELOW ARE THE DAEMON'S ★ every name here is
+// registered by the daemon (`AetherCodeMethods` / `GrantMethods`), and
+// the gate `scripts/check-desktop-rpc-surface.py` keeps that true.
 
-import { useMutation, useQuery, useQueryClient, type UseMutationResult, type UseQueryResult } from '@tanstack/react-query';
+import { useQuery, type UseQueryResult } from '@tanstack/react-query';
 import { createElement, createContext, useContext, type ReactNode } from 'react';
 import { defaultRpcClient, JsonRpcClient } from './client';
+import type { TaskInfo } from '../lib/methods';
 import type {
   Grant,
-  ModelInfo,
-  ReattachArgs,
-  ReattachResult,
+  ModelCatalog,
   SessionDetail,
   SessionListResult,
   SessionTokens,
-  TaskInfo,
   WorkflowSummary,
 } from './types';
 
@@ -56,7 +58,6 @@ export {
   useRevokeGrant,
   useClearGrants,
   useTaskControl,
-  useReattach as useReattachMutation,
   useEmptyTrash,
 } from './mutations';
 
@@ -95,107 +96,115 @@ export function useRpc(): JsonRpcClient {
  *  invalidations stay in sync (a `useResumeSession` mutation
  *  invalidates `qkeys.sessionList()` and the sidebar refetches). */
 export const qkeys = {
-  sessionList: (opts?: { includeTrashed?: boolean; limit?: number; withPreview?: boolean }) =>
-    ['sessionList', opts?.includeTrashed ?? false, opts?.limit ?? 200, opts?.withPreview ?? true] as const,
+  sessionList: (opts?: { trashed?: boolean; limit?: number; withPreview?: boolean }) =>
+    ['sessionList', opts?.trashed ?? false, opts?.limit ?? 200, opts?.withPreview ?? true] as const,
   sessionDetail: (id: string | null) => ['sessionDetail', id] as const,
   sessionTokens: (id: string | null) => ['sessionTokens', id] as const,
   taskList: () => ['task', 'list'] as const,
-  taskEvents: (id: string | null) => ['task', 'events', id] as const,
   grants: (scope?: string) => ['grants', scope ?? 'all'] as const,
   models: () => ['model', 'list'] as const,
   workflows: () => ['workflow', 'list'] as const,
 };
 
-/** `listSessions` — sidebar. R200: the method name on
- *  the wire is `listSessions` (daemon dispatcher.register),
- *  NOT `session/list`. The legacy query name "session/list"
- *  matched a Java class name (SessionListParams /
- *  SessionListResult) but was never wired into the dispatch
- *  table, so the call returned METHOD_NOT_FOUND, query.data
- *  was undefined, and the LeftPanel rendered "0 sessions"
- *  even while a task was running. */
-export function useSessionList(opts?: { includeTrashed?: boolean; limit?: number; withPreview?: boolean }): UseQueryResult<SessionListResult> {
+/** `listSessions` — sidebar.
+ *
+ *  ★ THE PARAM NAMES ARE THE DAEMON'S ★ the daemon reads `trashed`
+ *  (not `includeTrashed`): `trashed: true` lists ONLY the soft-
+ *  deleted rows, and the default call lists only the active ones.
+ *  There is no "include both" mode — the trash view asks for the
+ *  trashed rows explicitly. */
+export function useSessionList(opts?: { trashed?: boolean; limit?: number; withPreview?: boolean }): UseQueryResult<SessionListResult> {
   const client = useRpc();
   return useQuery({
     queryKey: qkeys.sessionList(opts),
-    queryFn: () => client.call<SessionListResult>('listSessions', { includeTrashed: opts?.includeTrashed, limit: opts?.limit, withPreview: opts?.withPreview ?? true }),
+    queryFn: () => client.call<SessionListResult>('listSessions', {
+      limit: opts?.limit,
+      withPreview: opts?.withPreview ?? true,
+      trashed: opts?.trashed ?? false,
+    }),
   });
 }
 
-/** `session/show` — drawer + page. */
-export function useSessionDetail(id: string | null): UseQueryResult<SessionDetail> {
+/** One session's row.
+ *
+ *  ★ THE DAEMON HAS NO SINGLE-SESSION READ ★ there is no
+ *  `session/show` — the daemon's session surface is the LIST. So the
+ *  detail is read from `listSessions` and the requested row is
+ *  picked out of it. `undefined` means "the daemon does not know
+ *  that session", which the drawer renders as an error rather than
+ *  as an empty session. */
+export function useSessionDetail(id: string | null): UseQueryResult<SessionDetail | undefined> {
   const client = useRpc();
   const sessionId = id;
   return useQuery({
     queryKey: qkeys.sessionDetail(id),
-    queryFn: () => client.call<SessionDetail>('session/show', { id }),
+    queryFn: async () => {
+      const res = await client.call<SessionListResult>('listSessions', { withPreview: true });
+      return res.sessions.find((s) => s.id === sessionId);
+    },
     enabled: !!id && !!sessionId,
   });
 }
 
-/** `session/tokens` — feeds the context meter / token chart. */
+/** `session/tokens` — the per-session cost snapshot.
+ *
+ *  The daemon reads the session id off `sessionId`; an absent one
+ *  falls back to the engine's CURRENT session, which is how the
+ *  panel used to show another session's numbers. */
 export function useSessionTokens(id: string | null): UseQueryResult<SessionTokens> {
   const client = useRpc();
   const sessionId = id;
   return useQuery({
     queryKey: qkeys.sessionTokens(id),
-    queryFn: () => client.call<SessionTokens>('session/tokens', { id }),
+    queryFn: () => client.call<SessionTokens>('session/tokens', { sessionId }),
     enabled: !!id && !!sessionId,
     refetchInterval: 5_000,
   });
 }
 
-/** `task/list` — task manager + status badges. */
+/** `listTasks` — the daemon's task registry. The response is
+ *  `{ tasks, count }`; the hook hands back the rows. */
 export function useTaskList(): UseQueryResult<TaskInfo[]> {
   const client = useRpc();
   return useQuery({
     queryKey: qkeys.taskList(),
-    queryFn: () => client.call<TaskInfo[]>('task/list'),
+    queryFn: async () => {
+      const res = await client.call<{ tasks: TaskInfo[]; count: number }>('listTasks');
+      return res.tasks ?? [];
+    },
   });
 }
 
-/** `grants/list` — permissions page. */
+/** `grants/list` — permissions page. The daemon answers
+ *  `{ grants: [...] }`. */
 export function useGrantsList(scope?: string): UseQueryResult<Grant[]> {
   const client = useRpc();
   return useQuery({
     queryKey: qkeys.grants(scope),
-    queryFn: () => client.call<Grant[]>('grants/list', { scope }),
+    queryFn: async () => {
+      const res = await client.call<{ grants: Grant[] }>('grants/list', { scope });
+      return res.grants ?? [];
+    },
   });
 }
 
-/** `model/list` — model picker. */
-export function useModelList(): UseQueryResult<ModelInfo[]> {
+/** `model/list` — model picker. The daemon answers with the whole
+ *  catalog: the model rows, the provider rows and the active
+ *  picks. */
+export function useModelList(): UseQueryResult<ModelCatalog> {
   const client = useRpc();
   return useQuery({
     queryKey: qkeys.models(),
-    queryFn: () => client.call<ModelInfo[]>('model/list'),
+    queryFn: () => client.call<ModelCatalog>('model/list'),
   });
 }
 
-/** `workflow/list` — workflow picker + tab. */
-export function useWorkflowList(): UseQueryResult<WorkflowSummary[]> {
+/** `listWorkflows` — workflow picker + tab. The daemon answers
+ *  `{ workflows, count, dir }`. */
+export function useWorkflowList(): UseQueryResult<{ workflows: WorkflowSummary[]; count: number; dir: string }> {
   const client = useRpc();
   return useQuery({
     queryKey: qkeys.workflows(),
-    queryFn: () => client.call<WorkflowSummary[]>('workflow/list'),
-  });
-}
-
-/** Re-attach after disconnect. Calls `task/attached` with the
- *  last seq the client had; the result tells the caller whether
- *  the gap was small (delta) or large (full reload). */
-export function useReattach(): UseMutationResult<ReattachResult, Error, ReattachArgs> {
-  const client = useRpc();
-  const qc = useQueryClient();
-  return useMutation({
-    mutationFn: (args) => client.call<ReattachResult>('task/attached', args),
-    onSuccess: (data) => {
-      if (data.gap) {
-        qc.removeQueries({ queryKey: ['sessionDetail'] });
-        qc.removeQueries({ queryKey: ['sessionList'] });
-        qc.invalidateQueries({ queryKey: ['sessionDetail'] });
-        qc.invalidateQueries({ queryKey: ['sessionList'] });
-      }
-    },
+    queryFn: () => client.call<{ workflows: WorkflowSummary[]; count: number; dir: string }>('listWorkflows'),
   });
 }

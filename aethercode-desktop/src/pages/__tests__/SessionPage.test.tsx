@@ -26,54 +26,52 @@ import { autoCleanup } from '../../test/testUtils';
 import { SessionPage } from '../SessionPage';
 import type { SessionDetail } from '../../rpc/types';
 
+// One row of the daemon's `listSessions` answer.
 const detail: SessionDetail = {
   id: 's-1',
   title: 'Demo session',
   cwd: '/tmp/proj',
-  model: 'm-1',
-  state: 'running',
-  startedAt: 1000,
-  lastActiveAt: 2000,
-  tokensIn: 100,
-  tokensOut: 200,
-  parentId: 'p-0',
-  trashedAt: null,
-  effort: 'medium',
-  messages: [
-    { id: 'm-1', role: 'user', content: 'hello', ts: 1000 },
-    { id: 'm-2', role: 'assistant', content: 'hi there', ts: 1100 },
-  ],
-  todos: [
-    { id: 't-1', title: 'Read README', status: 'in_progress' },
-    { id: 't-2', title: 'Write a test', status: 'pending' },
-  ],
-  events: [],
-  toolCounters: { fileReads: 3 },
+  gitBranch: 'main',
+  lastUsedAt: 1_700_000_000_000,
+  sizeBytes: 12_345,
+  trashedAt: 0,
+  messageCount: 42,
+  preview: 'the first prompt',
+  lastAgentEvent: 'file_write Foo.java',
 };
 
 autoCleanup();
 
 describe('Phase 3 / T-3-11: SessionPage', () => {
-  it('shows the session title, cwd, model and state from session/show', async () => {
+  it('shows the title, cwd and message count the daemon sends', async () => {
     const fixture = createFixture({ seed: { sessions: [detail] } });
     fixture.render(<SessionPage sessionId="s-1" />);
     await flush();
     expect((await screen.findByTestId('session-cwd'))?.textContent).toBe('/tmp/proj');
-    expect(screen.getByTestId('session-model').textContent).toBe('m-1');
-    expect(screen.getByTestId('session-state').textContent).toBe('running');
+    expect(screen.getByTestId('session-messages-count').textContent).toBe('42 msg');
+    await waitFor(() => {
+      expect(screen.getByTestId('session-page').textContent).toContain('Demo session');
+    });
   });
 
-  it('renders the message list in arrival order', async () => {
+  it('renders the first prompt the daemon sent', async () => {
     const fixture = createFixture({ seed: { sessions: [detail] } });
     fixture.render(<SessionPage sessionId="s-1" />);
     await flush();
-    const messages = await screen.findByTestId('session-messages');
-    expect(messages.querySelectorAll('li')).toHaveLength(2);
-    expect(messages.textContent).toContain('hello');
-    expect(messages.textContent).toContain('hi there');
+    expect((await screen.findByTestId('session-preview')).textContent).toBe('the first prompt');
   });
 
-  it('shows a loading state when session/show is in flight', () => {
+  it('does not draw the fields the daemon never sends', async () => {
+    const fixture = createFixture({ seed: { sessions: [detail] } });
+    fixture.render(<SessionPage sessionId="s-1" />);
+    await flush();
+    await screen.findByTestId('session-cwd');
+    expect(screen.queryByTestId('session-model')).toBeNull();
+    expect(screen.queryByTestId('session-state')).toBeNull();
+    expect(screen.queryByTestId('session-messages')).toBeNull();
+  });
+
+  it('shows a loading state when the session list is in flight', () => {
     const fixture = createFixture({ seed: { sessions: [detail] } });
     fixture.render(<SessionPage sessionId="s-1" />);
     expect(screen.getByTestId('session-loading')).toBeDefined();
@@ -86,8 +84,8 @@ describe('Phase 3 / T-3-11: SessionPage', () => {
     expect(await screen.findByTestId('session-error')).toBeDefined();
   });
 
-  it('renders an empty-state when the session has no messages yet', async () => {
-    const empty = { ...detail, messages: [] };
+  it('renders an empty-state when the daemon sent no preview', async () => {
+    const empty = { ...detail, preview: '' };
     const fixture = createFixture({ seed: { sessions: [empty] } });
     fixture.render(<SessionPage sessionId="s-1" />);
     await flush();
@@ -101,14 +99,5 @@ describe('Phase 3 / T-3-11: SessionPage', () => {
     await flush();
     screen.getByTestId('session-close').click();
     expect(closed).toBe(true);
-  });
-
-  it('parent id surfaces in the header when present', async () => {
-    const fixture = createFixture({ seed: { sessions: [detail] } });
-    fixture.render(<SessionPage sessionId="s-1" />);
-    await flush();
-    await waitFor(() => {
-      expect(screen.getByTestId('session-page').textContent).toContain('Demo session');
-    });
   });
 });

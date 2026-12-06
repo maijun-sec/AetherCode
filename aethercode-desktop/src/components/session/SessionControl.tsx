@@ -20,9 +20,15 @@
 
 // SessionControl action group.
 //
-// Three buttons — Continue / Pause / Stop — read task state via AppContext
-// and dispatch `task/resume`, `task/pause`, `task/kill` mutations through
-// `useTaskControl`.
+// Three buttons — Continue / Pause / Stop — read the task state
+// from AppContext and dispatch `useTaskControl` mutations.
+//
+// ★ THE REAL TARGETS ★ Continue and Pause drive the session's
+// auto-continuation flag (`setContinuationStopped`), and Stop calls
+// the daemon's `cancel` — the same call Esc makes. The old
+// `task/resume` / `task/pause` / `task/kill` names belonged to a
+// task adapter the daemon never registers, so every one of these
+// buttons was a no-op in production.
 //
 // Button enablement rules:
 //   Continue — available when paused / completed / failed (lets the user
@@ -34,15 +40,28 @@
 
 import { useApp } from '../../state/AppContext';
 import { useTaskControl } from '../../rpc/mutations';
-import type { TaskInfo } from '../../rpc/types';
 import './SessionControl.css';
+
+/** The lifecycle vocabulary this control renders.
+ *
+ *  It is the CONTROL's own vocabulary: the daemon's task statuses
+ *  are pending / running / completed / failed / killed, and the
+ *  pause verb targets the session's auto-continuation flag rather
+ *  than a task row. */
+export type SessionControlState =
+  | 'running'
+  | 'paused'
+  | 'completed'
+  | 'failed'
+  | 'cancelled'
+  | 'unknown';
 
 export interface SessionControlProps {
   /** The active task id; null when no task is selected. */
   taskId: string | null;
   /** Live task state. The store's event subscription updates this
    *  so the button enablement reacts in real time. */
-  taskState?: TaskInfo['state'] | 'unknown';
+  taskState?: SessionControlState;
   /** Optional override for the button labels. Defaults are
    *  Continue / Pause / Stop. */
   labels?: { continue?: string; pause?: string; stop?: string };
@@ -67,7 +86,7 @@ export function SessionControl({
   const control = useTaskControl();
   const text = { ...DEFAULT_LABELS, ...labels };
 
-  const state: TaskInfo['state'] | 'unknown' = taskState;
+  const state: SessionControlState = taskState;
   const canResume = state === 'paused' || state === 'completed' || state === 'failed';
   const canPause = state === 'running';
   const canStop = state === 'running' || state === 'paused';
@@ -75,7 +94,7 @@ export function SessionControl({
   const run = (op: 'resume' | 'pause' | 'kill') => {
     if (!taskId) return;
     control.mutate(
-      { op, id: taskId },
+      { op },
       {
         onSuccess: () => {
           // Optimistic update: the server's event stream will eventually

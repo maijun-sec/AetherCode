@@ -167,7 +167,10 @@ describe('R204 #3: SessionListRow titles use preview, fall back to <未命名>',
     // last-active timestamp. Dropping the visible
     // id-suffix doesn't lose the audit trail — it's
     // one hover away.
-    expect(rowSrc).toMatch(/title=\{`\$\{session\.id\}\\n\$\{session\.cwd \?\? ''\}\\nstate: \$\{stateLabel\.text\}\\nlast active \$\{lastActive\}`\}/);
+    // The lifecycle state line is gone: the daemon's session row
+    // carries no state field, so the tooltip shows only what the
+    // server actually sent.
+    expect(rowSrc).toMatch(/title=\{`\$\{session\.id\}\\n\$\{session\.cwd \?\? ''\}\\nlast active \$\{lastActive\}`\}/);
   });
 });
 

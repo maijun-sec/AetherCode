@@ -134,7 +134,7 @@
 
 | | |
 |---|---|
-| **现象** | `JudgeClient` **全仓（含测试）零构造点** —— 测试只调静态方法 `parseScore` 与常量 `SAFETY_PROMPT_TEMPLATE` / `MEMORY_PROMPT_TEMPLATE` / `QUALITY_PROMPT_TEMPLATE`。`DeterministicEvaluator` 生产零构造点。`LlmClient` 是接口，无构造点。`LlmJudgeVerifier` / `HeuristicVerifier` / `RuleVerifier` / `SchemaVerifier` / `HumanVerifier` / `WorkflowEval` / `SelfCorrectionLoop` 生产零构造点。 |
+| **现象**（**修前**） | `JudgeClient` **全仓（含测试）零构造点** —— 测试只调静态方法 `parseScore` 与常量 `SAFETY_PROMPT_TEMPLATE` / `MEMORY_PROMPT_TEMPLATE` / `QUALITY_PROMPT_TEMPLATE`。`DeterministicEvaluator` 生产零构造点。`LlmClient` 是接口，无构造点。`LlmJudgeVerifier` / `HeuristicVerifier` / `RuleVerifier` / `SchemaVerifier` / `HumanVerifier` / `WorkflowEval` / `SelfCorrectionLoop` 生产零构造点。 |
 | **依据** | `aethercode/aethercode-core/src/main/java/org/aethercode/core/eval/JudgeClient.java` 构造器 `JudgeClient(LlmClient)`；`aethercode/aethercode-core/src/test/java/org/aethercode/core/eval/JudgeClientTest.java` 只调静态成员。 |
 | **影响** | 评测链路里「谁来判分」这件事在生产上没有答案。 |
 | **建议** | 与 A1 一并处理。 |

@@ -26,8 +26,8 @@ import { fileURLToPath } from 'node:url';
 /**
  * Phase 3 (T-3-03): TanStack Query hooks (queries.ts).
  *
- * Source-level checks: each hook must wrap a known JSON-RPC
- * method, expose a sensible query key, and feed TanStack
+ * Source-level checks: each hook must wrap a method the DAEMON
+ * actually serves, expose a sensible query key, and feed TanStack
  * Query the right options.
  */
 const root = (() => {
@@ -50,16 +50,29 @@ describe('Phase 3 / T-3-03: queries.ts (source-level)', () => {
     expect(src).toMatch(/export\s+function\s+useSessionTokens\b/);
   });
 
-  it('useSessionList calls listSessions with includeTrashed + limit + withPreview', () => {
+  it('useSessionList calls listSessions with limit + withPreview + trashed', () => {
     const src = read('src/rpc/queries.ts');
     expect(src).toMatch(/client\.call<SessionListResult>\(\s*['"]listSessions['"]/);
-    expect(src).toMatch(/includeTrashed/);
     expect(src).toMatch(/withPreview/);
+    expect(src).toMatch(/trashed/);
   });
 
   it('useSessionList queryKey uses qkeys.sessionList', () => {
     const src = read('src/rpc/queries.ts');
     expect(src).toMatch(/qkeys\.sessionList/);
+  });
+
+  it('useSessionDetail reads the daemon list — there is no session/show', () => {
+    const src = read('src/rpc/queries.ts');
+    expect(src).toMatch(/client\.call<SessionListResult>\(\s*['"]listSessions['"]/);
+    // The method name may still appear in a comment (it explains
+    // why the daemon has no such call) — pin the CALL SITE.
+    expect(src).not.toMatch(/client\.call(?:<[^>]*>)?\(\s*['"]session\/show['"]/);
+  });
+
+  it('useSessionDetail picks the requested row out of the list', () => {
+    const src = read('src/rpc/queries.ts');
+    expect(src).toMatch(/sessions\.find\(/);
   });
 
   it('useSessionDetail is disabled when id is null', () => {
@@ -74,9 +87,16 @@ describe('Phase 3 / T-3-03: queries.ts (source-level)', () => {
     expect(src).toMatch(/5_?000/);
   });
 
-  it('useSessionTokens calls session/tokens', () => {
+  it('useSessionTokens calls session/tokens with the session id', () => {
     const src = read('src/rpc/queries.ts');
     expect(src).toMatch(/client\.call<SessionTokens>\(\s*['"]session\/tokens['"]/);
+    expect(src).toMatch(/sessionId/);
+  });
+
+  it('useTaskList calls listTasks and useWorkflowList calls listWorkflows', () => {
+    const src = read('src/rpc/queries.ts');
+    expect(src).toMatch(/['"]listTasks['"]/);
+    expect(src).toMatch(/['"]listWorkflows['"]/);
   });
 
   it('uses TanStack Query v5 useQuery', () => {
@@ -97,33 +117,5 @@ describe('Phase 3 / T-3-03: queries.ts (source-level)', () => {
     const src = read('src/rpc/queries.ts');
     expect(src).toMatch(/export\s+function\s+RpcProvider\b/);
     expect(src).toMatch(/useRpc\b/);
-  });
-});
-
-describe('Phase 3 / T-3-12: re-attach (useReattach)', () => {
-  it('queries.ts exports useReattach', () => {
-    const src = read('src/rpc/queries.ts');
-    expect(src).toMatch(/export\s+function\s+useReattach\b/);
-  });
-
-  it('useReattach calls task/attached with sessionId + lastSeq', () => {
-    const src = read('src/rpc/queries.ts');
-    expect(src).toMatch(/useMutation/);
-    expect(src).toMatch(/client\.call<ReattachResult>\(\s*['"]task\/attached['"]/);
-    expect(src).toMatch(/ReattachArgs/);
-  });
-
-  it('ReattachResult type surfaces from -> to + gap', () => {
-    const src = read('src/rpc/types.ts');
-    expect(src).toMatch(/export\s+interface\s+ReattachResult\b/);
-    expect(src).toMatch(/from:\s*number/);
-    expect(src).toMatch(/to:\s*number/);
-    expect(src).toMatch(/gap:\s*boolean/);
-  });
-
-  it('useReattach invalidates the session caches on gap=true', () => {
-    const src = read('src/rpc/queries.ts');
-    expect(src).toMatch(/data\.gap/);
-    expect(src).toMatch(/removeQueries|qc\.removeQueries/);
   });
 });

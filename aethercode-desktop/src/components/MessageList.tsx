@@ -22,7 +22,7 @@ import { useDeferredValue, useEffect, useLayoutEffect, useMemo, useRef, useState
 import ReactMarkdown from 'react-markdown';
 import remarkGfm from 'remark-gfm';
 import { useStore, ChatMessage, ChatStep, ChatSubTask, scanLatestSddPhaseInMessages, SDD_PHASE_DONE_RE, SDD_PHASE_SKIP_RE } from '../store';
-import { subscribeKind } from '../rpc/events';
+import { subscribeSubagentEvents } from '../rpc/events';
 import { SubagentSpawnCard } from './chat/SubagentSpawnCard';
 import { StreamingIndicator } from './StreamingIndicator';
 import { SnapshotModal } from './SnapshotModal';
@@ -1309,36 +1309,38 @@ export function MessageList() {
     }
   };
   // live list of subagent spawn cards. Each entry
-  // is a `subagent_spawn` event's payload (role, description,
-  // status) keyed by event id so duplicate dispatches don't
-  // double-render. The card stays even after the subagent
+  // is a `subagent_event` notification's payload (role, summary,
+  // status) keyed by the subagent's job id so duplicate dispatches
+  // don't double-render. The card stays even after the subagent
   // finishes; the user dismisses it via the × button.
   const [spawnCards, setSpawnCards] = useState<Array<{ eventId: string; subagentId: string; role: string; description: string; status: string; ts: number }>>([]);
   useEffect(() => {
-    if (!currentSessionId) return;
-    const unsub = subscribeKind(currentSessionId, 'subagent_spawn', (ev) => {
-      const p = (ev?.params ?? {}) as { subagentId?: string; role?: string; description?: string; status?: string };
-      const subagentId = p.subagentId ?? 'subagent';
+    // ★ THE DAEMON'S SUBAGENT NOTIFICATION ★ there is no
+    // `subagent_spawn` stream event; the subagent registry fires
+    // its own `subagent_event` notification, and the payload is
+    // NOT session-scoped — so there is no session filter here.
+    const unsub = subscribeSubagentEvents((ev) => {
+      const subagentId = ev.subagentId || 'subagent';
       setSpawnCards((cur) => {
-        // De-dup by subagentId — the engine may emit multiple
-        // spawn events for the same job (e.g. resubscribe
-        // replays). We keep the first one and never auto-remove.
+        // De-dup by subagentId — the registry may fire several
+        // transitions for the same job. We keep the first one and
+        // never auto-remove.
         if (cur.some((c) => c.subagentId === subagentId)) return cur;
         return [
           ...cur,
           {
-            eventId: `${ev.seq ?? 0}-${subagentId}`,
+            eventId: `${ev.atMs ?? Date.now()}-${subagentId}`,
             subagentId,
-            role: p.role ?? 'subagent',
-            description: p.description ?? '',
-            status: p.status ?? 'spawned',
-            ts: ev.ts ?? Date.now(),
+            role: ev.role || 'subagent',
+            description: ev.description || '',
+            status: ev.status || 'spawned',
+            ts: ev.atMs ?? Date.now(),
           },
         ];
       });
     });
     return () => { try { unsub(); } catch {} };
-  }, [currentSessionId]);
+  }, []);
   const dismissSpawnCard = (subagentId: string) => {
     setSpawnCards((cur) => cur.filter((c) => c.subagentId !== subagentId));
   };
@@ -1804,11 +1806,11 @@ export function MessageList() {
               <SubagentSpawnCard
                 key={c.eventId}
                 event={{
-                  id: c.eventId,
-                  type: 'subagent_spawn',
-                  ts: c.ts,
                   subagentId: c.subagentId,
-                  data: { role: c.role, description: c.description, status: c.status },
+                  role: c.role,
+                  description: c.description,
+                  status: c.status,
+                  ts: c.ts,
                 }}
                 onOpen={viewSpawnCard}
                 onDismiss={dismissSpawnCard}

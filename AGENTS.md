@@ -178,6 +178,30 @@ memory at `C:\Users\maijun\.minimax\agents\mavis\memory\MEMORY.md`.
 
 ## Watch out for
 
+- **「有没有人读 X」不能按 X 的字面值搜**（对方 2026-12-08 第 17 封提的；
+  落成仓内门禁 `scripts/check-reader-criterion.py`）：读者可能判的是
+  `contains("summary")`，而标记写的是 `structured-summary-8` ⇒ **按字面
+  搜必然搜不到 ⇒ 「没有读者」这个结论是假的**。判据是**读者函数里的判据**：
+  等值比较 / 包含 / 枚举 / 分支**分别试**。★ 同一条规矩还有第二层：**「搜不到」
+  与「不存在」在报告上一模一样** ⇒ 判定「没有调用方」前**必须先说清搜的是哪个
+  仓、哪种构建系统、哪些模块根**（只搜 Maven 的 `src/main` 会漏掉 Gradle/Kotlin 的
+  `idea-plugin`、Rust 的 `src-tauri`、TS 的 `aethercode-memory` —— R420m 踩过）。
+
+- **桌面端的 RPC 面必须落在 daemon 真正服务的方法上**（门禁
+  `scripts/check-desktop-rpc-surface.py`）：B20 的形状是「客户端里的
+  一个方法名，不是产品里的一个方法」—— 桌面端当时有 17 个名字 daemon
+  从不应答，而 mock 恰好把它们都实现了 ⇒ **桌面自己的 e2e 全绿，生产
+  里全是错的**。门禁核**五条**：生产调用点 ⊆ daemon 服务面 / mock ⊆
+  服务面 / `RpcMethod` 清单 == 调用点（双向）/ `rpc/` 下每个模块都有
+  生产 import 方（mock 豁免，它是测试替身）/ **清单本身被生产代码
+  import**（没人引用的清单会漂）。**测不到 = 退出码 2，不是绿。**
+  ★ **反向验的夹具必须打准目标**：夹具若删掉的是同一个文件里**另一个
+  union** 的成员，门禁当然不会红 —— 而「没红」会被误判成「门禁坏了」
+  （R420n 踩过：删的是 `RpcEventKind` 的成员，不是 `RpcMethod` 的）。
+  ★ **`RpcMethod` 是编译期契约**：`rpc/client.ts` 的 `call(method)` 按它
+  标注 ⇒ 发明一个 daemon 不答的名字**编译不过**；负向探针必须**显式
+  cast 并把理由写在旁边**。
+
 - **`memory/*` RPC gap (Lesson 1022)**: pre-R720 the RPC methods
   existed in `MemoryMethods.registerAll()` but `DaemonRunner`
   never called it AND `HttpJsonRpcServer` had no `memory/*`

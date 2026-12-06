@@ -52,10 +52,13 @@ describe('Phase 5 / T-5-04: TokenChart', () => {
     expect(src).toMatch(/'all'/);
   });
 
-  it('subscribes to per-session usage events', () => {
+  it('samples the daemon snapshot (no such thing as a usage event)', () => {
     const src = read('src/components/TokenChart.tsx');
-    expect(src).toMatch(/subscribeKind/);
-    expect(src).toMatch(/'usage'/);
+    expect(src).toMatch(/useSessionTokens/);
+    // The daemon emits no `usage` notification — a subscription to
+    // one could never fire, so the chart polls `session/tokens` and
+    // records the delta between two samples.
+    expect(src).not.toMatch(/subscribeKind/);
   });
 
   it('renders a plain SVG (no chart library)', () => {

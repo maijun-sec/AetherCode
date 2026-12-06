@@ -18,10 +18,9 @@
 // OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 // SOFTWARE.
 
-import { useMemo, useEffect, useState } from 'react';
+import { useMemo } from 'react';
 import { useStore } from '../store';
-import { useSessionTokens, useRpc } from '../rpc/queries';
-import { subscribeKind } from '../rpc/events';
+import { useSessionTokens } from '../rpc/queries';
 import './TokenUsage.css';
 
 function fmtNum(n?: number): string {
@@ -45,58 +44,36 @@ export interface TokenUsageProps {
 }
 
 /**
- * Phase 5 (T-5-03): TokenUsage — now wired to the new
- * `session/tokens` RPC. The TanStack Query hook polls
- * every 5 s, and the `usage` event subscription patches
- * the in-memory counter between polls so the user sees
- * the count tick up the moment a new model call
- * finishes. The `costUsd` total is the canonical dollar
- * figure (input + output at the active model's pricing).
+ * Phase 5 (T-5-03): TokenUsage — wired to the daemon's
+ * `session/tokens` RPC. The TanStack Query hook polls every 5 s
+ * and the daemon's snapshot is the source of truth.
+ *
+ * ★ NO LIVE DELTA ★ there used to be a `usage` event
+ * subscription that patched the counter between polls — the
+ * daemon emits no such notification, so the subscription could
+ * never fire. The polled snapshot is the real number; the
+ * `costUsd` total is the canonical dollar figure.
  */
 export function TokenUsage({ sessionId }: TokenUsageProps = {}) {
   const { metrics } = useStore();
   const tokensQ = useSessionTokens(sessionId ?? null);
-  const client = useRpc();
-  const [liveIn, setLiveIn] = useState<number | null>(null);
-  const [liveOut, setLiveOut] = useState<number | null>(null);
 
-  // Subscribe to per-session `usage` events. The daemon
-  // emits one per LLM call, with the deltas in the
-  // params. We accumulate locally so the panel can
-  // update between TanStack Query polls.
-  useEffect(() => {
-    if (!sessionId) return;
-    const unsub = subscribeKind(sessionId, 'usage', (ev) => {
-      const p = ev.params as { input?: number; output?: number } | undefined;
-      if (p?.input) setLiveIn((v) => (v ?? 0) + p.input!);
-      if (p?.output) setLiveOut((v) => (v ?? 0) + p.output!);
-    }, { client });
-    return () => { try { unsub(); } catch {} };
-  }, [client, sessionId]);
+  const polledIn = tokensQ.data?.input;
+  const polledOut = tokensQ.data?.output;
 
-  // When the polled snapshot changes, reset the live
-  // accumulator (the poll is the source of truth).
-  const polledIn = tokensQ.data?.tokensIn;
-  const polledOut = tokensQ.data?.tokensOut;
-  useEffect(() => {
-    if (polledIn != null) setLiveIn(null);
-    if (polledOut != null) setLiveOut(null);
-  }, [polledIn, polledOut]);
-
-  // Pick the freshest source: the polled RPC when we
-  // have one, otherwise the live delta on top of the
-  // last polled value, otherwise the Zustand store.
+  // Pick the freshest source: the polled RPC when we have one,
+  // otherwise the Zustand store.
   const input = useMemo(() => {
-    if (polledIn != null) return polledIn + (liveIn ?? 0);
+    if (polledIn != null) return polledIn;
     if (sessionId == null) return metrics?.inputTokens;
     return polledIn;
-  }, [polledIn, liveIn, metrics?.inputTokens, sessionId]);
+  }, [polledIn, metrics?.inputTokens, sessionId]);
   const output = useMemo(() => {
-    if (polledOut != null) return polledOut + (liveOut ?? 0);
+    if (polledOut != null) return polledOut;
     if (sessionId == null) return metrics?.outputTokens;
     return polledOut;
-  }, [polledOut, liveOut, metrics?.outputTokens, sessionId]);
-  const total = (input ?? 0) + (output ?? 0) || tokensQ.data?.totalTokens || metrics?.totalTokens;
+  }, [polledOut, metrics?.outputTokens, sessionId]);
+  const total = (input ?? 0) + (output ?? 0) || tokensQ.data?.total || metrics?.totalTokens;
   const cost = tokensQ.data?.costUsd ?? metrics?.costUsd;
   return (
     <div className="token-usage">

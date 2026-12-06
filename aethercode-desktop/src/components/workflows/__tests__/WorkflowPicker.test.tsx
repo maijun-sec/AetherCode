@@ -81,15 +81,14 @@ describe('Phase 5 / T-5-13: WorkflowPicker', () => {
     expect(src).toMatch(/useWorkflowList/);
   });
 
-  it('calls workflow/run on Run button click', () => {
+  it('calls runWorkflow on Run button click', () => {
     const src = read('src/components/workflows/WorkflowPicker.tsx');
-    expect(src).toMatch(/workflow\/run/);
+    expect(src).toMatch(/runWorkflow/);
   });
 
-  it('renders a search box + builtins-only filter', () => {
+  it('renders a search box', () => {
     const src = read('src/components/workflows/WorkflowPicker.tsx');
     expect(src).toMatch(/workflow-picker-search/);
-    expect(src).toMatch(/builtinsOnly/);
   });
 
   it('surfaces the inputs for the selected workflow', () => {

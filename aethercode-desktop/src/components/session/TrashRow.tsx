@@ -59,13 +59,6 @@ function ellipsisePath(p: string, max: number): string {
   return p.slice(0, max - 1) + '…';
 }
 
-function formatTokens(n?: number): string {
-  if (n == null) return '—';
-  if (n < 1000) return String(n);
-  if (n < 1_000_000) return `${(n / 1000).toFixed(1)}k`;
-  return `${(n / 1_000_000).toFixed(2)}M`;
-}
-
 function sessionTitle(s: SessionListItem): string {
   if (s.title && s.title.trim()) return s.title;
   if (s.preview && s.preview.trim()) {
@@ -84,10 +77,6 @@ export function TrashRow({
   const title = useMemo(() => sessionTitle(session), [session]);
   const cwd = useMemo(() => ellipsisePath(session.cwd ?? '', 40), [session.cwd]);
   const trashedAgo = useMemo(() => formatTrashedAt(session.trashedAt), [session.trashedAt]);
-  const totalTokens = useMemo(
-    () => (session.tokensIn ?? 0) + (session.tokensOut ?? 0),
-    [session.tokensIn, session.tokensOut],
-  );
 
   return (
     <div
@@ -104,12 +93,8 @@ export function TrashRow({
           <span className="trash-row-cwd">{cwd || '—'}</span>
           <span className="trash-row-sep" aria-hidden>·</span>
           <span className="trash-row-when">trashed {trashedAgo}</span>
-          {totalTokens > 0 && (
-            <>
-              <span className="trash-row-sep" aria-hidden>·</span>
-              <span className="trash-row-tokens">{formatTokens(totalTokens)} tok</span>
-            </>
-          )}
+          <span className="trash-row-sep" aria-hidden>·</span>
+          <span className="trash-row-messages">{session.messageCount} msg</span>
         </div>
       </div>
       <div className="trash-row-actions">

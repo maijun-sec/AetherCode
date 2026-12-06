@@ -1,4 +1,4 @@
-﻿// Copyright (c) 2026 maijun
+// Copyright (c) 2026 maijun
 //
 // Permission is hereby granted, free of charge, to any person obtaining a copy
 // of this software and associated documentation files (the "Software"), to deal
@@ -30,25 +30,16 @@ const trashed: SessionDetail = {
   id: 's-1',
   title: 'Old login flow',
   cwd: '/tmp/proj',
-  model: 'm-1',
-  state: 'completed',
-  startedAt: 1000,
-  lastActiveAt: 2000,
-  tokensIn: 100,
-  tokensOut: 200,
-  parentId: null,
+  lastUsedAt: 2000,
+  sizeBytes: 1024,
   trashedAt: 1500,
-  effort: 'medium',
-  messages: [],
-  todos: [],
-  events: [],
-  toolCounters: {},
+  messageCount: 12,
 };
 const live: SessionDetail = {
   ...trashed,
   id: 's-2',
   title: 'Active session',
-  trashedAt: null,
+  trashedAt: 0,
 };
 
 autoCleanup();
@@ -85,12 +76,12 @@ describe('Phase 3 / T-3-10 + T-4-08: TrashPage', () => {
     expect(called).toBeDefined();
   });
 
-  it('delete-forever calls session/delete', async () => {
+  it('delete-forever calls deleteSession', async () => {
     fixture.render(<TrashPage />);
     await flush();
     fireEvent.click(screen.getByTestId('trash-delete-s-1'));
     await flush();
-    const called = fixture.server.callLog.find((c) => c.method === 'session/delete');
+    const called = fixture.server.callLog.find((c) => c.method === 'deleteSession');
     expect(called).toBeDefined();
   });
 

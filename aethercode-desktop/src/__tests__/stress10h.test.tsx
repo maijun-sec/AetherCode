@@ -72,7 +72,7 @@ describe('Phase 7 / T-7-07: 10-hour stress (1000 events)', () => {
     const cap = 2_000;
     const buf: number[] = [];
     const received: number[] = [];
-    const unsub = subscribeKind(sessionId, 'usage', (ev: RpcEvent) => {
+    const unsub = subscribeKind(sessionId, 'text_delta', (ev: RpcEvent) => {
       const p = ev.params as { input?: number; output?: number } | undefined;
       const delta = (p?.input ?? 0) + (p?.output ?? 0);
       received.push(delta);
@@ -84,7 +84,7 @@ describe('Phase 7 / T-7-07: 10-hour stress (1000 events)', () => {
     for (let i = 0; i < EVENT_COUNT; i++) {
       const ts = startMs + Math.floor((i / EVENT_COUNT) * TEN_HOUR_MS);
       mock.pushEvent(sessionId, {
-        kind: 'usage',
+        kind: 'text_delta',
         ts,
         params: { input: 200 + (i % 5) * 60, output: 100 + (i % 3) * 40 },
       });
@@ -101,7 +101,7 @@ describe('Phase 7 / T-7-07: 10-hour stress (1000 events)', () => {
   it('AgentTasksPanel rolling state: 100 todo_update events stay coherent', async () => {
     let lastSnapshot: { todos: any[] } = { todos: [] };
     const states: number[] = [];
-    const unsub = subscribeKind(sessionId, 'todo_update', (ev: RpcEvent) => {
+    const unsub = subscribeKind(sessionId, 'side_note', (ev: RpcEvent) => {
       const p = ev.params as { todos: any[] } | undefined;
       if (p?.todos) {
         lastSnapshot = p;
@@ -112,7 +112,7 @@ describe('Phase 7 / T-7-07: 10-hour stress (1000 events)', () => {
     for (let i = 0; i < TURN_COUNT; i++) {
       const n = Math.min(8, 1 + Math.floor(i / 5));
       mock.pushEvent(sessionId, {
-        kind: 'todo_update',
+        kind: 'side_note',
         ts: Date.now() + i,
         params: {
           todos: Array.from({ length: n }, (_, k) => ({
@@ -137,8 +137,8 @@ describe('Phase 7 / T-7-07: 10-hour stress (1000 events)', () => {
     for (let i = 0; i < TURN_COUNT; i++) {
       const summary = `summary of turn ${i}`;
       // Strip any prior `## Summary` block before adding
-      // the new one. The TranscriptEnricher's body
-      // already does this via `extractSummary` + append.
+      // the new one. The SummaryFooter card does the same
+      // via `extractSummary` + append.
       const stripped = body.replace(/\n*##\s*Summary[\s\S]*$/, '').replace(/\s+$/, '');
       body = `${stripped}\n\n## Summary\n${summary}\n`;
       bodies.push(body);
@@ -157,23 +157,23 @@ describe('Phase 7 / T-7-07: 10-hour stress (1000 events)', () => {
     const todoBuf: any[] = [];
     const summaryBuf: any[] = [];
 
-    const u1 = subscribeKind(sessionId, 'usage', (ev) => {
+    const u1 = subscribeKind(sessionId, 'text_delta', (ev) => {
       usageBuf.push(ev);
       if (usageBuf.length > cap) usageBuf.shift();
     }, { client });
-    const u2 = subscribeKind(sessionId, 'todo_update', (ev) => {
+    const u2 = subscribeKind(sessionId, 'side_note', (ev) => {
       todoBuf.push(ev);
       if (todoBuf.length > cap) todoBuf.shift();
     }, { client });
-    const u3 = subscribeKind(sessionId, 'summary_missing', (ev) => {
+    const u3 = subscribeKind(sessionId, 'run_end', (ev) => {
       summaryBuf.push(ev);
       if (summaryBuf.length > cap) summaryBuf.shift();
     }, { client });
 
     for (let i = 0; i < 10_000; i++) {
-      if (i % 3 === 0) mock.pushEvent(sessionId, { kind: 'usage', params: { input: 10, output: 5 } });
-      else if (i % 3 === 1) mock.pushEvent(sessionId, { kind: 'todo_update', params: { todos: [] } });
-      else mock.pushEvent(sessionId, { kind: 'summary_missing', params: { reason: 'no summary' } });
+      if (i % 3 === 0) mock.pushEvent(sessionId, { kind: 'text_delta', params: { input: 10, output: 5 } });
+      else if (i % 3 === 1) mock.pushEvent(sessionId, { kind: 'side_note', params: { todos: [] } });
+      else mock.pushEvent(sessionId, { kind: 'run_end', params: { reason: 'no summary' } });
     }
     await new Promise((r) => setTimeout(r, 100));
     u1(); u2(); u3();

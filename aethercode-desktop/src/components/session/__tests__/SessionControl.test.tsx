@@ -69,28 +69,29 @@ describe('Phase 4.1 / T-4-05: SessionControl', () => {
     expect(screen.getByTestId('session-control-stop').hasAttribute('disabled')).toBe(true);
   });
 
-  it('clicking Pause dispatches task/pause with the active task id', async () => {
+  it('clicking Pause arms the session continuation stop', async () => {
     fixture.render(<SessionControl taskId="task-1" taskState="running" />);
     fireEvent.click(screen.getByTestId('session-control-pause'));
     await flush();
-    const called = fixture.server.callLog.find((c) => c.method === 'task/pause');
+    const called = fixture.server.callLog.find((c) => c.method === 'setContinuationStopped');
     expect(called).toBeDefined();
-    expect((called?.params as { id: string }).id).toBe('task-1');
+    expect((called?.params as { stopped: boolean }).stopped).toBe(true);
   });
 
-  it('clicking Continue dispatches task/resume', async () => {
+  it('clicking Continue disarms the session continuation stop', async () => {
     fixture.render(<SessionControl taskId="task-1" taskState="paused" />);
     fireEvent.click(screen.getByTestId('session-control-continue'));
     await flush();
-    const called = fixture.server.callLog.find((c) => c.method === 'task/resume');
+    const called = fixture.server.callLog.find((c) => c.method === 'setContinuationStopped');
     expect(called).toBeDefined();
+    expect((called?.params as { stopped: boolean }).stopped).toBe(false);
   });
 
-  it('clicking Stop dispatches task/kill', async () => {
+  it('clicking Stop cancels the run', async () => {
     fixture.render(<SessionControl taskId="task-1" taskState="paused" />);
     fireEvent.click(screen.getByTestId('session-control-stop'));
     await flush();
-    const called = fixture.server.callLog.find((c) => c.method === 'task/kill');
+    const called = fixture.server.callLog.find((c) => c.method === 'cancel');
     expect(called).toBeDefined();
   });
 

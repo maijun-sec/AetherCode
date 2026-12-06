@@ -1,4 +1,4 @@
-﻿// Copyright (c) 2026 maijun
+// Copyright (c) 2026 maijun
 //
 // Permission is hereby granted, free of charge, to any person obtaining a copy
 // of this software and associated documentation files (the "Software"), to deal
@@ -29,7 +29,7 @@ import type { Grant, WorkflowSummary } from '../../rpc/types';
 import type { MockProviderInfo } from '../../rpc/MockRpcServer';
 
 const grantsFixture: Grant[] = [
-  { id: 'g-1', scope: 'project', category: 'shell.command', decision: 'allow', pattern: 'npm test', createdAt: 100 },
+  { id: 'g-1', scope: 'project', category: 'shell.command', decision: 'allow', reason: 'npm test', createdAt: 100 },
   { id: 'g-2', scope: 'user', category: 'edit_file', decision: 'deny', createdAt: 200 },
 ];
 
@@ -77,8 +77,8 @@ const providersFixture: MockProviderInfo[] = [
 ];
 
 const workflowsFixture: WorkflowSummary[] = [
-  { name: 'tdd-feature', description: 'Red-green-refactor', scope: 'user', builtin: true },
-  { name: 'security-audit', description: 'Find security issues', scope: 'user', builtin: true },
+  { name: 'tdd-feature', description: 'Red-green-refactor', inputs: ['feature'], steps: [{ id: 's1', type: 'shell' }], stepCount: 1 },
+  { name: 'security-audit', description: 'Find security issues', inputs: [], steps: [{ id: 's1', type: 'shell' }], stepCount: 1 },
 ];
 
 autoCleanup();

@@ -20,9 +20,18 @@
 
 // Phase 3: non-React event subscription helpers.
 //
-// These are the imperative versions of `useRpcSubscription`. They
-// share the same wire contract; React components use the hook, the
-// long-running supervisor and the e2e tests use the function form.
+// ★ THE DAEMON'S NOTIFICATION VOCABULARY ★ the daemon pushes
+// notifications over the same WebSocket the calls travel on. The two
+// this layer consumes are:
+//
+//   stream_event   — one engine event per frame. The payload is
+//                    `{ runId, sessionId?, event: { type, … } }`,
+//                    and the inner `type` is the event's kind.
+//   subagent_event — a background subagent's lifecycle. The payload is
+//                    `{ jobId, role, status, elapsedMs, summary, atMs }`.
+//
+// The previous `session/events` name was invented: the daemon never
+// served it, so the subscription never received anything.
 
 import { defaultRpcClient, type JsonRpcClient } from './client';
 import type { RpcEvent, RpcEventKind } from './types';
@@ -31,13 +40,24 @@ import type { RpcEvent, RpcEventKind } from './types';
 export interface SubscribeOptions {
   /** Optional client override. Defaults to the defaultRpcClient singleton. */
   client?: JsonRpcClient;
-  /** Replay events with seq > this number on subscribe. Default 0. */
-  lastSeq?: number;
 }
 
-/** Subscribe to every event on `sessionId`. Returns an unsubscribe
- *  function. Throws when `sessionId` is missing so the caller gets
- *  a loud failure instead of a silent no-op. */
+/** The daemon's `subagent_event` payload, renamed to the vocabulary
+ *  the renderer's spawn card already uses. */
+export interface SubagentEvent {
+  subagentId: string;
+  role: string;
+  description: string;
+  status: string;
+  elapsedMs?: number;
+  atMs?: number;
+  /** When the notification was seen. */
+  ts?: number;
+}
+
+/** Subscribe to every engine event on `sessionId`. Returns an
+ *  unsubscribe function. Throws when `sessionId` is missing so the
+ *  caller gets a loud failure instead of a silent no-op. */
 export function subscribeEvents(
   sessionId: string,
   listener: (ev: RpcEvent) => void,
@@ -48,14 +68,14 @@ export function subscribeEvents(
   }
   const client = options.client ?? defaultRpcClient();
   const sub = client.subscribe(
-    'session/events',
-    { sessionId, lastSeq: options.lastSeq ?? 0 },
-    (raw) => listener(coerceEvent(raw)),
+    'stream_event',
+    { sessionId },
+    (raw) => listener(toRpcEvent(raw, sessionId)),
   );
   return () => sub.unsubscribe();
 }
 
-/** Subscribe to a single event kind. */
+/** Subscribe to a single engine-event kind. */
 export function subscribeKind(
   sessionId: string,
   kind: RpcEventKind,
@@ -71,39 +91,68 @@ export function subscribeKind(
   return off;
 }
 
-/** Subscribe to several event kinds. */
+/** Subscribe to several engine-event kinds. */
 export function subscribeKinds(
   sessionId: string,
   kinds: RpcEventKind[],
   listener: (ev: RpcEvent) => void,
   options: SubscribeOptions = {},
 ): () => void {
-  if (!sessionId) {
-    throw new Error('subscribeKinds: sessionId is required');
-  }
   const set = new Set<RpcEventKind>(kinds);
   return subscribeEvents(sessionId, (ev) => {
     if (set.has(ev.kind)) listener(ev);
   }, options);
 }
 
+/** Subscribe to the background subagent lifecycle.
+ *
+ *  ★ NOT A `stream_event` ★ the subagent registry fires its OWN
+ *  notification, and the payload is NOT session-scoped — so there is
+ *  no session filter here to apply. */
+export function subscribeSubagentEvents(
+  listener: (ev: SubagentEvent) => void,
+  options: SubscribeOptions = {},
+): () => void {
+  const client = options.client ?? defaultRpcClient();
+  const sub = client.subscribe('subagent_event', {}, (raw) => {
+    listener(toSubagentEvent(raw));
+  });
+  return () => sub.unsubscribe();
+}
+
 // --- internals --------------------------------------------------------
 
-function coerceEvent(raw: unknown): RpcEvent {
-  if (raw && typeof raw === 'object' && 'kind' in (raw as Record<string, unknown>)) {
-    return raw as RpcEvent;
-  }
-  // The mock's stream wraps the event under `params` — the
-  // installInto bridge encodes it as `{ jsonrpc, method, params:
-  // ev }`. The payload is the inner RpcEvent.
-  if (raw && typeof raw === 'object' && 'params' in (raw as Record<string, unknown>)) {
-    return (raw as { params: RpcEvent }).params;
-  }
+/** Map the daemon's `stream_event` payload onto the layer's
+ *  {@link RpcEvent}. The daemon's frame is
+ *  `{ runId, sessionId?, event: { type, … } }` — the inner map's
+ *  `type` is the kind, and the rest of the map is the payload. */
+function toRpcEvent(raw: unknown, fallbackSessionId: string): RpcEvent {
+  const frame = (raw ?? {}) as {
+    sessionId?: unknown;
+    event?: { type?: unknown } & Record<string, unknown>;
+  };
+  const inner = frame.event ?? {};
+  const kind = typeof inner.type === 'string' ? inner.type : '';
+  const params: Record<string, unknown> = { ...inner };
+  delete params.type;
   return {
-    seq: 0,
-    kind: 'state_change',
-    sessionId: '',
+    kind: kind as RpcEventKind,
+    sessionId: typeof frame.sessionId === 'string' ? frame.sessionId : fallbackSessionId,
     ts: Date.now(),
-    params: { raw },
+    params,
+  };
+}
+
+/** Map the daemon's `subagent_event` payload onto the renderer's
+ *  vocabulary. */
+function toSubagentEvent(raw: unknown): SubagentEvent {
+  const p = (raw ?? {}) as Record<string, unknown>;
+  return {
+    subagentId: typeof p.jobId === 'string' ? p.jobId : 'subagent',
+    role: typeof p.role === 'string' ? p.role : 'subagent',
+    description: typeof p.summary === 'string' ? p.summary : '',
+    status: typeof p.status === 'string' ? p.status : 'unknown',
+    elapsedMs: typeof p.elapsedMs === 'number' ? p.elapsedMs : undefined,
+    atMs: typeof p.atMs === 'number' ? p.atMs : undefined,
   };
 }

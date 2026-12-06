@@ -28,7 +28,7 @@ import { fileURLToPath } from 'node:url';
  *
  * The wire-level round-trip is covered by
  * MockRpcServer.test.ts. This file asserts the *shape* of
- * the client + the wire contract it produces.
+ * the client + the transport it uses.
  */
 const root = (() => {
   if (typeof __dirname !== 'undefined') return join(__dirname, '..', '..', '..');
@@ -61,7 +61,25 @@ describe('Phase 3 / T-3-01: JsonRpcClient (source-level)', () => {
     expect(src).toMatch(/signal\?:\s*AbortSignal/);
   });
 
-  it('call() builds a JSON-RPC 2.0 envelope (jsonrpc + id + method + params)', () => {
+  it('call() goes through the Tauri IPC bridge by default', () => {
+    const src = read('src/rpc/client.ts');
+    expect(src).toMatch(/invoke\(['"]rpc_call['"]/);
+    expect(src).toMatch(/method/);
+    expect(src).toMatch(/params/);
+  });
+
+  it('call() resolves the IPC bridge lazily (not at import time)', () => {
+    const src = read('src/rpc/client.ts');
+    expect(src).toMatch(/await import\(['"]@tauri-apps\/api\/core['"]\)/);
+    expect(src).toMatch(/resolveInvoke/);
+  });
+
+  it('call() throws RpcError when there is no IPC bridge', () => {
+    const src = read('src/rpc/client.ts');
+    expect(src).toMatch(/No Tauri IPC bridge available/);
+  });
+
+  it('the JSON-RPC envelope is only built for the injected fetch path', () => {
     const src = read('src/rpc/client.ts');
     expect(src).toMatch(/jsonrpc:\s*['"]2\.0['"]/);
     expect(src).toMatch(/body:\s*RpcRequest/);
@@ -95,27 +113,27 @@ describe('Phase 3 / T-3-01: JsonRpcClient (source-level)', () => {
     expect(src).toMatch(/return\s*\{[^}]*unsubscribe/);
   });
 
-  it('subscribe() supports re-attach (lastSeq query param)', () => {
+  it('subscribe() listens on the daemon notification bridge', () => {
     const src = read('src/rpc/client.ts');
-    expect(src).toMatch(/since/);
+    expect(src).toMatch(/ws-notify/);
+    expect(src).toMatch(/@tauri-apps\/api\/event/);
   });
 
-  it('handles missing EventSource (push-only fallback)', () => {
+  it('there is no EventSource transport any more', () => {
     const src = read('src/rpc/client.ts');
-    expect(src).toMatch(/pickDefaultEventSource/);
-    expect(src).toMatch(/push-only mode/);
+    expect(src).not.toMatch(/EventSourceImpl/);
+    expect(src).not.toMatch(/pickDefaultEventSource/);
   });
 
-  it('closeAll() tears down every open stream', () => {
+  it('closeAll() tears down every open subscription', () => {
     const src = read('src/rpc/client.ts');
     expect(src).toMatch(/closeAll\s*\(\s*\)/);
-    expect(src).toMatch(/es\.close\(\)/);
   });
 
-  it('exports FetchImpl + EventSourceImpl types for tests', () => {
+  it('exports FetchImpl + ListenImpl types for tests', () => {
     const src = read('src/rpc/client.ts');
     expect(src).toMatch(/export\s+type\s+FetchImpl\b/);
-    expect(src).toMatch(/export\s+type\s+EventSourceImpl\b/);
+    expect(src).toMatch(/export\s+type\s+ListenImpl\b/);
   });
 
   it('exports RpcError + ok/err envelope builders', () => {

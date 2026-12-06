@@ -21,10 +21,15 @@
 // Phase 5 (T-5-04): TokenChart.
 //
 // A small line + area chart showing token usage over the
-// last 24 h, last 7 d, or all-time. The chart reads from
-// the per-session `usage` event stream (the daemon emits
-// one event per LLM call) and rolls them up into a
-// per-bucket series.
+// last 24 h, last 7 d, or all-time.
+//
+// ★ THE SOURCE IS THE POLLED SNAPSHOT ★ the chart used to read a
+// per-session `usage` event stream, but the daemon emits no such
+// notification — the subscription could never fire, so the chart
+// was always empty. The daemon's real per-session numbers come
+// from `session/tokens`, so the chart samples that snapshot on
+// every poll and records the DELTA since the previous sample as
+// the bucket for that moment.
 //
 // Implementation notes:
 //   - We don't pull in a heavy chart library. The chart
@@ -44,13 +49,10 @@
 //             order of magnitude the data spans)
 //
 // The component is self-contained: the parent just
-// passes the sessionId and the chart subscribes to the
-// event stream.
+// passes the sessionId and the chart polls for it.
 
-import { useEffect, useMemo, useState } from 'react';
-import { useRpc } from '../rpc/queries';
-import { subscribeKind } from '../rpc/events';
-import type { RpcEvent } from '../rpc/types';
+import { useEffect, useMemo, useRef, useState } from 'react';
+import { useSessionTokens } from '../rpc/queries';
 
 export type TokenChartWindow = '24h' | '7d' | 'all';
 
@@ -102,10 +104,14 @@ function formatBucketLabel(b: Bucket, window: TokenChartWindow): string {
 }
 
 export function TokenChart({ sessionId, window: windowProp = '24h', height = 120 }: TokenChartProps) {
-  const client = useRpc();
+  const tokensQ = useSessionTokens(sessionId);
   const [buckets, setBuckets] = useState<Bucket[]>([]);
   const [now, setNow] = useState<number>(() => Date.now());
   const [hover, setHover] = useState<number | null>(null);
+  /** The last snapshot's counters — the chart records the DELTA
+   *  since the previous sample, so a growing total shows up as
+   *  usage at the moment it grew. */
+  const lastRef = useRef<{ input: number; output: number } | null>(null);
 
   // Tick the `now` clock every minute so the moving
   // window (24h / 7d) drops off old buckets without a
@@ -115,34 +121,31 @@ export function TokenChart({ sessionId, window: windowProp = '24h', height = 120
     return () => window.clearInterval(t);
   }, []);
 
+  // Sample the daemon's snapshot into the series.
+  const input = tokensQ.data?.input;
+  const output = tokensQ.data?.output;
+  useEffect(() => {
+    if (input == null || output == null) return;
+    const prev = lastRef.current;
+    lastRef.current = { input, output };
+    if (!prev) return;
+    const deltaIn = Math.max(0, input - prev.input);
+    const deltaOut = Math.max(0, output - prev.output);
+    if (deltaIn === 0 && deltaOut === 0) return;
+    setBuckets((prevBuckets) => {
+      const next = [...prevBuckets, { ts: Date.now(), in: deltaIn, out: deltaOut }];
+      // Cap the buffer to a sane size so a 10-hour
+      // stress test (T-7-07) doesn't unbounded-grow.
+      if (next.length > 2_000) next.splice(0, next.length - 2_000);
+      return next;
+    });
+  }, [input, output]);
+
   // Range bounds: for fixed windows, rangeStart = now -
   // WINDOW_MS; for 'all', rangeStart = oldest seen ts (or
   // now if no data yet).
   const rangeStart = windowProp === 'all' ? (buckets[0]?.ts ?? now) : now - WINDOW_MS[windowProp];
   const rangeEnd = windowProp === 'all' ? now : now;
-
-  // Subscribe to per-session `usage` events. The daemon
-  // emits one per LLM call with the input / output deltas
-  // in the params.
-  useEffect(() => {
-    if (!sessionId) return;
-    const unsub = subscribeKind(sessionId, 'usage', (ev: RpcEvent) => {
-      const p = ev.params as { ts?: number; input?: number; output?: number } | undefined;
-      const ts = p?.ts ?? ev.ts;
-      if (!ts) return;
-      setBuckets((prev) => {
-        // Merge: we keep all events inside a small
-        // rolling buffer; out-of-window ones are
-        // dropped on read (filter below).
-        const next = [...prev, { ts, in: p?.input ?? 0, out: p?.output ?? 0 }];
-        // Cap the buffer to a sane size so a 10-hour
-        // stress test (T-7-07) doesn't unbounded-grow.
-        if (next.length > 2_000) next.splice(0, next.length - 2_000);
-        return next;
-      });
-    }, { client });
-    return () => { try { unsub(); } catch {} };
-  }, [client, sessionId]);
 
   // Roll the raw events up into buckets. Re-derives on
   // every `now` tick so the moving window drops old

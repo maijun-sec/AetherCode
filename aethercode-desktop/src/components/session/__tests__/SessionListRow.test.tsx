@@ -44,12 +44,12 @@ describe('Phase 4.1 / T-4-03: SessionListRow', () => {
     expect(src).toMatch(/export\s+function\s+SessionListRow\b/);
   });
 
-  it('renders a title + cwd + last-active + tokens', () => {
+  it('renders a title + cwd + last-active + message count', () => {
     const src = read('src/components/session/SessionListRow.tsx');
     expect(src).toMatch(/session-list-row-title/);
     expect(src).toMatch(/session-list-row-cwd/);
     expect(src).toMatch(/session-list-row-when/);
-    expect(src).toMatch(/session-list-row-tokens/);
+    expect(src).toMatch(/session-list-row-messages/);
   });
 
   it('renders a preview line (first user message)', () => {

@@ -20,16 +20,34 @@
 
 // Phase 3: JSON-RPC client.
 //
-// Wraps `fetch` for one-shot calls and `EventSource` for live
-// event streams. In tests the `MockRpcServer.installInto(client)`
-// helper replaces both implementations with in-process fakes so
-// no real HTTP is exercised.
+// ★ THE TRANSPORT IS THE TAURI IPC BRIDGE ★ The desktop never opens a
+// socket to the daemon itself. A call travels
 //
-// The client is intentionally minimal — TanStack Query sits on top
-// of it for caching and invalidation. This file is the boundary
-// between the React layer and the I/O layer.
+//   renderer --Tauri IPC--> invoke('rpc_call') --> Rust --WebSocket--> daemon
+//
+// which is the same road `src/lib/methods.ts` uses. The previous
+// `fetch('POST /api/rpc')` path pointed at an endpoint that does not
+// exist in any configuration (no Vite proxy, no HTTP server in the
+// Rust shell), so every call this layer made failed in production
+// while the in-process mock made its own tests green.
+//
+// The live-event side is the daemon's WS NOTIFICATION surface: the
+// Rust bridge re-emits every daemon notification as a Tauri event
+// named `ws-notify`, carrying `{ method, params }`.
+//
+// `MockRpcServer.installInto(client)` swaps the transport for an
+// in-process fake. The injection seam stays narrow on purpose — a
+// mock that reimplements the transport can hide a transport that
+// cannot reach the daemon.
 
-import { ok as buildOk, err as buildErr, RpcError, type RpcRequest, type RpcResponse } from './types';
+import {
+  ok as buildOk,
+  err as buildErr,
+  RpcError,
+  type RpcMethod,
+  type RpcRequest,
+  type RpcResponse,
+} from './types';
 
 export type FetchImpl = (input: string, init?: RequestInit) => Promise<{
   ok: boolean;
@@ -39,87 +57,150 @@ export type FetchImpl = (input: string, init?: RequestInit) => Promise<{
   json(): Promise<unknown>;
 }>;
 
-export type EventSourceImpl = (
-  url: string,
-  init?: { withCredentials?: boolean },
-) => EventSourceLike;
-
-export interface EventSourceLike {
-  url: string;
-  readyState: number;
-  onmessage: ((ev: { data: string }) => void) | null;
-  onerror: ((ev: Event) => void) | null;
-  onopen: ((ev: Event) => void) | null;
-  close(): void;
+/** The shape of the Tauri event payload the Rust bridge emits for
+ *  every daemon notification: `{ method, params }`. */
+export interface WsNotification {
+  method: string;
+  params: unknown;
 }
 
-/** Per-call subscription handle. The unsubscribe tears down the
- *  EventSource. */
+/** The `listen` half of the Tauri event API, narrowed to what this
+ *  client needs. Injected so the mock can drive the notification
+ *  surface without a Tauri runtime. */
+export type ListenImpl = (
+  eventName: string,
+  handler: (payload: WsNotification) => void,
+) => Promise<() => void>;
+
+/** Per-call subscription handle. The unsubscribe tears the listener
+ *  down. */
 export interface Subscription {
   unsubscribe(): void;
 }
 
 /** The shape the {@link MockRpcServer.installInto} overrides. */
 export interface RpcClientDeps {
+  /** Test seam: when present, `call()` speaks plain JSON-RPC over
+   *  `fetch` instead of the Tauri IPC bridge. The wire shape is
+   *  identical either way. */
   fetchImpl?: FetchImpl;
-  eventSourceImpl?: EventSourceImpl;
+  /** Test seam: when present, `subscribe()` registers through this
+   *  instead of the Tauri event bridge. */
+  listenImpl?: ListenImpl;
   defaultHeaders?: Record<string, string>;
   defaultTimeoutMs?: number;
 }
 
-/** Default global fetch. Returns `undefined` if `fetch` is not on
- *  the global scope (older Node, jsdom in some configurations) so
- *  the constructor's `call()` throws with a clean message instead
- *  of a cryptic `undefined is not a function`. */
-function pickDefaultFetch(): FetchImpl | undefined {
-  if (typeof globalThis.fetch === 'function') {
-    return globalThis.fetch as unknown as FetchImpl;
+/** The Tauri event name the Rust bridge emits daemon notifications
+ *  under. */
+const WS_NOTIFY_EVENT = 'ws-notify';
+
+/** ★ WHY THE IPC BRIDGE IS RESOLVED LAZILY ★ the Tauri modules are
+ *  resolved on first use, not at import time: the desktop's tests
+ *  import this module in plain Node / jsdom, where there is no Tauri
+ *  runtime, and a top-level import would make the whole RPC layer
+ *  unloadable there. A missing bridge produces a named error at the
+ *  call site instead of an import-time crash. */
+type InvokeFn = (command: string, args?: Record<string, unknown>) => Promise<unknown>;
+
+let invokeFn: InvokeFn | null = null;
+let invokeResolved = false;
+
+async function resolveInvoke(): Promise<InvokeFn | null> {
+  if (!invokeResolved) {
+    invokeResolved = true;
+    try {
+      const mod = await import('@tauri-apps/api/core');
+      invokeFn = mod.invoke as unknown as InvokeFn;
+    } catch {
+      invokeFn = null;
+    }
   }
-  return undefined;
+  return invokeFn;
 }
 
-function pickDefaultEventSource(): EventSourceImpl | undefined {
-  // Node has no native EventSource. We only fall back to a stub
-  // when the runtime provides one (jsdom in some configs).
-  if (typeof (globalThis as { EventSource?: unknown }).EventSource === 'function') {
-    const Ctor = (globalThis as { EventSource: new (url: string, init?: { withCredentials?: boolean }) => EventSourceLike }).EventSource;
-    return (url, init) => new Ctor(url, init);
+let listenFn: ListenImpl | null = null;
+let listenResolved = false;
+
+async function resolveListen(): Promise<ListenImpl | null> {
+  if (!listenResolved) {
+    listenResolved = true;
+    try {
+      const mod = await import('@tauri-apps/api/event');
+      listenFn = ((eventName: string, handler: (payload: WsNotification) => void) =>
+        mod.listen<WsNotification>(eventName, (e) => handler(e.payload))) as ListenImpl;
+    } catch {
+      listenFn = null;
+    }
   }
-  return undefined;
+  return listenFn;
 }
 
 export class JsonRpcClient {
   private idCounter = 1;
   private fetchImpl: FetchImpl | undefined;
-  private eventSourceImpl: EventSourceImpl | undefined;
-  private endpoint: string;
+  private listenImpl: ListenImpl | undefined;
   private defaultHeaders: Record<string, string>;
   private timeoutMs: number;
-  private streams: Set<EventSourceLike> = new Set();
+  /** Teardown handles for the live subscriptions this client opened.
+   *  `closeAll()` runs them all. */
+  private teardowns = new Set<() => void>();
 
   constructor(deps: RpcClientDeps & { endpoint?: string } = {}) {
     this.fetchImpl = deps.fetchImpl;
-    this.eventSourceImpl = deps.eventSourceImpl;
-    this.endpoint = deps.endpoint ?? '/api/rpc';
+    this.listenImpl = deps.listenImpl;
     this.defaultHeaders = deps.defaultHeaders ?? {};
     this.timeoutMs = deps.defaultTimeoutMs ?? 30_000;
   }
 
-  /** Build a JSON-RPC envelope and POST it. The mock installs its
-   *  own `fetchImpl` so the wire shape stays identical. */
-  async call<T = unknown>(method: string, params?: unknown, signal?: AbortSignal): Promise<T> {
+  /** Call one daemon method.
+   *
+   *  ★ TWO TRANSPORTS, ONE WIRE SHAPE ★ with a `fetchImpl` injected
+   *  (the mock), the call goes out as a JSON-RPC 2.0 POST. Without
+   *  one, it goes through the Tauri IPC bridge — the only road the
+   *  desktop has to the daemon.
+   *
+   *  ★ THE METHOD NAME IS A COMPILE-TIME CONTRACT ★ `method` is
+   *  typed as {@link RpcMethod} — the desktop's own method list — so
+   *  a name that is not on the list does not compile. The runtime
+   *  gate `scripts/check-desktop-rpc-surface.py` checks the SAME
+   *  list against the daemon's real service面; the two checks are
+   *  independent on purpose: the compiler knows the list, the gate
+   *  knows the daemon, and neither can stand in for the other. */
+  async call<T = unknown>(method: RpcMethod, params?: unknown, signal?: AbortSignal): Promise<T> {
+    if (this.fetchImpl) {
+      return this.callOverFetch<T>(method, params, signal);
+    }
+    const invoke = await resolveInvoke();
+    if (!invoke) {
+      throw new RpcError(
+        method,
+        -32000,
+        'No Tauri IPC bridge available — the desktop reaches the daemon only through the `rpc_call` command',
+      );
+    }
+    try {
+      // The daemon's strict handler rejects `params: null` with
+      // -32602 — every method needs a params object, even an empty
+      // one (same reason `src/lib/methods.ts` defaults to `{}`).
+      return (await invoke('rpc_call', { method, params: params ?? {} })) as T;
+    } catch (e: any) {
+      throw new RpcError(method, -32000, e?.message ?? String(e));
+    }
+  }
+
+  /** The JSON-RPC-over-HTTP transport. Only the mock's injected
+   *  `fetchImpl` reaches this path; the production app does not. */
+  private async callOverFetch<T = unknown>(method: string, params?: unknown, signal?: AbortSignal): Promise<T> {
     const id = this.idCounter++;
     const body: RpcRequest = { jsonrpc: '2.0', id, method, params };
-    const fetchImpl = this.fetchImpl ?? pickDefaultFetch();
-    if (!fetchImpl) {
-      throw new RpcError(method, -32000, 'No fetch implementation available');
-    }
+    const fetchImpl = this.fetchImpl!;
     const ac = new AbortController();
     const timer = setTimeout(() => ac.abort(), this.timeoutMs);
     signal?.addEventListener('abort', () => ac.abort(), { once: true });
     let res: Awaited<ReturnType<FetchImpl>>;
     try {
-      res = await fetchImpl(this.endpoint, {
+      res = await fetchImpl('/api/rpc', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json', ...this.defaultHeaders },
         body: JSON.stringify(body),
@@ -145,58 +226,70 @@ export class JsonRpcClient {
     return parsed.result as T;
   }
 
-  /** Subscribe to a live event stream. Returns a Subscription
-   *  whose `unsubscribe()` closes the EventSource.
+  /** Subscribe to a daemon notification.
    *
-   *  The query string carries `lastSeq` so the server can replay
-   *  events since the caller's last seen position — the re-attach
-   *  handshake. */
+   *  ★ THE NOTIFICATION SURFACE, NOT A STREAM ENDPOINT ★ the daemon
+   *  pushes notifications over the same WebSocket the calls travel
+   *  on; the Rust bridge re-emits each one as a `ws-notify` Tauri
+   *  event. `method` names the notification to listen for (the
+   *  daemon's own vocabulary — `stream_event`, `subagent_event`,
+   *  `task_state`, …) and `params` narrows it: a `sessionId` in the
+   *  params drops notifications that belong to another session. */
   subscribe(method: string, params: Record<string, unknown>, onMessage: (raw: unknown) => void): Subscription {
-    const esImpl = this.eventSourceImpl ?? pickDefaultEventSource();
-    if (!esImpl) {
-      // No EventSource in the runtime. The mock installs a
-      // replacement via `installInto` so the production code
-      // still works in tests. If neither path provided one, the
-      // caller gets a no-op subscription rather than a crash.
-      return { unsubscribe() { /* push-only mode */ } };
-    }
-    const qs = new URLSearchParams({ method, ...stringifyParams(params), since: String(params.lastSeq ?? 0) });
-    const url = `${this.endpoint}/stream?${qs.toString()}`;
-    const es = esImpl(url, { withCredentials: false });
-    this.streams.add(es);
-    es.onmessage = (ev) => {
-      try { onMessage(JSON.parse(ev.data)); } catch { onMessage(ev.data); }
+    const sessionId = typeof params.sessionId === 'string' ? params.sessionId : null;
+    let closed = false;
+    let unlisten: (() => void) | null = null;
+    const teardown = () => {
+      closed = true;
+      if (unlisten) {
+        unlisten();
+        unlisten = null;
+        this.teardowns.delete(teardown);
+      }
     };
-    es.onerror = () => { /* no-op; closeAll tears down on teardown */ };
-    return {
-      unsubscribe: () => {
-        es.close();
-        this.streams.delete(es);
-      },
+    this.teardowns.add(teardown);
+
+    const handler = (payload: WsNotification) => {
+      if (closed) return;
+      if (!payload || payload.method !== method) return;
+      const p = payload.params as { sessionId?: unknown } | null | undefined;
+      if (sessionId && p && typeof p.sessionId === 'string' && p.sessionId !== sessionId) return;
+      onMessage(payload.params);
     };
-  }
+    const attach = (fn: (() => void) | null | undefined) => {
+      if (typeof fn !== 'function') return;
+      // The subscription was torn down before the listener attached —
+      // close it now instead of leaking it.
+      if (closed) { fn(); return; }
+      unlisten = fn;
+    };
 
-  /** Tear down every open stream. Called on app exit. */
-  closeAll(): void {
-    for (const es of this.streams) es.close();
-    this.streams.clear();
-  }
-}
-
-/** Coerce params to URLSearchParams-compatible strings. Numbers /
- *  strings pass through; everything else is JSON-encoded so a
- *  complex `params` object survives the trip. */
-function stringifyParams(p: Record<string, unknown>): Record<string, string> {
-  const out: Record<string, string> = {};
-  for (const [k, v] of Object.entries(p)) {
-    if (v === undefined || v === null) continue;
-    if (typeof v === 'string' || typeof v === 'number' || typeof v === 'boolean') {
-      out[k] = String(v);
+    const injected = this.listenImpl;
+    if (injected) {
+      // ★ THE INJECTED LISTENER REGISTERS SYNCHRONOUSLY ★ the mock
+      // installs a listener that is live the moment this call
+      // returns, so a notification pushed right after `subscribe()`
+      // is not lost. Deferring the registration by a microtask
+      // would drop exactly that first event.
+      void Promise.resolve(injected(WS_NOTIFY_EVENT, handler)).then(attach).catch(() => { /* no-op */ });
     } else {
-      out[k] = JSON.stringify(v);
+      void resolveListen()
+        .then((l) => l && l(WS_NOTIFY_EVENT, handler))
+        .then(attach)
+        .catch(() => {
+          // No Tauri event bridge (plain Node / jsdom): the caller
+          // gets a no-op subscription rather than a crash.
+        });
     }
+
+    return { unsubscribe: teardown };
   }
-  return out;
+
+  /** Tear down every open subscription. Called on app exit. */
+  closeAll(): void {
+    for (const teardown of [...this.teardowns]) teardown();
+    this.teardowns.clear();
+  }
 }
 
 // Re-export the ok/err helpers so the tests' `import { ok, err } from

@@ -45,13 +45,10 @@ function makeSession(overrides: Partial<SessionListItem> = {}): SessionListItem 
     id: 'abc-123',
     cwd: '/Users/me/proj/fathom-dfa',
     title: 'fathom-dfa ... R437 验证 取消',
-    model: 'MiniMax-M3',
-    state: 'completed',
-    startedAt: Date.now() - 7_200_000,
-    lastActiveAt: Date.now() - 3_600_000,
-    tokensIn: 1000,
-    tokensOut: 500,
-    parentId: null,
+    lastUsedAt: Date.now() - 3_600_000,
+    sizeBytes: 12_000,
+    trashedAt: 0,
+    messageCount: 42,
     preview: 'fathom-dfa ... R437 验证 取消',
     lastAgentEvent: 'file_write HeapSortTest.java',
     ...overrides,
@@ -102,7 +99,7 @@ describe('R270: SessionListRow preview line conditional', () => {
     render(
       <SessionListRow
         session={makeSession({
-          title: undefined,
+          title: '',
           preview: 'fathom-dfa ... R437 验证 取消',
         })}
         isCurrent={false}

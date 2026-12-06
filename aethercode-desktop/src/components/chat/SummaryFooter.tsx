@@ -41,19 +41,19 @@
 //
 // If no summary block is found, the component renders an
 // empty card with a "⚠ auto-summary pending" badge. The
-// TranscriptEnricher (T-4-17) wires the fallback: when the
-// daemon emits a `summary_missing` event, the enricher
-// re-asks the model to summarise and re-renders the card.
+// daemon emits no `summary_missing` notification, so the
+// pending / failed state can only come from the caller's
+// `isPending` / `fallbackFailed` props — there is no
+// re-ask-the-model round-trip behind it.
 
 import { useMemo } from 'react';
 
 export interface SummaryFooterProps {
   /** Full assistant message body. */
   body: string;
-  /** When true, the engine emitted a `summary_missing`
-   *  event and the auto-summary is in flight. The card
-   *  shows a "pending" badge so the user knows it's
-   *  coming. */
+  /** When true, the caller reports that an auto-summary is
+   *  still being produced. The card shows a "pending" badge
+   *  so the user knows it's coming. */
   isPending?: boolean;
   /** When true, the engine tried and failed to produce
    *  an auto-summary. The card shows an "auto-summary
@@ -152,12 +152,11 @@ export function SummaryFooter({
       </div>
       <div className="summary-footer-body">
         {parsed.missing ? (
-          // No `## Summary` was found. The TranscriptEnricher
-          // will fire a `summary_missing` request and either
-          // patch the body (success) or set `fallbackFailed`
-          // (failure). In the failure case, we show the
-          // tail of the message so the user still has
-          // something to read.
+          // No `## Summary` was found. Nothing can patch the
+          // body afterwards — the daemon never announces a
+          // missing summary — so the caller's `fallbackFailed`
+          // decides whether we show the tail of the message
+          // or just wait.
           fallbackFailed ? (
             <span className="summary-footer-fallback">{fallbackTail || '(no content)'}</span>
           ) : (

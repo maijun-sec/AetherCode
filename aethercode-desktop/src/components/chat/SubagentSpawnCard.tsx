@@ -20,17 +20,20 @@
 
 // Phase 4.2: SubagentSpawnCard (T-4-15).
 //
-// Inline card surfaced in the chat when an assistant message
-// declares a sub-agent. The card is collapsed by default (per
-// spec §12.2 — "everything is collapsed by default") and shows
-// the subagent's id + role + status. Clicking expands to show
-// the assigned task description.
+// Inline card surfaced in the chat when a background subagent is
+// registered. The card is collapsed by default (per spec §12.2 —
+// "everything is collapsed by default") and shows the subagent's id
+// + role + status. Clicking expands to show the assigned task
+// description.
+//
+// The payload is the daemon's `subagent_event` notification, adapted
+// to the renderer's vocabulary by `rpc/events.ts`.
 
 import { useState } from 'react';
-import type { SessionEvent } from '../../rpc/types';
+import type { SubagentEvent } from '../../rpc/events';
 
 export interface SubagentSpawnCardProps {
-  event: SessionEvent;
+  event: SubagentEvent;
   /** Optional callback to navigate to the subagent's session page. */
   onOpen?: (subagentId: string) => void;
   /** optional dismiss callback. The MessageList
@@ -43,10 +46,10 @@ export interface SubagentSpawnCardProps {
 
 export function SubagentSpawnCard({ event, onOpen, onDismiss }: SubagentSpawnCardProps) {
   const [open, setOpen] = useState(false);
-  const subagentId = event.subagentId ?? readString(event.data, 'subagentId') ?? 'subagent';
-  const role = readString(event.data, 'role') ?? 'subagent';
-  const description = readString(event.data, 'description') ?? '';
-  const status = readString(event.data, 'status') ?? 'spawned';
+  const subagentId = event.subagentId || 'subagent';
+  const role = event.role || 'subagent';
+  const description = event.description || '';
+  const status = event.status || 'spawned';
 
   return (
     <article
@@ -95,21 +98,13 @@ export function SubagentSpawnCard({ event, onOpen, onDismiss }: SubagentSpawnCar
               className="subagent-spawn-dismiss"
               data-testid="subagent-spawn-dismiss"
               onClick={() => onDismiss(subagentId)}
-              title="Dismiss this card (the subagent itself keeps running)"
+              aria-label={`Dismiss subagent ${subagentId}`}
             >
-              × Dismiss
+              ×
             </button>
           )}
         </div>
       )}
     </article>
   );
-}
-
-function readString(data: unknown, key: string): string | null {
-  if (data && typeof data === 'object' && key in (data as Record<string, unknown>)) {
-    const v = (data as Record<string, unknown>)[key];
-    if (typeof v === 'string') return v;
-  }
-  return null;
 }

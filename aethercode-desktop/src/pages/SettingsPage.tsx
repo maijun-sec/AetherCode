@@ -227,7 +227,7 @@ function GrantRow({
       <span className={`grant-decision grant-${grant.decision}`}>{grant.decision}</span>
       <span className="grant-category">{grant.category}</span>
       <span className="grant-scope">{grant.scope}</span>
-      {grant.pattern && <code className="grant-pattern">{grant.pattern}</code>}
+      {grant.reason && <code className="grant-pattern">{grant.reason}</code>}
       <button
         type="button"
         className="grant-revoke"
@@ -362,7 +362,7 @@ function ModelsTab() {
 
 function WorkflowsTab() {
   const wfs = useWorkflowList();
-  const list: WorkflowSummary[] = wfs.data ?? [];
+  const list: WorkflowSummary[] = wfs.data?.workflows ?? [];
   if (wfs.isLoading) return <p data-testid="workflows-loading">Loading…</p>;
   if (list.length === 0) return <p data-testid="workflows-empty">No workflows yet.</p>;
   return (
@@ -373,7 +373,7 @@ function WorkflowsTab() {
           <li key={w.name} className="settings-workflow-row" data-testid={`workflow-row-${w.name}`}>
             <strong>{w.name}</strong>
             <span>{w.description}</span>
-            <em>{w.scope}{w.builtin ? ' · builtin' : ''}</em>
+            <em>{w.stepCount} steps</em>
           </li>
         ))}
       </ul>

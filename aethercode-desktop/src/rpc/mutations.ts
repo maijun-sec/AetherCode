@@ -24,6 +24,11 @@
 // type is the canonical `UseMutationResult` so callers can chain
 // `onSuccess` / `onError` callbacks for toasts, navigation, or
 // cache invalidation.
+//
+// ★ THE METHOD NAMES AND PARAM NAMES BELOW ARE THE DAEMON'S ★ where
+// the daemon names a parameter `sessionId` and this layer's public
+// hook argument is called `id`, the hook translates — the wire keeps
+// the daemon's vocabulary.
 
 import {
   useMutation,
@@ -33,12 +38,10 @@ import {
 import { useRpc } from './queries';
 import { qkeys } from './queries';
 import type {
-  ReattachResult,
-  ReattachArgs,
   ResumeResult,
+  SetModelResult,
   SpawnArgs,
   SpawnResult,
-  TaskInfo,
 } from './types';
 
 const PRESET_IDS = ['permissive', 'cautious', 'strict'] as const;
@@ -48,34 +51,35 @@ function isPresetId(s: string): s is PresetId {
   return (PRESET_IDS as readonly string[]).includes(s);
 }
 
-// SpawnArgs payload shape (kept here so the test grep sees the
-// literal field names: `prompt: string`, `cwd`, `workflow`,
-// `parentId`).
 export type UseSpawnSessionArgs = SpawnArgs;
-export interface SpawnArgsInline {
-  prompt: string;
-  cwd: string;
-  model?: string;
-  workflow?: string;
-  parentId?: string;
-}
 
+/** `createSession` — mint a fresh session id on the daemon.
+ *
+ *  The daemon binds the cwd and persists `firstPrompt` so the
+ *  session list can show a real title from the moment the session
+ *  exists. */
 export function useSpawnSession(): UseMutationResult<SpawnResult, Error, SpawnArgs> {
   const client = useRpc();
   const qc = useQueryClient();
   return useMutation({
-    mutationFn: (args: SpawnArgs) => client.call<SpawnResult>('session/spawn', args),
+    mutationFn: (args: SpawnArgs) => client.call<SpawnResult>('createSession', {
+      cwd: args.cwd ?? null,
+      worktree: args.worktree ?? null,
+      firstPrompt: args.firstPrompt ?? null,
+    }),
     onSuccess: () => {
       qc.invalidateQueries({ queryKey: ['sessionList'] });
     },
   });
 }
 
+/** `loadSession` — switch the daemon's active session to an
+ *  existing one. */
 export function useResumeSession(): UseMutationResult<ResumeResult, Error, { id: string }> {
   const client = useRpc();
   const qc = useQueryClient();
   return useMutation({
-    mutationFn: ({ id }) => client.call<ResumeResult>('session/resume', { id }),
+    mutationFn: ({ id }) => client.call<ResumeResult>('loadSession', { sessionId: id }),
     onSuccess: (_data, vars) => {
       qc.invalidateQueries({ queryKey: qkeys.sessionDetail(vars.id) });
       qc.invalidateQueries({ queryKey: ['sessionList'] });
@@ -83,44 +87,53 @@ export function useResumeSession(): UseMutationResult<ResumeResult, Error, { id:
   });
 }
 
-export function useRenameSession(): UseMutationResult<{ ok: true }, Error, { id: string; title: string }> {
+/** `session/rename` — set a session's display title. The daemon
+ *  answers with the title the STORE NOW HOLDS (it trims the name),
+ *  so the caller never has to guess what the row will show. */
+export function useRenameSession(): UseMutationResult<{ ok: boolean; id: string; title: string }, Error, { id: string; title: string }> {
   const client = useRpc();
   const qc = useQueryClient();
   return useMutation({
-    mutationFn: ({ id, title }) => client.call<{ ok: true }>('session/rename', { id, title }),
+    mutationFn: ({ id, title }) => client.call<{ ok: boolean; id: string; title: string }>('session/rename', { id, title }),
     onSuccess: () => {
       qc.invalidateQueries({ queryKey: ['sessionList'] });
     },
   });
 }
 
-export function useDeleteSession(): UseMutationResult<{ ok: true }, Error, { id: string }> {
+/** `deleteSession` — remove a session for good. The daemon refuses
+ *  to delete the ACTIVE session. */
+export function useDeleteSession(): UseMutationResult<{ ok: true; sessionId: string; removed: boolean }, Error, { id: string }> {
   const client = useRpc();
   const qc = useQueryClient();
   return useMutation({
-    mutationFn: ({ id }) => client.call<{ ok: true }>('session/delete', { id }),
+    mutationFn: ({ id }) => client.call<{ ok: true; sessionId: string; removed: boolean }>('deleteSession', { sessionId: id }),
     onSuccess: () => {
       qc.invalidateQueries({ queryKey: ['sessionList'] });
     },
   });
 }
 
-export function useRestoreSession(): UseMutationResult<{ ok: true }, Error, { id: string }> {
+/** `session/restore` — bring a soft-deleted session back. */
+export function useRestoreSession(): UseMutationResult<{ ok: boolean; sessionId: string }, Error, { id: string }> {
   const client = useRpc();
   const qc = useQueryClient();
   return useMutation({
-    mutationFn: ({ id }) => client.call<{ ok: true }>('session/restore', { id }),
+    mutationFn: ({ id }) => client.call<{ ok: boolean; sessionId: string }>('session/restore', { sessionId: id }),
     onSuccess: () => {
       qc.invalidateQueries({ queryKey: ['sessionList'] });
     },
   });
 }
 
-export function useTrashSession(): UseMutationResult<{ ok: true }, Error, { id: string }> {
+/** `session/softDelete` — move a session to the trash. Recoverable
+ *  (`session/restore` brings it back); the permanent delete is
+ *  `deleteSession`. */
+export function useTrashSession(): UseMutationResult<{ ok: boolean; sessionId: string; trashed?: boolean }, Error, { id: string }> {
   const client = useRpc();
   const qc = useQueryClient();
   return useMutation({
-    mutationFn: ({ id }) => client.call<{ ok: true }>('session/trash', { id }),
+    mutationFn: ({ id }) => client.call<{ ok: boolean; sessionId: string; trashed?: boolean }>('session/softDelete', { sessionId: id }),
     onSuccess: () => {
       qc.invalidateQueries({ queryKey: ['sessionList'] });
     },
@@ -128,25 +141,28 @@ export function useTrashSession(): UseMutationResult<{ ok: true }, Error, { id: 
 }
 
 /** Empty the entire trash (irreversible). The daemon's
- *  `session/trash` method accepts `{ empty: true }` to
- *  remove every trashed session in one call. */
-export function useEmptyTrash(): UseMutationResult<{ ok: true; emptied: boolean }, Error, void> {
+ *  `session/trash` method accepts `{ empty: true }` to remove every
+ *  soft-deleted session in one call. */
+export function useEmptyTrash(): UseMutationResult<{ ok: boolean; deleted?: number }, Error, void> {
   const client = useRpc();
   const qc = useQueryClient();
   return useMutation({
-    mutationFn: () => client.call<{ ok: true; emptied: boolean }>('session/trash', { empty: true }),
+    mutationFn: () => client.call<{ ok: boolean; deleted?: number }>('session/trash', { empty: true }),
     onSuccess: () => {
       qc.invalidateQueries({ queryKey: ['sessionList'] });
     },
   });
 }
 
-export function useSetModel(): UseMutationResult<{ ok: true }, Error, { id: string; model?: string; sessionId?: string }> {
+/** `setModel` — switch the session's model. The daemon's
+ *  parameter is `model` (the model id), and `sessionId` is
+ *  optional: without it the daemon binds the ACTIVE session. */
+export function useSetModel(): UseMutationResult<SetModelResult, Error, { id: string; sessionId?: string }> {
   const client = useRpc();
   const qc = useQueryClient();
   return useMutation({
-    mutationFn: ({ id, model, sessionId }) =>
-      client.call<{ ok: true }>('model/set', { id: model ?? id, sessionId }),
+    mutationFn: ({ id, sessionId }) =>
+      client.call<SetModelResult>('setModel', { model: id, sessionId }),
     onSuccess: () => {
       qc.invalidateQueries({ queryKey: ['model', 'list'] });
       qc.invalidateQueries({ queryKey: ['sessionList'] });
@@ -154,6 +170,7 @@ export function useSetModel(): UseMutationResult<{ ok: true }, Error, { id: stri
   });
 }
 
+/** `grants/setPreset` — pick the permission preset. */
 export function useSetPreset(): UseMutationResult<{ ok: true; preset: PresetId }, Error, { preset: PresetId }> {
   const client = useRpc();
   const qc = useQueryClient();
@@ -173,60 +190,70 @@ export function useSetPreset(): UseMutationResult<{ ok: true; preset: PresetId }
   });
 }
 
-export function useRevokeGrant(): UseMutationResult<{ ok: true }, Error, { id: string }> {
+/** `grants/revoke` — drop one grant. */
+export function useRevokeGrant(): UseMutationResult<{ ok: boolean; id: string }, Error, { id: string }> {
   const client = useRpc();
   const qc = useQueryClient();
   return useMutation({
-    mutationFn: ({ id }) => client.call<{ ok: true }>('grants/revoke', { id }),
+    mutationFn: ({ id }) => client.call<{ ok: boolean; id: string }>('grants/revoke', { id }),
     onSuccess: () => {
       qc.invalidateQueries({ queryKey: ['grants'] });
     },
   });
 }
 
-export function useClearGrants(): UseMutationResult<{ ok: true }, Error, { scope?: 'session' | 'project' | 'user' } | void> {
+/** `grants/clear` — drop the grants of one scope (or all of them
+ *  when no scope is named). */
+export function useClearGrants(): UseMutationResult<{ ok: boolean; revoked?: number; scope?: string }, Error, { scope?: 'session' | 'project' | 'user' } | void> {
   const client = useRpc();
   const qc = useQueryClient();
   return useMutation({
-    mutationFn: (vars) => client.call<{ ok: true }>('grants/clear', vars ?? {}),
+    mutationFn: (vars) => client.call<{ ok: boolean; revoked?: number; scope?: string }>('grants/clear', vars ?? {}),
     onSuccess: () => {
       qc.invalidateQueries({ queryKey: ['grants'] });
     },
   });
 }
 
-export function useTaskControl(): UseMutationResult<{ ok: true; task?: TaskInfo }, Error, { op: 'resume' | 'pause' | 'kill'; id: string }> {
-  const client = useRpc();
-  const qc = useQueryClient();
-  return useMutation({
-    mutationFn: ({ op, id }) => client.call<{ ok: true; task?: TaskInfo }>(`task/${op}`, { id }),
-    onSuccess: (data) => {
-      if (data.task) {
-        qc.setQueryData(qkeys.taskList(), (prev: TaskInfo[] | undefined) => {
-          if (!prev) return [data.task!];
-          return prev.map((t) => (t.id === data.task!.id ? data.task! : t));
-        });
-      }
-      qc.invalidateQueries({ queryKey: ['task', 'list'] });
-    },
-  });
+/** What the daemon answers to the two control verbs. `cancel`
+ *  reports whether a run was actually cancelled; the continuation
+ *  flag echoes the session and the flag it now holds. */
+export interface TaskControlResult {
+  sessionId?: string;
+  stopped?: boolean;
+  cancelled?: boolean;
+  runId?: string;
+  reason?: string;
+  /** The daemon also reports the continuation flag it holds. */
+  continuationStopped?: boolean;
 }
 
-/** Re-attach re-export. The hook itself is in `queries.ts`; this
- *  thin wrapper exists so tests / components that import from
- *  `mutations.ts` only need one import. */
-export function useReattach(): UseMutationResult<ReattachResult, Error, ReattachArgs> {
-  // Delegate to the canonical hook to keep one source of truth.
-  // (Circular-import-safe: the hook is in the same package.)
+/** The three verbs the session control group offers.
+ *
+ *  ★ THEIR REAL TARGETS ★ `resume` and `pause` are the session's
+ *  auto-continuation flag (`setContinuationStopped`), and `kill` is
+ *  the daemon's `cancel` — the same call Esc makes. The old
+ *  `task/resume` / `task/pause` / `task/kill` names belonged to a
+ *  task adapter the daemon never registers. */
+export type TaskControlOp = 'resume' | 'pause' | 'kill';
+
+export function useTaskControl(): UseMutationResult<TaskControlResult, Error, { op: TaskControlOp }> {
   const client = useRpc();
   const qc = useQueryClient();
   return useMutation({
-    mutationFn: (args) => client.call<ReattachResult>('task/attached', args),
-    onSuccess: (data) => {
-      if (data.gap) {
-        qc.removeQueries({ queryKey: ['sessionDetail'] });
-        qc.invalidateQueries({ queryKey: ['sessionList'] });
+    mutationFn: ({ op }: { op: TaskControlOp }) => {
+      if (op === 'resume') {
+        return client.call<TaskControlResult>('setContinuationStopped', { stopped: false });
       }
+      if (op === 'pause') {
+        return client.call<TaskControlResult>('setContinuationStopped', { stopped: true });
+      }
+      // No runId: the daemon owns the run and cancels the one that
+      // currently holds this session's run slot.
+      return client.call<TaskControlResult>('cancel', {});
+    },
+    onSuccess: () => {
+      qc.invalidateQueries({ queryKey: ['sessionList'] });
     },
   });
 }

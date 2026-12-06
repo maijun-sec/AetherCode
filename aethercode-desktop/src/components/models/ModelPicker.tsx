@@ -45,10 +45,10 @@ export function ModelPicker({ open, onClose, activeModelId }: ModelPickerProps) 
   const [query, setQuery] = useState('');
 
   const grouped = useMemo(() => {
-    const all: ModelInfo[] = models.data ?? [];
+    const all: ModelInfo[] = models.data?.models ?? [];
     const filtered = query
       ? all.filter((m) =>
-          [m.name, m.provider, m.tier].some((s) => s.toLowerCase().includes(query.toLowerCase())),
+          [m.name, m.provider].some((s) => s.toLowerCase().includes(query.toLowerCase())),
         )
       : all;
     const map = new Map<string, ModelInfo[]>();
@@ -80,7 +80,7 @@ export function ModelPicker({ open, onClose, activeModelId }: ModelPickerProps) 
           <input
             type="search"
             data-testid="model-picker-search"
-            placeholder="Filter by name / provider / tier"
+            placeholder="Filter by name / provider"
             value={query}
             onChange={(e) => setQuery(e.target.value)}
           />

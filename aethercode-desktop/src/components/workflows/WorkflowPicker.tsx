@@ -21,21 +21,25 @@
 // Phase 5 (T-5-13): WorkflowPicker.
 //
 // Modal that lists every workflow the daemon knows about,
-// with a search box, a built-in filter, and a "Run"
-// button per row. The picker is the launcher for the
-// `workflow/run` RPC — the user picks a workflow, fills
-// in the declared inputs, and the daemon spawns a
-// session with the workflow attached.
+// with a search box and a "Run" button per row. The picker is the
+// launcher for the `runWorkflow` RPC — the user picks a workflow,
+// fills in the declared inputs, and the daemon runs the steps.
+//
+// ★ THE DAEMON'S SHAPE ★ `listWorkflows` answers
+// `{ workflows, count, dir }`, and each workflow carries its
+// declared inputs as NAMES. There is no `builtin` / `scope` field
+// and no per-input metadata — the picker renders what the daemon
+// sends.
 //
 // Visual model:
 //
 //   ┌──────────────────────────────────────────────┐
 //   │ Workflows                              ×    │
-//   │ 🔍 [search…]            [builtins only ☐] │
+//   │ 🔍 [search…]                                  │
 //   ├──────────────────────────────────────────────┤
 //   │ tdd-feature                               │
 //   │   Red → Green → Refactor                   │
-//   │   inputs: feature (string, required)       │
+//   │   inputs: feature                          │
 //   │   [Run ▸]                                 │
 //   ├──────────────────────────────────────────────┤
 //   │ security-audit                            │
@@ -54,7 +58,7 @@ export interface WorkflowPickerProps {
   initialName?: string;
   /** Fired after a successful run. The parent can
    *  navigate to the new session id. */
-  onRan?: (result: { ok: boolean; sessionId?: string; name: string; runId?: string }) => void;
+  onRan?: (result: { ok: boolean; name: string; runId?: string }) => void;
 }
 
 export function WorkflowPicker({ open, onClose, initialName, onRan }: WorkflowPickerProps) {
@@ -63,27 +67,23 @@ export function WorkflowPicker({ open, onClose, initialName, onRan }: WorkflowPi
   const list = useWorkflowList();
   const run = useMutation({
     mutationFn: async (args: { name: string; inputs: Record<string, unknown> }) => {
-      return client.call<{ ok: boolean; id: string; title: string; startedAt: number }>('workflow/run', args);
+      return client.call<{ ok: boolean; runId: string; name: string; stepCount: number; accepted: boolean }>('runWorkflow', args);
     },
     onSuccess: (data, vars) => {
       qc.invalidateQueries({ queryKey: ['workflow', 'list'] });
-      onRan?.({ ok: data.ok, sessionId: data.id, name: vars.name });
+      onRan?.({ ok: data.ok, name: vars.name, runId: data.runId });
     },
   });
   const [query, setQuery] = useState('');
-  const [builtinsOnly, setBuiltinsOnly] = useState(false);
   const [selectedName, setSelectedName] = useState<string | null>(initialName ?? null);
   const [inputValues, setInputValues] = useState<Record<string, string>>({});
 
-  const items = list.data ?? [];
+  const items = list.data?.workflows ?? [];
   const filtered = useMemo(() => {
     const q = query.trim().toLowerCase();
-    return items.filter((w) => {
-      if (builtinsOnly && !w.builtin) return false;
-      if (q && !`${w.name} ${w.description}`.toLowerCase().includes(q)) return false;
-      return true;
-    });
-  }, [items, query, builtinsOnly]);
+    if (!q) return items;
+    return items.filter((w) => `${w.name} ${w.description}`.toLowerCase().includes(q));
+  }, [items, query]);
 
   const selected = useMemo(() => items.find((w) => w.name === selectedName) ?? null, [items, selectedName]);
 
@@ -106,14 +106,6 @@ export function WorkflowPicker({ open, onClose, initialName, onRan }: WorkflowPi
             spellCheck={false}
             aria-label="Search workflows"
           />
-          <label className="workflow-picker-builtins">
-            <input
-              type="checkbox"
-              checked={builtinsOnly}
-              onChange={(e) => setBuiltinsOnly(e.target.checked)}
-            />
-            builtins only
-          </label>
         </div>
         <div className="workflow-picker-body">
           {list.isLoading ? (
@@ -136,8 +128,7 @@ export function WorkflowPicker({ open, onClose, initialName, onRan }: WorkflowPi
                   <div className="workflow-picker-row-main">
                     <div className="workflow-picker-name">
                       {w.name}
-                      {w.builtin && <span className="workflow-picker-builtin-pill">built-in</span>}
-                      {w.scope === 'project' && <span className="workflow-picker-scope-pill">project</span>}
+                      {w.stepCount > 0 && <span className="workflow-picker-scope-pill">{w.stepCount} steps</span>}
                     </div>
                     <div className="workflow-picker-desc">{w.description}</div>
                   </div>
@@ -154,13 +145,13 @@ export function WorkflowPicker({ open, onClose, initialName, onRan }: WorkflowPi
             ) : (
               <div className="workflow-picker-inputs-grid">
                 {(selected.inputs || []).map((input) => (
-                  <label key={input.name} className="workflow-picker-input-row">
-                    <span className="workflow-picker-input-name">{input.name}{input.required ? ' *' : ''}</span>
+                  <label key={input} className="workflow-picker-input-row">
+                    <span className="workflow-picker-input-name">{input}</span>
                     <input
                       type="text"
-                      value={inputValues[input.name] ?? ''}
-                      onChange={(e) => setInputValues((v) => ({ ...v, [input.name]: e.target.value }))}
-                      placeholder={input.description ?? `value for ${input.name}…`}
+                      value={inputValues[input] ?? ''}
+                      onChange={(e) => setInputValues((v) => ({ ...v, [input]: e.target.value }))}
+                      placeholder={`value for ${input}…`}
                     />
                   </label>
                 ))}

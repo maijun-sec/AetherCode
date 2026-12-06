@@ -27,9 +27,9 @@ import { ModelPicker } from '../ModelPicker';
 import type { ModelInfo } from '../../../rpc/types';
 
 const models: ModelInfo[] = [
-  { id: 'm-1', name: 'MiniMax-M3', provider: 'MiniMax', tier: 'pro', contextWindow: 200_000, maxOutput: 16_000, capabilities: { vision: true, tools: true, json: true }, pricing: { inputPerM: 3, outputPerM: 15 } },
-  { id: 'm-2', name: 'GPT-4o', provider: 'OpenAI', tier: 'flagship', contextWindow: 128_000, maxOutput: 8_000, capabilities: { vision: true, tools: true, json: true }, pricing: { inputPerM: 5, outputPerM: 15 } },
-  { id: 'm-3', name: 'Claude Opus', provider: 'Anthropic', tier: 'flagship', contextWindow: 200_000, maxOutput: 8_000, capabilities: { vision: false, tools: true, json: true }, pricing: { inputPerM: 15, outputPerM: 75 } },
+  { id: 'm-1', name: 'MiniMax-M3', provider: 'MiniMax', apiKeyEnv: 'MINIMAX_API_KEY', hasApiKey: true, inputPer1k: 0.003, outputPer1k: 0.015, context: 200_000, maxOutput: 16_000, default: true },
+  { id: 'm-2', name: 'GPT-4o', provider: 'OpenAI', apiKeyEnv: 'OPENAI_API_KEY', hasApiKey: true, inputPer1k: 0.005, outputPer1k: 0.015, context: 128_000, maxOutput: 8_000, default: true },
+  { id: 'm-3', name: 'Claude Opus', provider: 'Anthropic', apiKeyEnv: 'ANTHROPIC_API_KEY', hasApiKey: false, inputPer1k: 0.015, outputPer1k: 0.075, context: 200_000, maxOutput: 8_000, default: false },
 ];
 
 autoCleanup();
@@ -63,7 +63,7 @@ describe('Phase 5 / T-5-10: ModelPicker', () => {
     expect(names).toEqual(['Anthropic', 'MiniMax', 'OpenAI']);
   });
 
-  it('filter input narrows the list by name / provider / tier', async () => {
+  it('filter input narrows the list by name / provider', async () => {
     fixture.render(<ModelPicker open onClose={() => {}} />);
     await flush();
     fireEvent.change(screen.getByTestId('model-picker-search'), { target: { value: 'gpt' } });
@@ -72,16 +72,16 @@ describe('Phase 5 / T-5-10: ModelPicker', () => {
     expect(screen.queryByTestId('model-card-m-1')).toBeNull();
   });
 
-  it('clicking a model card calls model/set with the chosen id', async () => {
+  it('clicking a model card calls setModel with the chosen id', async () => {
     fixture.render(<ModelPicker open onClose={() => {}} />);
     await flush();
     fireEvent.click(screen.getByTestId('model-card-select-m-2'));
     await flush();
-    const log = fixture.server.callLog.filter((c) => c.method === 'model/set');
+    const log = fixture.server.callLog.filter((c) => c.method === 'setModel');
     expect(log.length).toBeGreaterThan(0);
     const called = log[0];
-    const params = (called?.params ?? {}) as { id?: string; model?: string };
-    expect(params.id ?? params.model).toBe('m-2');
+    const params = (called?.params ?? {}) as { model?: string };
+    expect(params.model).toBe('m-2');
   });
 
   it('onClose fires when the close button is clicked', async () => {

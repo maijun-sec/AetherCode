@@ -44,9 +44,9 @@ describe('Phase 4.1 / T-4-06: TrashList', () => {
     expect(src).toMatch(/export\s+function\s+TrashList\b/);
   });
 
-  it('uses useSessionList with includeTrashed: true', () => {
+  it('uses useSessionList with trashed: true', () => {
     const src = read('src/components/session/TrashList.tsx');
-    expect(src).toMatch(/useSessionList\s*\(\s*\{\s*includeTrashed:\s*true/);
+    expect(src).toMatch(/useSessionList\s*\(\s*\{\s*trashed:\s*true/);
   });
 
   it('renders the TrashRow child component', () => {

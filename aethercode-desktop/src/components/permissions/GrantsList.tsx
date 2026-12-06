@@ -69,7 +69,7 @@ export function GrantsList({
       if (filter.decision !== 'all' && g.decision !== filter.decision) return false;
       if (filter.query) {
         const q = filter.query.toLowerCase();
-        const hay = `${g.category} ${g.pattern ?? ''} ${g.id}`.toLowerCase();
+        const hay = `${g.category} ${g.reason ?? ''} ${g.id}`.toLowerCase();
         if (!hay.includes(q)) return false;
       }
       return true;
@@ -111,7 +111,7 @@ export function GrantsList({
                 <span className={`grants-list-decision grants-list-decision-${g.decision}`}>
                   {g.decision === 'allow' ? '✓ allow' : '✗ deny'}
                 </span>
-                {g.pattern && <span className="grants-list-pattern">{g.pattern}</span>}
+                {g.reason && <span className="grants-list-pattern">{g.reason}</span>}
               </div>
               <button
                 type="button"

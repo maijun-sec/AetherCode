@@ -26,26 +26,28 @@ import { autoCleanup } from '../../../test/testUtils';
 import { ModelCard } from '../ModelCard';
 import type { ModelInfo } from '../../../rpc/types';
 
+// The daemon's model row: no tier, no capability flags, and the
+// prices are per 1K tokens.
 const model: ModelInfo = {
   id: 'm-1',
   name: 'MiniMax-M3',
   provider: 'MiniMax',
-  tier: 'pro',
-  contextWindow: 200_000,
+  apiKeyEnv: 'MINIMAX_API_KEY',
+  hasApiKey: true,
+  inputPer1k: 0.003,
+  outputPer1k: 0.015,
+  context: 200_000,
   maxOutput: 16_000,
-  capabilities: { vision: true, tools: true, json: true },
-  pricing: { inputPerM: 3, outputPerM: 15, cachedPerM: 0.3 },
-  lastUsedAt: 1000,
+  default: true,
 };
 
 autoCleanup();
 
 describe('Phase 5 / T-5-11: ModelCard', () => {
-  it('renders the name, provider and tier', () => {
+  it('renders the name and the provider', () => {
     renderInProvider({ model, onSelect: vi.fn() });
     expect(screen.getByTestId('model-card-name').textContent).toBe('MiniMax-M3');
     expect(screen.getByTestId('model-card-provider').textContent).toBe('MiniMax');
-    expect(screen.getByTestId('model-card-tier').textContent).toBe('pro');
   });
 
   it('formats context + max output in k', () => {
@@ -54,28 +56,20 @@ describe('Phase 5 / T-5-11: ModelCard', () => {
     expect(screen.getByTestId('model-card-maxout').textContent).toBe('16k');
   });
 
-  it('formats pricing in $X/M', () => {
+  it('formats pricing per 1K tokens', () => {
     renderInProvider({ model, onSelect: vi.fn() });
-    expect(screen.getByTestId('model-card-input').textContent).toBe('$3.00/M');
-    expect(screen.getByTestId('model-card-output').textContent).toBe('$15.00/M');
-    expect(screen.getByTestId('model-card-cached').textContent).toBe('$0.30/M');
+    expect(screen.getByTestId('model-card-input').textContent).toBe('$0.0030/1K');
+    expect(screen.getByTestId('model-card-output').textContent).toBe('$0.0150/1K');
   });
 
-  it('renders capability badges', () => {
+  it('marks the provider default', () => {
     renderInProvider({ model, onSelect: vi.fn() });
-    expect(screen.getByTestId('model-card-badge-vision').textContent).toBe('vision');
-    expect(screen.getByTestId('model-card-badge-tools').textContent).toBe('tools');
-    expect(screen.getByTestId('model-card-badge-json').textContent).toBe('json');
+    expect(screen.getByTestId('model-card-default').textContent).toBe('default');
   });
 
-  it('renders the "last used" badge when lastUsedAt is present', () => {
-    renderInProvider({ model, onSelect: vi.fn() });
-    expect(screen.getByTestId('model-card-last-used')).toBeDefined();
-  });
-
-  it('hides the "last used" badge when lastUsedAt is absent', () => {
-    renderInProvider({ model: { ...model, lastUsedAt: undefined }, onSelect: vi.fn() });
-    expect(screen.queryByTestId('model-card-last-used')).toBeNull();
+  it('omits the default marker when the model is not the provider default', () => {
+    renderInProvider({ model: { ...model, default: false }, onSelect: vi.fn() });
+    expect(screen.queryByTestId('model-card-default')).toBeNull();
   });
 
   it('onSelect is invoked with the model id when the button is clicked', () => {

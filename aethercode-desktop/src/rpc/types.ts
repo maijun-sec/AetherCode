@@ -18,11 +18,20 @@
 // OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 // SOFTWARE.
 
-// Phase 3: shared types for the JSON-RPC surface.
+// Phase 3: shared types for the desktop's JSON-RPC surface.
 //
-// The desktop talks to a long-running supervisor over JSON-RPC. For
-// tests we use the deterministic in-process mock that lives in
-// `MockRpcServer.ts`. Field names use camelCase to match Jackson's
+// ★ WHAT THIS FILE IS ★
+// The wire shapes the desktop's RPC layer actually exchanges with the
+// daemon, plus the list of method names this client calls.
+//
+// ★ THE SHAPES MIRROR THE DAEMON, NOT THE RENDERER'S WISHES ★
+// A field the daemon never sends renders as `undefined` in production —
+// and the mock used to fill it in, so the desktop's own tests were green
+// on a shape no daemon produces. Every DTO below is the daemon's actual
+// wire shape (`org.aethercode.protocol.methods.AetherCodeMethods`); a
+// field with no server-side source is ABSENT, not defaulted.
+//
+// Field names use camelCase to match Jackson's
 // `PropertyNamingStrategies.LOWER_CAMEL_CASE` on the wire.
 
 export interface RpcRequest<P = unknown> {
@@ -67,185 +76,218 @@ export function err(id: number, code: number, message: string, data?: unknown): 
 
 // --- Domain DTOs ---------------------------------------------------------
 
+/** The daemon's `stream_event` payload carries ONE engine event, and
+ *  the event's `type` is the discriminator. These are the types the
+ *  daemon's `eventToMap` actually emits — a kind outside this list is
+ *  a kind the daemon never sends. */
 export type RpcEventKind =
-  | 'message_delta'
-  | 'message_end'
   | 'run_start'
-  | 'run_end'
-  | 'tool_call'
+  | 'text_delta'
+  | 'tool_use_start'
   | 'tool_result'
-  | 'subagent_spawn'
-  | 'subagent_end'
-  | 'file_edit'
-  | 'todo_update'
-  | 'state_change'
-  | 'summary_missing'
-  | 'consent_request'
-  | 'reconnect'
-  | 'usage';
+  | 'tool_output_delta'
+  | 'run_end'
+  | 'side_note'
+  | 'sub_task_start'
+  | 'sub_task_end';
 
+/** One engine event, as the daemon's `stream_event` notification
+ *  carries it: the `type` becomes the {@link RpcEventKind}, and the
+ *  rest of the frame becomes {@link RpcEvent.params}. */
 export interface RpcEvent {
-  /** Monotonic per-session sequence. The re-attach path uses it
-   *  to ask for events since `lastSeq` and resume cleanly. */
-  seq: number;
   kind: RpcEventKind;
+  /** The session the event belongs to. The daemon omits it when no
+   *  session is bound, so an empty string means "all sessions". */
   sessionId: string;
   ts: number;
   params: Record<string, unknown>;
 }
 
-export type SessionState = 'running' | 'paused' | 'completed' | 'failed' | 'cancelled';
-
+/** One row of the daemon's `listSessions` result.
+ *
+ *  ★ THE FIELDS ARE THE DAEMON'S ★ `AetherCodeMethods.listSessions`
+ *  puts exactly these on each row. There is NO `model`, NO `state`,
+ *  NO `startedAt` / `lastActiveAt`, NO `tokensIn` / `tokensOut` and
+ *  NO `parentId` — the daemon has no source for any of them, so a
+ *  renderer that draws them draws blanks. */
 export interface SessionListItem {
   id: string;
+  /** The persisted title (user rename → first prompt → preview). */
   title: string;
-  cwd: string;
-  model: string;
-  state: SessionState;
-  startedAt: number;
-  lastActiveAt: number;
-  tokensIn: number;
-  tokensOut: number;
-  parentId: string | null;
+  /** Unix-ms timestamp of the session's last write. */
+  lastUsedAt: number;
+  /** Transcript size in bytes. */
+  sizeBytes: number;
+  /** Unix-ms timestamp of the soft-delete; 0 for an active row. */
+  trashedAt: number;
+  /** The REAL message count, from the daemon's session index. */
+  messageCount: number;
+  /** The folder the session is bound to. Absent when unlinked. */
+  cwd?: string;
+  /** The repository's current branch. Absent when not a repo. */
+  gitBranch?: string;
+  /** First user message, capped at 200 chars. Populated when the
+   *  caller passes `withPreview: true`. */
   preview?: string;
-  trashedAt?: number | null;
-  /** R270 (2026-09-15) — most recent agent activity. The
-   *  daemon's listSessions populates this when the caller
-   *  passes withPreview=true. Format:
-   *    tool_use → "<tool_name> <input_path_tail>"
-   *    text     → first 80 chars of last assistant text
-   *  Empty string when the session is brand-new (no
-   *  assistant message yet). The desktop's SessionListRow
-   *  renders this as a third "→ ..." line so the user
-   *  can see what the agent was just doing, not just the
-   *  first user prompt. */
+  /** Most recent agent activity, one line. Populated alongside the
+   *  preview. */
   lastAgentEvent?: string;
-  /** R348 (2026-09-25): cumulative session cost in USD.
-   *  Optional — sessions that haven't completed a turn yet
-   *  (or older daemons that don't surface cost in
-   *  listSessions) leave this undefined. */
-  costUsd?: number;
-  /** R348 (2026-09-25): files the agent created or modified
-   *  during this session. Optional — sessions with no tool
-   *  activity yet have an empty / undefined list. */
-  filesChanged?: string[];
 }
 
+/** The daemon's `listSessions` result. `current` is the daemon's
+ *  active session id (null when none is bound). */
 export interface SessionListResult {
   sessions: SessionListItem[];
-  total: number;
-  hasMore: boolean;
+  current: string | null;
+  total?: number;
+  returned?: number;
 }
 
-export interface SessionEvent {
-  id: string;
-  type: 'message' | 'tool_call' | 'subagent_spawn' | 'file_edit' | 'todo_update' | 'state_change' | 'summary_missing';
-  ts: number;
-  data?: unknown;
-  toolName?: string;
-  subagentId?: string;
-}
+/** ★ THE DAEMON HAS NO `session/show` ★ there is no single-session
+ *  read RPC, so "the session's detail" IS one row of `listSessions`.
+ *  The drawer and the session page render these fields and nothing
+ *  else — a field with no server-side source is not rendered at all,
+ *  because a placeholder would read as a fact. */
+export type SessionDetail = SessionListItem;
 
-export interface SessionDetail extends SessionListItem {
-  effort: 'low' | 'medium' | 'high' | 'max';
-  messages: Array<{ id: string; role: 'user' | 'assistant' | 'system' | 'tool'; content: string; ts: number; toolName?: string }>;
-  todos: Array<{ id: string; title: string; status: 'pending' | 'in_progress' | 'completed' | 'cancelled'; owner?: 'parent' | string; startedAt?: number; completedAt?: number }>;
-  events: RpcEvent[];
-  toolCounters: Record<string, number>;
-}
-
+/** The daemon's `session/tokens` result: a per-session cost
+ *  snapshot. The daemon reports INPUT / OUTPUT (not "tokensIn"), and
+ *  it breaks the total down per model. */
 export interface SessionTokens {
-  tokensIn: number;
-  tokensOut: number;
-  totalTokens: number;
+  ok: boolean;
+  sessionId: string;
+  input: number;
+  output: number;
+  total: number;
   costUsd: number;
-  contextWindow: number;
-  effectiveWindow: number;
+  byModel?: Record<string, {
+    inputTokens: number;
+    outputTokens: number;
+    totalTokens: number;
+    costUsd: number;
+  }>;
 }
 
+/** The daemon's `createSession` arguments. The daemon mints the id
+ *  and binds the cwd; `firstPrompt` is persisted so the session list
+ *  can show a real title from the moment it is created. */
 export interface SpawnArgs {
-  prompt: string;
-  cwd: string;
-  model?: string;
-  workflow?: string;
-  parentId?: string;
+  cwd?: string;
+  worktree?: string;
+  firstPrompt?: string;
 }
 
+/** The daemon's `createSession` result.
+ *
+ *  ★ THE FIELDS ARE THE DAEMON'S ★ `AetherCodeMethods.createSession`
+ *  answers `{ ok, sessionId, cwd, worktree, messageCount, active,
+ *  isolated }` plus `reason` when the worktree could not be
+ *  isolated. There is NO `note` field — the old shape invented one. */
 export interface SpawnResult {
-  id: string;
-  title: string;
-  startedAt: number;
+  ok: true;
+  sessionId: string;
+  /** The directory the session is bound to. `""` when none. */
+  cwd: string;
+  /** The worktree the session is bound to. `""` when none. */
+  worktree: string;
+  messageCount: number;
+  /** The session the daemon made active. */
+  active: string;
+  /** Whether the session is bound to an isolated worktree. */
+  isolated: boolean;
+  /** Why isolation was degraded — only when it was. */
+  reason?: string;
 }
 
+/** The daemon's `setModel` result.
+ *
+ *  ★ TWO SHAPES, AND THE SUCCESS ONE HAS NO `ok` ★ the daemon
+ *  answers `{ sessionId, model }` on success; only the "no such
+ *  sessionId" branch answers `{ ok: false, error }`. The old shape
+ *  claimed `ok: true` on every answer — a field the daemon never
+ *  sends on the happy path. */
+export interface SetModelResult {
+  sessionId?: string;
+  model?: string;
+  ok?: boolean;
+  error?: string;
+}
+
+/** The daemon's `loadSession` result — the session is now the
+ *  engine's active one. */
 export interface ResumeResult {
   ok: true;
-  state: SessionState;
-  resumedAt: number;
-}
-
-export interface ReattachArgs {
   sessionId: string;
-  lastSeq: number;
-  lastTs?: number;
-}
-
-export interface ReattachResult {
-  from: number;
-  to: number;
-  events: RpcEvent[];
-  /** True when the requested `lastSeq` predates the ring buffer
-   *  and the caller will need a full reload. */
-  gap: boolean;
+  messageCount: number;
 }
 
 export interface Grant {
   id: string;
   scope: 'session' | 'project' | 'user';
+  /** The scope's own identifier (the session id, the project path…). */
+  scopeId?: string;
   category: string;
   decision: 'allow' | 'deny';
-  pattern?: string;
+  /** Why the grant exists. The daemon sends `reason` — there is no
+   *  `pattern` field on the wire. */
+  reason?: string;
   createdAt: number;
+  expiresAt?: number;
 }
 
 export type PermissionPreset = 'permissive' | 'cautious' | 'strict';
 
+/** One model row, as the daemon's `model/list` (a.k.a.
+ *  `listAvailableModels`) sends it: the pricing is PER 1K TOKENS,
+ *  and there is no `tier` and no capability flags — the daemon does
+ *  not know them. */
 export interface ModelInfo {
   id: string;
   name: string;
   provider: string;
-  tier: string;
-  contextWindow: number;
+  /** The env var the provider's key is read from. */
+  apiKeyEnv: string;
+  /** Whether the host has that env var set. The renderer filters
+   *  the un-configured providers out. */
+  hasApiKey: boolean;
+  inputPer1k: number;
+  outputPer1k: number;
+  /** The context window in tokens. */
+  context: number;
   maxOutput: number;
-  capabilities: { vision: boolean; tools: boolean; json: boolean };
-  pricing: { inputPerM: number; outputPerM: number; cachedPerM?: number };
-  lastUsedAt?: number;
+  default: boolean;
+  /** The compact config the model ships with. */
+  compact?: { contextWindow: number; compactAt: number; preserveTail: number; strategy: string };
 }
 
+/** The daemon's `model/list` answer: the model rows plus the
+ *  provider rows and the currently active picks. */
+export interface ModelCatalog {
+  ok: boolean;
+  models: ModelInfo[];
+  providers: Array<{
+    name: string;
+    apiKeyEnv: string;
+    hasApiKey: boolean;
+    defaultModel: string | null;
+  }>;
+  currentProvider: string | null;
+  currentModel: string | null;
+  currentVariant?: string | null;
+  activeVariant?: Record<string, unknown> | null;
+}
+
+/** One workflow, as the daemon's `listWorkflows` describes it. The
+ *  daemon parses the YAML and sends the declared inputs as NAMES;
+ *  there is no `builtin` / `scope` field on the wire. */
 export interface WorkflowSummary {
   name: string;
   description: string;
-  scope: 'user' | 'project';
-  builtin: boolean;
-  /** Optional inputs declared by the workflow YAML. The
-   *  `WorkflowPicker` reads this to render the input form. */
-  inputs?: Array<{ name: string; type: string; required?: boolean; description?: string }>;
-}
-
-export interface TaskLimits {
-  wallClockMs: number;
-  tokens: number;
-  calls: number;
-  fileWrites: number;
-  network: number;
-}
-
-export interface TaskInfo {
-  id: string;
-  sessionId: string;
-  state: SessionState;
-  limits: TaskLimits;
-  startedAt: number;
-  lastActiveAt: number;
+  /** The declared input names, in declaration order. */
+  inputs: string[];
+  /** The declared steps, id + type. */
+  steps: Array<{ id: string; type: string; continueOnError?: boolean }>;
+  stepCount: number;
 }
 
 export interface SummaryBlock {
@@ -254,10 +296,10 @@ export interface SummaryBlock {
 }
 
 /** Payload of a `todo_update` event. The daemon emits one
- *  such event per assistant turn, carrying the full
- *  current TODO list. The renderer's AgentTasksPanel
- *  replaces its snapshot on every event. R230: replaced
- *  the R200+ TodoBoard reference. */
+ * such event per assistant turn, carrying the full
+ * current TODO list. The renderer's AgentTasksPanel
+ * replaces its snapshot on every event. R230: replaced
+ * the R200+ TodoBoard reference. */
 export interface TodoUpdate {
   todos: Array<{
     id: string;
@@ -290,40 +332,38 @@ export type ConsentChoice =
   | 'allow-category-project'
   | 'deny-category-project';
 
-/** Build the full method set the supervisor accepts. Kept here so
- *  `queries.ts` / `mutations.ts` and the mock share the same
- *  string-literal union. */
+/** ★ THE DESKTOP'S OWN METHOD LIST ★
+ *
+ *  This is NOT the daemon's full surface — it is every method name
+ *  THIS CLIENT calls. The two lists are reconciled, in both
+ *  directions, by the gate `scripts/check-desktop-rpc-surface.py`:
+ *  every name here must be called from the desktop's production
+ *  code, and every production call site must appear here. The gate
+ *  also checks each name against the daemon's real service面, so a
+ *  name the daemon does not answer can neither be called nor
+ *  listed. */
 export type RpcMethod =
   | 'listSessions'
-  | 'session/show'
-  | 'session/spawn'
-  | 'session/resume'
-  | 'session/delete'
+  | 'session/tokens'
+  | 'session/rename'
   | 'session/restore'
   | 'session/trash'
-  | 'session/events'
-  | 'session/rename'
-  | 'session/tokens'
-  | 'task/spawn'
-  | 'task/resume'
-  | 'task/pause'
-  | 'task/kill'
-  | 'task/attach'
-  | 'task/events'
-  | 'task/list'
-  | 'task/setLimits'
-  | 'task/attached'
+  | 'session/softDelete'
   | 'grants/list'
   | 'grants/revoke'
   | 'grants/clear'
   | 'grants/setPreset'
   | 'model/list'
-  | 'model/get'
-  | 'model/set'
-  | 'workflow/list'
-  | 'workflow/show'
-  | 'workflow/run'
-  | 'workflow/upsert'
-  | 'workflow/delete'
-  | 'compact/status'
-  | 'compact/run';
+  | 'setModel'
+  | 'deleteSession'
+  | 'createSession'
+  | 'loadSession'
+  | 'listTasks'
+  | 'listWorkflows'
+  | 'runWorkflow'
+  | 'cancel'
+  | 'setContinuationStopped'
+  | 'checkpoints/list'
+  | 'checkpoints/restore'
+  | 'checkpoints/summarize'
+  | 'compact/getSnapshot';

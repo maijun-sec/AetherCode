@@ -38,7 +38,7 @@ export interface TrashPageProps {
 }
 
 export function TrashPage({ onClose }: TrashPageProps) {
-  const list = useSessionList({ includeTrashed: true });
+  const list = useSessionList({ trashed: true });
   const restore = useRestoreSession();
   const remove = useDeleteSession();
   const empty = useEmptyTrash();

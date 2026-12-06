@@ -18,49 +18,51 @@
 // OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 // SOFTWARE.
 
-// Phase 3: in-process mock of the supervisor's JSON-RPC surface.
+// Phase 3: in-process mock of the daemon's JSON-RPC surface.
 //
-// The mock is the test contract for the desktop's RPC layer.
-// Tests construct one, install it into a `JsonRpcClient` (so the
-// client's `call` / `subscribe` go through the mock), and then
-// drive the full client surface without any real network.
+// ★ WHAT THIS MOCK IS FOR ★ it is the desktop's test double for the
+// DAEMON — not for a supervisor that never existed. Every method it
+// implements is a method the daemon really serves, and every answer
+// it hands back is the shape the daemon really sends.
+//
+// That rule is the whole point. The previous mock implemented 21
+// methods the daemon does NOT answer (`session/show`, `task/spawn`,
+// `workflow/run`, …), so the desktop's own e2e suite was green against
+// a product that could not exist. The gate
+// `scripts/check-desktop-rpc-surface.py` keeps that from coming back:
+// a mock method the daemon does not serve is a gate failure.
 //
 // The mock's API is shaped by the TS-D1 test suite (see
 // `__tests__/MockRpcServer.test.ts`): `handle` registers a method,
 // `remove` unregisters, `reset` clears, `pushEvent` enqueues an
-// event, `streamEvents` exposes the AsyncGenerator the subscribe
-// path reads from, and `installInto` swaps the client's
-// `fetchImpl` / `eventSourceImpl` for the in-process equivalents.
+// event, `subscribe` / `streamEvents` expose the notification path,
+// and `installInto` swaps the client's transport for the in-process
+// equivalents.
 
 import {
   err as buildErr,
   ok as buildOk,
   RpcError,
   type Grant,
+  type ModelCatalog,
   type ModelInfo,
   type RpcEvent,
+  type RpcEventKind,
   type RpcRequest,
-  type SessionDetail,
   type SessionListItem,
-  type SessionState,
-  type TaskInfo,
   type WorkflowSummary,
 } from './types';
-import type { EventSourceImpl, EventSourceLike, FetchImpl, JsonRpcClient } from './client';
+import type { FetchImpl, JsonRpcClient, ListenImpl, WsNotification } from './client';
+import type { TaskInfo } from '../lib/methods';
 
 interface SessionEntry {
   id: string;
-  state: SessionState;
-  /** Per-session log of events. The AsyncGenerator yields them in
-   *  push order; `subscribeEvents` registers a listener that
-   *  flushes any new entries when `pushEvent` runs. */
+  /** Per-session log of events. The notification path replays it
+   *  to new subscribers. */
   log: RpcEvent[];
-  /** Per-session seq counter. Bumped on every `pushEvent`. */
-  lastSeq: number;
   /** Active subscriptions — they each hold a queued-until-next-tick
    *  promise that the mock resolves after every push. */
   subs: Set<{
-    sinceSeq: number;
     listener: (ev: RpcEvent) => void;
     buffer: RpcEvent[];
     closed: boolean;
@@ -94,12 +96,24 @@ export interface MockProviderInfo {
   }[];
 }
 
+/** The mock's per-session token counters. The daemon reads these
+ *  from its cost tracker, so the seed has to supply them — a
+ *  `session/tokens` answer with no numbers would be a shape no
+ *  daemon produces. */
+export interface MockTokenUsage {
+  input: number;
+  output: number;
+  costUsd?: number;
+}
+
 export interface MockSeed {
   /** Convenience: the first session to create. Subsequent
    *  `newSession` calls append. */
   sessionId?: string;
-  sessions?: SessionDetail[];
+  /** The sessions, in the daemon's `listSessions` row shape. */
+  sessions?: SessionListItem[];
   grants?: Grant[];
+  /** The model rows the catalog carries. */
   models?: ModelInfo[];
   /** R282: provider catalog returned by listProviders +
    *  listAvailableModels. Each entry carries a
@@ -107,18 +121,21 @@ export interface MockSeed {
    *  (rather than reading the host's env vars). */
   providers?: MockProviderInfo[];
   workflows?: WorkflowSummary[];
+  /** The daemon's task registry rows. */
   tasks?: TaskInfo[];
+  /** Per-session token counters, keyed by session id. */
+  tokens?: Record<string, MockTokenUsage>;
   lastUsedModelId?: string;
   events?: RpcEvent[];
   /** R284: per-session pre-compaction snapshots for the
-   *  MessageList's "View original" affordance. Tests
-   *  populate this when a session's transcript contains
-   *  a compaction-summary message so
-   *  {@code compact/getSnapshot} returns a fixture
-   *  without needing a real daemon SnapshotStore. The
-   *  key is sessionId; the value is the list of
-   *  snapshots in {@code compactionIndex} order (0, 1,
-   *  2, ...). */
+   * MessageList's "View original" affordance. Tests
+   * populate this when a session's transcript contains
+   * a compaction-summary message so
+   * {@code compact/getSnapshot} returns a fixture
+   * without needing a real daemon SnapshotStore. The
+   * key is sessionId; the value is the list of
+   * snapshots in {@code compactionIndex} order (0, 1,
+   * 2, ...). */
   snapshots?: Record<string, MockSnapshot[]>;
   /** R402: per-session CHECKPOINT points for the rewind
    *  menu. The key is sessionId; the value is the list of
@@ -153,10 +170,10 @@ export interface MockCheckpointFilesCoverage {
 }
 
 /** R402: a checkpoint point, the shape `checkpoints/list`
- *  returns. The `kind` ('turn' | 'cancel') and the per-file
-  `preview` are the DAEMON's verdict — the mock hands them
-  over verbatim so a test cannot pass by re-deriving them
-  in the renderer. */
+ * returns. The `kind` ('turn' | 'cancel') and the per-file
+ * `preview` are the DAEMON's verdict — the mock hands them
+ * over verbatim so a test cannot pass by re-deriving them
+ * in the renderer. */
 export interface MockCheckpointPoint {
   id: string;
   userMessageIndex: number;
@@ -174,9 +191,9 @@ export interface MockCheckpointPoint {
 }
 
 /** R284: a single pre-compaction snapshot row, the
- *  shape {@code compact/getSnapshot} returns. Matches
- *  the daemon's wire contract (kept loose so a future
- *  server-side field addition doesn't break tests). */
+ * shape {@code compact/getSnapshot} returns. Matches
+ * the daemon's wire contract (kept loose so a future
+ * server-side field addition doesn't break tests). */
 export interface MockSnapshot {
   compactionIndex: number;
   originalMessageCount: number;
@@ -207,13 +224,17 @@ const DEFAULT_FILES_COVERAGE: MockCheckpointFilesCoverage = {
 export class MockRpcServer {
   private sessions = new Map<string, SessionEntry>();
   private handlers = new Map<string, Handler>();
+  /** The notification handlers the mock's `listenImpl` handed out.
+   *  A pushed event goes to every one of them. */
+  private notifyHandlers = new Set<(payload: WsNotification) => void>();
   private store: {
-    sessions: SessionDetail[];
+    sessions: SessionListItem[];
     grants: Grant[];
     models: ModelInfo[];
     providers: MockProviderInfo[];
     workflows: WorkflowSummary[];
     tasks: TaskInfo[];
+    tokens: Record<string, MockTokenUsage>;
     lastUsedModelId?: string;
     snapshots: Record<string, MockSnapshot[]>;
     /** R402: the checkpoint points, per session. */
@@ -229,38 +250,46 @@ export class MockRpcServer {
      *  an object = a daemon with that coverage. */
     checkpointsFilesCoverage?: MockCheckpointFilesCoverage | null;
     /** R284: the {@code MockSeed.sessionId} the mock was
-     *  constructed with. The compact/* RPCs resolve an
-     *  omitted {@code sessionId} param to this value (the
-     *  daemon defaults to the engine's active session).
+     * constructed with. The compact/* RPCs resolve an
+     * omitted {@code sessionId} param to this value (the
+     * daemon defaults to the engine's active session).
      *  Stored separately from {@code sessions} because the
      *  engine's "active session" is a higher-level concept
      *  than the sessions list. */
     defaultSessionId?: string;
+    /** The daemon's ACTIVE session. `listSessions` reports it as
+     *  `current`. */
+    currentSessionId?: string;
+    /** The session's auto-continuation flag, as
+     *  `setContinuationStopped` set it. */
+    continuationStopped: Record<string, boolean>;
     /** R285: mock-side mirror of the engine's
-     *  currentProvider / currentModel. Set by the
-     *  switchProvider handler and echoed by
-     *  listAvailableModels so the MessageInput
-     *  dropdown's active row reflects the latest
-     *  pick on first paint. */
+     * currentProvider / currentModel. Set by the
+     * switchProvider handler and echoed by
+     * listAvailableModels so the MessageInput
+     * dropdown's active row reflects the latest
+     * pick on first paint. */
     currentProvider?: string;
     currentModel?: string;
     /** R285: mock-side mirror of the active
-     *  variant row. Set by switchVariant +
-     *  switchProvider(variant). Echoed by
-     *  listAvailableModels so the Quality pill
-     *  can render the right active state
-     *  before the user clicks anything. */
+     * variant row. Set by switchVariant +
+     * switchProvider(variant). Echoed by
+     * listAvailableModels so the Quality pill
+     * can render the right active state
+     * before the user clicks anything. */
     currentVariant?: string;
     activeVariant?: Record<string, unknown> | null;
   } = {
     sessions: [], grants: [], models: [],
     providers: [], workflows: [], tasks: [],
+    tokens: {},
     snapshots: {},
     // R402: the checkpoint points. A seeded field the
     // constructor does NOT copy is a field the mock silently
     // ignores — so the seed has to land here, cloned like the
     // rest.
     checkpoints: {},
+    continuationStopped: {},
   };
   private idCounter = 1;
   private now = 1_700_000_000_000;
@@ -282,6 +311,7 @@ export class MockRpcServer {
       providers: seed.providers ? JSON.parse(JSON.stringify(seed.providers)) : [],
       workflows: seed.workflows ? JSON.parse(JSON.stringify(seed.workflows)) : [],
       tasks: seed.tasks ? JSON.parse(JSON.stringify(seed.tasks)) : [],
+      tokens: seed.tokens ? JSON.parse(JSON.stringify(seed.tokens)) : {},
       lastUsedModelId: seed.lastUsedModelId,
       // R284: per-session pre-compaction snapshots. Same
       // JSON deep-clone so a test that mutates the
@@ -291,6 +321,7 @@ export class MockRpcServer {
         ? JSON.parse(JSON.stringify(seed.snapshots))
         : {},
       defaultSessionId: seed.sessionId,
+      currentSessionId: seed.sessionId,
       // R402: same deep-clone discipline as the snapshots above.
       checkpoints: seed.checkpoints
         ? JSON.parse(JSON.stringify(seed.checkpoints))
@@ -304,6 +335,7 @@ export class MockRpcServer {
       checkpointsFilesCoverage: seed.checkpointsFilesCoverage
         ? JSON.parse(JSON.stringify(seed.checkpointsFilesCoverage))
         : seed.checkpointsFilesCoverage,
+      continuationStopped: {},
     };
     if (seed.sessionId) this.ensureSession(seed.sessionId);
     this.registerDefaults();
@@ -318,7 +350,7 @@ export class MockRpcServer {
   ensureSession(id: string): SessionEntry {
     let e = this.sessions.get(id);
     if (!e) {
-      e = { id, state: 'running', log: [], lastSeq: 0, subs: new Set() };
+      e = { id, log: [], subs: new Set() };
       this.sessions.set(id, e);
     }
     return e;
@@ -358,13 +390,12 @@ export class MockRpcServer {
 
   // --- Event queue ----------------------------------------------------
 
-  /** Push an event onto the session's log. The seq is auto-
-   *  assigned; the returned envelope carries the new number. */
-  pushEvent(sessionId: string, ev: Omit<RpcEvent, 'seq' | 'ts' | 'sessionId'> & Partial<Pick<RpcEvent, 'seq' | 'ts'>>): RpcEvent {
+  /** Push an engine event onto the session's log and hand it to
+   *  every live subscriber as a `stream_event` notification —
+   *  the daemon's own frame: `{ runId, sessionId, event }`. */
+  pushEvent(sessionId: string, ev: { kind: RpcEventKind; params?: Record<string, unknown>; ts?: number }): RpcEvent {
     const e = this.ensureSession(sessionId);
-    e.lastSeq += 1;
     const next: RpcEvent = {
-      seq: e.lastSeq,
       kind: ev.kind,
       sessionId,
       ts: ev.ts ?? this.now,
@@ -373,10 +404,9 @@ export class MockRpcServer {
     e.log.push(next);
     // Drain subscribers: each sub's `buffer` is appended, and the
     // listener is invoked on the next microtask (matches the
-    // real SSE cadence).
+    // real notification cadence).
     for (const sub of e.subs) {
       if (sub.closed) continue;
-      if (next.seq <= sub.sinceSeq) continue;
       sub.buffer.push(next);
       queueMicrotask(() => {
         if (sub.closed) return;
@@ -386,27 +416,31 @@ export class MockRpcServer {
         }
       });
     }
+    // The live path: the daemon's `stream_event` frame.
+    const frame = {
+      runId: `run-${sessionId}`,
+      sessionId,
+      event: { type: next.kind, ...next.params },
+    };
+    for (const h of [...this.notifyHandlers]) {
+      try { h({ method: 'stream_event', params: frame }); } catch { /* ignore */ }
+    }
     return next;
   }
 
-  /** Async generator the `subscribe` path reads from. Yields
-   *  events >= `sinceSeq`, then blocks for new pushes. */
-  async *streamEvents(sessionId: string, sinceSeq: number = 0): AsyncGenerator<RpcEvent, void, void> {
+  /** Async generator over a session's event log. Yields the
+   *  events already recorded, then waits for new pushes. */
+  async *streamEvents(sessionId: string): AsyncGenerator<RpcEvent, void, void> {
     const e = this.ensureSession(sessionId);
-    let cursor = sinceSeq;
+    let cursor = 0;
     while (true) {
-      // Flush all events > cursor.
-      const ready = e.log.filter((ev) => ev.seq > cursor);
+      const ready = e.log.slice(cursor);
       for (const ev of ready) {
-        cursor = ev.seq;
+        cursor += 1;
         yield ev;
       }
-      // Wait for the next push. The promise resolves on
-      // `pushEvent`; if the session is torn down (no such
-      // method here, but kept for symmetry) it rejects.
       await new Promise<void>((resolve) => {
         const sub = {
-          sinceSeq: cursor,
           listener: () => { resolve(); },
           buffer: [],
           closed: false,
@@ -416,20 +450,17 @@ export class MockRpcServer {
         // hang the test forever.
         setTimeout(() => { resolve(); }, 1);
       });
-      // Loop again — the next iteration flushes the new events.
     }
   }
 
   /** Listener-style subscription for non-generator consumers. */
-  subscribe(sessionId: string, listener: (ev: RpcEvent) => void, sinceSeq: number = 0): () => void {
+  subscribe(sessionId: string, listener: (ev: RpcEvent) => void): () => void {
     const e = this.ensureSession(sessionId);
-    const sub = { sinceSeq, listener, buffer: [], closed: false };
+    const sub = { listener, buffer: [], closed: false };
     e.subs.add(sub);
     // Replay any backlog synchronously.
     for (const ev of e.log) {
-      if (ev.seq > sinceSeq) {
-        queueMicrotask(() => listener(ev));
-      }
+      queueMicrotask(() => listener(ev));
     }
     return () => {
       sub.closed = true;
@@ -446,11 +477,6 @@ export class MockRpcServer {
       const id = body.id;
       const params = body.params;
       this.callLog.push({ method: body.method, params, ts: this.now });
-      // Special-cased: stream URL (the client builds a
-      // different endpoint for `subscribe`). We handle the
-      // method name encoded in the URL — the test's client
-      // just uses `method` and `params` from the body, so the
-      // path doesn't matter here.
       try {
         const result = await this.dispatch(body.method, params);
         return {
@@ -472,77 +498,22 @@ export class MockRpcServer {
         };
       }
     };
-    const eventSourceImpl: EventSourceImpl = (url) => {
-      const u = new URL(url, 'http://localhost');
-      const method = u.searchParams.get('method') ?? '';
-      const since = Number(u.searchParams.get('since') ?? '0');
-      const sessionId = (() => {
-        // The client encodes the session id in the params
-        // (e.g. `params.sessionId=...`). When the test uses
-        // `subscribe` with a path like `?method=session/events&sessionId=...`,
-        // the session id is `sessionId`. Fall back to the seed
-        // session.
-        const sid = u.searchParams.get('sessionId') ?? u.searchParams.get('id');
-        if (sid) return sid;
-        // Otherwise the test's seed.sessionId.
-        return [...this.sessions.keys()][0] ?? 's-1';
-      })();
-      const listeners: Array<(ev: { data: string }) => void> = [];
-      const openListeners: Array<(ev: Event) => void> = [];
-      const errorListeners: Array<(ev: Event) => void> = [];
-      // Hook into the stream — translate every RpcEvent into
-      // an onmessage with the JSON envelope the client parses.
-      const unsub = this.subscribe(sessionId, (ev) => {
-        const data = JSON.stringify({ jsonrpc: '2.0', method, params: ev });
-        for (const fn of listeners) fn({ data });
-      }, since);
-      const es: EventSourceLike = {
-        url,
-        readyState: 1,
-        onmessage: null,
-        onerror: null,
-        onopen: null,
-        close() {
-          unsub();
-          listeners.length = 0;
-        },
-      };
-      Object.defineProperty(es, 'onmessage', {
-        get() { return listeners[0] ?? null; },
-        set(fn) {
-          listeners.length = 0;
-          if (fn) listeners.push(fn);
-        },
-      });
-      Object.defineProperty(es, 'onerror', {
-        get() { return errorListeners[0] ?? null; },
-        set(fn) {
-          errorListeners.length = 0;
-          if (fn) errorListeners.push(fn);
-        },
-      });
-      Object.defineProperty(es, 'onopen', {
-        get() { return openListeners[0] ?? null; },
-        set(fn) {
-          openListeners.length = 0;
-          if (fn) openListeners.push(fn);
-        },
-      });
-      // Fire open asynchronously so callers can register
-      // listeners first.
-      queueMicrotask(() => {
-        for (const fn of openListeners) fn(new Event('open'));
-      });
-      return es;
+    // ★ THE NOTIFICATION PATH ★ the client subscribes through the
+    // Tauri event bridge; the mock stands in for it and hands the
+    // daemon's `{ method, params }` notification frames to whoever
+    // is listening.
+    const listenImpl: ListenImpl = async (_eventName, handler) => {
+      this.notifyHandlers.add(handler);
+      return () => { this.notifyHandlers.delete(handler); };
     };
     // Reach into the private fields. The mock is a test-only
     // file so the dependency is intentional.
     (client as any).fetchImpl = fetchImpl;
-    (client as any).eventSourceImpl = eventSourceImpl;
+    (client as any).listenImpl = listenImpl;
     this.installHandle = {
       restore: () => {
         (client as any).fetchImpl = undefined;
-        (client as any).eventSourceImpl = undefined;
+        (client as any).listenImpl = undefined;
       },
     };
   }
@@ -578,188 +549,181 @@ export class MockRpcServer {
   // --- Default handlers -----------------------------------------------
 
   private registerDefaults(): void {
-    // The default handlers reproduce the supervisor's behaviour
-    // for the methods Phase 3-7 components call. Tests that need
-    // different responses can override with `handle()`.
-    // real daemon registers `listSessions`; the
-    // mock must use the same wire name so tests and
-    // production exercise the same code path.
+    // The default handlers reproduce the DAEMON's behaviour for the
+    // methods the desktop calls. Tests that need different
+    // responses can override with `handle()`.
+
+    // ---- session surface ------------------------------------------------
     this.handle('listSessions', (params) => {
-      const p = (params ?? {}) as { includeTrashed?: boolean; limit?: number; withPreview?: boolean };
+      const p = (params ?? {}) as { limit?: number; withPreview?: boolean; trashed?: boolean };
+      // The daemon's `trashed` flag SELECTS the trashed rows; the
+      // default call lists the active ones. There is no "both".
       const all = this.store.sessions
-        .filter((s) => (p.includeTrashed ? true : !s.trashedAt))
-        .sort((a, b) => b.lastActiveAt - a.lastActiveAt);
+        .filter((s) => (p.trashed ? !!s.trashedAt : !s.trashedAt))
+        .sort((a, b) => (b.lastUsedAt ?? 0) - (a.lastUsedAt ?? 0));
       const total = all.length;
       const limit = p.limit ?? 200;
       const slice = all.slice(0, limit);
-      const items: SessionListItem[] = slice.map((d) => toSummary(d, !!p.withPreview));
-      return { sessions: items, total, hasMore: total > limit };
-    });
-    this.handle('session/show', (params) => {
-      const { id } = (params ?? {}) as { id: string };
-      const s = this.store.sessions.find((x) => x.id === id);
-      if (!s) throw new RpcError('session/show', -32004, `session ${id} not found`);
-      return s;
-    });
-    this.handle('session/spawn', (params) => {
-      const { prompt, cwd, model } = (params ?? {}) as { prompt: string; cwd: string; model?: string };
-      const id = `sess-${this.idCounter++}`;
-      const now = this.now;
-      const detail: SessionDetail = {
-        id,
-        title: prompt.slice(0, 60),
-        cwd,
-        model: model ?? this.store.lastUsedModelId ?? this.store.models[0]?.id ?? 'm-default',
-        state: 'running',
-        startedAt: now,
-        lastActiveAt: now,
-        tokensIn: 0,
-        tokensOut: 0,
-        parentId: null,
-        preview: prompt.slice(0, 200),
-        effort: 'medium',
-        messages: [{ id: 'm-1', role: 'user', content: prompt, ts: now }],
-        todos: [],
-        events: [],
-        toolCounters: {},
+      return {
+        sessions: slice.map((s) => toRow(s, !!p.withPreview)),
+        current: this.store.currentSessionId ?? null,
+        total,
+        returned: slice.length,
       };
-      this.store.sessions.push(detail);
-      this.ensureSession(id);
-      return { id, title: detail.title, startedAt: now };
     });
-    this.handle('session/resume', (params) => {
-      const { id } = (params ?? {}) as { id: string };
-      const s = this.store.sessions.find((x) => x.id === id);
-      if (!s) throw new RpcError('session/resume', -32004, `session ${id} not found`);
-      s.state = 'running';
-      s.lastActiveAt = this.now;
-      return { ok: true, state: s.state, resumedAt: this.now };
-    });
-    this.handle('session/delete', (params) => {
-      const { id } = (params ?? {}) as { id: string };
-      const s = this.store.sessions.find((x) => x.id === id);
-      if (s) s.trashedAt = this.now;
-      return { ok: true };
+    this.handle('session/rename', (params) => {
+      const p = (params ?? {}) as { id: string; title: string };
+      const s = this.store.sessions.find((x) => x.id === p.id);
+      if (!s) {
+        return { ok: false, id: p.id, error: 'no such session: ' + p.id };
+      }
+      const title = (p.title ?? '').trim();
+      if (!title) {
+        return { ok: false, id: p.id, error: 'title must not be empty' };
+      }
+      s.title = title;
+      return { ok: true, id: p.id, title };
     });
     this.handle('session/restore', (params) => {
-      const { id } = (params ?? {}) as { id: string };
-      const s = this.store.sessions.find((x) => x.id === id);
-      if (s) s.trashedAt = null;
-      return { ok: true };
+      const p = (params ?? {}) as { sessionId?: string; id?: string };
+      const sessionId = p.sessionId ?? p.id;
+      if (!sessionId) {
+        throw new RpcError('session/restore', -32602, 'missing sessionId');
+      }
+      const s = this.store.sessions.find((x) => x.id === sessionId);
+      if (!s) {
+        return { ok: false, error: 'session is not trashed or does not exist', sessionId };
+      }
+      s.trashedAt = 0;
+      return { ok: true, sessionId };
+    });
+    this.handle('session/softDelete', (params) => {
+      const p = (params ?? {}) as { sessionId?: string };
+      const sessionId = p.sessionId ?? '';
+      const s = this.store.sessions.find((x) => x.id === sessionId);
+      if (!s) {
+        return { ok: false, error: 'no such session: ' + sessionId, sessionId };
+      }
+      s.trashedAt = this.now;
+      return { ok: true, sessionId, trashed: true };
     });
     this.handle('session/trash', (params) => {
-      const p = (params ?? {}) as { id?: string; empty?: boolean; restoreId?: string };
+      const p = (params ?? {}) as { empty?: boolean; restoreId?: string; list?: boolean };
       if (p.empty) {
+        const deleted = this.store.sessions.filter((s) => !!s.trashedAt).length;
         this.store.sessions = this.store.sessions.filter((s) => !s.trashedAt);
-        return { ok: true, emptied: true };
+        return { ok: true, deleted };
       }
       if (p.restoreId) {
         const s = this.store.sessions.find((x) => x.id === p.restoreId);
-        if (s) s.trashedAt = null;
-        return { ok: true, restored: p.restoreId };
+        if (!s) {
+          return { ok: false, error: 'session is not trashed or does not exist', sessionId: p.restoreId };
+        }
+        s.trashedAt = 0;
+        return { ok: true, sessionId: p.restoreId };
       }
-      if (p.id) {
-        const s = this.store.sessions.find((x) => x.id === p.id);
-        if (s) s.trashedAt = this.now;
-      }
-      return { ok: true };
-    });
-    this.handle('session/rename', (params) => {
-      const { id, title } = (params ?? {}) as { id: string; title: string };
-      const s = this.store.sessions.find((x) => x.id === id);
-      if (s) s.title = title;
-      return { ok: true };
-    });
-    this.handle('session/events', (params) => {
-      const { id } = (params ?? {}) as { id: string };
-      return this.store.sessions.find((x) => x.id === id)?.events ?? [];
+      return { ok: true, count: this.store.sessions.filter((s) => !!s.trashedAt).length };
     });
     this.handle('session/tokens', (params) => {
-      const { id } = (params ?? {}) as { id: string };
-      const s = this.store.sessions.find((x) => x.id === id);
-      const m = this.store.models.find((x) => x.id === s?.model) ?? this.store.models[0];
-      const inT = s?.tokensIn ?? 0;
-      const outT = s?.tokensOut ?? 0;
-      const win = m?.contextWindow ?? 200_000;
-      const costUsd = m
-        ? (inT * m.pricing.inputPerM + outT * m.pricing.outputPerM) / 1_000_000
-        : 0;
-      return { tokensIn: inT, tokensOut: outT, totalTokens: inT + outT, costUsd, contextWindow: win, effectiveWindow: win };
-    });
-    this.handle('task/spawn', (params) => {
-      const { sessionId, limits } = (params ?? {}) as { sessionId: string; limits?: Partial<TaskInfo['limits']> };
-      const id = `task-${this.idCounter++}`;
-      const task: TaskInfo = {
-        id,
+      const p = (params ?? {}) as { sessionId?: string };
+      const sessionId = p.sessionId ?? this.store.defaultSessionId ?? '';
+      const usage = this.store.tokens[sessionId] ?? { input: 0, output: 0 };
+      const input = usage.input ?? 0;
+      const output = usage.output ?? 0;
+      return {
+        ok: true,
         sessionId,
-        state: 'running',
-        limits: { wallClockMs: 4 * 60 * 60_000, tokens: 4_000_000, calls: 200, fileWrites: 5_000, network: 200, ...(limits ?? {}) },
-        startedAt: this.now,
-        lastActiveAt: this.now,
+        input,
+        output,
+        total: input + output,
+        costUsd: usage.costUsd ?? 0,
+        byModel: {},
       };
-      this.store.tasks = [...this.store.tasks, task];
-      return task;
     });
-    this.handle('task/resume', (params) => {
-      const { id } = (params ?? {}) as { id: string };
-      const t = this.store.tasks.find((x) => x.id === id);
-      if (t) { t.state = 'running'; t.lastActiveAt = this.now; }
-      return { ok: true, task: t };
+    this.handle('createSession', (params) => {
+      const p = (params ?? {}) as { cwd?: string | null; worktree?: string | null; firstPrompt?: string | null };
+      const id = `sess-${this.idCounter++}`;
+      const now = this.now;
+      const row: SessionListItem = {
+        id,
+        title: p.firstPrompt ?? '',
+        lastUsedAt: now,
+        sizeBytes: 0,
+        trashedAt: 0,
+        messageCount: p.firstPrompt ? 1 : 0,
+        preview: p.firstPrompt ?? undefined,
+        lastAgentEvent: '',
+      };
+      if (p.cwd) row.cwd = p.cwd;
+      this.store.sessions.push(row);
+      this.ensureSession(id);
+      // ★ THE DAEMON'S SHAPE ★ `AetherCodeMethods.createSession`
+      // answers `{ ok, sessionId, cwd, worktree, messageCount,
+      // active, isolated }` — the mock used to invent a `note`
+      // field the daemon never sends.
+      return {
+        ok: true,
+        sessionId: id,
+        cwd: p.cwd ?? '',
+        worktree: p.worktree ?? '',
+        messageCount: row.messageCount,
+        active: id,
+        isolated: true,
+      };
     });
-    this.handle('task/pause', (params) => {
-      const { id } = (params ?? {}) as { id: string };
-      const t = this.store.tasks.find((x) => x.id === id);
-      if (t) { t.state = 'paused'; t.lastActiveAt = this.now; }
-      return { ok: true, task: t };
+    this.handle('loadSession', (params) => {
+      const p = (params ?? {}) as { sessionId?: string };
+      const sessionId = p.sessionId ?? '';
+      const s = this.store.sessions.find((x) => x.id === sessionId);
+      if (!s) throw new RpcError('loadSession', -32004, `no such session: ${sessionId}`);
+      this.store.currentSessionId = sessionId;
+      return { ok: true, sessionId, messageCount: s.messageCount };
     });
-    this.handle('task/kill', (params) => {
-      const { id } = (params ?? {}) as { id: string };
-      const t = this.store.tasks.find((x) => x.id === id);
-      if (t) { t.state = 'cancelled'; t.lastActiveAt = this.now; }
-      return { ok: true, task: t };
+    this.handle('deleteSession', (params) => {
+      const p = (params ?? {}) as { sessionId?: string };
+      const sessionId = p.sessionId ?? '';
+      const idx = this.store.sessions.findIndex((x) => x.id === sessionId);
+      if (idx < 0) throw new RpcError('deleteSession', -32004, `no such session: ${sessionId}`);
+      this.store.sessions.splice(idx, 1);
+      this.sessions.delete(sessionId);
+      return { ok: true, sessionId, removed: true };
     });
-    this.handle('task/attach', (params) => {
-      const { id } = (params ?? {}) as { id: string };
-      const t = this.store.tasks.find((x) => x.id === id);
-      if (!t) throw new RpcError('task/attach', -32004, `task ${id} not found`);
-      return { task: t, events: this.sessions.get(t.sessionId)?.log ?? [], fromSeq: 0 };
+
+    // ---- task surface --------------------------------------------------
+    this.handle('listTasks', () => ({ tasks: this.store.tasks, count: this.store.tasks.length }));
+
+    // ---- run control ---------------------------------------------------
+    this.handle('cancel', (params) => {
+      const p = (params ?? {}) as { runId?: string; sessionId?: string };
+      // ★ THE DAEMON'S SHAPE ★ the daemon answers `cancelled` plus
+      // `runId` / `sessionId` / `continuationStopped`.
+      const out: Record<string, unknown> = { cancelled: true };
+      if (p.runId) out.runId = p.runId;
+      const sessionId = p.sessionId ?? this.store.currentSessionId ?? this.store.defaultSessionId;
+      if (sessionId) out.sessionId = sessionId;
+      out.continuationStopped = this.store.continuationStopped[sessionId ?? ''] ?? false;
+      return out;
     });
-    this.handle('task/attached', (params) => {
-      const { sessionId, lastSeq } = (params ?? {}) as { sessionId: string; lastSeq: number; lastTs?: number };
-      const e = this.sessions.get(sessionId);
-      if (!e) {
-        return { from: 0, to: 0, events: [], gap: false };
-      }
-      const from = lastSeq ?? 0;
-      const events = e.log.filter((ev) => ev.seq > from);
-      const to = e.lastSeq;
-      // Heuristic: a gap when lastSeq is older than the oldest
-      // event we still have. The ring buffer's lifetime isn't
-      // modelled in the mock, so we just return gap=false unless
-      // the caller asks for an explicit pre-history seq.
-      return { from, to, events, gap: false };
+    this.handle('setContinuationStopped', (params) => {
+      const p = (params ?? {}) as { stopped?: boolean; sessionId?: string };
+      const sessionId = p.sessionId ?? this.store.defaultSessionId ?? '';
+      const stopped = p.stopped === undefined ? true : !!p.stopped;
+      this.store.continuationStopped[sessionId] = stopped;
+      return { sessionId, stopped };
     });
-    this.handle('task/list', () => this.store.tasks);
-    this.handle('task/events', (params) => {
-      const { id } = (params ?? {}) as { id: string };
-      return this.store.tasks.find((t) => t.id === id);
-    });
-    this.handle('task/setLimits', (params) => {
-      const { id, limits } = (params ?? {}) as { id: string; limits: Partial<TaskInfo['limits']> };
-      const t = this.store.tasks.find((x) => x.id === id);
-      if (t) t.limits = { ...t.limits, ...limits };
-      return { ok: true, task: t };
-    });
-    this.handle('grants/list', () => this.store.grants);
+
+    // ---- grants --------------------------------------------------------
+    this.handle('grants/list', () => ({ grants: this.store.grants }));
     this.handle('grants/revoke', (params) => {
       const { id } = (params ?? {}) as { id: string };
       this.store.grants = this.store.grants.filter((g) => g.id !== id);
-      return { ok: true };
+      return { ok: true, id };
     });
     this.handle('grants/clear', (params) => {
-      const { scope } = (params ?? {}) as { scope?: Grant['scope'] };
+      const { scope } = (params ?? {}) as { scope?: string };
+      const before = this.store.grants.length;
       this.store.grants = scope ? this.store.grants.filter((g) => g.scope !== scope) : [];
-      return { ok: true };
+      return { ok: true, revoked: before - this.store.grants.length, scope: scope ?? '' };
     });
     this.handle('grants/setPreset', (params) => {
       const { preset } = (params ?? {}) as { preset: 'permissive' | 'cautious' | 'strict' };
@@ -768,62 +732,20 @@ export class MockRpcServer {
       }
       return { ok: true, preset };
     });
-    this.handle('model/list', () =>
-      this.store.models.map((m) => ({
-        ...m,
-        lastUsedAt: m.id === this.store.lastUsedModelId ? this.now : m.lastUsedAt,
-      })),
-    );
-    // R282: registry-backed catalog. Returns every
-    // provider the mock was seeded with (regardless of
-    // hasApiKey — the renderer filters client-side).
-    // Each provider carries the hasApiKey flag so the
-    // Settings panel can drop rows for providers the
-    // user hasn't configured.
+
+    // ---- models --------------------------------------------------------
+    // ★ `model/list` AND `listAvailableModels` ARE THE SAME DAEMON
+    // METHOD ★ (the daemon routes both names to
+    // `listAvailableModels`), so the mock answers them with the same
+    // catalog.
+    this.handle('model/list', () => this.modelCatalog());
     this.handle('listProviders', () => ({
       ok: true,
       providers: this.store.providers,
       currentProvider: null,
       currentModel: null,
     }));
-    this.handle('listAvailableModels', () => {
-      const models: Array<Record<string, unknown>> = [];
-      for (const p of this.store.providers) {
-        for (const m of p.models) {
-          models.push({
-            id: m.id,
-            name: m.id,
-            provider: p.name,
-            apiKeyEnv: p.apiKeyEnv,
-            hasApiKey: p.hasApiKey,
-            inputPer1k: m.inputPer1k,
-            outputPer1k: m.outputPer1k,
-            context: m.context,
-            maxOutput: m.context,
-            default: m.default,
-          });
-        }
-      }
-      return {
-        ok: true,
-        models,
-        providers: this.store.providers.map((p) => ({
-          name: p.name,
-          apiKeyEnv: p.apiKeyEnv,
-          hasApiKey: p.hasApiKey,
-          defaultModel: p.defaultModel,
-        })),
-        currentProvider: this.store.currentProvider ?? null,
-        currentModel: this.store.currentModel ?? null,
-        // R285: surface the active variant row so the
-        // MessageInput Quality pills can highlight the
-        // active state on first paint without an extra
-        // round-trip. Defaults to null when nothing
-        // has been picked yet.
-        currentVariant: this.store.currentVariant ?? null,
-        activeVariant: this.store.activeVariant ?? null,
-      };
-    });
+    this.handle('listAvailableModels', () => this.modelCatalog());
     // R285: provider/model swap. Mirrors the daemon's
     // switchProvider RPC: persists the new (provider,
     // model) on the mock store, optionally carries
@@ -872,10 +794,38 @@ export class MockRpcServer {
         activeVariant: resolved,
       };
     });
-    this.handle('model/get', (params) => {
-      const { id } = (params ?? {}) as { id: string };
-      return this.store.models.find((m) => m.id === id);
+    this.handle('setModel', (params) => {
+      const p = (params ?? {}) as { model?: string; sessionId?: string };
+      const model = p.model ?? '';
+      this.store.lastUsedModelId = model;
+      this.store.currentModel = model;
+      // ★ THE DAEMON'S SHAPE ★ the daemon answers `{ sessionId,
+      // model }` on success — there is NO `ok` field on the happy
+      // path (only the "no such sessionId" branch sends one).
+      const sessionId = p.sessionId ?? this.store.currentSessionId ?? this.store.defaultSessionId ?? '';
+      return { sessionId, model };
     });
+
+    // ---- workflows -----------------------------------------------------
+    this.handle('listWorkflows', () => ({
+      workflows: this.store.workflows,
+      count: this.store.workflows.length,
+      dir: '.aethercode/workflows',
+    }));
+    this.handle('runWorkflow', (params) => {
+      const p = (params ?? {}) as { name?: string; inputs?: Record<string, unknown> };
+      const name = p.name ?? '';
+      const w = this.store.workflows.find((x) => x.name === name);
+      if (!w) throw new RpcError('runWorkflow', -32004, `workflow ${name} not found`);
+      return {
+        ok: true,
+        runId: `run-${this.idCounter++}`,
+        name,
+        stepCount: w.stepCount,
+        accepted: true,
+      };
+    });
+
     // R284: pre-compaction snapshot access for the
     // MessageList's "View original" affordance. Mirrors
     // the daemon's compact/listSnapshots +
@@ -998,91 +948,75 @@ export class MockRpcServer {
         mode: p.mode ?? 'from',
       };
     });
-    this.handle('model/set', (params) => {
-      const { id, sessionId } = (params ?? {}) as { id: string; sessionId?: string };
-      this.store.lastUsedModelId = id;
-      for (const s of this.store.sessions) {
-        if (!sessionId || s.id === sessionId) s.model = id;
-      }
-      return { ok: true };
-    });
-    this.handle('workflow/list', () => this.store.workflows);
-    this.handle('workflow/show', (params) => {
-      const { name } = (params ?? {}) as { name: string };
-      const w = this.store.workflows.find((x) => x.name === name);
-      if (!w) throw new RpcError('workflow/show', -32004, `workflow ${name} not found`);
-      return w;
-    });
-    this.handle('workflow/run', (params) => {
-      const { name } = (params ?? {}) as { name: string };
-      const w = this.store.workflows.find((x) => x.name === name);
-      if (!w) throw new RpcError('workflow/run', -32004, `workflow ${name} not found`);
-      const id = `sess-${this.idCounter++}`;
-      const detail: SessionDetail = {
-        id,
-        title: `${name} run`,
-        cwd: '/tmp/proj',
-        model: this.store.lastUsedModelId ?? this.store.models[0]?.id ?? 'm-default',
-        state: 'running',
-        startedAt: this.now,
-        lastActiveAt: this.now,
-        tokensIn: 0,
-        tokensOut: 0,
-        parentId: null,
-        effort: 'medium',
-        messages: [],
-        todos: [],
-        events: [],
-        toolCounters: {},
-      };
-      this.store.sessions.push(detail);
-      this.ensureSession(id);
-      return detail;
-    });
-    this.handle('workflow/upsert', (params) => {
-      const { name, description, yaml } = (params ?? {}) as { name: string; description: string; yaml?: string };
-      const existing = this.store.workflows.findIndex((w) => w.name === name);
-      const entry: WorkflowSummary = { name, description, scope: 'user', builtin: false };
-      if (existing >= 0) this.store.workflows[existing] = entry;
-      else this.store.workflows.push(entry);
-      return { ok: true, yaml: yaml ?? '' };
-    });
-    this.handle('workflow/delete', (params) => {
-      const { name } = (params ?? {}) as { name: string };
-      this.store.workflows = this.store.workflows.filter((w) => w.name !== name);
-      return { ok: true };
-    });
-    this.handle('compact/status', (params) => {
-      const { id } = (params ?? {}) as { id: string };
-      const s = this.store.sessions.find((x) => x.id === id);
-      const m = this.store.models.find((x) => x.id === s?.model) ?? this.store.models[0];
-      const inT = s?.tokensIn ?? 0;
-      const outT = s?.tokensOut ?? 0;
-      const win = m?.contextWindow ?? 200_000;
-      const costUsd = m
-        ? (inT * m.pricing.inputPerM + outT * m.pricing.outputPerM) / 1_000_000
-        : 0;
-      return { tokensIn: inT, contextWindow: win, effectiveWindow: win, totalTokens: inT + outT, costUsd };
-    });
+    this.handle('compact/status', () => ({
+      ok: true,
+      tokensIn: 0,
+      contextWindow: 0,
+      effectiveWindow: 0,
+      totalTokens: 0,
+      costUsd: 0,
+    }));
     this.handle('compact/run', () => ({ ok: true }));
+  }
+
+  /** The model catalog, in the daemon's `listAvailableModels`
+   *  shape. */
+  private modelCatalog(): ModelCatalog {
+    const models: ModelInfo[] = this.store.models.length > 0
+      ? this.store.models.map((m) => ({ ...m }))
+      : this.store.providers.flatMap((p) =>
+          p.models.map((m) => ({
+            id: m.id,
+            name: m.id,
+            provider: p.name,
+            apiKeyEnv: p.apiKeyEnv,
+            hasApiKey: p.hasApiKey,
+            inputPer1k: m.inputPer1k,
+            outputPer1k: m.outputPer1k,
+            context: m.context,
+            maxOutput: m.context,
+            default: m.default,
+          })),
+        );
+    return {
+      ok: true,
+      models,
+      providers: this.store.providers.map((p) => ({
+        name: p.name,
+        apiKeyEnv: p.apiKeyEnv,
+        hasApiKey: p.hasApiKey,
+        defaultModel: p.defaultModel,
+      })),
+      currentProvider: this.store.currentProvider ?? null,
+      currentModel: this.store.currentModel ?? null,
+      // R285: surface the active variant row so the
+      // MessageInput Quality pills can highlight the
+      // active state on first paint without an extra
+      // round-trip. Defaults to null when nothing
+      // has been picked yet.
+      currentVariant: this.store.currentVariant ?? null,
+      activeVariant: this.store.activeVariant ?? null,
+    };
   }
 }
 
-function toSummary(d: SessionDetail, withPreview: boolean): SessionListItem {
-  return {
+/** One row of the daemon's `listSessions` answer. The daemon
+ *  omits `preview` when the caller did not ask for it, so the row
+ *  omits it too. */
+function toRow(d: SessionListItem, withPreview: boolean): SessionListItem {
+  const row: SessionListItem = {
     id: d.id,
     title: d.title,
-    cwd: d.cwd,
-    model: d.model,
-    state: d.state,
-    startedAt: d.startedAt,
-    lastActiveAt: d.lastActiveAt,
-    tokensIn: d.tokensIn,
-    tokensOut: d.tokensOut,
-    parentId: d.parentId,
-    preview: withPreview ? d.preview : undefined,
+    lastUsedAt: d.lastUsedAt,
+    sizeBytes: d.sizeBytes,
     trashedAt: d.trashedAt,
+    messageCount: d.messageCount,
   };
+  if (d.cwd !== undefined) row.cwd = d.cwd;
+  if (d.gitBranch !== undefined) row.gitBranch = d.gitBranch;
+  if (withPreview && d.preview !== undefined) row.preview = d.preview;
+  if (d.lastAgentEvent !== undefined) row.lastAgentEvent = d.lastAgentEvent;
+  return row;
 }
 
 // Re-export so the tests can `import { ok, err } from

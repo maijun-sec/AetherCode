@@ -76,8 +76,9 @@ export function TrashList({
   const [busy, setBusy] = useState(false);
   const [confirmEmpty, setConfirmEmpty] = useState(false);
 
-  // Self-fetch when the parent didn't pass items.
-  const query = useSessionList({ includeTrashed: true, limit: 500, withPreview: false });
+  // Self-fetch when the parent didn't pass items. The daemon's
+  // `trashed` flag lists ONLY the soft-deleted rows.
+  const query = useSessionList({ trashed: true, limit: 500, withPreview: false });
   const live = query.data?.sessions ?? [];
 
   const items = useMemo(() => {

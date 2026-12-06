@@ -25,6 +25,10 @@ import { fileURLToPath } from 'node:url';
 
 /**
  * Phase 3 (T-3-04): TanStack Query mutations.
+ *
+ * Every method name asserted here is one the daemon registers —
+ * the gate `scripts/check-desktop-rpc-surface.py` proves that
+ * against the daemon's source, not against this file.
  */
 const root = (() => {
   if (typeof __dirname !== 'undefined') return join(__dirname, '..', '..', '..');
@@ -47,20 +51,30 @@ describe('Phase 3 / T-3-04: mutations.ts (source-level)', () => {
     expect(src).toMatch(/export\s+function\s+useSetPreset\b/);
   });
 
-  it('useSpawnSession calls session/spawn with prompt + cwd + model', () => {
+  it('useSpawnSession calls createSession with cwd + firstPrompt', () => {
     const src = read('src/rpc/mutations.ts');
-    expect(src).toMatch(/client\.call<SpawnResult>\(\s*['"]session\/spawn['"]/);
-    expect(src).toMatch(/SpawnArgs/);
+    expect(src).toMatch(/client\.call<SpawnResult>\(\s*['"]createSession['"]/);
+    expect(src).toMatch(/firstPrompt/);
   });
 
-  it('useResumeSession calls session/resume', () => {
+  it('useResumeSession calls loadSession', () => {
     const src = read('src/rpc/mutations.ts');
-    expect(src).toMatch(/client\.call<ResumeResult>\(\s*['"]session\/resume['"]/);
+    expect(src).toMatch(/client\.call<ResumeResult>\(\s*['"]loadSession['"]/);
   });
 
-  it('useSetModel calls model/set', () => {
+  it('useSetModel calls setModel with the model id', () => {
     const src = read('src/rpc/mutations.ts');
-    expect(src).toMatch(/client\.call<\{\s*ok:\s*true\s*\}>\(\s*['"]model\/set['"]/);
+    // ★ R420n ★ the shape is the daemon's: `setModel` answers
+    // `{ sessionId, model }` on success — there is NO `ok` field on
+    // the happy path, so a call typed `{ ok: true; ... }` would be
+    // pinning a field the daemon never sends.
+    expect(src).toMatch(/client\.call<SetModelResult>\(\s*['"]setModel['"]/);
+    expect(src).not.toMatch(/client\.call<\{ ok: true; model: string/);
+  });
+
+  it('useDeleteSession calls deleteSession', () => {
+    const src = read('src/rpc/mutations.ts');
+    expect(src).toMatch(/['"]deleteSession['"]/);
   });
 
   it('useSetPreset calls grants/setPreset', () => {
@@ -88,7 +102,10 @@ describe('Phase 3 / T-3-04: mutations.ts (source-level)', () => {
   it('exports a useTaskControl mutation (pause / resume / kill)', () => {
     const src = read('src/rpc/mutations.ts');
     expect(src).toMatch(/export\s+function\s+useTaskControl\b/);
-    expect(src).toMatch(/task\/\$\{op\}/);
+    // The three verbs point at the daemon's real methods.
+    expect(src).toMatch(/['"]setContinuationStopped['"]/);
+    expect(src).toMatch(/['"]cancel['"]/);
+    expect(src).not.toMatch(/task\/\$\{op\}/);
   });
 
   it('uses TanStack Query v5 useMutation', () => {

@@ -24,7 +24,7 @@ import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { MockRpcServer, ok, err } from '../MockRpcServer';
 import { JsonRpcClient } from '../client';
-import type { RpcEvent } from '../types';
+import type { RpcEvent, RpcMethod } from '../types';
 
 /**
  * Phase 3 (T-3-02): MockRpcServer — functional tests.
@@ -34,8 +34,11 @@ import type { RpcEvent } from '../types';
  *   2. installInto(client)
  *   3. client.call(method, params) → typed result
  *   4. push a session event, verify the subscriber fires
- *   5. re-attach: ask for events since seq=N, verify the
- *      client sees N+1 onwards
+ *
+ * ★ THE MOCK IS THE DAEMON'S TEST DOUBLE ★ every method it
+ * implements is a method the daemon serves, and every answer is
+ * the shape the daemon sends. The gate
+ * `scripts/check-desktop-rpc-surface.py` enforces the first half.
  */
 const root = (() => {
   if (typeof __dirname !== 'undefined') return join(__dirname, '..', '..', '..');
@@ -64,34 +67,50 @@ describe('Phase 3 / T-3-02: MockRpcServer shape', () => {
     expect(src).toMatch(/reset\s*\(\s*\)/);
   });
 
-  it('implements pushEvent with monotonic seq', () => {
+  it('implements pushEvent on the session log', () => {
     const src = read('src/rpc/MockRpcServer.ts');
     expect(src).toMatch(/pushEvent\s*\(/);
-    expect(src).toMatch(/lastSeq\s*\+=\s*1/);
   });
 
   it('implements streamEvents as an AsyncGenerator', () => {
     const src = read('src/rpc/MockRpcServer.ts');
     expect(src).toMatch(/async\s*\*\s*streamEvents\s*\(/);
-    expect(src).toMatch(/sinceSeq/);
   });
 
-  it('installs into a JsonRpcClient by overriding fetch + EventSource', () => {
+  it('installs into a JsonRpcClient by overriding fetch + the event listener', () => {
     const src = read('src/rpc/MockRpcServer.ts');
     expect(src).toMatch(/installInto\s*\(\s*client\s*:\s*JsonRpcClient/);
     expect(src).toMatch(/fetchImpl/);
-    expect(src).toMatch(/eventSourceImpl/);
+    expect(src).toMatch(/listenImpl/);
   });
 
   it('ships default handlers for the major RPCs', () => {
     const src = read('src/rpc/MockRpcServer.ts');
     expect(src).toMatch(/this\.handle\(['"]listSessions['"]/);
-    expect(src).toMatch(/this\.handle\(['"]session\/show['"]/);
-    expect(src).toMatch(/this\.handle\(['"]task\/list['"]/);
+    expect(src).toMatch(/this\.handle\(['"]deleteSession['"]/);
+    expect(src).toMatch(/this\.handle\(['"]setModel['"]/);
+    expect(src).toMatch(/this\.handle\(['"]createSession['"]/);
+    expect(src).toMatch(/this\.handle\(['"]loadSession['"]/);
+    expect(src).toMatch(/this\.handle\(['"]listTasks['"]/);
+    expect(src).toMatch(/this\.handle\(['"]cancel['"]/);
+    expect(src).toMatch(/this\.handle\(['"]setContinuationStopped['"]/);
+    expect(src).toMatch(/this\.handle\(['"]listWorkflows['"]/);
+    expect(src).toMatch(/this\.handle\(['"]runWorkflow['"]/);
     expect(src).toMatch(/this\.handle\(['"]grants\/list['"]/);
     expect(src).toMatch(/this\.handle\(['"]model\/list['"]/);
-    expect(src).toMatch(/this\.handle\(['"]workflow\/list['"]/);
-    expect(src).toMatch(/this\.handle\(['"]task\/attached['"]/);
+  });
+
+  it('implements NO method the daemon does not serve', () => {
+    const src = read('src/rpc/MockRpcServer.ts');
+    for (const gone of [
+      'session/show', 'session/spawn', 'session/resume', 'session/delete',
+      'model/get', 'model/set', 'task/spawn', 'task/resume', 'task/pause',
+      'task/kill', 'task/attach', 'task/attached', 'task/events',
+      'task/list', 'task/setLimits', 'workflow/list', 'workflow/show',
+      'workflow/run', 'workflow/upsert', 'workflow/delete',
+    ]) {
+      expect(src).not.toMatch(new RegExp(`this\\.handle\\(['"]${gone.replace('/', '\\/')}['"]`));
+    }
   });
 });
 
@@ -106,7 +125,12 @@ describe('Phase 3 / T-3-02: MockRpcServer behaviour', () => {
 
   it('handles a method and returns the typed result', async () => {
     mock.handle('ping', () => ({ ok: true, ts: 1234 }));
-    const r = await client.call<{ ok: true; ts: number }>('ping');
+    // ★ THE CAST IS THE POINT ★ `ping` is a daemon method, but the
+    // desktop's production list (`RpcMethod`) does not carry it —
+    // this case exercises the mock's plumbing, not a desktop call
+    // site. The cast says exactly that; without it the type would
+    // refuse the name.
+    const r = await client.call<{ ok: true; ts: number }>('ping' as RpcMethod);
     expect(r.ok).toBe(true);
     expect(r.ts).toBe(1234);
   });
@@ -114,7 +138,10 @@ describe('Phase 3 / T-3-02: MockRpcServer behaviour', () => {
   it('returns a JSON-RPC error envelope for an unknown method', async () => {
     let caught: any = null;
     try {
-      await client.call('not-a-method');
+      // ★ DELIBERATE NEGATIVE PROBE ★ the name is not on the
+      // desktop's list on purpose: this case proves the mock rejects
+      // a method the product does not have.
+      await client.call('not-a-method' as RpcMethod);
     } catch (e: any) {
       caught = e;
     }
@@ -127,7 +154,9 @@ describe('Phase 3 / T-3-02: MockRpcServer behaviour', () => {
     mock.handle('boom', () => { throw new Error('kaboom'); });
     let caught: any = null;
     try {
-      await client.call('boom');
+      // ★ DELIBERATE NEGATIVE PROBE ★ see above: a name the product
+      // does not have, registered by this case only.
+      await client.call('boom' as RpcMethod);
     } catch (e: any) {
       caught = e;
     }
@@ -143,26 +172,29 @@ describe('Phase 3 / T-3-02: MockRpcServer behaviour', () => {
       seen = ctx.session?.id ?? null;
       return ctx.session?.id;
     });
-    const r = await client.call<any>('echo', { sessionId: 's-2' });
+    // ★ DELIBERATE NEGATIVE PROBE ★ `echo` looks like a real method
+    // name, which is the point: the mock must still route it.
+    const r = await client.call<any>('echo' as RpcMethod, { sessionId: 's-2' });
     expect(seen).toBe('s-2');
     expect(r).toBe('s-2');
   });
 
-  it('pushEvent increments the per-session seq', () => {
+  it('pushEvent lands on the session log', () => {
     mock.ensureSession('s-3');
-    const a = mock.pushEvent('s-3', { kind: 'message_delta', params: { delta: 'a' } });
-    const b = mock.pushEvent('s-3', { kind: 'message_delta', params: { delta: 'b' } });
-    expect(b.seq).toBe(a.seq + 1);
+    const a = mock.pushEvent('s-3', { kind: 'text_delta', params: { text: 'a' } });
+    const b = mock.pushEvent('s-3', { kind: 'text_delta', params: { text: 'b' } });
+    expect(b.kind).toBe('text_delta');
+    expect(a.sessionId).toBe('s-3');
   });
 
   it('subscribe delivers a queued event to the listener', async () => {
     mock.ensureSession('s-4');
     const received: RpcEvent[] = [];
     const unsub = mock.subscribe('s-4', (ev) => received.push(ev));
-    mock.pushEvent('s-4', { kind: 'todo_update', params: { todos: [] } });
+    mock.pushEvent('s-4', { kind: 'side_note', params: { message: 'x' } });
     await new Promise((r) => setTimeout(r, 0));
     expect(received.length).toBe(1);
-    expect(received[0].kind).toBe('todo_update');
+    expect(received[0].kind).toBe('side_note');
     unsub();
   });
 
@@ -170,18 +202,32 @@ describe('Phase 3 / T-3-02: MockRpcServer behaviour', () => {
     mock.ensureSession('s-5');
     const received: RpcEvent[] = [];
     const unsub = mock.subscribe('s-5', (ev) => received.push(ev));
-    mock.pushEvent('s-5', { kind: 'tool_call', params: { tool: 'read_file' } });
+    mock.pushEvent('s-5', { kind: 'tool_use_start', params: { name: 'read_file' } });
     await new Promise((r) => setTimeout(r, 0));
     unsub();
-    mock.pushEvent('s-5', { kind: 'tool_call', params: { tool: 'bash' } });
+    mock.pushEvent('s-5', { kind: 'tool_use_start', params: { name: 'bash' } });
     await new Promise((r) => setTimeout(r, 0));
     expect(received.length).toBe(1);
   });
 
-  it('default listSessions handler returns an empty list when no seed', async () => {
-    const r = await client.call<{ sessions: any[]; total: number; hasMore: boolean }>('listSessions', {});
+  it('default listSessions handler returns the daemon shape', async () => {
+    const r = await client.call<{ sessions: any[]; current: string | null; total: number }>('listSessions', {});
     expect(r.sessions).toEqual([]);
     expect(r.total).toBe(0);
+    expect(r.current).toBe('s-1');
+  });
+
+  it('listSessions returns the daemon row shape', async () => {
+    mock.handle('listSessions', () => ({
+      sessions: [{
+        id: 's-9', title: 'T', lastUsedAt: 1, sizeBytes: 2, trashedAt: 0, messageCount: 3,
+      }],
+      current: 's-9', total: 1, returned: 1,
+    }));
+    const r = await client.call<{ sessions: Array<Record<string, unknown>> }>('listSessions', {});
+    expect(Object.keys(r.sessions[0]).sort()).toEqual(
+      ['id', 'lastUsedAt', 'messageCount', 'sizeBytes', 'title', 'trashedAt'],
+    );
   });
 
   it('ok/err helpers build the right envelope shape', () => {

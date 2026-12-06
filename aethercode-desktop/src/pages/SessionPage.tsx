@@ -52,7 +52,12 @@ export function SessionPage({ sessionId, onClose }: SessionPageProps) {
   }, [sessionId, currentSessionId, setCurrentSessionId]);
 
   const title = useMemo(() => {
-    if (detail.data) return detail.data.title;
+    // The daemon's row carries the title it holds (a rename, else
+    // the first prompt, else the preview). There is no separate
+    // "name" field — the preview is the fallback.
+    if (detail.data) {
+      return detail.data.title || detail.data.preview || sessionId;
+    }
     return sessionId;
   }, [detail.data, sessionId]);
 
@@ -63,7 +68,9 @@ export function SessionPage({ sessionId, onClose }: SessionPageProps) {
       </div>
     );
   }
-  if (detail.isError) {
+  // A session the daemon does not know is not an empty session —
+  // the row is simply absent from the list.
+  if (detail.isError || !detail.data) {
     return (
       <div className="session-page" data-testid="session-page">
         <header className="session-page-header">
@@ -86,12 +93,12 @@ export function SessionPage({ sessionId, onClose }: SessionPageProps) {
     <div className="session-page" data-testid="session-page">
       <header className="session-page-header">
         <div>
-          <h1>{d.title}</h1>
-          <span className="session-page-cwd" data-testid="session-cwd">{d.cwd}</span>
+          <h1>{title}</h1>
+          <span className="session-page-cwd" data-testid="session-cwd">{d.cwd ?? '—'}</span>
         </div>
         <div className="session-page-meta">
-          <span data-testid="session-model">{d.model}</span>
-          <span data-testid="session-state">{d.state}</span>
+          <span data-testid="session-messages-count">{d.messageCount} msg</span>
+          <span data-testid="session-last-active">{new Date(d.lastUsedAt).toLocaleString()}</span>
           {onClose && (
             <button type="button" onClick={onClose} aria-label="Close" data-testid="session-close">
               ×
@@ -100,17 +107,10 @@ export function SessionPage({ sessionId, onClose }: SessionPageProps) {
         </div>
       </header>
       <section className="session-page-body" data-testid="session-body">
-        {d.messages.length === 0 ? (
-          <p data-testid="session-no-messages">No messages yet.</p>
+        {d.preview ? (
+          <p data-testid="session-preview">{d.preview}</p>
         ) : (
-          <ul className="session-page-messages" data-testid="session-messages">
-            {d.messages.map((m) => (
-              <li key={m.id} className={`session-page-message session-page-message-${m.role}`}>
-                <span className="session-page-message-role">{m.role}</span>
-                <span className="session-page-message-content">{m.content}</span>
-              </li>
-            ))}
-          </ul>
+          <p data-testid="session-no-messages">No messages yet.</p>
         )}
       </section>
     </div>

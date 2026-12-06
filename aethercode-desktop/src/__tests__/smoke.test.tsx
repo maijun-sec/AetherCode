@@ -89,23 +89,24 @@ describe('Phase 7 / T-7-09: Desktop smoke (38 checks)', () => {
   // 2. Resume (3)
   it('check 7: useResumeSession mutation', () => {
     expect(read('src/rpc/mutations.ts')).toMatch(/useResumeSession/);
-    expect(read('src/rpc/mutations.ts')).toMatch(/session\/resume/);
+    expect(read('src/rpc/mutations.ts')).toMatch(/loadSession/);
   });
   it('check 8: ResumeResult type', () => {
     expect(read('src/rpc/types.ts')).toMatch(/ResumeResult/);
   });
-  it('check 9: Reattach RPC + gap flag', () => {
-    expect(read('src/rpc/queries.ts')).toMatch(/useReattach/);
-    expect(read('src/rpc/types.ts')).toMatch(/gap:\s*boolean/);
+  it('check 9: the session detail reads the daemon session list', () => {
+    expect(read('src/rpc/queries.ts')).toMatch(/useSessionDetail/);
+    expect(read('src/rpc/queries.ts')).toMatch(/listSessions/);
+    expect(read('src/rpc/queries.ts')).not.toMatch(/client\.call(?:<[^>]*>)?\(\s*['"]session\/show['"]/);
   });
 
   // 3. Session details (2)
   it('check 10: useSessionDetail hook', () => {
     expect(read('src/rpc/queries.ts')).toMatch(/useSessionDetail/);
   });
-  it('check 11: SessionDetail type with messages + todos', () => {
-    expect(read('src/rpc/types.ts')).toMatch(/messages/);
-    expect(read('src/rpc/types.ts')).toMatch(/todos/);
+  it('check 11: SessionDetail type carries the daemon row fields', () => {
+    expect(read('src/rpc/types.ts')).toMatch(/messageCount/);
+    expect(read('src/rpc/types.ts')).toMatch(/lastUsedAt/);
   });
 
   // 4. Cleanup / trash (3)
@@ -122,16 +123,17 @@ describe('Phase 7 / T-7-09: Desktop smoke (38 checks)', () => {
   });
 
   // 5. Resume / continue execution (3)
-  it('check 15: task/spawn + task/pause + task/kill RPC', () => {
-    expect(read('src/rpc/MockRpcServer.ts')).toMatch(/task\/spawn/);
-    expect(read('src/rpc/MockRpcServer.ts')).toMatch(/task\/pause/);
-    expect(read('src/rpc/MockRpcServer.ts')).toMatch(/task\/kill/);
+  it('check 15: the mock implements the real run-control RPCs', () => {
+    expect(read('src/rpc/MockRpcServer.ts')).toMatch(/setContinuationStopped/);
+    expect(read('src/rpc/MockRpcServer.ts')).toMatch(/cancel/);
+    expect(read('src/rpc/MockRpcServer.ts')).not.toMatch(/task\/kill/);
   });
   it('check 16: useTaskControl mutation', () => {
     expect(read('src/rpc/mutations.ts')).toMatch(/useTaskControl/);
   });
-  it('check 17: TaskInfo type with limits', () => {
-    expect(read('src/rpc/types.ts')).toMatch(/TaskLimits/);
+  it('check 17: the task model comes from the production client', () => {
+    expect(read('src/rpc/queries.ts')).toMatch(/from '\.\.\/lib\/methods'/);
+    expect(read('src/rpc/types.ts')).not.toMatch(/TaskLimits/);
   });
 
   // 6. Plan / TODO (R228+) — AgentTasksPanel replaced the R200+
@@ -165,9 +167,10 @@ describe('Phase 7 / T-7-09: Desktop smoke (38 checks)', () => {
   it('check 24: subscribeKinds multi-kind', () => {
     expect(read('src/rpc/events.ts')).toMatch(/subscribeKinds/);
   });
-  it('check 25: EventSource + JsonRpcClient transports', () => {
+  it('check 25: the client uses the Tauri IPC + notification transports', () => {
     expect(read('src/rpc/client.ts')).toMatch(/subscribe/);
-    expect(read('src/rpc/client.ts')).toMatch(/eventSourceImpl/);
+    expect(read('src/rpc/client.ts')).toMatch(/rpc_call/);
+    expect(read('src/rpc/client.ts')).toMatch(/ws-notify/);
   });
 
   // 9. Permissions (3)
@@ -218,9 +221,9 @@ describe('Phase 7 / T-7-09: Desktop smoke (38 checks)', () => {
   });
 
   // 13. Visual polish (2)
-  it('check 37: TranscriptEnricher handles summary_missing', () => {
-    expect(exists('src/components/chat/TranscriptEnricher.ts')).toBe(true);
-    expect(read('src/components/chat/TranscriptEnricher.ts')).toMatch(/summary_missing/);
+  it('check 37: the fictional transcript enricher is gone', () => {
+    expect(exists('src/components/chat/TranscriptEnricher.ts')).toBe(false);
+    expect(read('src/rpc/events.ts')).toMatch(/subagent_event/);
   });
   it('check 38: TanStack Query v5 + react-router v6', () => {
     expect(read('package.json')).toMatch(/@tanstack\/react-query/);

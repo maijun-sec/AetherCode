@@ -24,15 +24,16 @@ import { screen, fireEvent } from '@testing-library/react';
 import { TestProviders } from '../../../test/testUtils';
 import { autoCleanup } from '../../../test/testUtils';
 import { SubagentSpawnCard } from '../SubagentSpawnCard';
-import type { SessionEvent } from '../../../rpc/types';
+import type { SubagentEvent } from '../../../rpc/events';
 
-function makeEvent(over: Partial<SessionEvent> = {}): SessionEvent {
+// The card renders the daemon's `subagent_event` notification, in
+// the renderer's vocabulary.
+function makeEvent(over: Partial<SubagentEvent> = {}): SubagentEvent {
   return {
-    id: 'e-1',
-    type: 'subagent_spawn',
-    ts: 1000,
     subagentId: 'sag-1',
-    data: { role: 'researcher', description: 'find the bug', status: 'spawned' },
+    role: 'researcher',
+    description: 'find the bug',
+    status: 'spawned',
     ...over,
   };
 }
@@ -76,19 +77,13 @@ describe('Phase 4.2 / T-4-15: SubagentSpawnCard', () => {
     expect(screen.getByTestId('subagent-spawn-body')).toBeDefined();
   });
 
-  it('renders the status pill from event.data.status', () => {
-    renderInProvider(makeEvent({ data: { role: 'r', status: 'running' } }), vi.fn());
+  it('renders the status pill from the notification', () => {
+    renderInProvider(makeEvent({ role: 'r', status: 'running' }), vi.fn());
     expect(screen.getByTestId('subagent-spawn-status').textContent).toBe('running');
   });
 
-  it('falls back to a default id when subagentId is missing', () => {
-    const ev: SessionEvent = {
-      id: 'e-1',
-      type: 'subagent_spawn',
-      ts: 1000,
-      data: { role: 'r' },
-    };
-    renderInProvider(ev, vi.fn());
+  it('falls back to a default id when the notification has no job id', () => {
+    renderInProvider(makeEvent({ subagentId: '' }), vi.fn());
     expect(screen.getByTestId('subagent-spawn-id').textContent).toBe('subagent');
   });
 
@@ -107,7 +102,7 @@ describe('Phase 4.2 / T-4-15: SubagentSpawnCard', () => {
   });
 });
 
-function renderInProvider(event: SessionEvent, onOpen?: (id: string) => void) {
+function renderInProvider(event: SubagentEvent, onOpen?: (id: string) => void) {
   const { render } = require('@testing-library/react');
   return render(
     <TestProviders>

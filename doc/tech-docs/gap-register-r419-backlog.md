@@ -1039,7 +1039,7 @@ is where they meet.
 
 ---
 
-### B20 · The desktop's Continue / Pause / Stop buttons call `task/*` -- and the mock implements exactly the surface the product is missing
+### B20 · The desktop's whole `rpc/` layer is fictional -- the endpoint does not exist, most of its method names are not served, and the mock supplies what the product lacks
 
 **Shape:** `TaskMethods` declares `registerAll(JsonRpcDispatcher)` with twelve
 `task/*` names (`task/spawn` / `task/list` / `task/get` / `task/attach` /
@@ -1082,13 +1082,83 @@ so the desktop has a real destination for every one of those buttons.)
 not an unused feature but a **user-visible button that silently fails**. The
 desktop's own e2e suite is the evidence that it fails, and it is green.
 
-**The fix:** change the desktop the way the TUI already did -- `SessionControl`
-points at `cancel` / `setContinuationStopped` (and the list at `listTasks`),
-`task/pause` / `task/attached` are dropped from the `RpcMethod` union, and
-**the mock stops implementing methods the product does not serve** (or the
-e2e asserts against the real method surface). Wiring `TaskMethods` into the
-daemon is the alternative, but it needs a supervisor process the daemon does
-not start, and it still would not provide `task/pause`.
+**The fix (as it turned out):** the three buttons were the small half. The
+measured shape is bigger:
+
+1. **The transport did not exist.** `rpc/client.ts` posted to a relative
+   `POST /api/rpc`. Vite has no proxy, the Rust shell starts no HTTP server,
+   and the daemon's HTTP paths are `/rpc` and `/jsonrpc` -- so that layer
+   could not reach the daemon in ANY configuration. The desktop's real
+   client is `src/lib/methods.ts`'s `AetherCodeRpc` (renderer --Tauri IPC-->
+   `rpc_call` --> Rust WebSocket --> daemon), which is what `store/` uses.
+2. **The names.** 10 of the layer's 24 production call sites named methods the
+   daemon does not serve, plus one template-built name. The seven hooks that
+   reachable components actually call were: `session/show` (no counterpart at
+   all), `model/set`, `session/delete` (wrong names) and `session/tokens`,
+   `session/restore`, `session/trash`, `grants/clear` (right names, dead
+   transport).
+3. **The mock.** `MockRpcServer` implemented 42 methods, 21 of which the
+   product does not have -- it supplied the missing surface itself.
+4. **The union.** `src/rpc/types.ts`'s `RpcMethod` union claimed to be "the
+   full method set the supervisor accepts"; 21 of its 33 members were not
+   served, and **nothing imported it** -- a lie at the type level that could
+   not catch anything.
+
+**What was done (R420n):** the production transport became the Tauri IPC
+bridge (notifications come through the Rust bridge's `ws-notify` event);
+every method name became one the daemon really serves; `session/show` --
+which has no counterpart -- was replaced by picking the row out of
+`listSessions`, with the type narrowed to the fields the daemon really
+produces and no invented values; both copies of `useReattach` were deleted;
+and **the mock now implements only methods the product serves**.
+
+★ **Two residuals the register itself had named, closed in the same round.**
+(1) The desktop's `useRpcSubscription` hook had **no caller at all**, and
+the only thing pinning it was a **source-text existence test**: it
+asserted the file exists and contains certain strings, while no
+production code touches it. A test like that keeps dead code green,
+which is worse than having no test. Both files are gone.
+★ **LEFT OPEN, ON PURPOSE:** the TUI's own `useRpcSubscription` has the
+same shape -- **zero importers** as well; the only things that mention
+it are comments and **two of the TUI's gate scripts**
+(`scripts/test/rpc-t6-subscriptions.test.mjs` and
+`scripts/test/phase-7-t7-10.test.mjs`), which assert its source text.
+Not touched this round: the TUI is a different module with its own
+battery of gates, and "delete a module that two gates assert on" is a
+change of its own. Recorded here so nobody assumes it is alive.
+(2) The `RpcMethod` union became honest but stayed **imported by
+nothing** -- a true list that nobody reads still drifts. It is now the
+**compile-time contract**: `rpc/client.ts` types `call(method)` as
+`RpcMethod`, so a name the daemon never serves does not compile. The
+deliberate negative probes in the mock's test cast explicitly, with the
+reason next to the cast.
+
+★ **And the SHAPES -- the quiet half of the same hole.** The method
+names were the loud half; the fields are the quiet half, and a name can
+be right while the payload is invented. Every one of the layer's methods
+was read back against the daemon's Java source (what it reads, what it
+returns), and **three lies were found**: `createSession` has no `note`
+field (the daemon's degradation reason is `reason`, and it also sends
+`worktree` / `active` / `isolated`); `setModel`'s **success** answer has
+no `ok` field (only the "no such sessionId" branch sends `ok: false`);
+and `cancel` also carries `continuationStopped`. The mock was inventing
+fields too (`note` on `createSession`, `ok: true` on `setModel`) -- the
+mock supplying what the product does not have, one level down. All of it
+is fixed, and `src/rpc/__tests__/rpcShapeR420n.test.ts` pins the three
+shapes so a regression turns the suite red.
+
+**The durable part is the gate** `scripts/check-desktop-rpc-surface.py`,
+with **five** invariants: the desktop's production call sites must be
+inside the daemon's served set; the mock's methods must be inside it too;
+the method list must equal the call sites in BOTH directions; **every
+module under `rpc/` must have a production importer** (the mock is
+exempt -- it is a test double); and **the list itself must be imported by
+production code**. It also prints how many of each it measured -- "could
+not measure" is exit code 2, not green.
+
+Wiring `TaskMethods` into the daemon remains the alternative, but it needs a
+supervisor process the daemon does not start, and it still would not provide
+`task/pause`.
 
 **=> ORDERING:** with B19 -- the same surface, and the same lesson: a method
 name in a client is not a method in the product.

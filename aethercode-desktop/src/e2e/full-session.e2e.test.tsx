@@ -29,83 +29,76 @@ autoCleanup();
 /**
  * Phase 7 / T-7-05: full session lifecycle (mocked).
  *
- * Drives the App shell through spawn → run → pause → resume →
- * kill. Each step is a real RPC round-trip against the in-process
- * MockRpcServer.
+ * Drives the App shell through create → list → pause → resume →
+ * stop. Each step is a real RPC round-trip against the in-process
+ * MockRpcServer, and every method name is one the daemon serves.
  */
 describe('Phase 7 / T-7-05: full session lifecycle', () => {
   let fixture = createFixture({ seed: { sessions: [], tasks: [] } });
   beforeEach(() => { fixture = createFixture({ seed: { sessions: [], tasks: [] } }); });
 
-  it('walks through spawn → run → pause → resume → kill', async () => {
-    // 1. Spawn a session via the mock's RPC layer.
-    const spawn = await fixture.client.call<{ id: string; title: string; startedAt: number }>(
-      'session/spawn',
-      { prompt: 'demo', cwd: '/tmp/proj' },
+  it('walks through create → list → pause → resume → stop', async () => {
+    // 1. Create a session via the mock's RPC layer.
+    const created = await fixture.client.call<{ ok: true; sessionId: string; messageCount: number }>(
+      'createSession',
+      { cwd: '/tmp/proj', firstPrompt: 'demo' },
     );
-    expect(spawn.id).toBeDefined();
-    expect(spawn.title).toBe('demo');
+    expect(created.ok).toBe(true);
+    expect(created.sessionId).toBeDefined();
 
-    // 2. Spawn a task that points at the new session.
-    const task = await fixture.client.call<{ id: string; sessionId: string; state: string }>(
-      'task/spawn',
-      { sessionId: spawn.id },
+    // 2. The session shows up in the daemon's session list.
+    const listed = await fixture.client.call<{ sessions: Array<{ id: string }>; current: string | null }>(
+      'listSessions',
+      {},
     );
-    expect(task.state).toBe('running');
+    expect(listed.sessions.map((s) => s.id)).toContain(created.sessionId);
 
-    // 3. Pause the task.
-    const paused = await fixture.client.call<{ ok: boolean; task: { state: string } }>(
-      'task/pause',
-      { id: task.id },
+    // 3. Pause — the session's auto-continuation flag.
+    const paused = await fixture.client.call<{ sessionId: string; stopped: boolean }>(
+      'setContinuationStopped',
+      { stopped: true },
     );
-    expect(paused.task.state).toBe('paused');
+    expect(paused.stopped).toBe(true);
 
     // 4. Resume.
-    const resumed = await fixture.client.call<{ ok: boolean; task: { state: string } }>(
-      'task/resume',
-      { id: task.id },
+    const resumed = await fixture.client.call<{ sessionId: string; stopped: boolean }>(
+      'setContinuationStopped',
+      { stopped: false },
     );
-    expect(resumed.task.state).toBe('running');
+    expect(resumed.stopped).toBe(false);
 
-    // 5. Kill.
-    const killed = await fixture.client.call<{ ok: boolean; task: { state: string } }>(
-      'task/kill',
-      { id: task.id },
-    );
-    expect(killed.task.state).toBe('cancelled');
+    // 5. Stop — the daemon's `cancel`.
+    const cancelled = await fixture.client.call<{ cancelled: boolean }>('cancel', {});
+    expect(cancelled.cancelled).toBe(true);
 
     // The mock's call log shows the full sequence of round-trips.
     const methods = fixture.server.callLog.map((c) => c.method);
     expect(methods).toEqual(
-      expect.arrayContaining(['session/spawn', 'task/spawn', 'task/pause', 'task/resume', 'task/kill']),
+      expect.arrayContaining(['createSession', 'listSessions', 'setContinuationStopped', 'cancel']),
     );
   });
 
   it('the SessionControl re-renders when the task state changes', async () => {
-    // Spawn a task in running state.
-    const spawn = await fixture.client.call<{ id: string }>('session/spawn', { prompt: 't', cwd: '/tmp' });
-    const task = await fixture.client.call<{ id: string; state: string }>('task/spawn', { sessionId: spawn.id });
-
     // Mount the SessionControl directly so we can assert the
     // wire contract without going through the legacy Tauri-
     // coupled zustand store.
     const { rerender } = fixture.render(
-      <SessionControl taskId={task.id} taskState="running" />,
+      <SessionControl taskId="task-1" taskState="running" />,
     );
     expect(screen.getByTestId('session-control-pause').hasAttribute('disabled')).toBe(false);
-    rerender(<SessionControl taskId={task.id} taskState="paused" />);
+    rerender(<SessionControl taskId="task-1" taskState="paused" />);
     expect(screen.getByTestId('session-control-continue').hasAttribute('disabled')).toBe(false);
     expect(screen.getByTestId('session-control-pause').hasAttribute('disabled')).toBe(true);
   });
 
-  it('rejects duplicate spawns with a 4xx-style error envelope', async () => {
+  it('rejects a failing call with a typed error envelope', async () => {
     // The mock returns RpcError on a handler throw; the client
     // surfaces it as a thrown RpcError.
-    fixture.server.handle('session/spawn', () => {
+    fixture.server.handle('createSession', () => {
       throw new Error('limit reached');
     });
     await expect(
-      fixture.client.call('session/spawn', { prompt: 'x', cwd: '/tmp' }),
+      fixture.client.call('createSession', { cwd: '/tmp' }),
     ).rejects.toThrow(/limit reached/);
   });
 });

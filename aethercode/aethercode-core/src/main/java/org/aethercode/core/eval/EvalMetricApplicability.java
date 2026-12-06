@@ -37,11 +37,17 @@ import java.util.Set;
  * R420b: AND WHICH CAPABILITIES IT ACTUALLY COVERED.
  *
  * <p>★ THE PROBLEM ★ the eval sandbox (see {@link EvalSandbox}) offers
- * five file tools and nothing else — no shell, no network, and no
- * delegation. That is the right boundary. But it has a consequence
- * nobody wrote down: three counters in the run's metrics snapshot are
- * <b>structurally zero</b>, because the capability behind them was
- * never in the room.
+ * seven tools — five file tools plus {@code todo_write} and
+ * {@code spawn_agent} — and no shell, no network. That is the right
+ * boundary. But the allowlist is only an <b>upper bound</b>: what the
+ * model really gets is the caller's candidate pool INTERSECTED with it
+ * ({@link EvalSandbox#narrow}), and the pool comes from the caller.
+ * So three counters in the run's metrics snapshot can still be
+ * <b>structurally zero</b> — the capability behind them was never in
+ * the room. R420e grew the allowlist, so the reason is no longer "the
+ * sandbox has no such tool"; it is "this run's pool did not have it".
+ * The decision has to be made on the pool that was actually handed to
+ * the model, not on the list of names the sandbox would have allowed.
  *
  * <ul>
  *   <li>{@code subTasksStarted} / {@code subTasksEnded} are bumped when

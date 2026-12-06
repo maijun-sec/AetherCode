@@ -20,9 +20,17 @@
 
 // SessionDetailsDrawer.
 //
-// Renders the key metadata for the active session: id (copyable), cwd (copyable),
-// model and effort, started / last-active timestamps, parent session, token usage,
-// and TODO progress, plus entries that jump to the diff / events views.
+// ★ ONLY THE FIELDS THE DAEMON ACTUALLY SENDS ★ the daemon has no
+// single-session read: the drawer reads one row of `listSessions`.
+// That row carries the id, the title, the cwd, the branch, the last
+// write, the transcript size, the message count and the preview —
+// and nothing else.
+//
+// The rows this drawer used to draw (model, effort, started,
+// parent, token counters, todos, state) had NO server-side source:
+// the daemon never sent them, so they rendered as blanks in
+// production while the mock filled them in. A field with no source is
+// not rendered here — a placeholder would read as a fact.
 
 import { useState } from 'react';
 import { useSessionDetail } from '../../rpc/queries';
@@ -83,7 +91,7 @@ export function SessionDetailsDrawer({
           d={detail.data}
           onCopy={(field) => {
             if (!navigator?.clipboard) return;
-            const value = field === 'id' ? detail.data!.id : detail.data!.cwd;
+            const value = field === 'id' ? detail.data!.id : (detail.data!.cwd ?? '');
             void navigator.clipboard.writeText(value).then(() => {
               setCopied(field);
               setTimeout(() => setCopied((c) => (c === field ? null : c)), 1500);
@@ -103,6 +111,13 @@ function fmtDate(ts: number | null | undefined): string {
   try { return new Date(ts).toLocaleString(); } catch { return String(ts); }
 }
 
+function fmtBytes(n: number | undefined): string {
+  if (n == null) return '—';
+  if (n < 1024) return `${n} B`;
+  if (n < 1024 * 1024) return `${(n / 1024).toFixed(1)} KB`;
+  return `${(n / (1024 * 1024)).toFixed(1)} MB`;
+}
+
 function SessionDetailsBody({
   d,
   onCopy,
@@ -116,8 +131,6 @@ function SessionDetailsBody({
   onOpenEvents?: (sessionId: string) => void;
   onOpenFileDiffs?: (sessionId: string) => void;
 }) {
-  const completed = d.todos.filter((t) => t.status === 'completed').length;
-  const total = d.todos.length;
   return (
     <div className="session-details-body" data-testid="session-details-body">
       <section className="details-row" data-testid="details-row-id">
@@ -131,9 +144,13 @@ function SessionDetailsBody({
           {copied === 'id' ? 'Copied' : 'Copy'}
         </button>
       </section>
+      <section className="details-row" data-testid="details-row-title">
+        <label>title</label>
+        <span data-testid="details-title">{d.title || '—'}</span>
+      </section>
       <section className="details-row" data-testid="details-row-cwd">
         <label>cwd</label>
-        <code data-testid="details-cwd">{d.cwd}</code>
+        <code data-testid="details-cwd">{d.cwd ?? '—'}</code>
         <button
           type="button"
           data-testid="details-copy-cwd"
@@ -142,38 +159,30 @@ function SessionDetailsBody({
           {copied === 'cwd' ? 'Copied' : 'Copy'}
         </button>
       </section>
-      <section className="details-row" data-testid="details-row-model">
-        <label>model</label>
-        <span data-testid="details-model">{d.model}</span>
-        <span className="details-effort" data-testid="details-effort">{d.effort}</span>
-      </section>
-      <section className="details-row" data-testid="details-row-time">
-        <label>started</label>
-        <span data-testid="details-started">{fmtDate(d.startedAt)}</span>
-        <label>last active</label>
-        <span data-testid="details-last-active">{fmtDate(d.lastActiveAt)}</span>
-      </section>
-      {d.parentId && (
-        <section className="details-row" data-testid="details-row-parent">
-          <label>parent</label>
-          <code data-testid="details-parent">{d.parentId}</code>
+      {d.gitBranch && (
+        <section className="details-row" data-testid="details-row-branch">
+          <label>branch</label>
+          <code data-testid="details-branch">{d.gitBranch}</code>
         </section>
       )}
-      <section className="details-row" data-testid="details-row-tokens">
-        <label>tokens</label>
-        <span data-testid="details-tokens-in">{d.tokensIn.toLocaleString()} in</span>
-        <span data-testid="details-tokens-out">{d.tokensOut.toLocaleString()} out</span>
+      <section className="details-row" data-testid="details-row-time">
+        <label>last active</label>
+        <span data-testid="details-last-active">{fmtDate(d.lastUsedAt)}</span>
       </section>
-      <section className="details-row" data-testid="details-row-todos">
-        <label>todos</label>
-        <span data-testid="details-todos">
-          {completed}/{total} completed
-        </span>
+      <section className="details-row" data-testid="details-row-messages">
+        <label>messages</label>
+        <span data-testid="details-message-count">{d.messageCount}</span>
       </section>
-      <section className="details-row" data-testid="details-row-state">
-        <label>state</label>
-        <span data-testid="details-state">{d.state}</span>
+      <section className="details-row" data-testid="details-row-size">
+        <label>size</label>
+        <span data-testid="details-size">{fmtBytes(d.sizeBytes)}</span>
       </section>
+      {d.preview && (
+        <section className="details-row" data-testid="details-row-preview">
+          <label>first prompt</label>
+          <span data-testid="details-preview">{d.preview}</span>
+        </section>
+      )}
       <section className="details-row details-row-actions" data-testid="details-row-actions">
         <button
           type="button"

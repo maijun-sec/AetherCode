@@ -54,10 +54,13 @@ describe('Phase 5 / T-5-03: TokenUsage', () => {
     expect(src).toMatch(/useSessionTokens/);
   });
 
-  it('subscribes to per-session usage events for live ticks', () => {
+  it('shows the polled snapshot (no such thing as a usage event)', () => {
     const src = read('src/components/TokenUsage.tsx');
-    expect(src).toMatch(/subscribeKind/);
-    expect(src).toMatch(/'usage'/);
+    expect(src).toMatch(/useSessionTokens/);
+    // The daemon emits no `usage` notification, so there is nothing
+    // to subscribe to — the polled `session/tokens` snapshot is the
+    // only source of the numbers.
+    expect(src).not.toMatch(/subscribeKind/);
   });
 
   it('displays in / out / total / tools cells', () => {

@@ -28,7 +28,10 @@ import { subscribeEvents, subscribeKind, subscribeKinds } from '../events';
 import type { RpcEvent } from '../types';
 
 /**
- * Phase 3 (T-3-06): subscribeEvents — the non-React variant.
+ * Phase 3 (T-3-06): events.ts (source-level + behaviour).
+ *
+ * The daemon's event surface is the `stream_event` notification —
+ * the kinds below are the ones its `eventToMap` really emits.
  */
 const root = (() => {
   if (typeof __dirname !== 'undefined') return join(__dirname, '..', '..', '..');
@@ -48,6 +51,13 @@ describe('Phase 3 / T-3-06: events.ts (source-level)', () => {
     expect(src).toMatch(/export\s+function\s+subscribeEvents\b/);
     expect(src).toMatch(/export\s+function\s+subscribeKind\b/);
     expect(src).toMatch(/export\s+function\s+subscribeKinds\b/);
+  });
+
+  it('subscribes to the daemon notification names', () => {
+    const src = read('src/rpc/events.ts');
+    expect(src).toMatch(/'stream_event'/);
+    expect(src).toMatch(/'subagent_event'/);
+    expect(src).not.toMatch(/'session\/events'/);
   });
 
   it('throws if sessionId is null/undefined', () => {
@@ -70,22 +80,22 @@ describe('Phase 3 / T-3-06: events.ts behaviour', () => {
     mock.ensureSession('s-1');
     const got: RpcEvent[] = [];
     const unsub = subscribeEvents('s-1', (ev) => got.push(ev), { client });
-    mock.pushEvent('s-1', { kind: 'message_delta', params: { delta: 'a' } });
+    mock.pushEvent('s-1', { kind: 'text_delta', params: { text: 'a' } });
     await new Promise((r) => setTimeout(r, 0));
     expect(got.length).toBe(1);
-    expect(got[0].kind).toBe('message_delta');
+    expect(got[0].kind).toBe('text_delta');
     unsub();
   });
 
   it('subscribeKind filters out other kinds', async () => {
     mock.ensureSession('s-1');
     const got: RpcEvent[] = [];
-    const unsub = subscribeKind('s-1', 'todo_update', (ev) => got.push(ev), { client });
-    mock.pushEvent('s-1', { kind: 'message_delta', params: {} });
-    mock.pushEvent('s-1', { kind: 'todo_update', params: { todos: [] } });
+    const unsub = subscribeKind('s-1', 'run_end', (ev) => got.push(ev), { client });
+    mock.pushEvent('s-1', { kind: 'text_delta', params: {} });
+    mock.pushEvent('s-1', { kind: 'run_end', params: {} });
     await new Promise((r) => setTimeout(r, 0));
     expect(got.length).toBe(1);
-    expect(got[0].kind).toBe('todo_update');
+    expect(got[0].kind).toBe('run_end');
     unsub();
   });
 
@@ -94,7 +104,7 @@ describe('Phase 3 / T-3-06: events.ts behaviour', () => {
     const got: RpcEvent[] = [];
     const unsub = subscribeKinds('s-1', ['run_start', 'run_end'], (ev) => got.push(ev), { client });
     mock.pushEvent('s-1', { kind: 'run_start', params: {} });
-    mock.pushEvent('s-1', { kind: 'tool_call', params: {} });
+    mock.pushEvent('s-1', { kind: 'tool_use_start', params: {} });
     mock.pushEvent('s-1', { kind: 'run_end', params: {} });
     await new Promise((r) => setTimeout(r, 0));
     expect(got.map((e) => e.kind)).toEqual(['run_start', 'run_end']);
@@ -105,10 +115,10 @@ describe('Phase 3 / T-3-06: events.ts behaviour', () => {
     mock.ensureSession('s-1');
     const got: RpcEvent[] = [];
     const unsub = subscribeEvents('s-1', (ev) => got.push(ev), { client });
-    mock.pushEvent('s-1', { kind: 'tool_call', params: {} });
+    mock.pushEvent('s-1', { kind: 'tool_use_start', params: {} });
     await new Promise((r) => setTimeout(r, 0));
     unsub();
-    mock.pushEvent('s-1', { kind: 'tool_call', params: {} });
+    mock.pushEvent('s-1', { kind: 'tool_use_start', params: {} });
     await new Promise((r) => setTimeout(r, 0));
     expect(got.length).toBe(1);
   });

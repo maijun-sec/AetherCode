@@ -26,26 +26,19 @@ import { autoCleanup } from '../../../test/testUtils';
 import { SessionDetailsDrawer } from '../SessionDetailsDrawer';
 import type { SessionDetail } from '../../../rpc/types';
 
+// One row of the daemon's `listSessions` answer — the ONLY shape
+// the daemon has for a session.
 const detail: SessionDetail = {
   id: 's-1',
   title: 'Demo',
   cwd: '/tmp/proj',
-  model: 'm-1',
-  state: 'paused',
-  startedAt: 1000,
-  lastActiveAt: 2000,
-  tokensIn: 100,
-  tokensOut: 200,
-  parentId: 'p-0',
-  trashedAt: null,
-  effort: 'high',
-  messages: [],
-  todos: [
-    { id: 't-1', title: 'a', status: 'completed' },
-    { id: 't-2', title: 'b', status: 'pending' },
-  ],
-  events: [],
-  toolCounters: {},
+  gitBranch: 'main',
+  lastUsedAt: 1_700_000_000_000,
+  sizeBytes: 12_345,
+  trashedAt: 0,
+  messageCount: 42,
+  preview: 'the first prompt',
+  lastAgentEvent: 'file_write Foo.java',
 };
 
 autoCleanup();
@@ -70,30 +63,43 @@ describe('Phase 4.1 / T-4-04: SessionDetailsDrawer', () => {
     expect(screen.getByTestId('details-cwd').textContent).toBe('/tmp/proj');
   });
 
-  it('shows model + effort badges', async () => {
+  it('shows the title the daemon holds', async () => {
     fixture.render(<SessionDetailsDrawer sessionId="s-1" onClose={() => {}} />);
     await flush();
-    expect((await screen.findByTestId('details-model')).textContent).toBe('m-1');
-    expect(screen.getByTestId('details-effort').textContent).toBe('high');
+    expect((await screen.findByTestId('details-title')).textContent).toBe('Demo');
   });
 
-  it('shows token totals in the tokens row', async () => {
+  it('shows the branch when the daemon sent one', async () => {
     fixture.render(<SessionDetailsDrawer sessionId="s-1" onClose={() => {}} />);
     await flush();
-    expect(screen.getByTestId('details-tokens-in').textContent).toContain('100');
-    expect(screen.getByTestId('details-tokens-out').textContent).toContain('200');
+    expect((await screen.findByTestId('details-branch')).textContent).toBe('main');
   });
 
-  it('shows the parent session id when present', async () => {
+  it('shows the message count and the transcript size', async () => {
     fixture.render(<SessionDetailsDrawer sessionId="s-1" onClose={() => {}} />);
     await flush();
-    expect((await screen.findByTestId('details-parent')).textContent).toBe('p-0');
+    expect((await screen.findByTestId('details-message-count')).textContent).toBe('42');
+    expect(screen.getByTestId('details-size').textContent).toBe('12.1 KB');
   });
 
-  it('shows the todo completion summary', async () => {
+  it('shows the first prompt when the daemon sent a preview', async () => {
     fixture.render(<SessionDetailsDrawer sessionId="s-1" onClose={() => {}} />);
     await flush();
-    expect((await screen.findByTestId('details-todos')).textContent).toContain('1/2');
+    expect((await screen.findByTestId('details-preview')).textContent).toBe('the first prompt');
+  });
+
+  it('does not draw the fields the daemon never sends', async () => {
+    fixture.render(<SessionDetailsDrawer sessionId="s-1" onClose={() => {}} />);
+    await flush();
+    await screen.findByTestId('details-id');
+    // model / effort / started / parent / tokens / todos / state
+    expect(screen.queryByTestId('details-model')).toBeNull();
+    expect(screen.queryByTestId('details-effort')).toBeNull();
+    expect(screen.queryByTestId('details-started')).toBeNull();
+    expect(screen.queryByTestId('details-parent')).toBeNull();
+    expect(screen.queryByTestId('details-tokens-in')).toBeNull();
+    expect(screen.queryByTestId('details-todos')).toBeNull();
+    expect(screen.queryByTestId('details-state')).toBeNull();
   });
 
   it('onClose fires when the close button is clicked', async () => {
@@ -129,11 +135,11 @@ describe('Phase 4.1 / T-4-04: SessionDetailsDrawer', () => {
     expect(await screen.findByTestId('session-details-error')).toBeDefined();
   });
 
-  it('shows the started + last-active timestamps formatted', async () => {
+  it('shows the last-active timestamp formatted', async () => {
     fixture.render(<SessionDetailsDrawer sessionId="s-1" onClose={() => {}} />);
     await flush();
-    const start = screen.getByTestId('details-started').textContent;
-    expect(start).toBeTruthy();
-    expect(start).not.toBe('—');
+    const last = screen.getByTestId('details-last-active').textContent;
+    expect(last).toBeTruthy();
+    expect(last).not.toBe('—');
   });
 });
