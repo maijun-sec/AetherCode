@@ -3570,6 +3570,15 @@ export const useStore = create<AppState>((set, get) => {
           'awaiting_user_decision',
           'runtime_exception',
           'stale_force_end',
+          // ★ R419j: A HOOK REFUSED THE RUN ★ the engine reports
+          // `hook_blocked` as a failure verdict (the request was
+          // refused on purpose, so the work was not done).
+          //
+          // ★ IT WAS MISSING HERE ★ such a run fell through to a
+          // healthy ● Idle — no failed pill, no ↻ retry — which is the
+          // R735b shape (a failed run that renders as a healthy one),
+          // one kind over.
+          'hook_blocked',
           // R400: 'cancelled' was REMOVED from this list.
           //
           // It is not a failure, and the daemon says so in its own

@@ -89,6 +89,15 @@ export const ENGINE_ERROR_KINDS = [
   // failure verdict. (The engine ends the turn on the wall clock, and
   // a turn that ran out of time did not deliver what was asked.)
   "max_duration",
+  // ★ R419j: A HOOK REFUSED THE RUN ★ the USER_PROMPT_SUBMIT gate or
+  // the PRE_MODEL_QUERY gate refused it. The work was NOT done — the
+  // refusal was deliberate, and re-running the same prompt would hit
+  // the same refusal — so the engine reports it as a failure verdict.
+  //
+  // ★ IT WAS MISSING HERE ★ a hook-blocked run fell through this
+  // fallback and was reported as a SUCCESS: the R735b shape (a failed
+  // run that renders as a healthy one), one kind over.
+  "hook_blocked",
 ] as const;
 
 /**
