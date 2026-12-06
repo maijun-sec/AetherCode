@@ -5,32 +5,53 @@
 The gap register (``doc/tech-docs/blog-gap-status-2026-12-05.md``) records, per
 article, how many of the blog's gaps are fixed / partly fixed / unfixed.  Each
 of those three numbers is read from ONE place in the blog: the LABEL the
-article puts in front of a numbered gap entry (``12. **（已修）…``).
+article puts in front of a gap entry (``12. **（已修）…``).
 
 ★ WHY THIS CHECK EXISTS ★ the blog moves every round, and most of what it does
-is PROSE — a reworded sentence, a fixed number ("five tools" -> "seven tools"),
-a tightened claim.  Prose does not move the register's numbers; a LABEL does.
-⇒ The register has to be able to say "the counts did not move" as a
-**MEASUREMENT**, not as an assertion.  A round that only touched prose must be
-distinguishable from a round that re-statused an entry — otherwise "the count
-did not move" becomes a thing people say because it is convenient.
+is PROSE — a reworded sentence, a fixed number, a tightened claim.  Prose does
+not move the register's numbers; a LABEL does.  ⇒ The register has to be able
+to say "the counts did not move" as a **MEASUREMENT**, not as an assertion.
 
-⇒ This check answers exactly that question: between the recorded baseline and
-the blog's HEAD, **did any numbered gap entry change its label?**
+★ WHAT THIS CHECK WAS WRONG ABOUT ★ (found 2026-12-07, while re-reading the
+peer's round 36) — the first version of this gate counted **every numbered
+entry in the whole article**, which is NOT the gap list:
+
+  * the gap lists come in **four shapes**, and the old parser saw one of them:
+      ① ``N. **（标签）标题**``            — 7 articles
+      ② ``N. ~~**标题**~~ **已修。**``      — memory-compression (the label
+        sits in the TRAILING bold span, not in a parenthesised prefix)
+      ③ ``| **（标签）标题** | …``          — agent-memory, intent-recognition
+        (the gap list is a TABLE)
+      ④ ``**一、标题**`` / ``**第一条，标题**`` — agent-permission, agent-skills
+        (the gap list is a run of bold-led paragraphs with a Chinese ordinal)
+  ⇒ the old gate saw **0 of the 6 items** in agent-memory, agent-permission
+    and agent-skills, and **13 of 17** in memory-compression.  A gate that
+    watches nothing reports "unchanged" with a green dot ⇒ **a vacuous pass is
+    worse than a red one**, because it is read as evidence.
+
+⇒ So this version does THREE things:
+
+  1. ★ **LOCATE each article's gap list** — the section comes from the
+     register's own §2.1 (the ``章节`` column), so there is ONE copy of
+     "where the gap list is" and it is the copy the register already uses.
+  2. ★ **PARSE it in all four shapes**, then ★ **CHECK THE COUNT AGAINST THE
+     REGISTER** (§2.1's ``条数`` column).  A parser that misses a shape
+     produces a COUNT MISMATCH ⇒ reported as **NOT MEASURED**, never as
+     "unchanged".  ⇒ the gate cannot be vacuously green.
+  3. ★ **CHECK THE TWO AXES AGREE** — §2.1 is *our* verdict (read from the
+     source); the article's labels are *the peer's* verdict (read from the
+     source).  Two independent readings of the same source.  When they agree,
+     that is worth knowing; when they stop agreeing, that is worth knowing
+     immediately.  This was never measurable before.
 
 ★ THREE STATES, NOT TWO ★ (same rule as ``check-blog-baseline.py``)
 
-* ``0`` — OK: no label changed; the register's per-item status still holds.
-* ``1`` — CHANGED: at least one label changed; the register's counts for the
-  named articles MUST be re-read before they are trusted.
-* ``2`` — NOT MEASURED: the blog is unreachable or the baseline is unknown.
-  This is NOT a pass — a check that could not run is not a check that found
-  nothing.
-
-★ ONE COPY OF THE TRUTH ★ the list of registered articles is NOT written here:
-it is imported from ``check-blog-baseline.py`` (the file name has a hyphen, so
-it is loaded by path).  Two copies of that list would drift, and the drift
-would be invisible — the kind of bug this repository keeps paying for.
+* ``0`` — OK: every gap list was located and parsed, every count matched the
+  register, and the two axes agree.
+* ``1`` — BROKEN: a gap list's labels changed, or §2.1 disagrees with the
+  article, or a count does not match.
+* ``2`` — NOT MEASURED: the blog is unreachable, the baseline is unknown, or
+  an article's gap list could not be located/parsed.  **That is not a pass.**
 
 Usage:
 
@@ -55,17 +76,38 @@ _baseline_mod = importlib.util.module_from_spec(_spec)
 _spec.loader.exec_module(_baseline_mod)
 REGISTERED_ARTICLES = _baseline_mod.REGISTERED_ARTICLES
 
-# ★ A NUMBERED GAP ENTRY ★ "12. **（已修）标题…" — the first bold span holds
-# the label when the article declares one; no span means "no label", which the
-# register reads as 未修.
-_ITEM = re.compile(r"^\s*(\d+)\.\s*\*\*(.+?)\*\*")
-_SPAN = re.compile(r"^（([^）]{0,24})）")
+# ---------------------------------------------------------------- the shapes
+# ① N. **（标签）标题**
+NUMBERED_BOLD = re.compile(r"^(\d+)\.\s*\*\*(.+?)\*\*")
+# ② N. ~~**标题**~~ **已修。**      (the label is in the TRAILING bold span)
+STRUCK_NUMBERED = re.compile(r"^(\d+)\.\s*~~\*\*(.+?)\*\*~~\s*\*\*(.+?)\*\*")
+# ③ | **（标签）标题** | …
+TABLE_ROW = re.compile(r"^\|\s*\*\*(.+?)\*\*")
+# ④ **一、标题** / **第一条，标题**
+ORDINAL_BOLD = re.compile(r"^\*\*(第[一二三四五六七八九十]+条|[一二三四五六七八九十]+[、.])")
+
+SPAN_LABEL = re.compile(r"^（([^）]{0,24})）")
+BARE_LABEL = re.compile(r"^(已修，但换了个形状|部分修好|已修|部分修|未修)")
 
 
-def label_of(bold_span):
+def label_of(span):
     """The declared label of a gap entry, or '' when the entry declares none."""
-    m = _SPAN.match(bold_span.strip())
-    return m.group(1) if m else ""
+    s = span.strip()
+    m = SPAN_LABEL.match(s)
+    if m:
+        return m.group(1)
+    m = BARE_LABEL.match(s)
+    if m:
+        return m.group(1)
+    return ""
+
+
+def tri_state(labels):
+    """(fixed, partial, unfixed) over a list of labels."""
+    fixed = sum(1 for l in labels if l.startswith("已修"))
+    part = sum(1 for l in labels if l.startswith("部分修"))
+    unfixed = sum(1 for l in labels if l == "" or l.startswith("未修"))
+    return fixed, part, unfixed
 
 
 def git(repo, *args):
@@ -82,26 +124,89 @@ def post_file(blog, rev, art):
     for line in out.splitlines():
         line = line.strip()
         if line.startswith("_posts/") and line.endswith(".md"):
-            stem = Path(line).stem
-            if stem.endswith(art):
+            if line.rsplit("/", 1)[-1][:-3].endswith(art):
                 return line
     return ""
 
 
-def labels_at(blog, rev, art):
-    """{label: count} over every numbered gap entry of one article."""
+def section_of(text, num):
+    """The body of the `### <num> …` section, or None."""
+    m = re.search(r"^#{2,4}\s*" + re.escape(num) + r"[ .、].*$", text, re.M)
+    if not m:
+        return None
+    start = m.end()
+    nxt = re.search(r"^#{2,4}\s", text[start:], re.M)
+    end = start + nxt.start() if nxt else len(text)
+    return text[start:end]
+
+
+def shape_items(body):
+    """{shape: [(label, title)]} over one section."""
+    out = {"numbered": [], "struck": [], "table": [], "ordinal": []}
+    for ln in body.split("\n"):
+        m = STRUCK_NUMBERED.match(ln)
+        if m:
+            out["struck"].append((label_of(m.group(3)), m.group(2)))
+            continue
+        m = NUMBERED_BOLD.match(ln)
+        if m:
+            out["numbered"].append((label_of(m.group(2)), m.group(2)))
+            continue
+        m = TABLE_ROW.match(ln)
+        if m:
+            out["table"].append((label_of(m.group(1)), m.group(1)))
+            continue
+        m = ORDINAL_BOLD.match(ln)
+        if m:
+            span = re.match(r"^\*\*(.+?)\*\*", ln)
+            out["ordinal"].append((label_of(span.group(1)), span.group(1)))
+    return out
+
+
+def pick_shape(items, expect):
+    """The ONE shape whose count reproduces `expect` (None when ambiguous)."""
+    cands = [(k, list(v)) for k, v in items.items() if len(v) == expect]
+    if not cands and len(items["numbered"]) + len(items["struck"]) == expect:
+        cands.append(("numbered+struck", items["numbered"] + items["struck"]))
+    if len(cands) == 1:
+        return cands[0]
+    return None
+
+
+def read_s21(doc_path):
+    """§2.1 of the register: {article: (section, items, fixed, partial, open)}."""
+    text = doc_path.read_text(encoding="utf-8", errors="replace")
+    if "### 2.1 " not in text:
+        return {}
+    seg = text.split("### 2.1 ", 1)[1].split("\n### 2.2", 1)[0]
+    rows = {}
+    for ln in seg.split("\n"):
+        if not ln.startswith("|"):
+            continue
+        c = [x.strip().replace("**", "") for x in ln.strip().strip("|").split("|")]
+        if len(c) >= 6 and c[0] not in ("文章",) and c[2].isdigit() and c[1]:
+            rows[c[0]] = (c[1], int(c[2]), int(c[3]), int(c[4]), int(c[5]))
+    return rows
+
+
+def gap_items_at(blog, rev, art, sec, expect):
+    """(items, shape, error) — the article's gap list at `rev`."""
     path = post_file(blog, rev, art)
     if not path:
-        return None
-    rc, out, _ = git(blog, "show", "%s:%s" % (rev, path))
+        return None, None, "the article is not present at %s" % rev
+    rc, out, err = git(blog, "show", "%s:%s" % (rev, path))
     if rc != 0:
-        return None
-    c = Counter()
-    for ln in out.split("\n"):
-        m = _ITEM.match(ln)
-        if m:
-            c[label_of(m.group(2))] += 1
-    return c
+        return None, None, "cannot read %s" % path
+    body = section_of(out, sec)
+    if body is None:
+        return None, None, "section %s not found" % sec
+    items = shape_items(body)
+    picked = pick_shape(items, expect)
+    if picked is None:
+        counts = {k: len(v) for k, v in items.items()}
+        return None, counts, ("no single shape reproduces the register's %d items "
+                              "(shapes: %s)" % (expect, counts))
+    return picked[1], picked[0], None
 
 
 def main():
@@ -144,46 +249,98 @@ def main():
         print("NOT MEASURED: the recorded baseline %s is not in this clone" % baseline)
         return 2
 
+    s21 = read_s21(doc_path)
+    if not s21:
+        print("NOT MEASURED: the register's §2.1 table could not be read "
+              "(no gap-list rows) — ★ this is NOT a pass.")
+        return 2
+
     print("blog HEAD          : %s" % head)
     print("recorded baseline  : %s" % baseline)
     print("registered articles: %d" % len(REGISTERED_ARTICLES))
-    print("")
+    print("gap-list articles  : %d (from the register's §2.1)" % len(s21))
+    print()
 
-    changed, unseen = [], []
-    for art in REGISTERED_ARTICLES:
-        a = labels_at(blog, baseline, art)
-        b = labels_at(blog, head, art)
-        if a is None or b is None:
-            unseen.append(art)
-            print("  ? %-28s the article is not present at one of the two points" % art)
+    fail = []
+    unmeasured = []
+
+    # ------------------------------------------------ 1. the gap lists
+    print("=== the gap lists (located by the register's §2.1, parsed in 4 shapes) ===")
+    measured = {}
+    for art in sorted(s21):
+        sec, expect, f, p, o = s21[art]
+        items, shape, error = gap_items_at(blog, head, art, sec, expect)
+        if items is None:
+            unmeasured.append("%s: %s" % (art, error))
+            print("  ? %-28s NOT MEASURED — %s" % (art, error))
             continue
-        if a != b:
-            changed.append(art)
-            print("  X %-28s A LABEL CHANGED" % art)
-            for lab in sorted(set(a) | set(b)):
-                if a.get(lab, 0) != b.get(lab, 0):
-                    print("      %-26s %d -> %d" % (lab or "(no label = unfixed)", a.get(lab, 0), b.get(lab, 0)))
+        labels = [l for l, _ in items]
+        got = tri_state(labels)
+        measured[art] = (items, shape, got)
+        mark = "OK " if got == (f, p, o) else "X  "
+        if got != (f, p, o):
+            fail.append("%s: the article says %d/%d/%d but §2.1 says %d/%d/%d"
+                        % (art, got[0], got[1], got[2], f, p, o))
+        print("  %s %-28s shape=%-14s %2d items, article=%d/%d/%d  §2.1=%d/%d/%d"
+              % (mark, art, shape, expect, got[0], got[1], got[2], f, p, o))
+
+    # ------------------------------------------------ 2. baseline drift
+    print()
+    print("=== did a gap entry's label change since %s? ===" % baseline)
+    for art in sorted(s21):
+        sec, expect, f, p, o = s21[art]
+        if art not in measured:
+            continue
+        old, old_shape, err = gap_items_at(blog, baseline, art, sec, expect)
+        if old is None:
+            unmeasured.append("%s: at baseline %s — %s" % (art, baseline, err))
+            print("  ? %-28s NOT MEASURED at the baseline — %s" % (art, err))
+            continue
+        new = measured[art][0]
+        if len(old) != len(new):
+            unmeasured.append("%s: the gap list changed SIZE (%d -> %d)" % (art, len(old), len(new)))
+            print("  ? %-28s the gap list changed SIZE (%d -> %d)" % (art, len(old), len(new)))
+            continue
+        changed = [(i, old[i][1], old[i][0], new[i][1], new[i][0])
+                   for i in range(len(old)) if old[i][0] != new[i][0]]
+        if changed:
+            print("  X %-28s %d label(s) changed" % (art, len(changed)))
+            for i, ot, ol, nt, nl in changed:
+                print("      #%-3d %r -> %r   (%s)" % (i + 1, ol, nl, nt[:70]))
+            fail.append("%s: %d gap label(s) changed since %s" % (art, len(changed), baseline))
         else:
-            print("  . %-28s %2d numbered entries, labels unchanged" % (art, sum(b.values())))
+            print("  . %-28s %2d gap entries, labels unchanged" % (art, len(new)))
 
-    print("")
-    if unseen:
-        print("NOT MEASURED for %d article(s): %s" % (len(unseen), ", ".join(unseen)))
-        print("  ★ an article that is absent at one end is a gap in the measurement,")
-        print("    not a pass.")
-        return 2
-    if changed:
-        print("CHANGED: %d article(s) re-statused a gap entry since the baseline:" % len(changed))
-        for art in changed:
-            print("    - %s" % art)
-        print("")
-        print("★ the register's per-article counts for those articles MUST be re-read")
-        print("  before they are trusted again (and the baseline updated in the same edit).")
+    # ------------------------------------------------ 3. the rest
+    others = [a for a in REGISTERED_ARTICLES if a not in s21]
+    if others:
+        print()
+        print("=== the %d other registered article(s) ===" % len(others))
+        print("  ★ they have NO §2.1 row: their gap list is not part of the register's")
+        print("    per-item counting (their state lives in §2.3, which this gate does")
+        print("    NOT measure) ⇒ this gate makes NO claim about their labels.")
+        for a in others:
+            print("    - %s" % a)
+
+    print()
+    if unmeasured:
+        print("NOT MEASURED for %d article(s):" % len(unmeasured))
+        for u in unmeasured:
+            print("    X " + u)
+        print("  ★ a gap list that could not be located or parsed is a gap in the")
+        print("    MEASUREMENT, not a pass.")
+        print()
+    if fail:
+        print("BROKEN: %d problem(s)" % len(fail))
+        for f_ in fail:
+            print("  X " + f_)
         return 1
-
-    print("OK: no gap entry changed its label between the baseline and the blog HEAD.")
-    print("    => the register's per-item status still holds; the counts did not move.")
-    print("    (prose edits CANNOT move them — only a label can.)")
+    if unmeasured:
+        return 2
+    print("OK: every gap list was located, parsed and cross-checked.")
+    print("    => the two axes (our §2.1 and the article's own labels) AGREE, item")
+    print("       by item, on every article that has a gap list.")
+    print("    => and no gap entry changed its label since %s." % baseline)
     return 0
 
 
