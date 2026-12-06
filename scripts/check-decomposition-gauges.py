@@ -43,6 +43,29 @@ two places is either counted twice or not at all:
  13. the controller does not know about the metrics layer — the drain is
      the only place the two meet.
 
+★ R420u (B28): THE GAUGES HAVE TO BE VISIBLE ★
+
+The post's §4.10 item 1 has a second half: the numbers were
+"measurable but not visible" — the desktop's token panel and the TUI's
+status line drew the token batch and NOT ONE of the decomposition
+counters, so "how many sub-agents did we spawn" could only be read out
+of the raw ``getMetrics`` return.
+
+ 14. the daemon publishes the two DERIVED gauges (the failure rate and
+     the average steps) — and computes them with the SAME ``ratio``
+     helper the other two rates use;
+ 15. the RENDERERS DO NOT DIVIDE — a panel that divided two counters on
+     its own could disagree with the TUI about the same run;
+ 16. the manifest registers the derived keys AND their symbols;
+ 17. the desktop's TS type declares every decomposition key the daemon
+     publishes — a type that drifts from the wire is a type that lies;
+ 18. the TUI spells the wire keys in ONE place (the leaf module) — two
+     renderers, one spelling;
+ 19. BOTH renderers draw the gauges (the desktop panel, the Ink status
+     bar, the line-mode status line);
+ 20. "not measured" is not "zero" — a ratio whose denominator is 0 is
+     reported as a dash, not as a confident 0%.
+
 ★ THREE STATES, NOT TWO ★ (same rule as ``check-blog-baseline.py``)
 
   ``0`` OK — every invariant holds.
@@ -85,7 +108,62 @@ ENGINE = r"aethercode/aethercode-core/src/main/java/org/aethercode/core/engine/Q
 APPLICABILITY = r"aethercode/aethercode-core/src/main/java/org/aethercode/core/eval/EvalMetricApplicability.java"
 SURFACE = "public-surface.json"
 
-ALL_FILES = (COLLECTOR, CONTROLLER, ENGINE, APPLICABILITY, SURFACE)
+# ★ R420u: THE RENDERERS ★ the second half of the blog's complaint is
+# that the gauges were measurable but not VISIBLE, so the files that
+# draw them are part of what this gate measures.
+DESKTOP_TYPES = "aethercode-desktop/src/lib/methods.ts"
+DESKTOP_PANEL = "aethercode-desktop/src/components/TokenUsage.tsx"
+TUI_LEAF = "aethercode-tui/src/decompositionGauges.ts"
+TUI_BAR = "aethercode-tui/src/components/StatusBar.tsx"
+TUI_LINE = "aethercode-tui/src/line.ts"
+
+ALL_FILES = (COLLECTOR, CONTROLLER, ENGINE, APPLICABILITY, SURFACE,
+             DESKTOP_TYPES, DESKTOP_PANEL, TUI_LEAF, TUI_BAR, TUI_LINE)
+
+# ★ THE DERIVED GAUGES ★ (constant name, published name). These two are
+# RATIOS, and a ratio is the one thing two renderers must not compute
+# on their own.
+DERIVED_KEYS = (
+    ("SUB_TASK_FAILURE_RATE", "subTaskFailureRate"),
+    ("SUB_TASK_STEPS_AVG", "subTaskStepsAvg"),
+)
+
+# ★ THE TWELVE KEYS THE DESKTOP TYPE MUST DECLARE ★ the counters the
+# daemon publishes about a decomposition. The TS type is a declaration
+# of the wire shape, and a declaration that drifts from the wire is a
+# declaration that lies.
+DECOMPOSITION_KEYS = (
+    "subTasksStarted",
+    "subTasksEnded",
+    "subTaskFailures",
+    "subTasksSkipped",
+    "subTasksMeasured",
+    "subTaskStepsTotal",
+    "subTaskStepsMax",
+    "subTaskReplansTotal",
+    "subTaskReplansMax",
+    "subAgentsSpawned",
+    "subTaskFailureRate",
+    "subTaskStepsAvg",
+)
+
+# ★ THE KEYS THE TUI LEAF MODULE READS ★ the leaf module is where the
+# TUI touches the wire, so it reads what the chip and the gauge block
+# draw. `subTasksStarted` and `subTaskStepsTotal` are deliberately NOT
+# among them: the chip draws the FINISHED sub-tasks, the block draws the
+# average, and the other two counters live in the raw dump under it.
+TUI_LEAF_KEYS = (
+    "subTasksEnded",
+    "subTaskFailures",
+    "subTasksSkipped",
+    "subAgentsSpawned",
+    "subTasksMeasured",
+    "subTaskFailureRate",
+    "subTaskStepsAvg",
+    "subTaskStepsMax",
+    "subTaskReplansTotal",
+    "subTaskReplansMax",
+)
 
 # ★ THE SEVEN KEYS ★ (constant name, published name). The published name
 # must appear in exactly ONE production file — the collector.
@@ -115,6 +193,13 @@ def strip_comments(src: str) -> str:
     in_line = False
     in_str = False
     in_chr = False
+    # ★ R420u: TEMPLATE LITERALS ★ the gate now reads TypeScript as
+    # well as Java, and a TS template literal can hold an apostrophe
+    # ("the daemon's answer") — an apostrophe the stripper would take
+    # for the start of a string, and then it would swallow the rest of
+    # the file looking for the partner. A template literal is tracked
+    # as a string of its own.
+    in_tpl = False
     while i < n:
         c = src[i]
         nxt = src[i + 1] if i + 1 < n else ""
@@ -155,6 +240,16 @@ def strip_comments(src: str) -> str:
                 in_chr = False
             i += 1
             continue
+        if in_tpl:
+            out.append(c)
+            if c == "\\" and i + 1 < n:
+                out.append(src[i + 1])
+                i += 2
+                continue
+            if c == "`":
+                in_tpl = False
+            i += 1
+            continue
         if c == "/" and nxt == "*":
             in_block = True
             out.append("  ")
@@ -172,6 +267,11 @@ def strip_comments(src: str) -> str:
             continue
         if c == "'":
             in_chr = True
+            out.append(c)
+            i += 1
+            continue
+        if c == "`":
+            in_tpl = True
             out.append(c)
             i += 1
             continue
@@ -203,6 +303,56 @@ def method_body(text: str, decl_re):
     if not m:
         return None
     return body_after(text, m.end())
+
+
+def strip_string_literals(line: str) -> str:
+    """Remove the CONTENTS of string literals from one line.
+
+    ★ WHY ★ a check that asks "does this line divide something?" must
+    not be fooled by a ``/`` that lives inside a string — a URL, a
+    path, a sentence. The string bodies are blanked out (the quotes
+    stay, so the line's shape does not change) and only what is left is
+    searched for an operator.
+    """
+    out = []
+    i = 0
+    n = len(line)
+    quote = None
+    while i < n:
+        c = line[i]
+        if quote is None:
+            if c in "\"'`":
+                quote = c
+                out.append(c)
+            else:
+                out.append(c)
+        else:
+            if c == "\\" and i + 1 < n:
+                out.append(" ")
+                out.append(" ")
+                i += 2
+                continue
+            if c == quote:
+                quote = None
+                out.append(c)
+            else:
+                out.append(" ")
+        i += 1
+    return "".join(out)
+
+
+def divides_a_counter(src: str, counters) -> bool:
+    """Does any line mention a counter AND divide outside a string?"""
+    for raw in src.splitlines():
+        line = strip_string_literals(raw)
+        if not any(c in line for c in counters):
+            continue
+        code = line
+        # a `//` cannot be here (comments are stripped upstream), but a
+        # lone `/` in code IS a division.
+        if "/" in code or " * " in code:
+            return True
+    return False
 
 
 def run_checks(root: Path):
@@ -390,6 +540,146 @@ def run_checks(root: Path):
     else:
         checked += 1
 
+    # -- 15. the daemon publishes the two DERIVED gauges ------------------
+    derived_missing = []
+    for const, name in DERIVED_KEYS:
+        if not re.search(r"static\s+final\s+String\s+" + const + r"\s*=\s*\"" + name + r"\"",
+                         collector):
+            derived_missing.append("%s (%s)" % (const, name))
+        if snapshot is not None and ("m.put(%s," % const) not in snapshot:
+            derived_missing.append("%s is not published" % const)
+    if derived_missing:
+        problems.append("15. the daemon does not publish the derived gauges (%s) — the two "
+                        "ratios are the whole point of the second-level gauges"
+                        % ", ".join(derived_missing))
+    else:
+        checked += 1
+
+    # -- 16. the ratios are computed by the DAEMON ------------------------
+    if snapshot is None:
+        problems.append("16. could not locate `MetricsCollector.snapshot`")
+    else:
+        not_divided = []
+        for const, _name in DERIVED_KEYS:
+            # ★ THE NEEDLE IS BUILT ONCE ★ one string, one place.
+            needle = "m.put(%s," % const
+            hit = None
+            for ln in snapshot.splitlines():
+                if needle in ln:
+                    hit = ln
+                    break
+            if hit is None or "ratio(" not in hit:
+                not_divided.append(const)
+        if not_divided:
+            problems.append("16. %s is not computed with the shared `ratio` helper — a second "
+                            "division helper is a second answer to the same question"
+                            % ", ".join(not_divided))
+        else:
+            checked += 1
+
+    # -- 17. the RENDERERS DO NOT DIVIDE ---------------------------------
+    # ★ PER LINE, NOT PER PREFIX ★ the first version looked for a
+    # counter name IMMEDIATELY followed by `/` or `*`, and a mutation
+    # that writes `(a ?? 0) / (b ?? 1)` slipped past it. The question is
+    # "does this line mention a counter and divide something?", so that
+    # is the question that gets asked — with the string literals blanked
+    # out first, so a `/` inside a string is not an operator.
+    dividers = []
+    for rel in (DESKTOP_PANEL, TUI_LEAF, TUI_BAR, TUI_LINE):
+        src = sources.get(rel, "")
+        if divides_a_counter(src, ("subTaskFailures", "subTaskStepsTotal", "subTasksEnded")):
+            dividers.append(os.path.basename(rel))
+    if dividers:
+        problems.append("17. the renderers divide the counters themselves (%s) — the daemon "
+                        "computes the ratios, and two renderers that divide on their own can "
+                        "disagree about the same run" % ", ".join(dividers))
+    else:
+        checked += 1
+
+    # -- 18. the manifest registers the derived keys ---------------------
+    if cats:
+        reg_keys = cats.get("metrics_snapshot_keys", [])
+        reg_syms = cats.get("metrics_snapshot_key_symbols", {})
+        miss_k = [name for _c, name in DERIVED_KEYS if name not in reg_keys]
+        miss_s = [name for _c, name in DERIVED_KEYS if name not in reg_syms]
+        if miss_k:
+            problems.append("18. the manifest does not register the derived key(s) %s"
+                            % ", ".join(miss_k))
+        elif miss_s:
+            problems.append("18. the manifest does not register the symbol(s) for %s"
+                            % ", ".join(miss_s))
+        else:
+            checked += 1
+
+    # -- 19. the desktop's TS type declares every key --------------------
+    desktop_types = sources.get(DESKTOP_TYPES, "")
+    undeclared = [k for k in DECOMPOSITION_KEYS
+                  if not re.search(r"\b" + k + r"\?:\s*number", desktop_types)]
+    if undeclared:
+        problems.append("19. the desktop's `MetricsSnapshot` does not declare %s — a TS type "
+                        "that drifts from the wire is a type that lies" % ", ".join(undeclared))
+    else:
+        checked += 1
+
+    # -- 20. the TUI spells the wire keys in ONE place --------------------
+    leaf = sources.get(TUI_LEAF, "")
+    outside = []
+    for rel in (TUI_BAR, TUI_LINE):
+        src = sources.get(rel, "")
+        for key in DECOMPOSITION_KEYS:
+            if re.search(r"[\"']" + key + r"[\"']", src):
+                outside.append("%s in %s" % (key, os.path.basename(rel)))
+    if outside:
+        problems.append("20. the TUI spells the wire keys outside the leaf module (%s) — two "
+                        "renderers, one spelling" % ", ".join(outside))
+    elif leaf and not all(key in leaf for key in TUI_LEAF_KEYS):
+        missing_leaf = [key for key in TUI_LEAF_KEYS if key not in leaf]
+        problems.append("20. the leaf module does not read %s — the wire keys have to be read "
+                        "in ONE place" % ", ".join(missing_leaf))
+    else:
+        checked += 1
+
+    # -- 21. BOTH renderers draw the gauges ------------------------------
+    panel = sources.get(DESKTOP_PANEL, "")
+    bar = sources.get(TUI_BAR, "")
+    line = sources.get(TUI_LINE, "")
+    undrawn = []
+    if "Decomposition" not in panel:
+        undrawn.append("the desktop panel has no Decomposition section")
+    for label in ("Sub-tasks", "Failed", "Skipped", "Agents", "Fail rate",
+                  "Steps avg", "Steps max", "Replan max"):
+        if ("token-label\">%s<" % label) not in panel:
+            undrawn.append("the desktop panel does not draw %s" % label)
+    if "decompositionChipParts" not in bar:
+        undrawn.append("the Ink status bar does not draw the chip")
+    if "decompositionChipParts" not in line:
+        undrawn.append("the line-mode status line does not draw the chip")
+    if undrawn:
+        problems.append("21. the gauges are still not on a screen — %s"
+                        % "; ".join(undrawn))
+    else:
+        checked += 1
+
+    # -- 22. "not measured" is not "zero" --------------------------------
+    # ★ EACH FORMATTER ON ITS OWN ★ the panel has TWO formatters (the
+    # rate and the average), so asking whether the panel mentions the
+    # denominator ANYWHERE left the other formatter's check standing
+    # after one of them was removed.
+    undashed = []
+    fmt_rate = method_body(panel, re.compile(r"function\s+fmtRate\s*\("))
+    fmt_avg = method_body(panel, re.compile(r"function\s+fmtAvg\s*\("))
+    if fmt_rate is None or "denominator <= 0" not in fmt_rate:
+        undashed.append("the desktop panel's rate formatter does not look at the denominator")
+    if fmt_avg is None or "denominator <= 0" not in fmt_avg:
+        undashed.append("the desktop panel's average formatter does not look at the denominator")
+    if not re.search(r"failureRate:\s*ended\s*>\s*0", leaf):
+        undashed.append("the TUI reader does not look at the denominator")
+    if undashed:
+        problems.append("22. a ratio whose denominator is 0 would be drawn as a confident zero "
+                        "(%s) — the daemon publishes 0.0 for 'nothing to measure'" % "; ".join(undashed))
+    else:
+        checked += 1
+
     return checked, problems
 
 
@@ -440,6 +730,37 @@ REVERSE_MUTATIONS = [
     ("14. the capability table cannot be asked", APPLICABILITY,
      "    public static Set<String> countersOf(String capabilityName) {",
      "    public static java.util.Set<String> countersOf(String capabilityName) {"),
+    ("15. the daemon does not publish a derived gauge", COLLECTOR,
+     "        m.put(SUB_TASK_FAILURE_RATE, ratio(subTaskFailures.get(), subTasksEnded.get()));\n",
+     "        // removed\n"),
+    ("16. the ratio is computed somewhere else", COLLECTOR,
+     "        m.put(SUB_TASK_STEPS_AVG,     ratio(subTaskStepsTotal.get(), subTasksMeasured.get()));\n",
+     "        m.put(SUB_TASK_STEPS_AVG,     (double) subTaskStepsTotal.get());\n"),
+    ("17. the panel divides the counters itself", DESKTOP_PANEL,
+     "  const ended = metrics?.subTasksEnded;\n",
+     "  const ended = metrics?.subTasksEnded;\n"
+     "  const failureRate = (metrics?.subTaskFailures ?? 0) / (metrics?.subTasksEnded ?? 1);\n"),
+    ("18. the manifest loses a derived key", SURFACE,
+     '      "subTaskFailureRate",\n',
+     ""),
+    ("19. the desktop type loses a key", DESKTOP_TYPES,
+     "  subTasksMeasured?: number;\n",
+     ""),
+    ("20. the TUI spells a wire key twice", TUI_LINE,
+     'import {\n  decompositionChipParts,\n  readDecompositionGauges,\n  type DecompositionGauges,\n} from "./decompositionGauges.js";\n',
+     'import {\n  decompositionChipParts,\n  readDecompositionGauges,\n  type DecompositionGauges,\n} from "./decompositionGauges.js";\n'
+     'const wireKey = "subTaskFailures";\n'),
+    ("21. the panel does not draw the gauges", DESKTOP_PANEL,
+     "        <div className=\"token-cell\"><div className=\"token-label\">Fail rate</div>",
+     "        <div className=\"token-cell\"><div className=\"token-label\">Fail pct</div>"),
+    ("22. a zero denominator is drawn as zero", DESKTOP_PANEL,
+     "  if (denominator === undefined || denominator === null || denominator <= 0) return '—';\n"
+     "  return `${(rate * 100).toFixed(0)}%`;",
+     "  if (denominator === undefined || denominator === null) return '—';\n"
+     "  return `${(rate * 100).toFixed(0)}%`;"),
+    ("22b. the TUI reader draws a zero it did not measure", TUI_LEAF,
+     "    failureRate: ended > 0 && rate !== undefined ? rate : null,\n",
+     "    failureRate: rate ?? null,\n"),
 ]
 
 

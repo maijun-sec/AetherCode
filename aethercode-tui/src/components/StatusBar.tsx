@@ -77,6 +77,10 @@ import { isStale, staleLabel } from "./session/SessionDetailsPanel.js";
 // the right trade: it is the least informative item in the bar, and a
 // bar that does not fit is a bar that breaks the whole layout.
 import { cellWidth, fitCells, terminalSize } from "../terminalGeometry.js";
+// R420u (B28): the decomposition chip. The leaf module owns the wire
+// key names and the chip's shape, so the bar and the line-mode renderer
+// draw the same thing.
+import { decompositionChipParts } from "../decompositionGauges.js";
 
 interface Props {
   state: State;
@@ -352,9 +356,29 @@ export const StatusBar: React.FC<Props> = ({
   const elapsedCells = cellWidth(` · ${elapsedLabel}`);
   const jarLabelCells = cellWidth(" · jar ");
 
+  // ★ R420u (B28): THE DECOMPOSITION CHIP ★
+  //
+  // "How much did we decompose, and did any of it fail" — the numbers
+  // the task-decomposition post said were on no screen at all.
+  //
+  // ★ THE CHIP AND THE JAR NAME SHARE ONE SLOT ★ the jar name is
+  // diagnostic detail and the chip is a number the user reads, so the
+  // chip takes the slot and the jar name is truncated to whatever is
+  // left after it (the bar's own rule for the least informative item).
+  //
+  // ★ ON A NARROW TERMINAL THE CHIP IS DROPPED ★ the bar's rule is to
+  // drop items, never to squeeze them — an 80-column terminal has no
+  // cells to spare, so the chip appears on the wider ones. The full
+  // gauge set does not depend on the width: `/metrics` prints it.
+  const chipParts = decompositionChipParts(state.decomposition);
+  const chipText = chipParts.map((p) => p.text).join(" ");
+  const chipCells = chipText ? cellWidth(" · ") + cellWidth(chipText) : 0;
+
   // The right side's items, most-droppable first.
   const rightParts: { key: string; cells: number }[] = [
-    { key: "jar", cells: jarLabelCells },
+    // ★ R420u: the tail slot — the chip when there is one, the jar
+    // label otherwise.
+    { key: "tail", cells: chipCells || jarLabelCells },
     { key: "cost", cells: costCells },
     { key: "out", cells: outCells },
     { key: "in", cells: inCells },
@@ -384,7 +408,9 @@ export const StatusBar: React.FC<Props> = ({
   // " · jar " separator is 6 cells and the name was budgeted as if
   // the separator were not there).
   const jarBudget = innerWidth - used - jarLabelCells;
-  const jar = !drop.has("jar") && jarBudget >= 4 ? fitCells(jarName(state.jarPath), jarBudget) : "";
+  // ★ R420u: the slot key is "tail" now (the chip, or the jar label) —
+  // and the jar name still gets whatever is left AFTER it.
+  const jar = !drop.has("tail") && jarBudget >= 4 ? fitCells(jarName(state.jarPath), jarBudget) : "";
 
   return (
     <Box flexDirection="column" paddingX={1} flexShrink={0}>
@@ -476,6 +502,23 @@ export const StatusBar: React.FC<Props> = ({
             </>
           ) : null}
           {!drop.has("elapsed") ? <Text dimColor> · {elapsedLabel}</Text> : null}
+          {/* R420u (B28): the decomposition chip. ★ ONE CHIP, TWO
+              RENDERERS ★ the parts come from the leaf module, so the
+              failure count is the same number the line-mode renderer
+              prints and the same number `/metrics` prints. */}
+          {!drop.has("tail") && chipText ? (
+            <>
+              <Text dimColor> · </Text>
+              {chipParts.map((p, i) => (
+                <Text
+                  key={i}
+                  color={p.tone === "err" ? t.err : p.tone === "warn" ? t.warn : t.dim}
+                >
+                  {i === 0 ? p.text : ` ${p.text}`}
+                </Text>
+              ))}
+            </>
+          ) : null}
           {jar ? (
             <>
               <Text dimColor> · jar </Text>

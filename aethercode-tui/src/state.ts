@@ -56,6 +56,10 @@ import type { ContinuationCountdown } from "./continuationCountdown.js";
 // rules, and so did `line.ts`.
 import { classifyRunEnd } from "./stopKind.js";
 import type { StopKind } from "./stopKind.js";
+// R420u (B28): the decomposition gauges. The leaf module owns the wire
+// key names AND the reader, so the Ink bar and the line-mode renderer
+// spell them once.
+import type { DecompositionGauges } from "./decompositionGauges.js";
 
 // R385: the permission-mode vocabulary lives in ONE file. The INITIAL
 // mode used to be written here as the literal "DEFAULT" — and the Ink
@@ -547,6 +551,14 @@ export interface State {
   inputTokens: number | null;
   outputTokens: number | null;
   totalCostUsd: number | null;
+  /** R420u (B28): the DECOMPOSITION GAUGES — how much the engine
+   *  decomposed, and whether the decomposition was any good.
+   *
+   *  <p>`null` until the daemon's first `getMetrics` answer arrives —
+   *  and on a daemon that does not publish the counters at all. It is
+   *  NOT an all-zero gauge set: a zero would be a confident "nothing
+   *  failed" for a daemon that never measured anything. */
+  decomposition: DecompositionGauges | null;
   /** R344: per-model context window in tokens. 0 = unknown. The
    *  Header renders a fill glyph + percentage from this. Sourced
    *  from `getState().contextWindow`. */
@@ -1389,6 +1401,8 @@ export type Action =
   // using it here is exactly the confusion that produced R364
   // (see State.cwd).
   | { type: "setCurrentCwd"; cwd: string }
+  // R420u (B28): the decomposition gauges, polled from `getMetrics`.
+  | { type: "setDecomposition"; gauges: DecompositionGauges | null }
   | { type: "streamStart" }
   | { type: "streamText"; text: string }
   | { type: "streamToolStart"; name: string; args?: string }
@@ -1626,6 +1640,7 @@ export const INITIAL: State = {
   inputTokens: null,
   outputTokens: null,
   totalCostUsd: null,
+  decomposition: null,
   contextWindow: 0,
   uptimeStartedAt: null,
   helpVisible: false,
@@ -1985,6 +2000,9 @@ function defaultCollapsed(role: Role): boolean {
 
 export function reducer(state: State, action: Action): State {
   switch (action.type) {
+    // R420u (B28): the polled decomposition gauges.
+    case "setDecomposition":
+      return { ...state, decomposition: action.gauges };
     case "init":
       return {
         ...state,

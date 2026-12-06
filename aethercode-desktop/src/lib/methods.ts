@@ -446,6 +446,43 @@ export interface MetricsSnapshot {
   cacheHitRate?: number;
   uptime?: number;
   costUsd?: number;
+
+  /* ★ R420u (B28): THE DECOMPOSITION GAUGES ★
+   *
+   * The task-decomposition post closed with "whether the decomposition
+   * is right, you cannot see". The daemon counts it — R419r for the
+   * shape (how much was decomposed), R420t for the quality (whether it
+   * was any good) — and the two renderers draw it.
+   *
+   * ★ THE TWO RATIOS ARE THE DAEMON'S ★ `subTaskFailureRate` and
+   * `subTaskStepsAvg` are computed in `MetricsCollector.snapshot`. A
+   * renderer that divided two counters on its own could disagree with
+   * the other renderer about the same run — and a gauge that two
+   * implementations compute differently is not a gauge. */
+  /** sub-tasks that entered the plan. */
+  subTasksStarted?: number;
+  /** sub-tasks that reached a terminal status (completed / failed / skipped). */
+  subTasksEnded?: number;
+  /** of those, how many failed. */
+  subTaskFailures?: number;
+  /** of those, how many were skipped. */
+  subTasksSkipped?: number;
+  /** sub-tasks whose shape was measured — the denominator of the average. */
+  subTasksMeasured?: number;
+  /** steps summed over the measured sub-tasks. */
+  subTaskStepsTotal?: number;
+  /** the longest sub-task, in steps. */
+  subTaskStepsMax?: number;
+  /** how often a sub-task had to be re-planned, summed. */
+  subTaskReplansTotal?: number;
+  /** the worst single sub-task's re-plan count — the thrash detector. */
+  subTaskReplansMax?: number;
+  /** sub-agents the model actually created (not the attempts). */
+  subAgentsSpawned?: number;
+  /** failures / finished sub-tasks — computed by the daemon. */
+  subTaskFailureRate?: number;
+  /** steps per measured sub-task — computed by the daemon. */
+  subTaskStepsAvg?: number;
 }
 
 export interface TraceSummary {

@@ -91,6 +91,14 @@ import {
 // engine's decorated failures ("error: <class>: <msg>"), so an upstream
 // 500 printed "✓ ready" in line mode too.
 import { classifyRunEnd, type StopKind } from "./stopKind.js";
+// R420u (B28): the decomposition gauges — the leaf module owns the wire
+// key names and the chip, so this renderer draws the same chip as the
+// Ink bar.
+import {
+  decompositionChipParts,
+  readDecompositionGauges,
+  type DecompositionGauges,
+} from "./decompositionGauges.js";
 // R373: the workflow empty-state copy, shared with the Ink panel so
 // the two renderers cannot drift apart.
 import { workflowEmptyCopy } from "./workflowRows.js";
@@ -759,6 +767,9 @@ interface DisplayState {
   outputTokens: number | null;
   startedAt: number;
   cwd: string;
+  /** R420u (B28): the decomposition gauges — `null` until the daemon's
+   *  first `getMetrics` answer arrives. */
+  decomposition: DecompositionGauges | null;
 }
 
 const INITIAL_STATE: DisplayState = {
@@ -770,6 +781,7 @@ const INITIAL_STATE: DisplayState = {
   outputTokens: null,
   startedAt: Date.now(),
   cwd: "",
+  decomposition: null,
 };
 
 function renderStatusLine(state: DisplayState, inFlight: number, noColor: boolean): string {
@@ -791,6 +803,18 @@ function renderStatusLine(state: DisplayState, inFlight: number, noColor: boolea
     parts.push(
       colorize(` \u00B7 ${inFlight} tool${inFlight === 1 ? "" : "s"} in flight`, C.yellow, noColor),
     );
+  }
+  // ★ R420u (B28): THE DECOMPOSITION CHIP ★ the line renderer prints a
+  // line, it does not lay out a bar, so the chip goes in whole — and it
+  // is the SAME chip the Ink bar draws, from the same leaf module, so
+  // the two renderers cannot disagree about it.
+  const chipParts = decompositionChipParts(state.decomposition);
+  if (chipParts.length > 0) {
+    parts.push(colorize(" \u00B7 ", C.dim, noColor));
+    chipParts.forEach((part, i) => {
+      if (i > 0) parts.push(" ");
+      parts.push(colorize(part.text, part.tone === "err" ? C.red : C.dim, noColor));
+    });
   }
   return parts.join("");
 }
@@ -4565,6 +4589,28 @@ export async function runLineMode(opts: LineOptions): Promise<number> {
     return 2;
   }
 
+  // ★ R420u (B28): POLL THE DECOMPOSITION GAUGES ★
+  //
+  // The status line draws the chip; the chip needs the numbers. The
+  // daemon counts them (R419r for the shape, R420t for the quality) and
+  // publishes them in the `getMetrics` snapshot.
+  //
+  // Quiet by design: a failed poll leaves the previous gauges in place.
+  // `unref` keeps the timer from holding the process open at exit.
+  const refreshGauges = async (): Promise<void> => {
+    try {
+      const snap = (await client.request("getMetrics")) as unknown;
+      displayState.decomposition = readDecompositionGauges(snap);
+    } catch {
+      /* best-effort — the status line keeps the gauges it has */
+    }
+  };
+  void refreshGauges();
+  const gaugesTimer = setInterval(() => {
+    void refreshGauges();
+  }, 5_000);
+  if (typeof gaugesTimer.unref === "function") gaugesTimer.unref();
+
   // R364 — reconcile the launch directory against the DAEMON's.
   //
   // `opts.cwd` is where the TUI was started, which is not necessarily
@@ -5151,6 +5197,8 @@ export async function runLineMode(opts: LineOptions): Promise<number> {
       },
       onClose: () => {
         rlClosed = true;
+        // R420u: stop the gauges poll when the input closes.
+        clearInterval(gaugesTimer);
         if (inFlight === 0) {
           tryExit();
         } else {

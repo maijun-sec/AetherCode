@@ -3,11 +3,11 @@
   flex-direction: column;
   gap: 6px;
   font-size: 11px;
-  /* 90px keeps the section header (16px) + 4 cells
-     in a single grid row (cell height ~60px incl. label +
-     value) visible without compression. flex-shrink: 0
-     stops the right panel's flex 1 sections from squashing
-     this row to nothing on a short viewport. */
+  /* 90px is a FLOOR, not a cap: the panel now draws TWO grids
+     (the token row, then the R420u decomposition row), and the
+     content decides the height. flex-shrink: 0 stops the right
+     panel's flex 1 sections from squashing either row to
+     nothing on a short viewport — the panel itself scrolls. */
   min-height: 90px !important;
   flex-shrink: 0 !important;
 }

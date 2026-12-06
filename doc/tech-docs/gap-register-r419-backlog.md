@@ -940,10 +940,10 @@ coupling it was meant to remove. Slug uniqueness is checkable from the
 register; "this slug still points at the thing we registered" is checkable
 only by the human who chose it.
 
-**Why it is its own round:** 95 item-level rows carry an identity today
-(§2.3 8 + §三 17 + §四 6 + §五 1 + §7.2 63). Each needs a slug **chosen on
+**Why it is its own round:** 98 item-level rows carry an identity today
+(§2.3 8 + §三 17 + §四 6 + §五 1 + §7.2 66). Each needs a slug **chosen on
 purpose**, and a bulk-generated set would be derived from the current text --
-i.e. the failure, spelled differently. One round, 95 decisions, plus the
+i.e. the failure, spelled differently. One round, 98 decisions, plus the
 uniqueness gate.
 
 ★ **R420m: the per-section counts above are now CHECKED, not remembered.**
@@ -1431,6 +1431,59 @@ different names.
 
 ---
 
+### B28 - The decomposition gauges were MEASURABLE but not VISIBLE
+
+**Shape:** B27 put the second-level gauges on the counters -- the step
+distribution of a sub-task, the failure rate, how often ONE sub-task had
+to be re-planned.  The blog's next line was the other half: **"measurable"
+is not "visible"**.  The desktop's token panel drew `inputTokens` /
+`outputTokens` / `totalTokens` / `costUsd` / `totalToolCalls` and NOT ONE
+of the decomposition counters; the TUI's status line drew the same batch.
+So "how many sub-agents did we spawn" could only be answered by reading
+the raw `getMetrics` return -- the blog's own sentence for the state of
+the product.
+
+**=> the desktop panel gets its OWN section.**  The eight numbers (how
+many sub-tasks ended, how many failed, how many were skipped, how many
+sub-agents were created, the failure rate, the average steps, the longest
+sub-task, the worst re-plan count) live under a **Decomposition** header,
+NOT under the "Tokens" header -- they are neither tokens nor money, and
+putting them under that header would make them look like another token
+counter.
+
+**=> the TUI status line gets a CHIP, and BOTH renderers draw the SAME
+one.**  The wire key names and the chip's shape live in ONE leaf module
+(`src/decompositionGauges.ts`): two renderers that each spelled the keys
+would be two spellings that drift -- and a `.tsx` component cannot be
+imported by a Node gate script at all, so the leaf module is also what
+makes the logic testable outside a terminal.
+
+**=> the two ratios are computed in the DAEMON.**  "failure rate" and
+"average steps" are both a division of two counters.  `MetricsCollector.snapshot`
+computes them with the same `ratio()` helper the other two rates use, and
+the renderers only READ them -- a panel that divided on its own could
+disagree with the TUI about the same run.  (And a renderer that divided
+on its own would have to decide what to do when the denominator is 0:
+the daemon publishes 0.0 there, and a confident "0% failure rate" on a
+run that never split anything LOOKS measured and is invented.  Both
+renderers now look at the denominator and print a dash.)
+
+**=> "visible" has TWO shapes, and the narrow one was the gap.**  The
+TUI's `/metrics` already printed the whole snapshot -- so the raw keys
+were reachable.  The gap was the SELECTIVE surfaces: the panel and the
+status line.  `/metrics` now also prints a readable decomposition block
+(so the full gauge set does not depend on the terminal being wide).
+
+**What is still open:** the TUI status line has a hard width budget
+(it drops items on narrow terminals rather than squeezing them), and an
+80-column terminal has no cells to spare -- so the chip competes with the
+jar name for the last slot and is dropped there.  The full gauge set
+lives in `/metrics`, which does not depend on the width.  And the
+deeper half is untouched by this round: **a distribution is not a
+verdict** -- nothing yet says whether a step distribution is GOOD.
+
+---
+
 ## C. Deliberately out of scope
 
 Recorded so they are not re-proposed every round:
@@ -1510,6 +1563,7 @@ starts from the truth):
 | 34 | **B23** (the memory side had no compression counters of its own -- the transcript side has twelve, all of which answer "how much", while "the memory never compressed" and "the memory compressed five times and every summary was a placeholder line" were the same number; the information was already computed at the decision point and simply never counted) | 34 | *this round* |
 | 35 | **B24 + B25 + B26** (three sandbox boundaries that were DESCRIBED but not ENFORCED: the credential-name rule existed three times and the three disagreed -- so `MYTOKEN` reached the hook subprocess and `HTTP_AUTHORIZATION` reached the shell child; the general deny engine (`CommandAllowlist`) had no caller while the shell ran a second one; and the captured shell output had no upper bound, so the transcript's offload threshold never got a chance to run) | 35 | *this round* |
 | 36 | **B27** (the SECOND-LEVEL decomposition gauges did not exist -- the engine could count how much it decomposed and not whether the decomposition was right: the step distribution of a sub-task, the failure rate, and how often ONE sub-task had to be re-planned; the outcome is classified where the terminal status is known, the shape is settled where the step counter lives, and the eval capability table learns the new counters so a counter it cannot measure is never published as a measured zero) | 36 | *this round* |
+| 37 | **B28** (the gauges were MEASURABLE but not VISIBLE -- the desktop token panel and the TUI status line drew neither the first-level counters nor the second-level ones, so "how many sub-agents did we spawn" could only be read out of the raw `getMetrics` return; the fix puts the two RATIOS in the daemon -- one division, one answer -- draws them in both renderers, and makes "not measured" print as a dash instead of a confident zero) | 37 | *this round* |
 | 27 | **the register's own last article was re-read, and the re-read found that a total can agree while the SET does not** (the downstream's `agent-memory` table grew from 13 rows to 15 — one row split into a fixed half and a partly-fixed half, one new gap added — and our register had been carrying 13 items of its OWN membership: two rows the downstream had listed for rounds and we had never counted, and one we had taken from the prose instead of the table ⇒ two 13s, three items apart; the same round surfaced a real write-only path — the session-scoped `MEMORY.md` the daemon's extractor writes and nothing reads) | 28 | `R420h` |
 
 **⇒ The order for the next round:** A1 is DONE (R419u — and the

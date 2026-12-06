@@ -145,6 +145,9 @@ import { INPUT_PILL_ROWS, terminalSize, transcriptRows } from "./terminalGeometr
 // R388m: ONE width rule — columns are laid out in terminal CELLS,
 // not characters. A CJK glyph is twice as wide as its length.
 import { maxCells, padCells } from "./cellWidth.js";
+// R420u (B28): the decomposition gauges — the leaf module owns the wire
+// key names and the reader, so this renderer spells them once.
+import { readDecompositionGauges, formatDecompositionBlock } from "./decompositionGauges.js";
 import { Header } from "./components/Header.js";
 import { StatusBar } from "./components/StatusBar.js";
 import { SddMode } from "./components/SddMode.js";
@@ -2100,6 +2103,37 @@ const App: React.FC<{
     };
   }, [client]);
 
+  // ★ R420u (B28): POLL THE DECOMPOSITION GAUGES ★
+  //
+  // The task-decomposition post's line is that the engine could count
+  // how much it decomposed and could NOT count whether the decomposition
+  // was right — and then that the numbers were on no screen at all. The
+  // daemon counts them (R419r for the shape, R420t for the quality); this
+  // poll is what puts them on the status line.
+  //
+  // Quiet by design: a failed poll leaves the previous gauges in place. A
+  // status-bar widget that interrupts the user is worse than one that is
+  // briefly stale.
+  useEffect(() => {
+    let cancelled = false;
+    const refreshGauges = async () => {
+      try {
+        const snap = (await client.request("getMetrics", {} as RpcValue)) as unknown;
+        if (!cancelled) {
+          dispatch({ type: "setDecomposition", gauges: readDecompositionGauges(snap) });
+        }
+      } catch {
+        /* best-effort — the bar keeps the gauges it has */
+      }
+    };
+    void refreshGauges();
+    const id = setInterval(refreshGauges, 5_000);
+    return () => {
+      cancelled = true;
+      clearInterval(id);
+    };
+  }, [client]);
+
   // R362 — fetch the open panel's data.
   //
   // One effect for all nine panels, keyed on `activePanel` plus
@@ -3366,6 +3400,11 @@ const App: React.FC<{
           const fmt = (n: unknown) => (typeof n === "number" ? n.toFixed(3) : String(n));
           const lines: string[] = [];
           lines.push("engine metrics");
+          // ★ R420u (B28): THE DECOMPOSITION GAUGES, READABLE ★ the raw
+          // key dump below is the whole snapshot; this block is the part a
+          // reader came for — "was the plan any good?" — and it does not
+          // depend on the terminal being wide enough for a chip.
+          lines.push(...formatDecompositionBlock(readDecompositionGauges(m)));
           for (const k of Object.keys(m)) {
             const v = m[k];
             if (typeof v === "number" && (k === "errorRate" || k === "cacheHitRate")) {

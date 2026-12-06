@@ -230,6 +230,18 @@ public final class MetricsCollector {
     public static final String SUB_TASK_REPLANS_TOTAL = "subTaskReplansTotal";
     public static final String SUB_TASK_REPLANS_MAX   = "subTaskReplansMax";
 
+    /** R420u (B28): the two DERIVED gauges — the ratios the renderers
+     *  draw. ★ THE DIVISION LIVES HERE ★ "how many of the finished
+     *  sub-tasks failed" and "how long a sub-task ran on average" are
+     *  both a division of two counters, and TWO renderers are about to
+     *  draw them (the desktop token panel and the TUI status line).
+     *  Two renderers that divide on their own can disagree about the
+     *  same run, and a gauge two implementations compute differently
+     *  is not a gauge. The daemon owns the arithmetic; the renderers
+     *  read the number. */
+    public static final String SUB_TASK_FAILURE_RATE = "subTaskFailureRate";
+    public static final String SUB_TASK_STEPS_AVG     = "subTaskStepsAvg";
+
     /** R420r (B23): the memory-side compression keys. ★ CONSTANTS, NOT
      *  LITERALS ★ the desktop / TUI read these out of the snapshot by
      *  name, and a key spelled twice is two keys that drift. */
@@ -594,6 +606,15 @@ public final class MetricsCollector {
         m.put(SUB_TASK_STEPS_MAX,     subTaskStepsMax.get());
         m.put(SUB_TASK_REPLANS_TOTAL, subTaskReplansTotal.get());
         m.put(SUB_TASK_REPLANS_MAX,   subTaskReplansMax.get());
+        // R420u (B28): the DERIVED gauges. ★ THE RATIOS ARE COMPUTED
+        // HERE, NOT IN THE RENDERERS ★ "3 of 12 failed" is a division;
+        // so is "4.6 steps per sub-task". `ratio` is the SAME safe
+        // division the other two rates use (errorRate / cacheHitRate) —
+        // 0.0 when the denominator is 0, and a renderer that wants to say
+        // "no sub-task finished yet" says it by looking at the
+        // denominator it already has, not by re-deriving the ratio.
+        m.put(SUB_TASK_FAILURE_RATE, ratio(subTaskFailures.get(), subTasksEnded.get()));
+        m.put(SUB_TASK_STEPS_AVG,     ratio(subTaskStepsTotal.get(), subTasksMeasured.get()));
         // R420r (B23): the memory-side compression gauge. ★ THE PAIR IS
         // THE POINT ★ "memoryCompressions: 3" says the memory side
         // compressed three times; "memoryModelSummaries: 0" says every
