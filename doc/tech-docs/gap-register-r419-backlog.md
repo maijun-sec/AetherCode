@@ -693,6 +693,38 @@ hence flat).
 
 ---
 
+### B12 · The session-scoped summary the extractor writes is never read back
+
+**Shape:** the daemon installs a real `MemoryExtractor`; when a session's
+token count crosses a threshold, the extractor distils the conversation
+into a long summary and writes it to the session scope's memory directory
+as `MEMORY.md`. The recall path never looks there.
+
+**⇒ write-only.** The writer is wired:
+`DaemonRunner` builds the extractor over
+`MemoryPaths.agentMemoryDir("default", MemoryScope.SESSION, null)`
+(that resolves to `<memory-base>/agent-session-memory/default`),
+`MemoryExtractor` resolves `MEMORY.md` inside it and writes it with
+`Files.writeString`. The reader is not:
+① `AetherCodeEngine.buildUnifiedMemorySection` and
+`AetherCodeEngine.buildMemorySystemSection` both skip `MemoryScope.SESSION`
+explicitly (the session scope lives in the daemon's SQLite, not in a
+directory); ② `MemoryRecall.candidates` skips `MEMORY.md` by name
+(`MemoryPaths.ENTRYPOINT_NAME`); ③ `MemoryExtractor.memoryFile()` has no
+non-test caller except the two audit records in `MemoryLifecycle`.
+
+**⇒ it is the "write but never read" shape the article's own summary
+warns about** — and it is invisible to the per-scope checks, because the
+scope in question is simply not one the reader visits.
+
+**Decide first:** should the session-scoped summary be *read back* into a
+later turn (and if so, which scope and which lifetime), or should the
+extractor keep writing into a place nothing reads (a write-only log)?
+The two answers need different code, and the write-only one still costs a
+model call per crossing.
+
+---
+
 ## C. Deliberately out of scope
 
 Recorded so they are not re-proposed every round:
@@ -764,6 +796,7 @@ starts from the truth):
 | 24 | **the eval sandbox had no tool that could spawn a sub-agent** (so the multi-agent question was never asked — `subTasksStarted` / `subTasksEnded` / `subAgentsSpawned` were structurally zero; and the capability layer read the sandbox's ALLOWLIST, which is an upper bound, so "covered" was a claim about what was permitted rather than about what the run could do) | 25 | `R420e` |
 | 25 | **the public-surface manifest listed SYMBOLS, so it could not see a VALUE move — and several kinds of quotable surface were missing outright** (the sandbox allowlist grew from five tool names to seven and the manifest diff showed nothing; the protocol registers eleven evaluation RPC names and the manifest carried five; no report field name was registered at all; the Harbor adapter's own exit code was never registered) | 26 | `R420f` |
 | 26 | **the run-metadata field names were a CURATED category, so a name the downstream quoted and we had not registered was invisible to us — and one of our own register cells was judged against an OLD title** (the downstream named two strings and then CORRECTED their own request: `sandbox_unavailable` is the PREFIX of the error string in the error slot, not a field name, while the real meta keys are the PAIR `sandbox_files` + `sandbox_root` — of which `sandbox_root` nobody had mentioned) | 27 | `R420g` |
+| 27 | **the register's own last article was re-read, and the re-read found that a total can agree while the SET does not** (the downstream's `agent-memory` table grew from 13 rows to 15 — one row split into a fixed half and a partly-fixed half, one new gap added — and our register had been carrying 13 items of its OWN membership: two rows the downstream had listed for rounds and we had never counted, and one we had taken from the prose instead of the table ⇒ two 13s, three items apart; the same round surfaced a real write-only path — the session-scoped `MEMORY.md` the daemon's extractor writes and nothing reads) | 28 | `R420h` |
 
 **⇒ The order for the next round:** A1 is DONE (R419u — and the
 claim itself was corrected on the way: the evaluation LOOP was always
@@ -954,6 +987,59 @@ article's CURRENT wording** — an article re-writes a closed slot into the resi
 left, so "that gap was closed" is not "that cell is fixed" ⇒ and note that this class of
 error is **invisible to the drift gate** (the article did not move, so it is byte-identical
 and the gate is green).
+
+**⇒ Wave 27 re-read the register's own last article, and the re-read found a shape the drift
+gate cannot see** (R420h): the downstream's `agent-memory` gap table grew from **13 rows to 15**
+(one row split into a **fixed** half and a **partly-fixed** half; one **new** gap added — the
+session-scoped summary the extractor writes and nothing reads). ⇒ their explicit status
+prefixes read **1 fixed / 3 partly / 11 open**, and our item-by-item source check reads
+**the same 15 items in the same three states** ⇒ **all 17 articles now agree, item by item**.
+★ **But the totals had agreed for several rounds while the SETS did not** — our old 13 items
+were our OWN membership: **two rows the downstream had listed for rounds and we had never
+counted** (the policy/ranking split and the retrieval-bandit's task-level reward), and **one
+we had taken from the prose instead of the table** ⇒ two 13s, three items apart. ⇒ ★ **a total
+that agrees says "equally many", not "the same ones"** — and it HIDES the difference, so
+"the two sides agree" was false. ⇒ **to claim agreement, name the items.**
+★ **And the item set itself grows** (one row split, one row added ⇒ 13 → 15) ⇒ **two readings
+across different sets cannot be subtracted**: the baseline reading (17 / 6 / 130) was read on
+the **153-item** set and the current state (30 / 7 / 118) on the **155-item** set ⇒ the
+"open −12" mixes "gaps closed" with "the set changed" ⇒ **progress is read from the
+item-by-item detail, never from the difference of two totals**.
+⇒ **The new gap was verified against the source before it was registered**: the daemon's real
+`MemoryExtractor` writes the session summary to `MEMORY.md` under
+`MemoryPaths.agentMemoryDir("default", MemoryScope.SESSION, null)`, while recall only scans
+USER and PROJECT (`AetherCodeEngine.buildUnifiedMemorySection` and
+`buildMemorySystemSection` both skip `MemoryScope.SESSION`; `MemoryRecall.candidates` also
+skips `MEMORY.md` by name) ⇒ **write-only**. It is now **B12** in this backlog.
+
+★ **AND THE BLOG MOVED AGAIN MID-ROUND** (its 26th round, `85b7cefc`): three articles changed
+their WORDING and one changed a LABEL — no item count moved. ★ **That round was not another
+"read the three that changed"**: we re-read all **twelve** articles with their own gap sections,
+item by item, and that is what found **two errors in OUR OWN register**:
+① `memory-compression` item 1 (the "do we compress WELL" gauge) had been **fixed by R419q**
+(`CompactionFidelityProbe` + the `compact/probe` RPC + `MetricsCollector`'s `fidelityProbes` /
+`lastFidelityScore`) and the downstream had struck it through and labelled it **fixed** back at
+`85bf2f43` — **we had been counting it as open** ⇒ one fixed item was missing.
+② `memory-compression` item 15 we called **fixed**, but the article's CURRENT cell reads
+**"(partly fixed) the compaction control plane is half fixed"**, and the residual it names
+(`compact/history` still has no record of the engine's automatic pre-flight compaction) is **the
+same residual our own cell already wrote down** ("still missing half") ⇒ judged against the
+article's CURRENT wording (Lesson 1779) that cell is **partly fixed** ⇒ one item was over-counted
+as fixed.
+⇒ One up, one down: the **fixed total did not move** (30); what moved is **which cell is in which
+bucket** (§2.1 subtotal 22 / 7 / 104 → **22 / 8 / 103**; current state 30 / 7 / 118 → **30 / 8 / 117**).
+★ **Why this is evidence and not curve-fitting**: before correction (a) the two axes differed by
+**3** items, after (a) by **1**, after (b) by **0** ⇒ two independent corrections, each able to
+move the difference in only one direction, landing on **zero**.
+★ **Two lessons, both paid for in this round**: (i) **one article agreeing does not extrapolate to
+"all agree"** — the previous round checked ONE article and wrote "all 17 agree"; (ii) **a total
+that differs by a few is not "about the same"** — **naming the items is the only thing that
+locates the difference**.
+★ **The three open questions in §9 of the status document are now settled**: the downstream
+re-checked two of them against the source and reworded their own cells (so our reading was
+right), and the third they now label explicitly (so the two axes agree). ★ **They cite our
+register's §9 item 2 in their own verification script** ⇒ **a written question becomes their
+action item** ⇒ write questions so the other side can act on them without re-deriving them.
 
 **⇒ The order for the next round** — the counts did not move with R420g either (it
 closed a manifest hole and corrected a cell, not a blog entry): the agent-evaluation entry
