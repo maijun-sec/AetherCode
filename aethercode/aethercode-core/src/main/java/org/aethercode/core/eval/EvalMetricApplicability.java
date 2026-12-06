@@ -137,7 +137,23 @@ public final class EvalMetricApplicability {
     public static final List<Capability> CAPABILITIES = List.of(
             new Capability("plan_decomposition",
                     "breaking a task into sub-tasks",
-                    List.of(MetricsCollector.SUB_TASKS_STARTED, MetricsCollector.SUB_TASKS_ENDED),
+                    // ★ R420t (B27): THE SECOND-LEVEL GAUGES BELONG TO
+                    // THIS CAPABILITY ★ they are moved by the same
+                    // thing — a plan the model wrote. A counter that
+                    // is not listed here is a counter the eval would
+                    // publish as a measured zero when the run could
+                    // not decompose anything at all, which is exactly
+                    // the "looks like a measurement but is not one"
+                    // defect this class exists to prevent.
+                    List.of(MetricsCollector.SUB_TASKS_STARTED,
+                            MetricsCollector.SUB_TASKS_ENDED,
+                            MetricsCollector.SUB_TASK_FAILURES,
+                            MetricsCollector.SUB_TASKS_SKIPPED,
+                            MetricsCollector.SUB_TASKS_MEASURED,
+                            MetricsCollector.SUB_TASK_STEPS_TOTAL,
+                            MetricsCollector.SUB_TASK_STEPS_MAX,
+                            MetricsCollector.SUB_TASK_REPLANS_TOTAL,
+                            MetricsCollector.SUB_TASK_REPLANS_MAX),
                     List.of(TODO_TOOL, SUB_TODO_TOOL)),
             new Capability("agent_delegation",
                     "handing work to another agent",
@@ -184,6 +200,45 @@ public final class EvalMetricApplicability {
     }
 
     private EvalMetricApplicability() {}
+
+    /**
+     * R420t (B27): the counters one capability governs.
+     *
+     * <p>★ WHY THIS IS HERE ★ the table is the ONE list of counters — but
+     * a caller that wanted "the counters of the plan capability" had to
+     * spell them out, and a spelled-out copy is a second list that goes
+     * stale the moment a counter is added. (It did: the R420t gauges
+     * turned six assertions red, and the assertions were the stale
+     * thing, not the table.)
+     *
+     * @param capabilityName the capability's machine id
+     * @return its counters (empty when no such capability exists)
+     */
+    public static Set<String> countersOf(String capabilityName) {
+        for (Capability c : CAPABILITIES) {
+            if (c.name().equals(capabilityName)) {
+                return Collections.unmodifiableSet(new LinkedHashSet<>(c.counters()));
+            }
+        }
+        return Set.of();
+    }
+
+    /**
+     * R420t (B27): every counter the table knows about.
+     *
+     * <p>★ WHY A HELPER AND NOT A LITERAL ★ "no tools means no counter
+     * could move" is a statement about the TABLE, so it must be measured
+     * against the table — a list of names written down next to it is a
+     * second copy that has to be edited by hand every time a counter is
+     * added, and the hand-edited copy is what goes stale.
+     */
+    public static Set<String> allCounters() {
+        Set<String> out = new LinkedHashSet<>();
+        for (Capability c : CAPABILITIES) {
+            out.addAll(c.counters());
+        }
+        return Collections.unmodifiableSet(out);
+    }
 
     /**
      * The counters this run could NOT have measured.

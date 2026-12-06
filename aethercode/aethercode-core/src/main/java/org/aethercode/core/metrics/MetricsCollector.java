@@ -151,6 +151,41 @@ public final class MetricsCollector {
      *  that was refused (depth limit) or never ran. */
     private final AtomicLong subAgentsSpawned            = new AtomicLong();
 
+    /** R420t (B27): how many sub-tasks reached the terminal status
+     *  {@code failed}. ★ COUNTED WHERE THE OUTCOME IS KNOWN ★ the
+     *  terminal transition is the only place that knows WHICH terminal
+     *  status it was; a second guess somewhere else would be a second
+     *  copy of the outcome list, and the two copies would drift. */
+    private final AtomicLong subTaskFailures             = new AtomicLong();
+    /** R420t (B27): how many sub-tasks reached the terminal status
+     *  {@code skipped} — including the ones that were dropped from the
+     *  plan without ever being finished. */
+    private final AtomicLong subTasksSkipped             = new AtomicLong();
+    /** R420t (B27): how many sub-tasks the engine measured — the
+     *  sample size of the step / re-plan distribution. ★ IT IS NOT THE
+     *  SAME POPULATION AS {@code subTasksEnded} ★ a sub-task the model
+     *  abandoned (started another one without finishing this one) was
+     *  still worked on, so its steps are real; the distribution says
+     *  "sub-tasks the engine worked on", not "sub-tasks that
+     *  finished". */
+    private final AtomicLong subTasksMeasured            = new AtomicLong();
+    /** R420t (B27): the summed step count of those sub-tasks. */
+    private final AtomicLong subTaskStepsTotal           = new AtomicLong();
+    /** R420t (B27): the largest single sub-task step count. ★ THE
+     *  GRANULARITY SIGNAL ★ a plan whose longest sub-task took 40
+     *  steps is a different shape from one whose longest took 4 — and
+     *  without this number the engine could not tell them apart. */
+    private final AtomicLong subTaskStepsMax             = new AtomicLong();
+    /** R420t (B27): how many recovery decisions the engine issued
+     *  across those sub-tasks — "the decomposition was wrong, so
+     *  re-plan it" made countable. */
+    private final AtomicLong subTaskReplansTotal         = new AtomicLong();
+    /** R420t (B27): the worst single sub-task's recovery count. ★ THE
+     *  RE-PLAN SIGNAL ★ one sub-task that had to be re-planned five
+     *  times is a different thing from five sub-tasks that each needed
+     *  one, and only the maximum tells them apart. */
+    private final AtomicLong subTaskReplansMax           = new AtomicLong();
+
     /** R420r (B23): how many times the MEMORY side compressed. ★ NOT
      *  the transcript pipeline above — this is the memory store's own
      *  change-log summarisation (the project-memory change block).
@@ -180,6 +215,20 @@ public final class MetricsCollector {
     public static final String SUB_TASKS_STARTED  = "subTasksStarted";
     public static final String SUB_TASKS_ENDED    = "subTasksEnded";
     public static final String SUB_AGENTS_SPAWNED = "subAgentsSpawned";
+
+    /** R420t (B27): the SECOND-LEVEL decomposition gauges. ★ CONSTANTS,
+     *  NOT LITERALS ★ the eval side names these counters when it says
+     *  which ones a run could NOT measure, and the desktop / TUI read
+     *  them out of the snapshot by name. A key spelled twice is two
+     *  keys that drift — and a counter renamed on one side and not
+     *  the other is a counter published under a name nobody reads. */
+    public static final String SUB_TASK_FAILURES      = "subTaskFailures";
+    public static final String SUB_TASKS_SKIPPED      = "subTasksSkipped";
+    public static final String SUB_TASKS_MEASURED     = "subTasksMeasured";
+    public static final String SUB_TASK_STEPS_TOTAL   = "subTaskStepsTotal";
+    public static final String SUB_TASK_STEPS_MAX     = "subTaskStepsMax";
+    public static final String SUB_TASK_REPLANS_TOTAL = "subTaskReplansTotal";
+    public static final String SUB_TASK_REPLANS_MAX   = "subTaskReplansMax";
 
     /** R420r (B23): the memory-side compression keys. ★ CONSTANTS, NOT
      *  LITERALS ★ the desktop / TUI read these out of the snapshot by
@@ -304,6 +353,51 @@ public final class MetricsCollector {
     public long subTasksEnded()     { return subTasksEnded.get(); }
     /** R419r (B8): how many sub-agents were spawned. */
     public long subAgentsSpawned()  { return subAgentsSpawned.get(); }
+
+    /** R420t (B27): one sub-task reached the terminal status
+     *  {@code failed}. */
+    public void incSubTaskFailure() { subTaskFailures.incrementAndGet(); }
+    /** R420t (B27): one sub-task reached the terminal status
+     *  {@code skipped}. */
+    public void incSubTaskSkipped() { subTasksSkipped.incrementAndGet(); }
+
+    /**
+     * R420t (B27): record the SHAPE of one sub-task the engine
+     * measured.
+     *
+     * <p>★ ONE CALL, ONE SUB-TASK ★ the sample size, the total, the
+     * maximum and the re-plan counters all move together, so they
+     * cannot disagree about how many sub-tasks there were. A step
+     * total without its sample size is a number nobody can divide.
+     *
+     * @param steps   how many tool-call steps the sub-task took
+     * @param replans how many recovery decisions the engine issued
+     *                for it
+     */
+    public void recordSubTaskShape(int steps, int replans) {
+        if (steps < 0) steps = 0;
+        if (replans < 0) replans = 0;
+        subTasksMeasured.incrementAndGet();
+        subTaskStepsTotal.addAndGet(steps);
+        subTaskStepsMax.accumulateAndGet(steps, Math::max);
+        subTaskReplansTotal.addAndGet(replans);
+        subTaskReplansMax.accumulateAndGet(replans, Math::max);
+    }
+
+    /** R420t (B27): sub-tasks that ended as {@code failed}. */
+    public long subTaskFailures()     { return subTaskFailures.get(); }
+    /** R420t (B27): sub-tasks that ended as {@code skipped}. */
+    public long subTasksSkipped()     { return subTasksSkipped.get(); }
+    /** R420t (B27): sub-tasks whose shape was measured. */
+    public long subTasksMeasured()    { return subTasksMeasured.get(); }
+    /** R420t (B27): the summed step count of the measured sub-tasks. */
+    public long subTaskStepsTotal()   { return subTaskStepsTotal.get(); }
+    /** R420t (B27): the largest single sub-task step count. */
+    public long subTaskStepsMax()     { return subTaskStepsMax.get(); }
+    /** R420t (B27): recovery decisions over the measured sub-tasks. */
+    public long subTaskReplansTotal() { return subTaskReplansTotal.get(); }
+    /** R420t (B27): the worst single sub-task's recovery count. */
+    public long subTaskReplansMax()   { return subTaskReplansMax.get(); }
 
     /** R420r (B23): record one MEMORY-side compression.
      *
@@ -487,6 +581,19 @@ public final class MetricsCollector {
         m.put(SUB_TASKS_STARTED,   subTasksStarted.get());
         m.put(SUB_TASKS_ENDED,     subTasksEnded.get());
         m.put(SUB_AGENTS_SPAWNED,  subAgentsSpawned.get());
+        // R420t (B27): the SECOND-LEVEL decomposition gauges. ★ THE PAIR
+        // IS THE POINT ★ "subTasksStarted: 12" says how much was
+        // decomposed; "subTaskFailures: 3" and "subTaskStepsMax: 41"
+        // say whether the decomposition was any good. The first half
+        // alone is a shape, and the blog's own closing line is that a
+        // shape is not an answer.
+        m.put(SUB_TASK_FAILURES,      subTaskFailures.get());
+        m.put(SUB_TASKS_SKIPPED,      subTasksSkipped.get());
+        m.put(SUB_TASKS_MEASURED,     subTasksMeasured.get());
+        m.put(SUB_TASK_STEPS_TOTAL,   subTaskStepsTotal.get());
+        m.put(SUB_TASK_STEPS_MAX,     subTaskStepsMax.get());
+        m.put(SUB_TASK_REPLANS_TOTAL, subTaskReplansTotal.get());
+        m.put(SUB_TASK_REPLANS_MAX,   subTaskReplansMax.get());
         // R420r (B23): the memory-side compression gauge. ★ THE PAIR IS
         // THE POINT ★ "memoryCompressions: 3" says the memory side
         // compressed three times; "memoryModelSummaries: 0" says every

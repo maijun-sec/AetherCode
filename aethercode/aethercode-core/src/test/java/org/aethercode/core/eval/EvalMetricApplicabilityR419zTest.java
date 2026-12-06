@@ -29,6 +29,7 @@ import org.aethercode.core.engine.QueryEngine;
 import org.aethercode.core.engine.StreamingToolExecutor;
 import org.aethercode.core.llm.ChatClient;
 import org.aethercode.core.message.ContentBlock;
+import org.aethercode.core.metrics.MetricsCollector;
 import org.aethercode.core.permission.PermissionResult;
 import org.aethercode.core.stream.StreamEvent;
 import org.aethercode.core.tool.Tool;
@@ -93,8 +94,8 @@ class EvalMetricApplicabilityR419zTest {
         assertThat(notApplicable)
                 .as("a run that was never offered the plan tool or the spawn tool "
                         + "can move none of the decomposition counters")
-                .containsExactlyInAnyOrder(
-                        "subTasksStarted", "subTasksEnded", "subAgentsSpawned");
+                .containsExactlyInAnyOrderElementsOf(
+                        EvalMetricApplicability.allCounters());
     }
 
     @Test
@@ -105,8 +106,9 @@ class EvalMetricApplicabilityR419zTest {
         assertThat(notApplicable)
                 .as("the spawn counter becomes measurable as soon as the tool that "
                         + "moves it is in the pool")
-                .containsExactlyInAnyOrder("subTasksStarted", "subTasksEnded")
-                .doesNotContain("subAgentsSpawned");
+                .containsExactlyInAnyOrderElementsOf(
+                        EvalMetricApplicability.countersOf("plan_decomposition"))
+                .doesNotContain(MetricsCollector.SUB_AGENTS_SPAWNED);
     }
 
     @Test
@@ -115,16 +117,17 @@ class EvalMetricApplicabilityR419zTest {
                 Set.of("file_write", "todo_write"));
 
         assertThat(notApplicable)
-                .containsExactly("subAgentsSpawned")
-                .doesNotContain("subTasksStarted", "subTasksEnded");
+                .containsExactly(MetricsCollector.SUB_AGENTS_SPAWNED)
+                .doesNotContain(MetricsCollector.SUB_TASKS_STARTED,
+                        MetricsCollector.SUB_TASKS_ENDED);
     }
 
     @Test
     void anEmptyPoolMeasuresNothing() {
         assertThat(EvalMetricApplicability.notApplicable(Set.of()))
                 .as("no tools means no counter could move")
-                .containsExactlyInAnyOrder(
-                        "subTasksStarted", "subTasksEnded", "subAgentsSpawned");
+                .containsExactlyInAnyOrderElementsOf(
+                        EvalMetricApplicability.allCounters());
     }
 
     // ------------------------------------------------------------------
@@ -195,8 +198,8 @@ class EvalMetricApplicabilityR419zTest {
         List<String> notApplicable = (List<String>) r.metadata.get("metrics_not_applicable");
         assertThat(notApplicable)
                 .as("the names of the counters left out must be published next to them")
-                .containsExactlyInAnyOrder(
-                        "subTasksStarted", "subTasksEnded", "subAgentsSpawned");
+                .containsExactlyInAnyOrderElementsOf(
+                        EvalMetricApplicability.allCounters());
 
         assertThat((String) r.metadata.get("metrics_not_applicable_reason"))
                 .as("and a reader must be told what a missing counter means")
@@ -217,8 +220,8 @@ class EvalMetricApplicabilityR419zTest {
         assertThat(report.notApplicableMetrics)
                 .as("the scorecard must say what the suite did not measure — "
                         + "otherwise the reader assumes zero")
-                .containsExactlyInAnyOrder(
-                        "subTasksStarted", "subTasksEnded", "subAgentsSpawned");
+                .containsExactlyInAnyOrderElementsOf(
+                        EvalMetricApplicability.allCounters());
     }
 
     // ------------------------------------------------------------------

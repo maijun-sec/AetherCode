@@ -147,6 +147,15 @@ public final class TodoRunController {
     /** Step count for the current in_progress todo. Reset
      *  whenever the todo changes. */
     private int currentTodoStepCount;
+    /** R420t (B27): how many recovery decisions the engine issued
+     *  while THIS sub-task was the active one. ★ RESET WITH THE
+     *  SUB-TASK ★ a re-plan belongs to the sub-task it re-planned —
+     *  carrying it over to the next one would answer a different
+     *  question. */
+    private int currentSubTaskReplans;
+    /** R420t (B27): the sub-tasks whose shape has been settled but
+     *  not yet handed over. */
+    private final List<SubTaskShape> closedShapes = new ArrayList<>();
 
     /**
      * R419k (B1): the bounded goal stack.
@@ -190,14 +199,28 @@ public final class TodoRunController {
 
     /** Initialise for a fresh user query. Resets bumps + the
      *  per-todo step counter; the soft threshold goes back to
-     *  the configured initial value. The current todo key is
-     *  left as-is so the FIRST {@link #check} call can detect
-     *  the in_progress todo that's already on the list. */
+     *  the configured initial value.
+     *
+     *  <p>★ R420t (B27): THE TODO KEY IS CLEARED, NOT LEFT AS-IS ★
+     *  the old javadoc said the key was "left as-is so the FIRST
+     *  check() call can detect the in_progress todo that's already on
+     *  the list" — the code has always cleared it, so the next
+     *  {@link #check} sees a changed key and restarts the step
+     *  counter. The CODE is right (the step count is per query, and a
+     *  step count that carried over would trip the fresh threshold on
+     *  the first batch of every follow-up turn); the JAVADOC was
+     *  describing a behaviour that did not exist. ⇒ A sub-task that
+     *  is still in_progress when a new query starts is therefore
+     *  tracked afresh, and only its LAST segment is measured — the
+     *  earlier segment belongs to a step count the engine no longer
+     *  has.
+     */
     public void reset() {
         this.softThreshold = initialSoftThreshold;
         this.bumpsIssued = 0;
         this.currentTodoKey = null;
         this.currentTodoStepCount = 0;
+        this.currentSubTaskReplans = 0;
         this.goalStack.clear();
     }
 
@@ -233,16 +256,21 @@ public final class TodoRunController {
             // We don't enforce a step cap when there's no todo
             // — the model hasn't committed to a plan. Just reset
             // the per-todo counter and Continue.
-            currentTodoKey = null;
-            currentTodoStepCount = 0;
+            // ★ R420t (B27): SETTLE THE SUB-TASK FIRST ★ the plan is
+            // gone, so the sub-task we were tracking is over — and its
+            // step count is the one thing nobody else can recover.
+            settleTrackedSubTask();
             goalStack.clear();
             return new Verdict.Continue();
         }
         if (!goal.key().equals(currentTodoKey)) {
             // The in_progress todo changed. Reset the step
             // counter for the new todo.
+            // ★ R420t (B27): SETTLE THE PREVIOUS SUB-TASK FIRST ★
+            // the step counter and the re-plan counter are about to be
+            // overwritten, and they are only meaningful together.
+            settleTrackedSubTask();
             currentTodoKey = goal.key();
-            currentTodoStepCount = 0;
             // R419k (B1): the goal stack follows the active goal.
             goalStack.sync(goal.activeGoal(), goal.terminalGoal());
         }
@@ -262,9 +290,19 @@ public final class TodoRunController {
         // the model to guess why it is stuck.
         GoalStack.Diagnosis diagnosis = diagnose(goal);
         if (bumpsIssued >= maxBumpsBeforeUser) {
+            // ★ R420t (B27): THE ESCALATION IS AN INTERVENTION TOO ★
+            // counting only the LLM asks would make the count smaller
+            // than the number of times the engine stepped in.
+            currentSubTaskReplans++;
             return new Verdict.AwaitUser(summary, diagnosis);
         }
         bumpsIssued++;
+        // ★ R420t (B27): THIS IS A RE-PLAN ★ the engine asked the model
+        // to re-plan the sub-task it is on. Counted on the SUB-TASK,
+        // not on the query — a re-plan belongs to the sub-task it
+        // re-planned, and that is exactly the number the blog asks
+        // for ("how often one sub-task had to be re-planned").
+        currentSubTaskReplans++;
         softThreshold += bumpIncrement;
         // ★ AN OPERATION THE ENGINE CANNOT CARRY OUT IS REPORTED ★
         // the stack may refuse a push (the bound is reached), or there
@@ -604,6 +642,56 @@ public final class TodoRunController {
     private static String truncate(String s, int max) {
         if (s == null) return "";
         return s.length() <= max ? s : s.substring(0, max - 1) + "…";
+    }
+
+    /**
+     * R420t (B27): the shape of ONE sub-task the engine measured.
+     *
+     * @param key     the tracking key of the sub-task
+     * @param steps   how many tool-call steps it took
+     * @param replans how many recovery decisions the engine issued
+     *                for it
+     */
+    public record SubTaskShape(String key, int steps, int replans) {}
+
+    /**
+     * R420t (B27): settle the sub-task currently being tracked.
+     *
+     * <p>★ WHY THE TWO NUMBERS ARE SETTLED TOGETHER ★ the step count
+     * and the re-plan count live in this class, and each of them is
+     * half a sentence: "this sub-task took 40 steps" says nothing
+     * about whether the engine had to re-plan it three times on the
+     * way. Settled together, they cannot drift apart.
+     *
+     * <p>★ CALLED AT MOST ONCE PER SUB-TASK ★ the tracked state is
+     * cleared here, so a second settlement finds nothing to settle —
+     * a sub-task can never be counted twice.
+     */
+    private void settleTrackedSubTask() {
+        if (currentTodoKey != null) {
+            closedShapes.add(new SubTaskShape(currentTodoKey, currentTodoStepCount, currentSubTaskReplans));
+        }
+        currentTodoKey = null;
+        currentTodoStepCount = 0;
+        currentSubTaskReplans = 0;
+    }
+
+    /**
+     * R420t (B27): hand the settled sub-task shapes to the caller.
+     *
+     * <p>★ WHY A DRAIN AND NOT A CALLBACK ★ this class does not know
+     * who collects metrics — the engine does. A drain keeps the
+     * controller free of the metrics layer and leaves "who counted it"
+     * a decision the engine makes rather than one the controller
+     * assumes.
+     *
+     * @return the shapes settled since the last drain (never null)
+     */
+    public List<SubTaskShape> drainSubTaskShapes() {
+        if (closedShapes.isEmpty()) return List.of();
+        List<SubTaskShape> out = List.copyOf(closedShapes);
+        closedShapes.clear();
+        return out;
     }
 
     public int softThreshold() { return softThreshold; }

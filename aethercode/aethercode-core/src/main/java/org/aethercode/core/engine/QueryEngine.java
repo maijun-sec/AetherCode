@@ -1860,7 +1860,7 @@ public class QueryEngine {
                             // SUB-TASK ★ but only if it had not
                             // already ended — the counter counts
                             // endings, not events.
-                            if (!isTerminalSubTaskStatus(e.getValue())) bumpSubTaskEnded();
+                            if (!isTerminalSubTaskStatus(e.getValue())) bumpSubTaskEnded("skipped");
                             action.accept(new StreamEvent.SubTaskEnd(
                                     tIdx, parts[1], "skipped", "todo list cleared"));
                         } catch (NumberFormatException ignored) {}
@@ -1952,7 +1952,7 @@ public class QueryEngine {
             try {
                 int tIdx = Integer.parseInt(parts[0]);
                 // ★ R419r (B8): A REMOVED SUB-TASK ENDS ★ once.
-                if (!isTerminalSubTaskStatus(e.getValue())) bumpSubTaskEnded();
+                if (!isTerminalSubTaskStatus(e.getValue())) bumpSubTaskEnded("skipped");
                 action.accept(new StreamEvent.SubTaskEnd(tIdx, parts[1], "skipped",
                         "sub-task removed from todo list"));
             } catch (NumberFormatException ignored) {}
@@ -2001,7 +2001,12 @@ public class QueryEngine {
                                            String content, String status, String summary) {
         String prev = lastSubTaskStatus.get(key);
         String prevContent = lastSubTaskContent.get(key);
-        boolean isTerminal = "completed".equals(status) || "failed".equals(status) || "skipped".equals(status);
+        // ★ R420t (B27): ONE PREDICATE ★ this line spelled the three
+        // terminal statuses out while the helper right below spells
+        // the same three out again — two lists that can disagree, and
+        // a disagreement here means a sub-task counted as ended twice
+        // or not at all.
+        boolean isTerminal = isTerminalSubTaskStatus(status);
         boolean contentChanged = !java.util.Objects.equals(prevContent, content);
         if (prev == null) {
             // First sight. Always emit Start so the UI can anchor the
@@ -2015,7 +2020,7 @@ public class QueryEngine {
             bumpSubTaskStarted();
             action.accept(new StreamEvent.SubTaskStart(taskIdx, subTaskId, content, status));
             if (isTerminal) {
-                bumpSubTaskEnded();
+                bumpSubTaskEnded(status);
                 action.accept(new StreamEvent.SubTaskEnd(taskIdx, subTaskId, status, summary));
             }
         } else {
@@ -2049,7 +2054,7 @@ public class QueryEngine {
                         // TRANSITION ★ a sub-task that was already
                         // terminal and is re-announced must not count
                         // twice.
-                        if (!isTerminalSubTaskStatus(prev)) bumpSubTaskEnded();
+                        if (!isTerminalSubTaskStatus(prev)) bumpSubTaskEnded(status);
                         action.accept(new StreamEvent.SubTaskEnd(taskIdx, subTaskId, status, summary));
                     } else if ("in_progress".equals(status)) {
                         action.accept(new StreamEvent.SubTaskStart(taskIdx, subTaskId, content, status));
@@ -2084,9 +2089,41 @@ public class QueryEngine {
         if (metricsCollector != null) metricsCollector.incSubTaskStarted();
     }
 
-    /** R419r (B8): one sub-task reached a terminal status. */
-    private void bumpSubTaskEnded() {
-        if (metricsCollector != null) metricsCollector.incSubTaskEnded();
+    /** R419r (B8): one sub-task reached a terminal status.
+     *
+     *  <p>★ R420t (B27): THE OUTCOME IS CLASSIFIED HERE ★ this is the
+     *  only place that knows WHICH terminal status it was, so the
+     *  failure / skip breakdown is derived from it rather than spelled
+     *  out at each of the three call sites.
+     *
+     *  @param status the terminal status ("completed" / "failed" /
+     *                "skipped")
+     */
+    private void bumpSubTaskEnded(String status) {
+        if (metricsCollector == null) return;
+        metricsCollector.incSubTaskEnded();
+        if ("failed".equals(status)) {
+            metricsCollector.incSubTaskFailure();
+        } else if ("skipped".equals(status)) {
+            metricsCollector.incSubTaskSkipped();
+        }
+    }
+
+    /**
+     * R420t (B27): record the shape of every sub-task the controller
+     * has settled since the last drain.
+     *
+     * <p>★ WHY THE ENGINE IS THE ONE THAT COUNTS ★ the controller
+     * knows the shape; the engine knows who owns the metrics. The
+     * drain is the seam between them, and it is the only place the
+     * two meet — so a shape cannot be counted twice (the controller
+     * clears what it hands over).
+     */
+    private void recordSettledSubTaskShapes() {
+        if (metricsCollector == null) return;
+        for (TodoRunController.SubTaskShape shape : todoController.drainSubTaskShapes()) {
+            metricsCollector.recordSubTaskShape(shape.steps(), shape.replans());
+        }
     }
 
     /** forward {@link #currentSubTaskKey} to the streaming
@@ -4136,6 +4173,12 @@ private Stream<StreamEvent> currentLlmStream;
                     for (var r : results) if (r.isError()) batchErrors++;
                     TodoRunController.Verdict verdict = todoController.check(
                             batch, toolNames, batchErrors, appState);
+                    // ★ R420t (B27): A SETTLED SUB-TASK IS COUNTED HERE
+                    // ★ the check above may have closed the sub-task
+                    // that was being worked on (the plan emptied, or a
+                    // different sub-task took over) — its step count
+                    // and re-plan count exist only until this line.
+                    recordSettledSubTaskShapes();
                     if (verdict instanceof TodoRunController.Verdict.AskLlm ask) {
                         // R419k (B1): the TYPED DIAGNOSIS rides along ★
                         // the side note is where the user sees why the

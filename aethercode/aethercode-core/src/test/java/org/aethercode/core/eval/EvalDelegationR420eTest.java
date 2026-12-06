@@ -269,8 +269,8 @@ class EvalDelegationR420eTest {
                 withDelegation.effectiveToolNames))
                 .as("★ THE SPAWN COUNTER IS NOW MEASURABLE ★ it used to be structurally "
                         + "zero — 'measured zero' and 'could not measure' looked the same")
-                .containsExactly(MetricsCollector.SUB_TASKS_STARTED,
-                        MetricsCollector.SUB_TASKS_ENDED);
+                .containsExactlyInAnyOrderElementsOf(
+                        EvalMetricApplicability.countersOf("plan_decomposition"));
     }
 
     // ------------------------------------------------------------------

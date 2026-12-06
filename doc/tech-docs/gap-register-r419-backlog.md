@@ -940,10 +940,10 @@ coupling it was meant to remove. Slug uniqueness is checkable from the
 register; "this slug still points at the thing we registered" is checkable
 only by the human who chose it.
 
-**Why it is its own round:** 92 item-level rows carry an identity today
-(§2.3 8 + §三 17 + §四 6 + §五 1 + §7.2 60). Each needs a slug **chosen on
+**Why it is its own round:** 95 item-level rows carry an identity today
+(§2.3 8 + §三 17 + §四 6 + §五 1 + §7.2 63). Each needs a slug **chosen on
 purpose**, and a bulk-generated set would be derived from the current text --
-i.e. the failure, spelled differently. One round, 92 decisions, plus the
+i.e. the failure, spelled differently. One round, 95 decisions, plus the
 uniqueness gate.
 
 ★ **R420m: the per-section counts above are now CHECKED, not remembered.**
@@ -1393,6 +1393,42 @@ looks complete is worse than a large one, because the model would read "the
 command printed only this" as a fact. The tool description quotes the cap by
 computing it (the model reads the description).
 
+### B27 - The second-level decomposition gauges did not exist
+
+**Shape:** the blog's task-decomposition post closes on the line that
+matters -- the engine can count *how much* it decomposed and cannot count
+*whether the decomposition was right*.  R419r answered the first half
+(`subTasksStarted` / `subTasksEnded` / `subAgentsSpawned` -- the SHAPE of
+the plan).  The post then names the three gauges the second half needs:
+the **step distribution** of a sub-task, the **failure rate**, and how
+often **one** sub-task had to be re-planned.  None of them existed.
+
+**=> each gauge gets exactly ONE fact site.**  The OUTCOME (failed /
+skipped) is known only where the terminal status is known -- the engine's
+sub-task transition -- so all three call sites share one
+`bumpSubTaskEnded(status)` and the status list is written once.  The
+SHAPE (steps / re-plans) is known only where the step counter and the
+re-plan counter live -- the todo run controller -- so it settles a
+sub-task when the engine stops tracking it, hands the shape over through
+a drain, and clears its state (a sub-task can never be counted twice).
+The controller does not know the metrics layer; the engine does; the
+drain is the only place the two meet.
+
+**=> the eval side learns the new counters.**  All seven join the
+`plan_decomposition` capability, because a counter that is not in the
+capability table is a counter the eval publishes as a MEASURED ZERO when
+the run could not decompose anything -- the very defect R419z exists to
+prevent.  (And the six eval-side assertions that spelled the capability's
+counter list out one name at a time were a SECOND COPY of that table:
+they now ask the table.)
+
+**What is still open:** the two renderers (the desktop token panel and
+the TUI status line) draw neither the first-level counters nor these
+ones -- so "measurable" is not "visible" yet.  The outcome and the shape
+also have DIFFERENT denominators (a sub-task the model abandoned has no
+terminal status but its steps were really spent), which is why they have
+different names.
+
 ---
 
 ## C. Deliberately out of scope
@@ -1473,6 +1509,7 @@ starts from the truth):
 | 33 | **B22** (the tools' own descriptions stated a default the code did not use -- bash said "Default timeout 30s" while the code used 180 000, and the MODEL reads the description; the same number was written in two places, and six more tools carried the same shape while still being equal) | 33 | *this round* |
 | 34 | **B23** (the memory side had no compression counters of its own -- the transcript side has twelve, all of which answer "how much", while "the memory never compressed" and "the memory compressed five times and every summary was a placeholder line" were the same number; the information was already computed at the decision point and simply never counted) | 34 | *this round* |
 | 35 | **B24 + B25 + B26** (three sandbox boundaries that were DESCRIBED but not ENFORCED: the credential-name rule existed three times and the three disagreed -- so `MYTOKEN` reached the hook subprocess and `HTTP_AUTHORIZATION` reached the shell child; the general deny engine (`CommandAllowlist`) had no caller while the shell ran a second one; and the captured shell output had no upper bound, so the transcript's offload threshold never got a chance to run) | 35 | *this round* |
+| 36 | **B27** (the SECOND-LEVEL decomposition gauges did not exist -- the engine could count how much it decomposed and not whether the decomposition was right: the step distribution of a sub-task, the failure rate, and how often ONE sub-task had to be re-planned; the outcome is classified where the terminal status is known, the shape is settled where the step counter lives, and the eval capability table learns the new counters so a counter it cannot measure is never published as a measured zero) | 36 | *this round* |
 | 27 | **the register's own last article was re-read, and the re-read found that a total can agree while the SET does not** (the downstream's `agent-memory` table grew from 13 rows to 15 — one row split into a fixed half and a partly-fixed half, one new gap added — and our register had been carrying 13 items of its OWN membership: two rows the downstream had listed for rounds and we had never counted, and one we had taken from the prose instead of the table ⇒ two 13s, three items apart; the same round surfaced a real write-only path — the session-scoped `MEMORY.md` the daemon's extractor writes and nothing reads) | 28 | `R420h` |
 
 **⇒ The order for the next round:** A1 is DONE (R419u — and the
