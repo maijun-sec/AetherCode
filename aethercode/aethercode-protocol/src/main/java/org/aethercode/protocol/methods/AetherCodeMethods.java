@@ -633,6 +633,24 @@ public class AetherCodeMethods {
 
     /** how many eval results the daemon remembers. */
     private static final int EVAL_HISTORY_LIMIT = 200;
+
+    /**
+     * ★ R419y: THE REPORTS THIS DAEMON PRODUCED ★
+     *
+     * <p>{@link #evalHistory} holds raw results; this holds the
+     * <i>reports</i> — one per {@code eval/aggregate} call, because
+     * that call is the event "a version of this suite was scored".
+     * Two of them are what a regression judgement compares: the
+     * earlier version and the later one.
+     *
+     * <p>★ BOUNDED ★ same reasoning as the raw history: at most
+     * {@link #EVAL_REPORT_HISTORY_LIMIT} reports, oldest dropped.
+     */
+    private final java.util.ArrayDeque<org.aethercode.core.eval.ScoreAggregator.EvalReport>
+            evalReports = new java.util.ArrayDeque<>();
+
+    /** how many eval reports the daemon remembers. */
+    private static final int EVAL_REPORT_HISTORY_LIMIT = 20;
     /** per-engine dispatchers / hooks for
      *  factory-built engines. Keyed by
      *  {@link AetherCodeEngine#appState}'s
@@ -2198,6 +2216,12 @@ public class AetherCodeMethods {
         // (a renderer never decides on its own whether a run failed).
         dispatcher.register("eval.lastReport",       this::evalLastReport);
         dispatcher.register("eval/lastReport",       this::evalLastReport);
+        // R419y: the comparison, with its uncertainty. "Is the new
+        // version better, or is the difference noise?" — the answer
+        // carries the suite's minimum detectable effect, and a change
+        // below it is reported as 读不出 rather than as an improvement.
+        dispatcher.register("eval.compare",        this::evalCompare);
+        dispatcher.register("eval/compare",        this::evalCompare);
         // R419u: the JUDGE, in the repository. Before this round the
         // judge protocol lived in a process outside the daemon, so
         // "who decides whether a run passed" was not a question this
@@ -10624,7 +10648,131 @@ public class AetherCodeMethods {
         org.aethercode.core.eval.ScoreAggregator agg =
                 new org.aethercode.core.eval.ScoreAggregator();
         var report = agg.aggregate(results, passAtK);
+        // ★ R419y: REMEMBER THE REPORT ★ an aggregation is the event
+        // "a version of this suite was scored" — so it is what a
+        // regression judgement compares against the next one.
+        recordEvalReport(report);
         return Map.of("ok", true, "report", evalReportToMap(report));
+    }
+
+    /**
+     * ★ R419y: IS THE NEW VERSION BETTER, OR IS THE DIFFERENCE NOISE? ★
+     *
+     * <p>Two ways to call it:
+     *
+     * <ul>
+     *   <li><b>no params</b> — compare the last two reports this
+     *       daemon produced (one per {@code eval/aggregate} call).</li>
+     *   <li><b>{@code before} / {@code after}</b> — two arrays of
+     *       results, each aggregated with the same aggregator and then
+     *       compared. A client that holds two batches can ask the
+     *       question without a round trip through the daemon's
+     *       history.</li>
+     * </ul>
+     *
+     * <p>★ THE VERDICT CARRIES ITS OWN UNCERTAINTY ★ a difference
+     * smaller than the suite's minimum detectable effect is reported
+     * as <b>读不出</b> (not readable) — the suite cannot see a change
+     * that small, so the number is noise. The comparison says so in
+     * words as well as in a boolean.
+     *
+     * <p>★ "NO SECOND REPORT" IS NOT "NO DIFFERENCE" ★ with one
+     * report there is nothing to compare, and the answer says so
+     * instead of reporting a delta of zero.
+     */
+    public Object evalCompare(Object params) {
+        Map<String, Object> p = asMap(params);
+        org.aethercode.core.eval.ScoreAggregator agg =
+                new org.aethercode.core.eval.ScoreAggregator();
+
+        org.aethercode.core.eval.ScoreAggregator.EvalReport before;
+        org.aethercode.core.eval.ScoreAggregator.EvalReport after;
+
+        Object beforeRaw = p.get("before");
+        Object afterRaw = p.get("after");
+        if (beforeRaw instanceof List<?> bl && afterRaw instanceof List<?> al) {
+            before = agg.aggregate(parseEvalResults(bl), Map.of());
+            after = agg.aggregate(parseEvalResults(al), Map.of());
+        } else {
+            List<org.aethercode.core.eval.ScoreAggregator.EvalReport> reports;
+            synchronized (evalReports) {
+                reports = new ArrayList<>(evalReports);
+            }
+            if (reports.size() < 2) {
+                Map<String, Object> out = new LinkedHashMap<>();
+                out.put("ok", true);
+                out.put("comparable", false);
+                out.put("reason", "这个 daemon 只聚合过 " + reports.size()
+                        + " 次 —— 没有第二份报告可比");
+                out.put("comparison", Map.of());
+                return out;
+            }
+            before = reports.get(reports.size() - 2);
+            after = reports.get(reports.size() - 1);
+        }
+
+        var cmp = org.aethercode.core.eval.EvalComparison.compare(before, after);
+        Map<String, Object> out = new LinkedHashMap<>();
+        out.put("ok", true);
+        out.put("comparable", cmp.comparable);
+        out.put("reason", cmp.reason);
+        out.put("comparison", evalComparisonToMap(cmp));
+        return out;
+    }
+
+    /** ★ R419y: remember a report (bounded history). */
+    void recordEvalReport(org.aethercode.core.eval.ScoreAggregator.EvalReport report) {
+        if (report == null) return;
+        synchronized (evalReports) {
+            evalReports.addLast(report);
+            while (evalReports.size() > EVAL_REPORT_HISTORY_LIMIT) {
+                evalReports.removeFirst();
+            }
+        }
+    }
+
+    private static java.util.List<EvalResult> parseEvalResults(List<?> list) {
+        java.util.List<EvalResult> out = new ArrayList<>(list.size());
+        for (Object item : list) {
+            if (item instanceof Map<?, ?> m) {
+                out.add(parseEvalResult(m));
+            }
+        }
+        return out;
+    }
+
+    private static Map<String, Object> evalComparisonToMap(
+            org.aethercode.core.eval.EvalComparison.Comparison cmp) {
+        Map<String, Object> m = new LinkedHashMap<>();
+        m.put("comparable", cmp.comparable);
+        m.put("reason", cmp.reason);
+        // ★ the suite level verdict is on the ACCURACY score ★ the
+        // weighted total mixes categories with their own weights, so
+        // on a partial suite it moves less than the thing it is
+        // supposed to summarise.
+        m.put("suiteComparable", cmp.suiteComparable);
+        m.put("suiteReason", cmp.suiteReason);
+        m.put("accuracyBefore", cmp.accuracyBefore);
+        m.put("accuracyAfter", cmp.accuracyAfter);
+        m.put("accuracyDelta", cmp.accuracyDelta);
+        m.put("mde", cmp.mde);
+        m.put("accuracyReadable", cmp.accuracyReadable);
+        m.put("summary", cmp.summary);
+        List<Map<String, Object>> cats = new ArrayList<>();
+        for (var d : cmp.categories) {
+            Map<String, Object> dm = new LinkedHashMap<>();
+            dm.put("category", d.category);
+            dm.put("before", d.before);
+            dm.put("after", d.after);
+            dm.put("delta", d.delta);
+            dm.put("mde", d.mde);
+            dm.put("readable", d.readable);
+            dm.put("comparable", d.comparable);
+            dm.put("note", d.note);
+            cats.add(dm);
+        }
+        m.put("categories", cats);
+        return m;
     }
 
     /**
@@ -10934,9 +11082,22 @@ public class AetherCodeMethods {
         Map<String, Object> byCat = new LinkedHashMap<>();
         for (var e : r.byCategory.entrySet()) {
             var s = e.getValue();
-            byCat.put(e.getKey(), Map.of(
-                    "n", s.n, "passRate", s.passRate, "score", s.score,
-                    "avgCostUsd", s.avgCostUsd, "avgLatencyMs", s.avgLatencyMs));
+            // ★ R419y: THE INTERVAL IS ON THE WIRE ★ a score with no
+            // interval reads as a fact, and a fact is what the reader
+            // acts on. The interval and the task count say how much of
+            // that fact is sample noise.
+            Map<String, Object> cat = new LinkedHashMap<>();
+            cat.put("n", s.n);
+            cat.put("passed", s.passed);
+            cat.put("taskCount", s.taskCount);
+            cat.put("passRate", s.passRate);
+            cat.put("score", s.score);
+            cat.put("wilsonLow", s.wilsonLow);
+            cat.put("wilsonHigh", s.wilsonHigh);
+            cat.put("ciText", s.ciText);
+            cat.put("avgCostUsd", s.avgCostUsd);
+            cat.put("avgLatencyMs", s.avgLatencyMs);
+            byCat.put(e.getKey(), cat);
         }
         m.put("byCategory", byCat);
         m.put("passAtK", r.passAtK);
@@ -10956,6 +11117,42 @@ public class AetherCodeMethods {
         m.put("byTask", byTask);
         m.put("passAtKMeasured", r.passAtKMeasured);
         m.put("passAtKAllMeasured", r.passAtKAllMeasured);
+        // ★ R419y: THE UNCERTAINTY AND THE RUN DIMENSION ★ how many
+        // runs / tasks the report is made of, how big a difference this
+        // suite can read at all, and one row per repetition (with the
+        // per-category cells). The three dimensions (category / task /
+        // run) are now all on the report.
+        m.put("runCount", r.runCount);
+        m.put("taskCount", r.taskCount);
+        m.put("minDetectableEffect", r.minDetectableEffect);
+        m.put("mdeText", r.mdeText);
+        Map<String, Object> byRun = new LinkedHashMap<>();
+        if (r.byRun != null) {
+            for (var e : r.byRun.entrySet()) {
+                var s = e.getValue();
+                Map<String, Object> run = new LinkedHashMap<>();
+                run.put("runIdx", s.runIdx);
+                run.put("n", s.n);
+                run.put("passed", s.passed);
+                run.put("score", s.score);
+                run.put("avgCostUsd", s.avgCostUsd);
+                run.put("avgLatencyMs", s.avgLatencyMs);
+                Map<String, Object> cells = new LinkedHashMap<>();
+                for (var c : s.byCategory.entrySet()) {
+                    var cell = c.getValue();
+                    Map<String, Object> cm = new LinkedHashMap<>();
+                    cm.put("n", cell.n);
+                    cm.put("passed", cell.passed);
+                    // null means "this run did not cover that
+                    // category" — not "it covered it and scored 0".
+                    cm.put("score", cell.score());
+                    cells.put(c.getKey(), cm);
+                }
+                run.put("byCategory", cells);
+                byRun.put(e.getKey(), run);
+            }
+        }
+        m.put("byRun", byRun);
         Map<String, Object> gate = new LinkedHashMap<>();
         var g = r.deploymentGate;
         gate.put("accuracyOk", g.accuracyOk);

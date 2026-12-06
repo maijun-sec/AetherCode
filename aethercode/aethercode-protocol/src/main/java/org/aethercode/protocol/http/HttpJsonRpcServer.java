@@ -1246,6 +1246,11 @@ public final class HttpJsonRpcServer {
             // AetherCodeMethods.registerAll().
             case "eval.lastReport"       -> methods.evalLastReport(params);
             case "eval/lastReport"       -> methods.evalLastReport(params);
+            // R419y: the comparison, with its uncertainty. Mirror arm —
+            // the stdio daemon registers it in
+            // AetherCodeMethods.registerAll().
+            case "eval.compare"          -> methods.evalCompare(params);
+            case "eval/compare"          -> methods.evalCompare(params);
             // R419u: the judge, in the repository. Mirror arm — the
             // stdio daemon registers it in AetherCodeMethods.registerAll().
             case "eval/judge"            -> methods.evalJudge(params);

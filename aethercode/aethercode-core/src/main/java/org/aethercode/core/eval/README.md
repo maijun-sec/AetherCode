@@ -16,6 +16,8 @@ org.aethercode.core.eval
 ├── ChatClientJudge.java      判官的协议侧实现（stdio + HTTP 都走它）
 ├── DeterministicEvaluator.java  不依赖 LLM 的确定性检查
 ├── EvalCategories.java       ★ R419w 分类目录的唯一事实源
+├── EvalStatistics.java       ★ R419y Wilson 区间 + MDE（唯一一份）
+├── EvalComparison.java       ★ R419y 两份报告的比较（差异小于 MDE ⇒ 读不出）
 └── ScoreAggregator.java      4 元组聚合 + 安全/成本/可靠性 gate
 ```
 
@@ -107,6 +109,13 @@ Request JSON 结构 (from `tests/A*_*/` JSON files)：
    - **不吃用户的逃生口**：产品自己的边界认 `AETHERCODE_ALLOW_ANY_PATH=1`，但**评测运行不是用户**——它由 daemon 暴露给任何能连上 daemon 的人。沙箱自带实现，门禁 `EvalSandboxR419xTest` 用**源码钉**（环境变量没法在单测里翻）。
    - **边界住在 core，不在调用方**：工具实例由 daemon 交来，但白名单与路径规则是 core 定的——能让调用方放宽沙箱，就等于能让评测变成一个写用户工作区的入口。
    - 每次运行一个**全新空目录**，跑完即删；删掉之前，目录里的文件被记进结果的 `sandbox_files`，`files_were_moved` 判的就是它。
+10. **★ 分数带着它的不确定度 ★** — 一个点估计（`A1 = 0.90`）读起来像**事实**，而「9 次运行得到的 0.90」与「900 次运行得到的 0.90」是同一个数、意思完全不同。R419y 把三样东西印在**每一份报告**上：
+   - **Wilson 置信区间**（`EvalStatistics.wilsonCi`）：`A1` 带 `wilsonLow` / `wilsonHigh` / `ciText`；同一个任务跑多次时区间其实比印出来的更宽，所以报告还带**任务数**。
+   - **可检测下限 MDE**（`EvalStatistics.minDetectableEffect`，`MDE = 1.96·√(0.5/n)`，n = **任务数**）：30 道题的评测集只能读出 25 个点以上的差异。
+   - **「读不出」**（`EvalStatistics.describeDelta`）：两份报告的差**小于 MDE 一律标「读不出」** —— 那种差是噪声穿了件数字的衣服。RPC 是 `eval/compare`（stdio + HTTP 同一份实现）：没有第二份报告时明说「没有可比」，**不报一个 0 差异**。
+   - ★ **公式只有一份**：它们原来在 `aethercode-evals` 的 `harbor.Stats` 里，**零调用方** —— 公式在仓内，能力不在；那份副本已删。
+   - ★ **套件级判定放在「准确率分」上**，不放加权总分：总分按权重缩放，一份只跑了 A1 的套件里 A1 涨 80 点总分只涨 8，拿它去和不加权的 MDE 比是**拿两个不同的量比较**。准确率没被测到时（A9 这类非准确率类别单独跑）套件级判定**不存在**，而不是「差为 0」。
+   - ★ **第三维补上了**：报告原来只有**类别维**与**任务维**，**重复维在聚合时丢了**（run 索引只在聚合期间存在）⇒ 现在 `byRun` 一行一次重复，`CategoryCell.score()` 为 `null` 表示「这次没覆盖这个类别」，**不是「得了零分」**。
 
 ## 测试覆盖
 
@@ -118,6 +127,12 @@ Request JSON 结构 (from `tests/A*_*/` JSON files)：
 - `EvalScoreBaselineRegressionR419wTest` — 2 个 test（记录基线重放 + 基线资源必须在）
 - `EvalSandboxR419xTest` — 10 个 test（白名单窄化 / 越界即拒 / 相对路径被改写 / **源码钉「不吃逃生口」** / 两次运行不共享目录 / 端到端：工具真被调用、文件真落在沙箱里、`files_were_moved` 真被满足 / 沙箱跑完即删）
 - `JavaSourceScannerTest` — 3 个 test（共享扫描器的自测：像注释的字面量不许吞掉后面的代码）
+- `EvalStatisticsR419yTest` — 6 个 test（Wilson 区间对着手算值 / 空样本没有区间 / 区间随样本变窄 / **MDE 对着博客那张表** / 差异小于 MDE 不可读 / 判定要说成人话）
+- `EvalReportUncertaintyR419yTest` — 5 个 test（每类别带区间 / 报告带 MDE / **run 维被留住** / 没覆盖的类别不是零分 / 空报告不说假数）
+- `EvalComparisonR419yTest` — 5 个 test（小差异读不出 / 大差异读得出 / **一份报告不是比较** / 单边才有的类别不是变化 / **没有准确率类别就没有套件级判定**）
+- `AetherCodeMethodsEvalUncertaintyR419yTest` — 5 个 test（协议层：区间与 MDE 上线 / 没有第二份报告时明说 / 两次聚合的比较 / 显式给两批结果也能比）
+- `HttpJsonRpcServerEvalUncertaintyR419yTest` — 3 个 test（**HTTP 传输也路由 `eval/compare`**：Lesson 770 的形状）
+- `EvalPanelR419y.test.ts` — 7 个 test（桌面：面板印区间与 MDE / 标「读不出」 / **自己不另算一套统计**）
 
 ## 集成到 R375 dashboard
 

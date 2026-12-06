@@ -755,6 +755,7 @@ starts from the truth):
 | 15 | **A10 "Hooks v2"** (the whole second hook system is dead) | 16 | `R419v` |
 | 16 | **A13 + D6** (the eval catalog had three copies; the desktop panel was unreachable; CI did not regress on a score) | 17 | `R419w` |
 | 17 | **the confined eval tool pool** (the eval engine was offered no tools, so its trace was empty) | 18 | `R419x` |
+| 18 | **the uncertainty of an eval score** (Wilson interval + MDE were in the repo but nothing called them; a difference below the MDE was reported as an improvement) | 19 | `R419y` |
 
 **⇒ The order for the next round:** A1 is DONE (R419u — and the
 claim itself was corrected on the way: the evaluation LOOP was always

@@ -130,6 +130,46 @@ class EvalScoreBaselineRegressionR419wTest {
         assertThat(report.deploymentGate.blocker)
                 .as("the blocker text moved")
                 .isEqualTo(gate.path("blocker").asText(null));
+
+        // ★ R419y: THE UNCERTAINTY IS PART OF THE CONTRACT TOO ★ the
+        // interval and the MDE are numbers the same way the score is
+        // a number: if the formula changes, the gate goes red.
+        assertThat(report.runCount)
+                .as("the RUN COUNT moved")
+                .isEqualTo(expected.path("runCount").asInt());
+        assertThat(report.taskCount)
+                .as("the TASK COUNT moved")
+                .isEqualTo(expected.path("taskCount").asInt());
+        assertThat(report.minDetectableEffect)
+                .as("the MINIMUM DETECTABLE EFFECT moved — a suite that can read "
+                        + "less than it used to would change what a regression means")
+                .isCloseTo(expected.path("minDetectableEffect").asDouble(),
+                        org.assertj.core.data.Offset.offset(1e-9));
+        assertThat(report.mdeText)
+                .as("the MDE text moved")
+                .isEqualTo(expected.path("mdeText").asText(null));
+
+        var unc = expected.path("byCategoryUncertainty").fields();
+        while (unc.hasNext()) {
+            var e = unc.next();
+            var stats = report.byCategory.get(e.getKey());
+            assertThat(stats).as("category %s vanished from the report", e.getKey()).isNotNull();
+            JsonNode want = e.getValue();
+            assertThat(stats.passed)
+                    .as("category %s: the PASS COUNT moved", e.getKey())
+                    .isEqualTo(want.path("passed").asInt());
+            assertThat(stats.taskCount)
+                    .as("category %s: the TASK COUNT moved", e.getKey())
+                    .isEqualTo(want.path("taskCount").asInt());
+            assertThat(stats.wilsonLow)
+                    .as("category %s: the WILSON LOWER BOUND moved", e.getKey())
+                    .isCloseTo(want.path("wilsonLow").asDouble(),
+                            org.assertj.core.data.Offset.offset(1e-9));
+            assertThat(stats.wilsonHigh)
+                    .as("category %s: the WILSON UPPER BOUND moved", e.getKey())
+                    .isCloseTo(want.path("wilsonHigh").asDouble(),
+                            org.assertj.core.data.Offset.offset(1e-9));
+        }
     }
 
     @Test

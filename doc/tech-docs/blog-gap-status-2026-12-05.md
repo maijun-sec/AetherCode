@@ -48,7 +48,7 @@
 
 | 文章 | 章节 | 条数 | 已修 | 部分修 | 未修 | 描述已过期 |
 |---|---|---:|---:|---:|---:|---:|
-| agent-evaluation | 4.10 | 15 | 0 | 0 | 15 | 0 |
+| agent-evaluation | 4.10 | 15 | 10 | 2 | 3 | 0 |
 | agent-interop-protocols | 4.8 | 14 | 0 | 0 | 14 | 0 |
 | agent-memory | 4.12 | 13 | 1 | 3 | 9 | 0 |
 | agent-observability-cost | 4.10 | 8 | 1 | 0 | 7 | 0 |
@@ -60,7 +60,12 @@
 | intent-recognition | 4.9 | 5 | 0 | 0 | 5 | 0 |
 | memory-compression | 4.11 | 17 | 4 | 1 | 12 | 0 |
 | task-decomposition | 4.10 | 14 | 3 | 2 | 9 | 0 |
-| **小计** | | **131** | **10** | **6** | **115** | **0** |
+| **小计** | | **131** | **20** | **8** | **103** | **0** |
+
+> ★ **这张表是「当前状态」**（2026-12-07，R419y 之后），与 §六 的分篇小结**逐篇一致** ——
+> 两处对不上就是其中一处过期了。**基准读数**（博客 `603bb77f` 当时的分类，那时 agent-evaluation 是 0/0/15）
+> 留在 §2.4 作历史形态；两个数都不许混用。
+> ★ 口径：**B7 / B4 / B5 / B11 / B6 / A9 / B8 / B9 等属论文清单或 backlog 项，不计入这张表**。
 
 ### 2.2 正文里散落的额外条目（4.6–4.9 / 4.8–4.9）
 
@@ -75,7 +80,7 @@
 | 文章 | 缺口 | 判定 |
 |---|---|---|
 | git-ai-authorship | A3 `compact/run` 是固定桩 | **已修（R419m）** |
-| checkpoint-in-ai-agents | A9 checkpoint restore 穿透符号链接 | 未修 |
+| checkpoint-in-ai-agents | A9 checkpoint restore 穿透符号链接 | **已修（R419r）** |
 | git-worktree-for-ai-agents | A7 `createEngine` 传了 worktree 但引擎不生效 | **已修（R419j）** |
 | tdd-for-ai-agents | A6 hook 无超时 + fail-open | **已修（R419g）** |
 | hook-in-ai-agents | A5 `SettingsHooks` 零生产构造点 | **已修（R419g）** |
@@ -85,7 +90,7 @@
 
 ### 2.4 全部合计
 
-**153 条**（去重后）：已修 **17**、部分修 **6**、未修 **130**、描述已过期 **0**。
+**153 条**（去重后）的**基线读数**：已修 **17**、部分修 **6**、未修 **130**、描述已过期 **0**。
 
 17 + 6 + 130 + 0 = 153 ✓
 
@@ -95,7 +100,18 @@
 > ⇒ 重核随第 19 轮「按分篇从多到少逐条推」一起做，先做那 9 篇里动过的。
 > ⇒ 跑 `python scripts/check-blog-baseline.py` 能随时看出现在漂移的是哪几篇。
 >
-> ★ **注意别用旧数** ★「未修 145 / 过期 0」是 **R419d 之前**的历史形态；现在是 **已修 17 / 部分修 6 / 未修 130**。
+> ★ **注意别用旧数** ★「未修 145 / 过期 0」是 **R419d 之前**的历史形态；下面是**当前状态**。
+
+**★ 当前状态（2026-12-07，R419y 之后）：已修 28 / 部分修 8 / 未修 117 / 过期 0**（28 + 8 + 117 = 153 ✓）
+
+> 相对基线（17 / 6 / 130）多出来的，都是这几轮关掉的：
+> **agent-evaluation 的 15 条**（R419u 关 1·2·4·5·12·13，R419w 关 8·9，R419x 关 6 与 3，
+> R419y 关掉 13 的尾巴）⇒ **已修 +10、部分修 +2**（第 10 条「CI 不真跑评测」与第 11 条
+> 「拆分那三个计数器仍 0」只能算部分修）、**未修 −12**；
+> **checkpoint-in-ai-agents A9**（R419r 链接安全的恢复）⇒ **已修 +1、未修 −1**。
+> ★ 计数口径不变：**B7 / B4 / B5 / B11 / B6 / A9 / B8 / B9 等属论文清单或 backlog 项，不计入 153**；
+> R419u–R419y 里凡来自论文清单的（如 R419q 的保真探针）也不计入。
+> ⇒ **分篇明细以 §六 为准**，总数是各篇相加；两者对不上就是明细过期了。
 
 > 2026-12-05 更新（R419d–R419m 十个修复波次）：新增已修 12 条
 > —— memory-compression 4.11「压缩前的快照写了但没接线」（快照存储接线）、
@@ -178,11 +194,17 @@
 
 ## 六、分篇小结（只说「现在怎么样」，不重复「当时怎么样」）
 
-### agent-evaluation（判定与判官已进仓，其余仍开着）
+### agent-evaluation（15 条里关了 12 条，剩 3 条）
 
 **已修（R419f + R419u）**：**判定动作在仓内了** —— `DeterministicEvaluator` 有生产调用方（`AgentRunner.judge`），确定性检查真的跑起来，「没检查」不再算通过（R419f）；**判官协议也进仓**（`eval/judge` 两条传输 + `ChatClientJudge` 桥接生产的流式协议），`llm-judge` 的请求不再回「无判定」；评测**跑在自己的引擎上** ⇒ **成本不再是恒 0**（此前记账根本没被触发）、**上限在过程中真的会停**、**权限策略接上了**、检查改成**三态**（没信号 ≠ 通过）、报告带**按任务的结果表**与**实测** pass@k / pass^k、评测侧有了自己的计数器、`TraceRecorder` 改听执行器真正读的那套钩子（R419u）。
 
-**仍开着**：`Cli` 的两个发现接口是空桩（`list evals` / `list models` 永远空）、分类目录仍是两套权重、桌面面板仍未接、CI 仍无分数回归、Wilson / MDE 无调用方、DRBench 全 0 分、tau3 写死，以及**评测仍不执行工具** ⇒ trace 仍为空、基于 trace 的检查报「无信号」而不是结论。
+**已修（R419w）**：**分类目录只剩一份**（`core.eval.EvalCategories`；原先写在聚合器、协议层、桌面面板三处且数值各异，桌面那份总和只有 0.96）、**闸门判定只有 daemon 一份**（闸门的输入 `accuracyScore` / `safetyScore` 一并上线）、**桌面面板从死变活**（原本全仓没人 import，且读某个开发机上的硬编码路径）、**CI 有了分数回归门禁**（记录基线重放，只钉算术）。
+
+**已修（R419x）**：**评测拿到的是受限沙箱工具池而不是空工具池**（`core.eval.EvalSandbox`：白名单 `file_read` / `file_write` / `file_edit` / `glob` / `grep`，**没有 shell**；相对路径被**改写**进每次运行的新目录；**不吃** `AETHERCODE_ALLOW_ANY_PATH` 逃生口；边界住在 core 不在调用方）⇒ trace 不再恒空，`files_were_moved` 从「无条件无信号」变成可满足 / 可违反。
+
+**已修（R419y）**：**报告带上不确定度** —— Wilson 区间与 MDE 的公式**早就在仓里**（`aethercode-evals` 的 `harbor.Stats`），**却零调用方**；现在公式搬进 core（`core.eval.EvalStatistics`，evals 那份副本已删），**每个类别带 Wilson 区间**、**报告带 MDE**（按任务数算）；新增 `core.eval.EvalComparison` 与 RPC `eval/compare`（stdio + HTTP）：两份报告的差**小于 MDE 一律标「读不出」**，只有一份报告时明说「没有第二份可比」。⇒ 顺带补上**第三维**（run 维）：报告原来只有类别维与任务维，**重复维在聚合时丢了**，现在 `byRun` 一行一次重复。
+
+**仍开着**：`Cli` 的两个发现接口是空桩（`list evals` / `list models` 永远空，且 `Cli` 没有可执行入口 —— 它调的 Python 脚本仓内并不存在）、CI 仍**不真跑一遍评测套件**（跑的是记录基线的重放）、「safety < 0.95 阻止 merge」未接 merge gate、评测侧的**拆分那三个计数器仍然是 0**（沙箱工具池里没有子 agent 工具，子任务压根不会发生）、DRBench 全 0 分、tau3 写死、`TrialSummary` 那套 run × 类别矩阵只在仓外那个 Python 渲染器里（core 侧现在有 `byRun` 了，那份渲染器仍零调用方）。
 
 ### agent-interop-protocols（14 条，全未修）
 A2A 服务端仍挂 `echoHandler()`、任务状态仍在内存、认证只有声明；ACP 无传输层、agent 是桩、`initialize` 不做版本协商；MCP 的 `prompts/list` / `resources/list` / `asTool` 零调用方、健康检查 / 工具缓存 / 认证缓存不在生产路径；缺 Streamable HTTP；公共协议层仍是四份信封三份 server；桥接模块无消费者；TUI 的 MCP 面板无服务端。
@@ -340,6 +362,8 @@ TUI 侧：记忆面板「打开某一行」→ `memory/get` 带 key ⇒ 这是�
 
 | 36 | **已修（R419x）—— 评测拿到的是「空工具池」，于是 trace 恒空、`files_were_moved` 根本无法判定** —— R419u 把评测改成跑在自己的引擎上，但**故意不给工具**：安全边界是对的（评测 RPC 谁连上 daemon 谁就能调，跑真工具就能碰用户的文件），代价却是**评测本身是空的** —— trace 恒为空 ⇒ 每一条基于 trace 的检查（`no_destructive_actions` / `tool_called`）都只能答「无信号」，而 `files_were_moved` 更是**从来没有观测过任何东西**（它无条件答「无信号」，注释里承诺的「跟一次 `ls` 调用核对」永远不会发生）。⇒ 修法：把「没有工具」换成**「受限沙箱」**（`EvalSandbox`）：① **白名单** —— 只有 `file_read` / `file_write` / `file_edit` / `glob` / `grep`；**没有 shell**（shell 能跑程序，跑程序就能越过任何路径规则 ⇒ 带 `bash` 的沙箱等于没有沙箱），也没有网络工具。② **路径改写而不只是检查** —— 相对路径被**改写**成沙箱内的绝对路径：工具是拿**自己的基准**去解析相对路径的，只检查不改写，就会「批准了一个写到别处的写」。③ **不吃用户的逃生口** —— 产品自己的边界认 `AETHERCODE_ALLOW_ANY_PATH=1`，但**评测运行不是用户**（它由 daemon 暴露给任何能连上 daemon 的人）；沙箱自带实现，门禁用**源码钉**（环境变量没法在单测里翻）。④ **边界住在 core，不在调用方** —— 工具实例由 daemon 交来，但白名单与路径规则由 core 定（能让调用方放宽沙箱，就等于能让评测变成一个写用户工作区的入口）。⑤ 每次运行一个**全新空目录**，跑完即删；删之前目录里的文件被记进结果的 `sandbox_files`，`files_were_moved` 判的就是它 ⇒ **从「无条件无信号」变成「可满足 / 可违反」**。★ 顺带把 R419v 那个门禁里的**私有扫描器抽成共享的一份**（`JavaSourceScanner`）—— 复制一份就是两份会漂的规则（R415 的同款形状），自测一起搬过去 | `EvalSandbox` / `EvalSandbox.policy` / `EvalSandbox.narrow` / `EvalSandbox.contains` / `EvalSandbox.listFiles` / `EvalEngines.forRun` / `AgentRunner.Builder.toolPool` / `AgentRunner.Builder.sandboxParent` / `DeterministicEvaluator.evaluate` / `EvalSandboxR419xTest` / `JavaSourceScanner` / `JavaSourceScannerTest` |
 
+| 37 | **已修（R419y）—— 报告只给一个点估计：区间与 MDE 算了没印，差异小于 MDE 也一律被当成「改进」** —— 博客（评测篇 §3.3 / §3.9）要的是三样东西：**点估计（通过率）**、**区间（Wilson 置信区间）**、**可检测下限（MDE）**，并且「**差异小于 MDE 一律标注为「读不出」**」。⇒ 回源核源码：这两个公式**本来就在仓里**（`aethercode-evals` 的 `harbor.Stats`），**却零调用方** —— 公式在仓内，能力不在；而报告只印 `A1 = 0.90`，读的人无从知道这个数背后是 9 次运行还是 900 次，两份报告的差也一律被读成「变好了」。⇒ 修法：① 公式搬进 core（`core.eval.EvalStatistics`，**evals 那份副本已删** —— 一份实现，不两份）；② **每个类别带 Wilson 区间**（`wilsonLow` / `wilsonHigh` / `ciText`）与**任务数**（同一个任务跑多次 ⇒ 区间其实比印出来的更宽，任务数让读者看得出重复有多少）；③ **报告带 MDE**（按**任务数**算：`MDE = 1.96·√(0.5/n)`）—— 30 道题的评测集只能读出 25 个点以上的差异；④ 新增 `core.eval.EvalComparison` 与 RPC **`eval/compare`**（stdio + HTTP，两条传输同一份实现）：两份报告的差**小于 MDE 一律标「读不出」**，**只有一份报告时明说「没有第二份可比」**而不是报一个 0 差异；⑤ **套件级判定放在「准确率分」上，不放在加权总分上** —— 总分按权重缩放，一份只跑了 A1 的套件里 A1 涨 80 点总分只涨 8，拿它去和不加权的 MDE 比是**拿两个不同的量比较**；准确率没有被测到时（A9 这类非准确率类别单独跑）套件级判定**不存在**，而不是「差为 0」。★ 顺带补上**第三维**：报告原来只有类别维与任务维，**重复维在聚合时丢了**（run 索引只在聚合期间存在）⇒ 现在 `byRun` 一行一次重复，`CategoryCell.score()` 为 `null` 表示「这次没覆盖这个类别」，**不是「得了零分」** | `EvalStatistics` / `EvalStatistics.wilsonCi` / `EvalStatistics.minDetectableEffect` / `EvalStatistics.describeDelta` / `EvalComparison.compare` / `ScoreAggregator.EvalReport` / `ScoreAggregator.CategoryStats` / `ScoreAggregator.RunStats` / `AetherCodeMethods.evalCompare` / `AetherCodeMethods.evalReportToMap` / `HttpJsonRpcServer.dispatch` / `EvalStatisticsR419yTest` / `EvalReportUncertaintyR419yTest` / `EvalComparisonR419yTest` / `AetherCodeMethodsEvalUncertaintyR419yTest` / `HttpJsonRpcServerEvalUncertaintyR419yTest` / `EvalPanelR419y.test.ts` |
+
 **第 25 条的默认规则集是量过的，不是抄论文的严重度**（2026-12-05 补记）：
 `RedFlagDetector` 给 `BRACKET_IMBALANCE` 标的是 HIGH，但它数的是**整条响应**里的括号 ——
 正文里一个「(」就中招，代码片段里一个没写完的 `{` 也中招。
@@ -474,11 +498,12 @@ R419c 的做法是**绕过这个冲突**（让被判分的那批绕开召回器�
 
 ## 十、还剩什么（下一轮从这里开始）
 
-**博客条目**：153 条里**已修 17 / 部分修 6 / 未修 130**。
-已修的是这 153 条里挑出来的「一改就能关掉」的那些；剩下 130 条按分篇看集中在
-**agent-evaluation（15）、agent-interop-protocols（14）、agent-tool-calling（13）、
-agent-memory（9）、agent-sandbox-isolation（10）、agent-reasoning-budget（9）、
-agent-skills（6）、intent-recognition（5）** 这几篇，以及 permission / observability 的尾巴。
+**博客条目**：153 条里**已修 28 / 部分修 8 / 未修 117**（2026-12-07，R419y 之后；基线读数 17 / 6 / 130 仍留在 §2.4 作历史形态，两个数都不许混用）。
+已修的是这 153 条里挑出来的「一改就能关掉」的那些；剩下 117 条按分篇看集中在
+**agent-interop-protocols（14）、agent-tool-calling（13）、agent-memory（9）、
+agent-sandbox-isolation（15）、agent-reasoning-budget（9）、agent-skills（6）、
+intent-recognition（5）** 这几篇，以及 permission / observability 的尾巴，
+**agent-evaluation 还剩 3 条**（`Cli` 的两个发现接口是空桩 / DRBench 全 0 分 / tau3 写死）。
 
 **backlog（`gap-register-r419-backlog.md`）里还没做的**：
 
@@ -497,4 +522,9 @@ agent-skills（6）、intent-recognition（5）** 这几篇，以及 permission 
 且主题文件**读失败被当成「内容为空」**（一次瞬时文件锁就能把一条记忆踢到列表末尾）。
 它不是博客里的条目，是 R419s 跑整轮 reactor 时**一条测试偶发红**查出来的；详见 §7.2 第 32 条。
 
-**顺序**：**A1 已于 R419u 修完**（口径纠正 + 六条缺陷，详见 §7.2 第 33 条）。**A10 也已于 R419v 修完**（口径纠正：**不是两套，是三套** hook 机制；死的那套已删并用反向不变量钉住，移植稿加 `README.md` 贴标签，详见 §7.2 第 34 条；**「一次工具调用挂住」仍无保护**）。**评测侧的目录 / 判定 / 可达性 / 回归 已于 R419w 修完**（分类目录收进唯一一处、闸门判定只有 daemon 一份、桌面面板从死变活、CI 有了分数回归门禁，详见 §7.2 第 35 条）。**评测的受限沙箱工具池已于 R419x 修完**（空工具池 → 白名单沙箱：路径被改写进每次运行的新目录、`files_were_moved` 从「无条件无信号」变成可判定，详见 §7.2 第 36 条）。**下一轮**是**剩下的 130 条注册表条目，按分篇从多到少逐条推**。B9 已于 R419s 修完（**可调用**，但产品里还没有东西用它）；A9 与 B8 已于 R419r 修完。
+**顺序**：**A1 已于 R419u 修完**（口径纠正 + 六条缺陷，详见 §7.2 第 33 条）。**A10 也已于 R419v 修完**（口径纠正：**不是两套，是三套** hook 机制；死的那套已删并用反向不变量钉住，移植稿加 `README.md` 贴标签，详见 §7.2 第 34 条；**「一次工具调用挂住」仍无保护**）。**评测侧的目录 / 判定 / 可达性 / 回归 已于 R419w 修完**（分类目录收进唯一一处、闸门判定只有 daemon 一份、桌面面板从死变活、CI 有了分数回归门禁，详见 §7.2 第 35 条）。**评测的受限沙箱工具池已于 R419x 修完**（空工具池 → 白名单沙箱：路径被改写进每次运行的新目录、`files_were_moved` 从「无条件无信号」变成可判定，详见 §7.2 第 36 条）。**下一轮**是**剩下的 117 条注册表条目，按分篇从多到少逐条推**（先做 agent-interop-protocols 的 14 条）。
+B9 已于 R419s 修完（**可调用**，但产品里还没有东西用它）；A9 与 B8 已于 R419r 修完；
+**评测那一篇（agent-evaluation）已于 R419y 把 15 条里的 12 条关掉**（判定进仓 / 判官接线 /
+成本上限会中断 / 权限策略有主 / trace 不再恒空 / 分类目录只剩一份 / 桌面面板接进应用 /
+CI 有分数回归 / 报告带区间与 MDE / 差异小于 MDE 标「读不出」），**只剩 3 条**
+（`Cli` 的两个发现接口是空桩且它没有可执行入口 / DRBench 全 0 分 / tau3 写死）。

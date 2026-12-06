@@ -2157,6 +2157,21 @@ export class AetherCodeRpc {
   }> {
     return this.call('eval.lastReport');
   }
+
+  // R419y: "is the new version better, or is the difference noise?"
+  // The daemon compares the last two reports it produced and carries
+  // the suite's minimum detectable effect: a change below the MDE is
+  // reported as 读不出 (not readable), because that is what it is.
+  // With no second report the answer says so — it does not report a
+  // delta of zero.
+  evalCompare(params?: { before?: unknown[]; after?: unknown[] }): Promise<{
+    ok: boolean;
+    comparable: boolean;
+    reason: string | null;
+    comparison: EvalComparisonInfo;
+  }> {
+    return this.call('eval.compare', params ?? {});
+  }
 }
 
 // R373: response shape for subagentDashboard.
@@ -2271,10 +2286,40 @@ export interface EvalCategoryInfo {
 // whether a run failed.
 export interface EvalCategoryStats {
   n: number;
+  /** ★ R419y: how many of the n runs passed. */
+  passed: number;
+  /** ★ R419y: how many DISTINCT tasks this category covers. */
+  taskCount: number;
   passRate: number;
+  score: number;
+  /** ★ R419y: the 95% Wilson interval around the score. */
+  wilsonLow: number;
+  wilsonHigh: number;
+  /** ★ R419y: the interval, in words. */
+  ciText: string;
+  avgCostUsd: number;
+  avgLatencyMs: number;
+}
+
+// R419y: one repetition of the suite. The category table and the task
+// table cannot recover this — a run index only exists while the runs
+// are being aggregated.
+export interface EvalRunStats {
+  runIdx: number;
+  n: number;
+  passed: number;
   score: number;
   avgCostUsd: number;
   avgLatencyMs: number;
+  byCategory: Record<string, EvalCategoryCell>;
+}
+
+// ★ "this run did not cover that category" is null, not 0.0 —
+// "did not run" and "ran and scored zero" are different facts.
+export interface EvalCategoryCell {
+  n: number;
+  passed: number;
+  score: number | null;
 }
 
 export interface EvalTaskStats {
@@ -2298,9 +2343,49 @@ export interface EvalReportInfo {
   totalScore: number;
   byCategory: Record<string, EvalCategoryStats>;
   byTask: Record<string, EvalTaskStats>;
+  /** ★ R419y: the run dimension. */
+  byRun: Record<string, EvalRunStats>;
   passAtKMeasured: Record<string, number>;
   passAtKAllMeasured: Record<string, number>;
   deploymentGate: EvalDeploymentGate;
+  /** ★ R419y: how many runs / tasks the report is made of. */
+  runCount: number;
+  taskCount: number;
+  /** ★ R419y: the smallest difference this suite can read. */
+  minDetectableEffect: number;
+  /** ★ R419y: the same, in words. */
+  mdeText: string;
+}
+
+// R419y: the comparison of two reports. A difference below the MDE is
+// "读不出" — the suite cannot see a change that small. ★ THE SUITE
+// LEVEL VERDICT IS ON THE ACCURACY SCORE ★ the weighted total mixes
+// categories with their own weights, so on a partial suite it moves
+// less than the thing it summarises; and when no accuracy category
+// ran there is no suite level verdict at all (suiteComparable=false).
+export interface EvalComparisonInfo {
+  comparable: boolean;
+  reason: string | null;
+  suiteComparable: boolean;
+  suiteReason: string | null;
+  accuracyBefore: number;
+  accuracyAfter: number;
+  accuracyDelta: number;
+  mde: number;
+  accuracyReadable: boolean;
+  summary: string;
+  categories: EvalCategoryDelta[];
+}
+
+export interface EvalCategoryDelta {
+  category: string;
+  before: number;
+  after: number;
+  delta: number;
+  mde: number;
+  readable: boolean;
+  comparable: boolean;
+  note: string;
 }
 
 export const rpc = new AetherCodeRpc();

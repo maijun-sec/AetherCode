@@ -140,3 +140,18 @@
 
 .eval-empty { color: #b0b0b0; }
 .eval-blocker { color: #f87171; font-weight: 400; }
+
+/* R419y: the comparison column. ★ A READABLE DIFFERENCE AND A
+   DIFFERENCE THAT IS NOISE LOOK DIFFERENT ★ the noise one is greyed
+   and says 读不出 — the number is still shown, because hiding it
+   would hide the reason it cannot be believed. */
+.eval-cats td.delta-readable { color: #4ade80; font-weight: 600; }
+.eval-cats td.delta-noise { color: #888; }
+.eval-compare {
+  margin-top: 12px;
+  padding: 8px 10px;
+  border: 1px solid #2a2e36;
+  border-radius: 6px;
+  background: #16191f;
+}
+.eval-compare .eval-hint + .eval-hint { margin-top: 4px; }

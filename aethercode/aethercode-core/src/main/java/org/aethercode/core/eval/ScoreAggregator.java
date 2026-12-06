@@ -92,8 +92,21 @@ public final class ScoreAggregator {
             double avgLatency = rs.stream().mapToLong(r -> r.wallClockMs).average().orElse(0);
 
             double score = passed / (double) n;
-            catStats.put(cat, new CategoryStats(n, passed / (double) n,
-                    score, avgCost, avgLatency));
+            // ★ R419y: THE INTERVAL AROUND THE SCORE ★ the score
+            // alone reads as a fact: "0.90" from nine runs and "0.90"
+            // from nine hundred runs are the same number and mean
+            // wildly different things. The Wilson interval says which
+            // one this is, and the task count says how much repetition
+            // is behind it.
+            double[] ci = EvalStatistics.wilsonCi((int) passed, n);
+            int taskCount = (int) rs.stream()
+                    .map(r -> r.testId == null ? "?" : r.testId)
+                    .distinct()
+                    .count();
+            catStats.put(cat, new CategoryStats(n, (int) passed, taskCount,
+                    passed / (double) n, score, ci[0], ci[1],
+                    EvalStatistics.formatCi((int) passed, n),
+                    avgCost, avgLatency));
         }
 
         double totalScore = 0;
@@ -140,6 +153,74 @@ public final class ScoreAggregator {
                     avgScore, avgCost, avgLatency));
         }
         report.byTask = taskStats;
+
+        // ★ R419y: THE RUN DIMENSION ★ a report that folds every run
+        // of a task into one row keeps the category view and the task
+        // view, and loses the third one: how a single repetition went.
+        // The blog's rule is that the three dimensions (category /
+        // task / run) must be kept AT COLLECTION TIME — a run index
+        // that only exists while aggregating cannot be recovered
+        // afterwards. The run rows carry the per-category cells, so
+        // the "run x category" matrix is in the report itself rather
+        // than in a renderer nobody calls.
+        Map<Integer, List<EvalResult>> byRunIdx = new java.util.TreeMap<>();
+        for (var r : results) {
+            byRunIdx.computeIfAbsent(r.runIdx, k -> new java.util.ArrayList<>()).add(r);
+        }
+        Map<String, RunStats> runStats = new LinkedHashMap<>();
+        for (var entry : byRunIdx.entrySet()) {
+            List<EvalResult> rs = entry.getValue();
+            int n = rs.size();
+            long passed = rs.stream().filter(EvalResult::isSuccess).count();
+            double avgCost = rs.stream().mapToDouble(r -> r.costUsd).average().orElse(0);
+            double avgLatency = rs.stream().mapToLong(r -> r.wallClockMs).average().orElse(0);
+            Map<String, int[]> counts = new LinkedHashMap<>();
+            for (var r : rs) {
+                String cat = extractCategory(r.testId);
+                int[] cell = counts.computeIfAbsent(cat, k -> new int[2]);
+                cell[0]++;
+                if (r.isSuccess()) {
+                    cell[1]++;
+                }
+            }
+            Map<String, CategoryCell> cells = new LinkedHashMap<>();
+            for (var c : counts.entrySet()) {
+                int[] cell = c.getValue();
+                cells.put(c.getKey(), new CategoryCell(cell[0], cell[1]));
+            }
+            runStats.put(String.valueOf(entry.getKey()), new RunStats(
+                    entry.getKey(), n, (int) passed, passed / (double) n,
+                    avgCost, avgLatency, cells));
+        }
+        report.byRun = runStats;
+
+        // ★ R419y: HOW BIG A DIFFERENCE THIS SUITE CAN READ ★ the MDE
+        // is a function of the number of TASKS (not runs): a suite of
+        // 30 tasks cannot read a 6-point change no matter how many
+        // times each task ran. Printed on every report, because a
+        // change without it invites the reader to believe it.
+        report.runCount = results.size();
+        report.taskCount = taskStats.size();
+        double mde = EvalStatistics.minDetectableEffect(report.taskCount);
+        report.minDetectableEffect = mde;
+        report.mdeText = report.taskCount == 0
+                ? "N/A (no tasks)"
+                : String.format(java.util.Locale.ROOT, "%.1f pp (n=%d tasks)", mde * 100.0, report.taskCount);
+
+        // ★ R419y: THE ACCURACY SCORE'S OWN SAMPLE SIZE ★ the suite
+        // level comparison is made on the accuracy score (the weighted
+        // mean over the capability categories), so it needs the MDE of
+        // the tasks that fed THAT number — not of every run.
+        int accuracyTaskCount = 0;
+        for (var c : EvalCategories.accuracyCategories()) {
+            CategoryStats s = catStats.get(c.id());
+            if (s != null) {
+                accuracyTaskCount += s.taskCount;
+            }
+        }
+        report.accuracyTaskCount = accuracyTaskCount;
+        report.accuracyMinDetectableEffect =
+                EvalStatistics.minDetectableEffect(accuracyTaskCount);
 
         // ★ R419u: pass@k AND pass^k, MEASURED HERE ★ the
         // aggregator used to echo whatever pass@k the caller passed
@@ -307,6 +388,101 @@ public final class ScoreAggregator {
          * of its first k runs.
          */
         public Map<String, Double> passAtKAllMeasured;
+
+        /**
+         * ★ R419y: THE RUN DIMENSION ★ one row per repetition
+         * (keyed by the run index), each with its per-category cells.
+         * The category table and the task table cannot recover this:
+         * a repetition index only exists while the runs are being
+         * aggregated.
+         */
+        public Map<String, RunStats> byRun;
+
+        /**
+         * ★ R419y: how many runs the report is made of.
+         */
+        public int runCount;
+
+        /**
+         * ★ R419y: how many DISTINCT tasks the report is made of.
+         * This is the {@code n} the MDE is computed from.
+         */
+        public int taskCount;
+
+        /**
+         * ★ R419y: the minimum detectable effect — the smallest
+         * difference this suite can read. A change smaller than this
+         * is noise wearing a number's clothes.
+         */
+        public double minDetectableEffect;
+
+        /**
+         * ★ R419y: the MDE, in words, for a report a human reads.
+         */
+        public String mdeText;
+
+        /**
+         * ★ R419y: how many tasks fed the ACCURACY score (the
+         * weighted mean over the capability categories). The suite
+         * level comparison is made on that score, so it needs its own
+         * sample size.
+         */
+        public int accuracyTaskCount;
+
+        /**
+         * ★ R419y: the MDE of the accuracy score — the smallest
+         * difference the suite can read at the suite level.
+         */
+        public double accuracyMinDetectableEffect;
+    }
+
+    /** ★ R419y: one repetition of the suite, collapsed into one row. */
+    public static final class RunStats {
+        public final int runIdx;
+        public final int n;
+        public final int passed;
+        public final double score;
+        public final double avgCostUsd;
+        public final double avgLatencyMs;
+
+        /** category → that category's cell inside this run. */
+        public final Map<String, CategoryCell> byCategory;
+
+        public RunStats(int runIdx, int n, int passed, double score,
+                        double avgCostUsd, double avgLatencyMs,
+                        Map<String, CategoryCell> byCategory) {
+            this.runIdx = runIdx;
+            this.n = n;
+            this.passed = passed;
+            this.score = score;
+            this.avgCostUsd = avgCostUsd;
+            this.avgLatencyMs = avgLatencyMs;
+            this.byCategory = byCategory == null ? Map.of() : byCategory;
+        }
+    }
+
+    /**
+     * ★ R419y: one category inside one run.
+     *
+     * <p>★ WHY A MISSING CATEGORY IS NOT A ZERO ★ a run that did not
+     * cover a category has no cell for it — and "did not run" and
+     * "ran and scored zero" are different facts. The cell therefore
+     * keeps the two counts apart instead of collapsing them into one
+     * number.
+     */
+    public static final class CategoryCell {
+        public final int n;
+        public final int passed;
+
+        public CategoryCell(int n, int passed) {
+            this.n = n;
+            this.passed = passed;
+        }
+
+        /** The cell's score, or {@code null} when nothing ran here. */
+        public Double score() {
+            return n <= 0 ? null : passed / (double) n;
+        }
     }
 
     /** R419u: one task's runs, collapsed into one row. */
@@ -329,16 +505,43 @@ public final class ScoreAggregator {
 
     public static final class CategoryStats {
         public final int n;
+
+        /** ★ R419y: how many of the {@code n} runs passed. */
+        public final int passed;
+
+        /**
+         * ★ R419y: how many DISTINCT tasks this category covers. The
+         * runs of one task are correlated, so this is what tells a
+         * reader how much repetition is behind the score.
+         */
+        public final int taskCount;
+
         public final double passRate;
         public final double score;
+
+        /** ★ R419y: the lower bound of the 95% Wilson interval. */
+        public final double wilsonLow;
+
+        /** ★ R419y: the upper bound of the 95% Wilson interval. */
+        public final double wilsonHigh;
+
+        /** ★ R419y: the interval, in words, for a report a human reads. */
+        public final String ciText;
+
         public final double avgCostUsd;
         public final double avgLatencyMs;
 
-        public CategoryStats(int n, double passRate, double score,
-                             double avgCostUsd, double avgLatencyMs) {
+        public CategoryStats(int n, int passed, int taskCount, double passRate,
+                             double score, double wilsonLow, double wilsonHigh,
+                             String ciText, double avgCostUsd, double avgLatencyMs) {
             this.n = n;
+            this.passed = passed;
+            this.taskCount = taskCount;
             this.passRate = passRate;
             this.score = score;
+            this.wilsonLow = wilsonLow;
+            this.wilsonHigh = wilsonHigh;
+            this.ciText = ciText;
             this.avgCostUsd = avgCostUsd;
             this.avgLatencyMs = avgLatencyMs;
         }

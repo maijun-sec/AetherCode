@@ -52,9 +52,17 @@
  * <i>average</i> latency per category and no percentile at all, and
  * the old tile filled "P50" with the average. A label that lies
  * about the number under it is worse than no tile.
+ *
+ * <p>⇒ R419y: THE PANEL SHOWS THE UNCERTAINTY ★ the daemon's report
+ * now carries the Wilson interval around each score, the suite's
+ * minimum detectable effect, and (via `eval.compare`) what changed
+ * since the previous report — with a difference below the MDE marked
+ * <b>读不出</b> (not readable), because that is what it is. The panel
+ * prints those numbers; it does not compute them (a renderer never
+ * decides on its own, Lesson 1225).
  */
 import { useEffect, useState } from 'react';
-import { rpc, type EvalCategoryInfo, type EvalReportInfo } from '../lib/methods';
+import { rpc, type EvalCategoryInfo, type EvalComparisonInfo, type EvalReportInfo } from '../lib/methods';
 import './EvalPanel.css';
 
 export interface EvalPanelProps {
@@ -66,6 +74,8 @@ export function EvalPanel({ onClose }: EvalPanelProps = {}) {
   const [catalog, setCatalog] = useState<EvalCategoryInfo[]>([]);
   const [report, setReport] = useState<Partial<EvalReportInfo> | null>(null);
   const [runCount, setRunCount] = useState(0);
+  const [comparison, setComparison] = useState<EvalComparisonInfo | null>(null);
+  const [compareNote, setCompareNote] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [loading, setLoading] = useState(true);
 
@@ -73,14 +83,27 @@ export function EvalPanel({ onClose }: EvalPanelProps = {}) {
     let cancelled = false;
     (async () => {
       try {
-        const [cats, last] = await Promise.all([
+        // ★ THE COMPARISON IS OPTIONAL ★ a daemon that predates
+        // `eval.compare` answers with "method not found" — and a
+        // missing comparison must NOT take the whole report down with
+        // it. The panel still shows what the daemon measured; the
+        // "vs 上一次" column simply stays empty.
+        const comparePromise = rpc.evalCompare().catch(() => null);
+        const [cats, last, cmp] = await Promise.all([
           rpc.evalListCategories(),
           rpc.evalLastReport(),
+          comparePromise,
         ]);
         if (cancelled) return;
         setCatalog(cats.categories ?? []);
         setReport(last.report ?? null);
         setRunCount(last.count ?? 0);
+        if (cmp?.ok) {
+          setComparison(cmp.comparison ?? null);
+          setCompareNote(cmp.reason ?? null);
+        } else {
+          setCompareNote(cmp ? '比较失败' : '这个 daemon 没有 eval/compare');
+        }
         if (!cats.ok) {
           setError('the daemon did not serve the category catalog');
         }
@@ -108,6 +131,13 @@ export function EvalPanel({ onClose }: EvalPanelProps = {}) {
   const passKKeys = Object.keys(passKAll).sort();
 
   const measured = Object.keys(byCategory).length;
+
+  // ★ R419y: THE UNCERTAINTY ★ the report now carries the interval
+  // around each score and the suite's minimum detectable effect.
+  const mdeText = report?.mdeText ?? '—';
+  const compareRows = comparison?.categories ?? [];
+  const compareByCat: Record<string, EvalComparisonInfo['categories'][number]> = {};
+  for (const d of compareRows) compareByCat[d.category] = d;
 
   return (
     <div className="eval-panel-overlay" data-testid="eval-panel">
@@ -143,6 +173,11 @@ export function EvalPanel({ onClose }: EvalPanelProps = {}) {
               <div><label>Total score</label><span>{(report?.totalScore ?? 0).toFixed(2)}</span></div>
               <div><label>Runs</label><span>{runCount}</span></div>
               <div><label>Categories</label><span>{measured}</span></div>
+              {/* ★ R419y: the smallest difference this suite can read ★
+                  a change below it is noise, so a report that shows
+                  the change without this number invites the reader to
+                  believe it. */}
+              <div><label>MDE</label><span>{mdeText}</span></div>
               <div>
                 <label>pass^k (measured)</label>
                 <span>
@@ -163,11 +198,13 @@ export function EvalPanel({ onClose }: EvalPanelProps = {}) {
                 <tr>
                   <th>Cat</th>
                   <th>Score</th>
+                  <th>95% CI</th>
                   <th>Floor</th>
                   <th>Pass</th>
                   <th>Weight</th>
                   <th>Avg latency</th>
                   <th>Avg cost</th>
+                  {compareRows.length > 0 && <th>vs 上一次</th>}
                 </tr>
               </thead>
               <tbody>
@@ -177,20 +214,52 @@ export function EvalPanel({ onClose }: EvalPanelProps = {}) {
                     const info = catById[cat];
                     const floor = info?.hardFloor ?? 0;
                     const hit = s.score >= floor;
+                    const d = compareByCat[cat];
                     return (
                       <tr key={cat} className={hit ? 'gate-pass' : 'gate-fail'}>
                         <td title={info?.description ?? ''}>{cat}</td>
                         <td>{s.score.toFixed(2)}</td>
+                        {/* ★ R419y: the interval next to the point
+                            estimate ★ "0.90" from nine runs and "0.90"
+                            from nine hundred runs are the same number
+                            and mean different things. */}
+                        <td title={s.ciText ?? ''}>
+                          [{s.wilsonLow?.toFixed(2) ?? '—'}, {s.wilsonHigh?.toFixed(2) ?? '—'}]
+                        </td>
                         <td>{floor.toFixed(2)} {hit ? '✓' : '✗'}</td>
                         <td>{Math.round(s.passRate * s.n)}/{s.n} ({(s.passRate * 100).toFixed(0)}%)</td>
                         <td>{((info?.weight ?? 0) * 100).toFixed(0)}%</td>
                         <td>{Math.round(s.avgLatencyMs / 1000)}s</td>
                         <td>${s.avgCostUsd.toFixed(3)}</td>
+                        {compareRows.length > 0 && (
+                          <td className={d?.readable ? 'delta-readable' : 'delta-noise'}
+                              title={d?.note ?? ''}>
+                            {d ? `${d.delta >= 0 ? '+' : ''}${(d.delta * 100).toFixed(1)}pp ${d.readable ? '✓' : '读不出'}` : '—'}
+                          </td>
+                        )}
                       </tr>
                     );
                   })}
               </tbody>
             </table>
+
+            {/* ★ R419y: THE VERDICT OF THE COMPARISON ★ the daemon's
+                own — "readable" or "读不出" — and the reason when
+                there was nothing to compare. */}
+            {(comparison || compareNote) && (
+              <div className="eval-compare">
+                <div className="eval-hint">
+                  {comparison?.comparable
+                    ? `与上一份报告相比：${comparison.summary}`
+                    : `还不能比较：${compareNote ?? '没有第二份报告'}`}
+                </div>
+                {comparison?.comparable && (
+                  <div className="eval-hint">
+                    ★ 差异小于 MDE 一律标「读不出」★ 这套评测在当前样本量下读不出那么小的差异。
+                  </div>
+                )}
+              </div>
+            )}
 
             <footer className="eval-footer">
               <div className="eval-hint">
