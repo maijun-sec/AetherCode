@@ -38,7 +38,7 @@
 
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { existsSync, mkdirSync, readFileSync } from "node:fs";
+import { existsSync, mkdirSync, readFileSync, symlinkSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -148,6 +148,30 @@ if (existsSync(aethercodeCompactTmp)) {
   );
 }
 mkdirSync(aethercodeCompactTmp, { recursive: true });
+//
+// ★ THE COMPILED OUTPUT MUST STILL SEE THE PACKAGE'S OWN DEPENDENCIES ★
+//
+// Moving the output out of the checked-in tree is right (a test must not
+// delete tracked files), but it BREAKS module resolution: the compiled
+// modules import `zod` and `better-sqlite3`, and Node resolves a bare
+// specifier from the IMPORTING FILE's directory upwards. From %TEMP%
+// there is no `node_modules` above it ⇒ ERR_MODULE_NOT_FOUND ⇒ the whole
+// FILE died (not one assertion).
+//
+// ⇒ put a JUNCTION to the package's own `node_modules` inside the temp
+// dir: the tree stays out of the repo AND the dependencies resolve. (The
+// R388o mutation harness already does exactly this for its copy.)
+try {
+  symlinkSync(
+    join(aethercodeCompact, "node_modules"),
+    join(aethercodeCompactTmp, "node_modules"),
+    process.platform === "win32" ? "junction" : "dir",
+  );
+} catch (e) {
+  throw new Error(
+    "could not link the compact package's node_modules into the temp dir: " + e.message,
+  );
+}
 {
   const tscBin2 = join(
     aethercodeCompact,

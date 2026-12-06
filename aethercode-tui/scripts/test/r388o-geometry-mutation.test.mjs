@@ -280,10 +280,21 @@ test("R388o mutation: the header stops dropping its items", () => {
 });
 
 test("R388o mutation: the jar name stops being truncated", () => {
+  // ★ R420u CHANGED THIS LINE ★ the status bar's tail slot became
+  // "tail" (the decomposition chip and the jar label share one slot now),
+  // and Prettier reflowed the assignment onto two lines. The old anchor
+  // matched the WHOLE line verbatim ⇒ it stopped matching ⇒ the mutation
+  // silently did not apply ⇒ the test failed with "the mutation did not
+  // apply" (which reads like a broken gate, and is really a broken
+  // anchor — Lesson 1380).
+  //
+  // ⇒ anchor the CONSTRUCT: the jar name is FITTED INTO the measured
+  // budget, and the mutation drops that fitting. The slot's key is not
+  // part of the contract, so it is not pinned.
   assertGateGoesRed(
     "the jar name stops being truncated",
     "components/StatusBar.tsx",
-    /const jar = !drop\.has\("jar"\) && jarBudget >= 4 \? fitCells\(jarName\(state\.jarPath\), jarBudget\) : "";/,
+    /const jar\s*=\s*[^;]*?fitCells\(\s*jarName\(state\.jarPath\)\s*,\s*jarBudget\s*\)[^;]*;/,
     "const jar = jarName(state.jarPath);",
   );
 });

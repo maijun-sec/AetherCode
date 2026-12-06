@@ -49,12 +49,21 @@ test("R33: Pill.tsx exists and exports Pill + PillSep", () => {
   assert.match(pill, /export interface PillProps/);
 });
 
-test("R33: Header.tsx uses pills (imports Pill, calls Pill 5+ times)", () => {
+test("R33: Header.tsx draws pills (its own — the Pill component is dead)", () => {
   const header = readFileSync(join(root, "src", "components", "Header.tsx"), "utf-8");
-  assert.match(header, /import\s+\{[^}]*\bPill\b[^}]*\}\s+from\s+"\.\/Pill\.js"/);
-  // The header should now use 4-6 distinct pills: model, mode, path, session, conn.
-  const pillCalls = (header.match(/<Pill\s+/g) || []).length;
-  assert.ok(pillCalls >= 4, `expected >=4 Pill usages in Header, got ${pillCalls}`);
+  // ★ R381: THE `Pill` COMPONENT IS DEAD ★ the header used to import it
+  // and call it 4-6 times; the reachability pass found that nothing
+  // renders that component, and the header draws its own pills inline.
+  // ⇒ the pin follows the PILLS, not the component that used to draw
+  // them — and it also refuses the dead import coming back.
+  assert.doesNotMatch(
+    header,
+    /from\s+"\.\/Pill\.js"/,
+    "the header imports the dead Pill component again",
+  );
+  // The pills are still there: the connection pill and the mode pill.
+  assert.match(header, /const connPill =/);
+  assert.match(header, /permissionModeEntry/);
   // The old flat "model · mode" text should be gone.
   assert.doesNotMatch(header, /state\.model\}\s*<\/Text>\s*<Text dimColor>\s*  ·  mode/);
 });
@@ -73,7 +82,11 @@ test("R33: tui.tsx passes cwd to Header", () => {
   // switch, so pinning the prop name was pinning the bug. `currentCwd`
   // is `state.cwd || cwd`: the daemon-reported directory, falling back
   // to the launch prop before the first notification arrives.
-  assert.match(tui, /<Header\s+state=\{state\}\s+cwd=\{currentCwd\}\s*\/>/);
+  //
+  // ★ R388o: the header took a `width` prop ⇒ the pin must not require
+  // the element to END right after `cwd` — it pins the MEANING (the
+  // daemon-reported directory), not the element's last attribute.
+  assert.match(tui, /<Header\s+state=\{state\}\s+cwd=\{currentCwd\}/);
 });
 
 test("R33: dist/ac-tui.js is fresh (was rebuilt after Pill.tsx was added)", () => {

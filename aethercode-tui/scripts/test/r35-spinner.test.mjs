@@ -66,21 +66,41 @@ test("R35: line.ts has categorizeLine + CAT_ICON + CAT_COLOR", () => {
   }
 });
 
+// ★ THE PIN NAMES THE FUNCTION, NOT A LOCAL VARIABLE ★ the two pins
+// below used to look for `categorizeLine(currentTool)` and for a
+// `resultIcon` variable. A later refactor renamed the local to `t.name`
+// and inlined the ✓/✗ mark — the BEHAVIOUR never changed, but the pins
+// turned red. ⇒ ★ a pin on a NAME turns red when the name changes,
+// while the thing it protects is still there ⇒ pin the RESPONSIBILITY
+// (which function draws this line) and the BEHAVIOUR (what it draws),
+// not the spelling of a local.
+function functionBody(src, header) {
+  const i = src.indexOf(header);
+  assert.ok(i >= 0, `${header} is not in the source any more`);
+  const body = src.slice(i);
+  const end = body.indexOf("\n}\n");
+  return end > 0 ? body.slice(0, end) : body;
+}
+
 test("R35: line.ts uses categorizeLine in tool_use_start", () => {
   const line = readFileSync(join(root, "src", "line.ts"), "utf-8");
-  // The tool_use_start branch should now use CAT_ICON + CAT_COLOR.
-  assert.match(line, /categorizeLine\(currentTool\)/);
-  assert.match(line, /CAT_ICON\[cat\]/);
-  assert.match(line, /CAT_COLOR\[cat\]/);
+  // The line that STARTS a tool carries that tool's category icon and
+  // colour ⇒ pin the function that draws it, not a local's name.
+  const fn = functionBody(line, "function toolStartLine");
+  assert.match(fn, /categorizeLine\(/);
+  assert.match(fn, /CAT_ICON\[cat\]/);
+  assert.match(fn, /CAT_COLOR\[cat\]/);
 });
 
 test("R35: line.ts tool_result line uses CAT_ICON + resultIcon", () => {
   const line = readFileSync(join(root, "src", "line.ts"), "utf-8");
-  // The tool_result branch should keep the category icon for the
-  // completion line so the user can match start vs end.
-  assert.match(line, /categorizeLine\(name\)/);
-  // resultIcon for ok / error
-  assert.match(line, /resultIcon = isErr \? "✗" : "✓"/);
+  // The completion line keeps the category icon so the user can match
+  // start vs end ⇒ again, pin the function that draws it.
+  const fn = functionBody(line, "function toolDoneLine");
+  assert.match(fn, /categorizeLine\(/);
+  assert.match(fn, /CAT_ICON\[cat\]/);
+  // The ✓ / ✗ mark for ok / error (it used to be a `resultIcon` local).
+  assert.match(fn, /isErr \? "\\u2717" : "\\u2713"/);
 });
 
 // ----- 5. Compile + bundle check -------------------------------------

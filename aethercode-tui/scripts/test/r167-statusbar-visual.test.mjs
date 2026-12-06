@@ -121,7 +121,13 @@ test("R167: StatusBar still has all the original status fields (no regression)",
   assert.match(body, /formatCost\(state\.totalCostUsd\)/);
   assert.match(body, /state\.jarPath/);
   assert.match(body, /state\.connectionState/);
-  assert.match(body, /state\.permissionMode/);
+  // ★ R344/R350: THE MODE BADGE IS NOT IN THE BAR ★ it is drawn by the
+  // header now (the bar is one line since R344) ⇒ "the mode is still on
+  // screen" has to be checked where it is drawn — otherwise this pin
+  // would keep saying "the mode is gone" while the user still sees it
+  // in the header.
+  const header = readFileSync(join(root, "src", "components", "Header.tsx"), "utf-8");
+  assert.match(header, /permissionModeEntry/);
 });
 
 // ----- 2. Filesystem check ----------------------------------------

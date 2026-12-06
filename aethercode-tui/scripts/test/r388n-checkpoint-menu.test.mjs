@@ -399,22 +399,36 @@ test("the ordinal rule lives in ONE helper", () => {
 });
 
 test("the engine's checkpoint producer uses the SHARED rule", () => {
-  const save = engineCode.match(
-    /public org\.aethercode\.core\.transcript\.CodeCheckpointStore\.Checkpoint\s*\n?\s*saveCodeCheckpoint\([\s\S]*?\n    \}/,
-  );
-  assert.ok(save, "saveCodeCheckpoint must exist");
-  assert.match(
-    save[0],
-    /userTurnIndices/,
-    "the checkpoint producer must resolve the ordinal with the shared rule",
-  );
-  // The old shape derived the transcript index from the ordinal
-  // directly — which is only right when every USER message is a turn.
-  assert.doesNotMatch(
-    save[0],
-    /Math\.min\(userMessageIndex,\s*t\.size\(\)\)/,
-    "the transcript index must not be derived from the ordinal directly",
-  );
+  // ★ THE NEEDLE MUST LAND ON THE PRODUCER ★ there are TWO overloads of
+  // `saveCodeCheckpoint`: a two-argument delegate and the three-argument
+  // one that actually resolves the transcript position. The old regex
+  // stopped at the FIRST `\n    }`, so it landed on the DELEGATE — and
+  // then asserted that the delegate resolves the ordinal, which it never
+  // could ⇒ a check that could never pass.
+  //
+  // ⇒ pick the definition whose body READS THE TRANSCRIPT. That is what
+  // makes a method the producer, so the selection is not circular.
+  const defs = [
+    ...engineCode.matchAll(
+      /public org\.aethercode\.core\.transcript\.CodeCheckpointStore\.Checkpoint\s*\n?\s*saveCodeCheckpoint\([^)]*\)\s*\{[\s\S]*?\n    \}/g,
+    ),
+  ].map((m) => m[0]);
+  const producers = defs.filter((d) => /transcript\(\)/.test(d));
+  assert.ok(producers.length > 0, "saveCodeCheckpoint must exist");
+  for (const p of producers) {
+    assert.match(
+      p,
+      /userTurnIndices/,
+      "the checkpoint producer must resolve the ordinal with the shared rule",
+    );
+    // The old shape derived the transcript index from the ordinal
+    // directly — which is only right when every USER message is a turn.
+    assert.doesNotMatch(
+      p,
+      /Math\.min\(userMessageIndex,\s*t\.size\(\)\)/,
+      "the transcript index must not be derived from the ordinal directly",
+    );
+  }
 });
 
 test("the summarise path uses the SHARED rule too", () => {

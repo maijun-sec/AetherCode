@@ -70,8 +70,13 @@ test("R169: EffortPicker.tsx exists and exports the picker + formatEffortLabel",
   // 1:1 port of EffortSelectorScreen.java — current + default markers.
   assert.match(src, /\(current\)/);
   assert.match(src, /\(default\)/);
-  // 3-char padding for the label column matches the JTable column width.
-  assert.match(src, /padEnd\(12\)/);
+  // The label column is padded to 12 CELLS (the JTable column width).
+  //
+  // ★ R388m MOVED THE PADDING ★ it used to be String.padEnd, and it is
+  // now the shared cell-aware helper — a CJK glyph is two cells wide, so
+  // padding by characters made the column ragged. ⇒ the pin follows the
+  // DUTY (pad the label to 12) and not the old spelling.
+  assert.match(src, /pad\w+\(\s*e\.label\s*,\s*12\s*\)/);
 });
 
 test("R169: CwdSwitcher.tsx exists and exports the picker + makeStatValidator", () => {

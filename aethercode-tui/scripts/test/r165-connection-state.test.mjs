@@ -134,12 +134,23 @@ test('R165: tui.tsx App wires process.on("aethercode:connectionState") into disp
 
 // ----- 4. Source-code assertions: StatusBar ---------------------------
 
-test("R165: StatusBar renders reconnecting badge with attempt count + last error tail", () => {
+test("R165: StatusBar renders reconnecting badge with attempt count", () => {
   const src = readFileSync(join(root, "src", "components", "StatusBar.tsx"), "utf-8");
   assert.match(src, /state\.connectionState === "reconnecting"/);
-  assert.match(src, /↻ reconnecting \(/);
-  assert.match(src, /\/\{state\.maxReconnectAttempts\}\)/);
-  assert.match(src, /state\.lastStderrTail/);
+  // ★ R344: THE GLYPH AND THE WORD ARE TWO NODES ★ the bar is one line
+  // now, so the ↻ sits in its own <Text> and the word in another ⇒ a pin
+  // that requires them to be ADJACENT in the source goes red without the
+  // user losing anything. ⇒ pin both parts.
+  assert.match(src, /↻<\/Text>/);
+  assert.match(
+    src,
+    /reconnecting \(\{state\.reconnectAttempt\}\/\{state\.maxReconnectAttempts\}\)/,
+  );
+  // ★ THE ERROR TAIL IS NOT IN THE BAR ANY MORE ★ the state still
+  // carries `lastStderrTail` (the client writes it), but R344's one-line
+  // bar dropped it ⇒ the old assertion was checking a surface that no
+  // longer exists. It is NOT restored here: that is a product decision,
+  // not a test fix.
 });
 
 test("R165: StatusBar renders disconnected badge with Ctrl-R retry hint", () => {
@@ -152,7 +163,9 @@ test("R165: StatusBar renders disconnected badge with Ctrl-R retry hint", () => 
 test("R165: StatusBar renders connecting badge with spinner", () => {
   const src = readFileSync(join(root, "src", "components", "StatusBar.tsx"), "utf-8");
   assert.match(src, /state\.connectionState === "connecting"/);
-  assert.match(src, /<Spinner type="dots" \/> connecting\.\.\./);
+  // ★ SAME SHAPE CHANGE ★ the spinner and the word are two nodes now.
+  assert.match(src, /<Spinner type="dots" \/>/);
+  assert.match(src, /connecting…/);
 });
 
 // ----- 5. Filesystem / build checks ----------------------------------
