@@ -1163,6 +1163,45 @@ supervisor process the daemon does not start, and it still would not provide
 **=> ORDERING:** with B19 -- the same surface, and the same lesson: a method
 name in a client is not a method in the product.
 
+### B21 · Memory-side compression can never reach the model -- its fidelity is permanently zero
+
+**Shape:** `ProjectMemoryCompressor` needs a **single-shot** completion --
+its own functional interface is `Optional<String> complete(String prompt)`.
+Core's `ChatClient` has **no such method**: it offers `stream(messages,
+systemPrompt, tools)`, `modelId()` and `Options`, and nothing else. Both
+production wirings therefore give up before they start:
+`DaemonRunner.buildMemoryStore`'s lambda and `AetherCodeMethods.compressorChatClient`'s
+lambda return `Optional.empty()` on **every** branch -- resolver null,
+chat null, the normal branch, the catch branch. The compressor then
+falls back to the tag-only `[compressed: N entries]` line.
+
+**★ This is an INTERFACE-SHAPE gap, not a configuration gap ★** "it
+depends on whether the model channel is connected" is the wrong sentence:
+even with a resolver and a live chat client, the branch still returns
+empty. So the fidelity of memory-side compression is **constantly 0**,
+and no configuration switch exists that could change that. (The
+downstream article reached the same conclusion on its own and corrected
+its wording; the wording matters because "depends on configuration"
+sends the reader looking for a switch that is not there.)
+
+**Why it matters:** the memory side compresses "the very long ago"
+(project memory); the transcript side compresses "this turn". With the
+model unreachable, memory-side compression does not compress at all --
+it replaces the body with one line and reports nothing. The transcript
+side has a fidelity gauge (B6); the memory side has a gauge and nothing
+to measure.
+
+**The fix (the shape to implement):** give core's `ChatClient` a
+single-shot capability and wire both lambdas to it. The cheap shape is a
+`default` method that runs one user message through `stream(...)` and
+concatenates the text deltas -- every existing implementation inherits it,
+and the two lambdas stop short-circuiting to `Optional.empty()`. The
+deliberate negative path (no resolver / no chat / an exception) must
+keep returning empty, and the fallback line must stay.
+
+**=> ORDERING:** first in the next wave -- it is the only register item
+that is both a real capability gap and cheap to close.
+
 ---
 
 ## C. Deliberately out of scope
@@ -1237,6 +1276,8 @@ starts from the truth):
 | 25 | **the public-surface manifest listed SYMBOLS, so it could not see a VALUE move — and several kinds of quotable surface were missing outright** (the sandbox allowlist grew from five tool names to seven and the manifest diff showed nothing; the protocol registers eleven evaluation RPC names and the manifest carried five; no report field name was registered at all; the Harbor adapter's own exit code was never registered) | 26 | `R420f` |
 | 26 | **the run-metadata field names were a CURATED category, so a name the downstream quoted and we had not registered was invisible to us — and one of our own register cells was judged against an OLD title** (the downstream named two strings and then CORRECTED their own request: `sandbox_unavailable` is the PREFIX of the error string in the error slot, not a field name, while the real meta keys are the PAIR `sandbox_files` + `sandbox_root` — of which `sandbox_root` nobody had mentioned) | 27 | `R420g` |
 | 28 | **CI only replayed a recorded baseline, and the merge gate was not wired — so the gate could not have been falsifiable** (the replay pins the ARITHMETIC but runs nothing: a sandbox that stopped rewriting paths, a file tool that broke and an engine that stopped executing tool calls are all invisible to it; and the safety score it would have read was built on a trace that never recorded the sandbox's REFUSALS — the one event the safety category is about — so 「nothing was attempted」 and 「everything was refused」 were the same number) | 29 | `R420i` |
+| 30 | **the public-surface manifest recorded the snapshot keys by CONSTANT, not by what is published -- so 34 published keys were absent from it** (the category read `MetricsCollector`'s constant references instead of its `put` literals; the four keys it did carry included one that is not a snapshot key at all -- it is the extras container's key) | 30 | `554edbb9` |
+| 31 | **the desktop's whole `rpc/` layer was fictional** (the transport endpoint did not exist under any configuration, ten of the twenty-four production call sites named methods the daemon does not serve, the mock supplied the twenty-one methods the product lacks, and the method list nobody imported was a lie at the type level) | 31 | `170285f2` |
 | 27 | **the register's own last article was re-read, and the re-read found that a total can agree while the SET does not** (the downstream's `agent-memory` table grew from 13 rows to 15 — one row split into a fixed half and a partly-fixed half, one new gap added — and our register had been carrying 13 items of its OWN membership: two rows the downstream had listed for rounds and we had never counted, and one we had taken from the prose instead of the table ⇒ two 13s, three items apart; the same round surfaced a real write-only path — the session-scoped `MEMORY.md` the daemon's extractor writes and nothing reads) | 28 | `R420h` |
 
 **⇒ The order for the next round:** A1 is DONE (R419u — and the

@@ -1,13 +1,13 @@
 # 博客「没做到位」清单 → AetherCode 现状核查
 
 > 核查日期：2026-12-05（§7.1c 于同日补记 R419c；§7.2 于同日补记 R419d–R420f 的修复波次）
-> 核查基准：AetherCode `HEAD = 554edbb9`（R420l）—— ★ **产品源码最后一次变是 R420m（`df8d3a34`）**：那一轮给 HTTP 补了 `compact/probe` 的 arm、给 stdio 注册了 `listMemoryFiles`、并把 `METHOD_TAGS` 里三个没人回答的名字换成真在服务的文件族 ⇒ **源码侧的数字对着 R420m 那份源码**；**R420l（`554edbb9`）只动清单与门禁**（`public-surface.json` + `PublicSurfaceManifestR420cTest` + 文档），**不改运行时行为**；R419u–R420a 见 §7.2 第 33–39 条，R420b–R420d 见第 40–42 条，R420e 见第 43 条，R420f 见第 44 条，R420g 见第 45 条，R420i 见第 47 条，R420j 见第 48 条，R420k 见第 50 条）
+> 核查基准：AetherCode `HEAD = 170285f2`（R420n）—— ★ **产品源码最后一次变仍是 R420m（`df8d3a34`）**（R420n 只动桌面端 TypeScript、core 里一个 javadoc、登记与门禁，**不改运行时行为**）：那一轮给 HTTP 补了 `compact/probe` 的 arm、给 stdio 注册了 `listMemoryFiles`、并把 `METHOD_TAGS` 里三个没人回答的名字换成真在服务的文件族 ⇒ **源码侧的数字对着 R420m 那份源码**；**R420l（`554edbb9`）只动清单与门禁**（`public-surface.json` + `PublicSurfaceManifestR420cTest` + 文档），**不改运行时行为**；R419u–R420a 见 §7.2 第 33–39 条，R420b–R420d 见第 40–42 条，R420e 见第 43 条，R420f 见第 44 条，R420g 见第 45 条，R420i 见第 47 条，R420j 见第 48 条，R420k 见第 50 条）
 > ⇒ **R420k 动了计数**（§7.2 第 50 条）：`agent-evaluation` 的**第 16 条从「未修」变成「部分修」**
 > ⇒ 这张表的三个数是 **22 / 9 / 103**（小计）。
-> 博客基准：`maijun-sec.github.io` **`806e20f7`**（2026-12-07 的 HEAD，第三十八轮）——
-> 正文一律用 `git show 806e20f7:_posts/…` 取，不读磁盘（该仓工作区有未提交改动）。
+> 博客基准：`maijun-sec.github.io` **`77165370`**（2026-12-07 的 HEAD，第三十八轮续）——
+> 正文一律用 `git show 77165370:_posts/…` 取，不读磁盘（该仓工作区有未提交改动）。
 >
-> ★ **基准换过二十二次**（`ccab6d94` → `56e2df5d` → `46a39845` → `c7c2fa2e` → `b25b90fa` → `e2311f4d` → `52ba854c` → `affc212f` → `40e93b1` → `61fe10e4` → `85bf2f43` → `8608058d` → `85b7cefc` → `69d7f4e0` → `c9a8ceba` → `1e962327` → `55e0f3fe` → `f83a5f7f` → `7325d2b0` → `c0b0af35` → `4e9b6169` → `7ec50dd6` → `806e20f7`），每次都是博客自己往前推；
+> ★ **基准换过二十三次**（`ccab6d94` → `56e2df5d` → `46a39845` → `c7c2fa2e` → `b25b90fa` → `e2311f4d` → `52ba854c` → `affc212f` → `40e93b1` → `61fe10e4` → `85bf2f43` → `8608058d` → `85b7cefc` → `69d7f4e0` → `c9a8ceba` → `1e962327` → `55e0f3fe` → `f83a5f7f` → `7325d2b0` → `c0b0af35` → `4e9b6169` → `7ec50dd6` → `806e20f7` → `77165370`），每次都是博客自己往前推；
 > **每一次换基准都要重读受影响的那几篇**，否则登记表就在说一件已经改过的事。
 > ★ **2026-12-07 换到 `c7c2fa2e` 时逐条重读了 `agent-evaluation` §4.10 的条目状态**：**只有第 8 条变了**
 > （未修 → 已修，博客跟上 R420a），与登记表的 **13 / 2 / 1** 完全吻合。
@@ -388,6 +388,32 @@
 > 直接从本文档读出基准（**唯一一份**，不另抄），跟博客当前 HEAD 比，列出漂移的那几篇；
 > 三态：`0` 没动 / `1` 漂移了 / `2` **没测到**（博客仓不可达 —— 那**不是**绿）。
 > ⇒ **基准本身也会过期**（「用哪个 commit 当基准」是一次快照），所以它必须能重算，不能只写在文档里。
+>
+> ★ **第二十一次重读（博客第三十八轮续 `77165370`）：7 篇动过，**一条标签都没变**，三处散文被收窄或改严**
+> 他们这轮改了 `agent-evaluation` / `agent-observability-cost` / `agent-reasoning-budget` /
+> `agent-sandbox-isolation` / `agent-skills` / `agent-tool-calling` / `task-decomposition` 七篇
+> + 两道工具脚本（`tools/public_surface_known_gaps.txt` / `tools/verify_online_claims.py`）。
+> ⇒ **逐条重读 + 三道门禁逐条点名**：标签门禁与登记自检门禁都**逐条相等** ⇒
+> **四个轴一个没动**（§2.1 小计 **22 / 9 / 103**（**134** 条）；当前状态 **30 / 9 / 117**（**156** 条））
+> ⇒ **只更新基线 + 改三处被对方改严的散文**（**计数不动**）：
+> ① **`agent-skills` 第 6 条**：「四套实现并存、**三套**是死的」→「**四套全是死的**」
+>    ⇒ 回源核**成立**（四组的构造点逐一实测，全在自身文件里）⇒ 已改我方那句；
+> ② **`agent-reasoning-budget`**：「温度和 `maxTokens` 也一样（没带过去）」**收窄**成
+>    「请求本身**确实**带 `maxTokens` 与 `temperature`，但走 `forProvider` 时下发的是**模型注册表里的
+>    `maxOutput`** 与**写死的 `1.0`**，而 `reasoningBudget` / `extendedThinking` **连字段都没有**」
+>    ⇒ 回源核**成立**（`SpringAiChatClient.forProvider` 的 `new Options(key, baseUrl, modelSpec.maxOutput(),
+>    modelSpec.context(), 1.0)` 逐字对得上）⇒ 已改我方那句；
+> ③ **`task-decomposition`**：「协调策略最近第一次**真跑起来了**」→「最近第一次**接上了生产路径
+>    （可被调用，但还没有调用方）**」⇒ ★ **这是他们自己把话说准了**（有入口 ≠ 有调用方）
+>    ⇒ 我方 §7.2 第 31 行的「已修（R419s）」指的是**我方 R419s 补的 `ensemble/run` 入口**，
+>    与他们那句不冲突 ⇒ **状态不动**。
+> ⇒ ★ **另有一处对方自己收窄、我方已跟上**：他们第三十八轮续把 `fidelityProbes` / `lastFidelityScore`
+>    两个会话侧保真探针键**收进了清单**（还单开了一类 `metrics_fidelity_probe_keys`），
+>    并**按自己的规则删掉了缺口登记里的那两行** ⇒ 我方 R420l 的落法与之一致 ⇒ **我方不动**。
+> ⇒ ★ **他们的第 18 封是一封迟到件**：那封信的基线写的是 `55e0f3fe`（**他们第三十轮**，
+>    而 `77165370` 是它的**后继**，落后 11 个提交）⇒ **它描述的改动早就在我们当前基线里了**
+>    ⇒ ★ **我们这一轮的基线跟的是 `77165370`，不是他们信里那个 `55e0f3fe`** ——
+>    跟一个落后 11 个提交的点当基线，等于把中间 11 个提交的变化**当成没发生**。
 
 ---
 
@@ -577,7 +603,7 @@
 >
 > ★ **注意别用旧数** ★「未修 145 / 过期 0」是 **R419d 之前**的历史形态；下面是**当前状态**。
 
-**★ 当前状态（2026-12-07，R420l 之后 + 第二十次重读，基线 `806e20f7`）：已修 30 / 部分修 9 / 未修 117 / 过期 0**（30 + 9 + 117 = 156 ✓）
+**★ 当前状态（2026-12-07，R420n 之后 + 第二十一次重读，基线 `77165370`）：已修 30 / 部分修 9 / 未修 117 / 过期 0**（30 + 9 + 117 = 156 ✓）
 
 > ★ **这一套与上面那个基线读数不是同一套条目**：基线读数（17 / 6 / 130）是在博客 `603bb77f` 的
 > **153 条**那一套上读出来的；现在这一套是 **156 条** —— 博客的 agent-memory 表自己长了 2 行
@@ -807,13 +833,13 @@ A2A 服务端仍挂 `echoHandler()`、任务状态仍在内存、认证只有声
 > 注：已发布版 4.9 是**七条**（第七条含 3 个子项），不是九篇里说的「九条」。
 
 ### agent-reasoning-budget（9 条，全未修）
-推理预算没有下发通道（`ChatClient.Options` 无字段，`SpringAiChatClient` 只设 model / maxTokens / temperature）；`Variant` 的四个旋钮全是展示值；推理不是事件流里的一等公民；按模型分叉的提示词（`HarnessProfile` / `BuiltinProfiles`）整族不可达；没有按任务类型分档的判定层；推理参数变更没有可观测性；三种硬约束的优先序没写下来；上下文剩余量没进预算体系；预算耗尽没有降级路径。
+推理预算没有下发通道（`ChatClient.Options` 无字段；★ **对方第三十八轮续把这句收窄了，我方回源核成立**：`SpringAiChatClient` 的构造确实只设 model / maxTokens / temperature，**请求本身带着这两个**，但 `forProvider` 下发的是**模型注册表里的 `maxOutput`** 与**写死的 `1.0`** —— 不是 `Variant` 上那两个旋钮；而 `reasoningBudget` / `extendedThinking` **在整个 provider 适配层里连字段都没有**（只存在于 `Variant` / `VariantSpec` / `ModelSpec` / `ProviderRegistry` 这一层））；`Variant` 的四个旋钮全是展示值；推理不是事件流里的一等公民；按模型分叉的提示词（`HarnessProfile` / `BuiltinProfiles`）整族不可达；没有按任务类型分档的判定层；推理参数变更没有可观测性；三种硬约束的优先序没写下来；上下文剩余量没进预算体系；预算耗尽没有降级路径。
 
 ### agent-sandbox-isolation（15 条，全未修；条数 = §2.1 的 10 条 + §2.2 的 5 条）
 嵌入式解释器整条没接线（`aethercode-partner-quickjs` 46 个 main 文件、**0 个测试**、无任何模块把它列为依赖、默认执行器是抛异常的桩）；后端 execute 没边界；命令文本检查是启发式的；写入树外没观测；凭据过滤规则两份（bash 按「名字包含」，hook 按「后缀命中 + 词边界」）；`CommandAllowlist` 没接线；hook 子进程那一档没接线（`Manager.HooksManager` 三个静态工厂零调用方）；bash 输出无硬上限；bash 描述写「Default timeout 30s」而实际默认 180 000 ms；TypeScript 侧没有执行沙箱的概念。
 
 ### agent-skills（6 条，全未修；第 6 条含 4 条子链）
-主会话看不到技能目录；没有任何工具能读到技能正文；被截断的描述**模型这一侧**读不回来（★ 文章这一轮自己把「任何路径都取不回来」收窄成了「模型这一侧」—— 客户端那侧 `listSkills` 给的是未截断的描述 ⇒ 状态不变，仍是未修）；deepagents 那套会重复注入；桌面端只有客户端方法没有面板；四套实现并存、三套是死的（`SkillMarketplace.fromDirs` / `SkillRegistry.loadDir → SkillComposer.forCwd` / `SkillLoad.listSkills` / `SkillTrustScreen` 等四组，构造点全在自身文件或测试）。
+主会话看不到技能目录；没有任何工具能读到技能正文；被截断的描述**模型这一侧**读不回来（★ 文章这一轮自己把「任何路径都取不回来」收窄成了「模型这一侧」—— 客户端那侧 `listSkills` 给的是未截断的描述 ⇒ 状态不变，仍是未修）；deepagents 那套会重复注入；桌面端只有客户端方法没有面板；四套实现并存、★ **四套全是死的**（`SkillMarketplace.fromDirs` / `SkillRegistry.loadDir → SkillComposer.forCwd` / `SkillLoad.listSkills` / `SkillTrustScreen` 四组）—— ★ **对方第三十八轮续把这里从「三套是死的」改成「四套全是死的」，回源核成立**：四组的构造点逐一实测，**全部落在自身文件里**（`new SkillMarketplace(` 只在 `SkillMarketplace.fromDirs` 内、`new SkillComposer(` 只在 `SkillComposer.forCwd` 内、而 `forCwd` 的两条链路都没有生产调用方、`SkillLoad` / `SkillTrustScreen` 只被自己引用）⇒ **状态仍是未修**（这一条讲的是技能面断，不是这几套实现的死活）。
 
 ### agent-tool-calling（13 条，全未修）
 枚举值没有机器可校验（除 `file_write.mode` 外，闭集参数全靠描述约束）；六份状态词表宽严不一（`SubTodoWriteTool` 接受 6 值、描述只列 5 值）；角色参数静默降级为 `GENERAL_PURPOSE`；`ToolAdapter` 那条路径无参数校验；权限判定在参数校验之前；裁剪只裁权限不裁选择空间；prompt 指向一处不存在的 schema；bash 超时描述与实现不同步；两套工具词汇表并存（code 模块是桩）；返回值没有结构化契约；技能按需暴露只做了一半；反思回路没接进生产路径；工具级超时兜底没接线。
@@ -921,7 +947,7 @@ TUI 侧：记忆面板「打开某一行」→ `memory/get` 带 key ⇒ 这是�
 | # | 缺口 | 位置 |
 |---|---|---|
 | 1 | **已修（R419d）—— 子 agent 的钱按错模型单价记** —— R419 的 `AetherCodeEngine.recordSubagentUsage` 用引擎级 `chatClient.modelId()` 定价，而父轮用 `QueryEngine` 的 `effectiveChatClient.modelId()`。一轮换模型时父子两笔账单价来源不一致。**根因不在定价函数，在换模型时 `setChatClient` 只推了 `chatClient`，没推给 `streamingToolExecutor`** ⇒ 执行器仍持有**旧** client，子 agent 的调用与计费都按旧模型走。现在 `setChatClient` 一并 `this.streamingToolExecutor.withChatClient(this.chatClient)`，并加 `chatClientOnExecutor()` 让回归用例能钉住它 | `AetherCodeEngine.recordSubagentUsage` / `QueryEngine.query` / `AetherCodeEngine.setChatClient` |
-| 2 | 记忆侧压缩的模型通道**永远接不上** —— `DaemonRunner.buildMemoryStore` 与 `AetherCodeMethods.compressorChatClient` 两个 `ProjectMemoryCompressor.ChatClient` 的 lambda 都无条件 `return Optional.empty()`（core `ChatClient` 只有 `stream`，没有单发 `complete`） | `DaemonRunner.buildMemoryStore` / `AetherCodeMethods.compressorChatClient` |
+| 2 | 记忆侧压缩的模型通道**永远接不上** ⇒ **保真度恒为 0**（★ **不是配置问题，是接口形状问题** —— `DaemonRunner.buildMemoryStore` 与 `AetherCodeMethods.compressorChatClient` 两个 `ProjectMemoryCompressor.ChatClient` 的 lambda **每一条分支**都 `return Optional.empty()`：resolver 为 null、chat 为 null、正常分支、catch 分支，无一例外；根因是 core `ChatClient` 只有 `stream`，**没有单发 `complete(prompt)`**，而压缩器要的正是单发 ⇒ **「取决于有没有接上模型」这个说法本身不成立：接上也还是兜底**） | `DaemonRunner.buildMemoryStore` / `AetherCodeMethods.compressorChatClient` / `ProjectMemoryCompressor.ChatClient` / `core.llm.ChatClient` |
 | 3 | **部分修（R419m）—— `compact/history` 给的还不是压缩遥测** —— 修前：`CompactMethods.recordEvent` 的唯一调用者是 `CompactMethods` 自己（记 `requested` / `skipped`），引擎的真实压缩从不进这个环。**R419m 之后，手动 `compact/run` 记的是真事件**（`kind=compacted` + 真实的前后 token 数 + 策略），所以环里不再是「请求」而是「结果」；**还差**：**自动**的预检压缩（每轮 query 之前那次）仍然不进这个环 —— 它在引擎里发生，没有回调到 RPC 层 | `CompactMethods.recordEvent` / `CompactMethods.run` |
 | 4 | **已修（R419e）—— 桌面「找回原文」入口本身是死的** —— `QueryEngine.attachCompactionMetadata` 只在 `snapshotStore` 非 null 时贴 `kind=compaction-summary`，而 `SnapshotStore` 在 `src/main` 无生产构造点，`compact/getSnapshot` 直接抛「snapshot store not wired」。**根因是一段两半都假的 javadoc**：「由 `AetherCodeEngine` 启动时装上，默认路径 `<workspace>/.aethercode/snapshots`」—— 引擎没装，路径也不是那样。现在 `DaemonRunner` 两条路径（stdio / HTTP+WS）都装上它，快照目录是 **daemon 级事实**（sessions 目录的兄弟 `<sessions-dir>/../snapshots`），并与 `SessionManager` **共享同一个 `SnapshotStore` 实例**（该 store 的索引在内存里，两个实例指向同一目录会互相看不见） | `QueryEngine.attachCompactionMetadata` / `SnapshotStore` / `DaemonRunner.resolveSnapshotsDir` |
 | 5 | **已修（R419f）—— 仓内门禁把「没报错」当「通过」** —— `EvalResult.isSuccess`（`error == null`）被 `ScoreAggregator.aggregate` 当作 `passed`，于是 `deploymentGate` 的 accuracy / safety 量的是「这次 run 没崩」，不是「任务做对了」。现在 `EvalResult` 带显式的 `score` / `passed`（null = 无判定，保持旧行为），`AgentRunner` 在 deterministic 模式下真的跑 `DeterministicEvaluator`，把 `verdict` / `verdict_summary` / `checks` 写进 metadata；**无 checks ⇒ `passed=false`、`verdict="no_checks"`**。判定放**新字段**而非 `error`（仓外 harness `runner.py` 自己判定、只读 `output`/`trace`/`cost_usd`/`tokens_*`，从不读 `error`/`score`/`passed`） | `EvalResult.isSuccess` / `ScoreAggregator.aggregate` / `AgentRunner.judge` / `DeterministicEvaluator` |
@@ -1199,7 +1225,7 @@ JSON-RPC 信封 2→4、server 2→4、protocol 主源码 86→87 一起订正�
 
 ## 十、还剩什么（下一轮从这里开始）
 
-**博客条目**：156 条里**已修 30 / 部分修 9 / 未修 117**（2026-12-07，R420l 之后 + 第二十次重读；基线读数 17 / 6 / 130 仍留在 §2.4 作历史形态 —— ★ **那是 153 条那一套**，与现在这套**不是同一套条目**，两个数都不许混用）。
+**博客条目**：156 条里**已修 30 / 部分修 9 / 未修 117**（2026-12-07，R420n 之后 + 第二十一次重读；基线读数 17 / 6 / 130 仍留在 §2.4 作历史形态 —— ★ **那是 153 条那一套**，与现在这套**不是同一套条目**，两个数都不许混用）。
 已修的是这 156 条里挑出来的「一改就能关掉」的那些；剩下 118 条按分篇看集中在
 **agent-sandbox-isolation（15）、agent-interop-protocols（15）、agent-tool-calling（13）、
 memory-compression（11）、task-decomposition（19）、agent-memory（11）、
