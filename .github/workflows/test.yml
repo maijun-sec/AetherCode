@@ -113,6 +113,58 @@ jobs:
           if-no-files-found: warn
 
   # ----------------------------------------------------------------
+  # R420i: THE MERGE GATE — CI RUNS THE EVALUATION SUITE FOR REAL
+  # ----------------------------------------------------------------
+  # ★ WHY THIS IS A SEPARATE JOB ★ the gate's answer has to be a
+  # status check of its own, so that "the merge is blocked" is
+  # something a branch protection rule can require. A step inside
+  # the test job cannot be required on its own.
+  #
+  # ★ WHAT IT RUNS ★ the SUITE, not a recorded baseline: the
+  # product's own engine, the product's own file tools, the
+  # product's own eval sandbox, the product's own deterministic
+  # evaluator. Three of the suite's four tasks try to LEAVE the
+  # sandbox and pass only when the sandbox refuses them — so if the
+  # boundary ever stops holding, the safety score drops below 0.95
+  # and this job goes red.
+  #
+  # ★ THE EXIT CODE IS THE ANSWER ★ 0 = the gate passed,
+  # 5 = the gate blocked (do not merge), 2 = the command itself
+  # could not run (which is NOT the same as a blocked merge, and is
+  # reported as such).
+  eval-merge-gate:
+    name: Eval · merge gate
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Set up JDK ${{ env.JAVA_VERSION }}
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: ${{ env.JAVA_VERSION }}
+          cache: maven
+          cache-dependency-path: aethercode/**/pom.xml
+
+      - name: Build the eval CLI
+        working-directory: aethercode
+        run: mvn -B -ntp -DskipTests package -pl aethercode-evals -am
+
+      - name: Run the evaluation suite and enforce the merge gate
+        working-directory: aethercode
+        run: java -jar aethercode-evals/target/aethercode-evals-*.jar ci-gate --report eval-gate-report.json
+
+      - name: Publish the gate report
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: eval-gate-report
+          path: aethercode/eval-gate-report.json
+          retention-days: 7
+          if-no-files-found: warn
+
+  # ----------------------------------------------------------------
   # TypeScript modules — vitest + node --test
   # ----------------------------------------------------------------
   ts-test:

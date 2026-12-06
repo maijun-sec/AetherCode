@@ -101,6 +101,11 @@ EXEMPT_EXTS = {
     ".sh", ".bash", ".zsh",
     ".css",
     ".cmd", ".bat",
+    # R420i: JSON has NO comment syntax, so it has no slot for a header at
+    # all — "header shape not recognised" on a .json file was a false alarm
+    # that no change could ever silence.  (The manifest file this round
+    # edited is one of them.)
+    ".json",
 }
 
 

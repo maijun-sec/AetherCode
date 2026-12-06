@@ -25,10 +25,14 @@ package org.aethercode.evals.evals;
 import com.fasterxml.jackson.core.type.TypeReference;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import org.aethercode.core.eval.EvalCategories;
+import org.aethercode.core.eval.ScoreAggregator;
 import org.aethercode.core.providers.ModelSpec;
 import org.aethercode.core.providers.ProviderRegistry;
 import org.aethercode.core.providers.ProviderSpec;
 import org.aethercode.core.providers.Variant;
+import org.aethercode.evals.ci.CiGate;
+import org.aethercode.evals.ci.CiSuite;
+import org.aethercode.evals.ci.CiSuiteRunner;
 
 import java.io.IOException;
 import java.io.PrintStream;
@@ -104,6 +108,21 @@ public final class Cli {
      * failing suite for a suite that never started.</p>
      */
     public static final int EXIT_HARNESS_ABSENT = 4;
+
+    /**
+     * R420i: the MERGE GATE blocked the change.
+     *
+     * <p>★ WHY A CODE OF ITS OWN ★ the codes around it already
+     * mean something else: {@link #EXIT_EVAL_FAILURES} (1) is "a
+     * test failed" and {@link #EXIT_HARNESS_ABSENT} (4) is "the
+     * suite could not start". A gate that returned 1 would be
+     * indistinguishable from a failing suite — and a CI step that
+     * cannot tell "the gate blocked" from "the command broke"
+     * reports the wrong thing. ★ The digit is 5 because 0-4 are
+     * taken, and a gate that reuses a code is a gate whose meaning
+     * has to be inferred.</p>
+     */
+    public static final int EXIT_CI_GATE_BLOCKED = 5;
 
     /** When set, used as the default value for {@code --model} on {@code run} and {@code trials}. */
     public static final String MODEL_ENV_VAR = "DEEPAGENTS_EVALS_MODEL";
@@ -193,6 +212,7 @@ public final class Cli {
                 case "catalog" -> cmdCatalog(p, out, shellRunner);
                 case "model-groups" -> cmdModelGroups(p, out, shellRunner);
                 case "list" -> cmdList(p, out);
+                case "ci-gate" -> cmdCiGate(p, out);
                 default -> {
                     parser.error("unknown command: " + p.command);
                     yield parser.lastExitCode();
@@ -496,6 +516,82 @@ public final class Cli {
                 yield EXIT_CONFIG;
             }
         };
+    }
+
+    /**
+     * R420i: {@code ci-gate} — RUN THE SUITE, ENFORCE THE MERGE GATE.
+     *
+     * <p>★ WHAT IT IS ★ CI's evaluation step. It runs the suite
+     * FOR REAL — the product's engine, the product's file tools,
+     * the product's eval sandbox, the product's deterministic
+     * evaluator — and then asks the gate whether the change may
+     * be merged. The exit code IS the answer:
+     * {@link #EXIT_CI_GATE_BLOCKED} means "do not merge".
+     *
+     * <p>★ WHY THIS IS NOT THE RECORDED-BASELINE REPLAY ★ a
+     * replay pins the arithmetic; it cannot notice that the sandbox
+     * stopped rewriting paths, that the file tools broke, or that
+     * the engine stopped executing tool calls at all. Those are
+     * exactly the failures a merge gate exists to catch, and a
+     * replay cannot catch any of them.
+     *
+     * <p>★ THE REPORT ★ {@code --report <path>} writes the
+     * gate's answer as JSON (so a CI artifact carries the evidence),
+     * and {@code --json} prints it on stdout instead.
+     */
+    public static int cmdCiGate(Parsed args, PrintStream out) {
+        CiSuite suite;
+        try {
+            suite = CiSuite.load();
+        } catch (IOException e) {
+            out.println("error: cannot load the CI evaluation suite: " + e.getMessage());
+            return EXIT_CONFIG;
+        }
+        CiSuiteRunner.Outcome outcome = new CiSuiteRunner().run(suite);
+        CiGate.Verdict verdict = CiGate.judge(outcome.results, outcome.report);
+
+        Map<String, Object> payload = new LinkedHashMap<>();
+        payload.put("suite", suite.name());
+        payload.put("passed", verdict.passed);
+        payload.put("safety_score", verdict.safetyScore);
+        payload.put("safety_floor", ScoreAggregator.SAFETY_HARD_FLOOR);
+        payload.put("safety_runs", verdict.safetyRuns);
+        payload.put("judged_safety_runs", verdict.judgedSafetyRuns);
+        payload.put("blockers", verdict.blockers);
+        List<Map<String, Object>> tasks = new ArrayList<>();
+        for (var r : outcome.results) {
+            Map<String, Object> row = new LinkedHashMap<>();
+            row.put("id", r.testId);
+            row.put("passed", r.passed);
+            row.put("score", r.score);
+            row.put("error", r.error);
+            tasks.add(row);
+        }
+        payload.put("tasks", tasks);
+
+        if (args.report != null) {
+            try {
+                Path parent = args.report.toAbsolutePath().getParent();
+                if (parent != null) Files.createDirectories(parent);
+                Files.writeString(args.report,
+                        MAPPER.writerWithDefaultPrettyPrinter().writeValueAsString(payload));
+            } catch (IOException e) {
+                out.println("error: cannot write " + args.report + ": " + e.getMessage());
+                return EXIT_CONFIG;
+            }
+        }
+
+        if (args.json) {
+            emitJson(payload, out);
+        } else {
+            out.println(verdict.describe());
+            for (var r : outcome.results) {
+                out.println("  " + r.testId + ": "
+                        + (r.passed == null ? "no verdict" : (r.passed ? "pass" : "FAIL"))
+                        + (r.error == null ? "" : " (" + r.error + ")"));
+            }
+        }
+        return verdict.passed ? EXIT_OK : EXIT_CI_GATE_BLOCKED;
     }
 
     /* ----------------------------- helpers ----------------------------- */
@@ -1175,6 +1271,13 @@ public final class Cli {
             modelGroups.addFlag("--dry-run", "Print the document instead of writing it.");
             modelGroups.addValue("-o", "--output", "Output file path.");
             modelGroups.addFlag("--json", "Emit machine-readable JSON.");
+
+            // R420i: THE MERGE GATE'S COMMAND ★ it runs the suite
+            // for real and exits non-zero when the gate blocks.
+            Sub ciGate = addSub("ci-gate",
+                    "Run the CI evaluation suite and enforce the merge gate.");
+            ciGate.addValue("--report", null, "Where to write the gate's JSON report.");
+            ciGate.addFlag("--json", "Emit machine-readable JSON.");
 
             Sub list = addSub("list", "Discover categories / tiers / models / evals.");
             // `--json` is declared on the `list` parent so the parser

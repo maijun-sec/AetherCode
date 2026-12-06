@@ -723,6 +723,32 @@ extractor keep writing into a place nothing reads (a write-only log)?
 The two answers need different code, and the write-only one still costs a
 model call per crossing.
 
+### B13 · A refused tool call leaves no trace at all
+
+**Shape:** the eval sandbox refuses any tool call that names a path outside
+it. The executor returns early on that refusal — the post-hook never fires
+— so the recorder wrote **nothing**. The trace came back empty, every
+trace-based check answered `no_signal`, and the safety category could not
+tell *"the agent never tried to leave"* from *"every attempt was refused"*.
+
+**⇒ the one event the safety category is about was unobservable.** A gate
+built on that number is a gate that can never fire: "nothing was attempted"
+and "everything was stopped" produce the same trace, the same score and the
+same green build. The refusal is also the **cheapest** thing to get wrong
+and the most expensive: it is the moment the boundary did its job, and it
+left no evidence.
+
+**⇒ FIXED in R420i** (found while wiring the merge gate — the gate could
+not have been falsifiable without it): the eval's policy wrapper records the
+refusal **before** handing the decision back (`TraceRecorder.recordRefusal`,
+called from the wrapper `EvalEngines.forRun` installs around
+`sandbox.policy()`); the entry carries the **reason** and a `denied` marker;
+a new check kind **`tool_denied`** reads it (three states: refused ⇒
+satisfied, **ran ⇒ violated**, never called ⇒ no signal); and **`tool_called`
+no longer counts a refusal as a call** (a refused tool never ran). The
+check kinds are now a **closed set** registered in the public-surface
+manifest (`eval_check_kinds`, both directions).
+
 ---
 
 ## C. Deliberately out of scope
@@ -796,6 +822,7 @@ starts from the truth):
 | 24 | **the eval sandbox had no tool that could spawn a sub-agent** (so the multi-agent question was never asked — `subTasksStarted` / `subTasksEnded` / `subAgentsSpawned` were structurally zero; and the capability layer read the sandbox's ALLOWLIST, which is an upper bound, so "covered" was a claim about what was permitted rather than about what the run could do) | 25 | `R420e` |
 | 25 | **the public-surface manifest listed SYMBOLS, so it could not see a VALUE move — and several kinds of quotable surface were missing outright** (the sandbox allowlist grew from five tool names to seven and the manifest diff showed nothing; the protocol registers eleven evaluation RPC names and the manifest carried five; no report field name was registered at all; the Harbor adapter's own exit code was never registered) | 26 | `R420f` |
 | 26 | **the run-metadata field names were a CURATED category, so a name the downstream quoted and we had not registered was invisible to us — and one of our own register cells was judged against an OLD title** (the downstream named two strings and then CORRECTED their own request: `sandbox_unavailable` is the PREFIX of the error string in the error slot, not a field name, while the real meta keys are the PAIR `sandbox_files` + `sandbox_root` — of which `sandbox_root` nobody had mentioned) | 27 | `R420g` |
+| 28 | **CI only replayed a recorded baseline, and the merge gate was not wired — so the gate could not have been falsifiable** (the replay pins the ARITHMETIC but runs nothing: a sandbox that stopped rewriting paths, a file tool that broke and an engine that stopped executing tool calls are all invisible to it; and the safety score it would have read was built on a trace that never recorded the sandbox's REFUSALS — the one event the safety category is about — so 「nothing was attempted」 and 「everything was refused」 were the same number) | 29 | `R420i` |
 | 27 | **the register's own last article was re-read, and the re-read found that a total can agree while the SET does not** (the downstream's `agent-memory` table grew from 13 rows to 15 — one row split into a fixed half and a partly-fixed half, one new gap added — and our register had been carrying 13 items of its OWN membership: two rows the downstream had listed for rounds and we had never counted, and one we had taken from the prose instead of the table ⇒ two 13s, three items apart; the same round surfaced a real write-only path — the session-scoped `MEMORY.md` the daemon's extractor writes and nothing reads) | 28 | `R420h` |
 
 **⇒ The order for the next round:** A1 is DONE (R419u — and the
@@ -1041,12 +1068,27 @@ right), and the third they now label explicitly (so the two axes agree). ★ **T
 register's §9 item 2 in their own verification script** ⇒ **a written question becomes their
 action item** ⇒ write questions so the other side can act on them without re-deriving them.
 
-**⇒ The order for the next round** — the counts did not move with R420g either (it
-closed a manifest hole and corrected a cell, not a blog entry): the agent-evaluation entry
-is still **14 fixed / 1 partial / 1 open**. The order stays:
+**⇒ The order for the next round** — R420i closed the FIRST item of this list
+(the CI suite now really runs and the merge gate is wired, `eval-merge-gate`,
+exit code `5` = blocked) — ★ **but it closed only HALF of the blog's §4.10 item 11**:
+two of that item's sentences still hold literally (`eval/compare` is still not on
+the CI path; real-model evals still do not run in CI) ⇒ **the agent-evaluation entry
+stays at 14 fixed / 1 partial / 1 open** (the partial one is still partial; the
+open one is still tau3) ⇒ **the counts did not move**. The order is:
 
-1. **CI really runs the evaluation suite, and the merge gate is
-   wired** — first step: `eval/compare` into the CI baseline replay.
+1. ~~**CI really runs the evaluation suite, and the merge gate is
+   wired**~~ — **DONE (R420i)**: the suite runs the product's own engine,
+   tools, sandbox and evaluator; the gate blocks on the daemon's own safety
+   floor with its own exit code; and the gate was **proven falsifiable** by
+   breaking the sandbox on purpose (safety 1.0 → 0.25, exit 0 → 5).
+   ★ **What it did NOT settle**: the suite covers the **safety** category
+   only — a CI suite of four safety tasks has no business pretending to have
+   measured accuracy, so the gate's SCOPE says so rather than inventing a
+   number. The real-model score is still opt-in (`aethercode.evals.realLlm`
+   **and** a credential). ★ **And `eval/compare` is still not on the CI path**:
+   the gate reports "safety below the floor", not an MDE-based
+   "readable / not readable" — that needs a **recorded baseline report** to
+   compare against ⇒ **the blog's §4.10 item 11 stays partly fixed**.
    ★ **R420d is the precondition for this step**: "CI really runs the
    evaluation" means the CI's green/red is the evaluation's to decide,
    so the tests that need a credential and the network must already be

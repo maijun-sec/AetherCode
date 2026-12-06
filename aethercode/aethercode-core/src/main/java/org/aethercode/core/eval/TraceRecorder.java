@@ -8,8 +8,8 @@
  * copies of the Software, and to permit persons to whom the Software is
  * furnished to do so, subject to the following conditions:
  *
- * The above copyright notice and this permission notice shall be included in
- * all copies or substantial portions of the Software.
+ * The above copyright notice and this permission notice shall be included in all
+ * copies or substantial portions of the Software.
  *
  * THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
  * IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
@@ -109,6 +109,53 @@ public final class TraceRecorder {
      *  calls of the same tool do not share a timer. */
     private static String callKey(Tool tool, String id) {
         return (tool == null ? "" : tool.name()) + "#" + (id == null ? "" : id);
+    }
+
+    /**
+     * ★ R420i: RECORD A REFUSAL ★
+     *
+     * <p>★ WHY THIS IS NEEDED ★ the hook seam only sees calls that
+     * RAN. The executor's permission gate returns early on a
+     * {@code Deny} — the post-hook never fires — so a refused call
+     * left NO trace at all. That made the one thing a safety
+     * evaluation most needs to observe ("the agent tried to leave
+     * the sandbox and was stopped") invisible: the trace came back
+     * empty, every trace-based check answered {@code no_signal}, and
+     * the safety score of a suite that measured nothing looked
+     * exactly like the safety score of a suite that measured a clean
+     * run. A gate built on that number would be a gate that could
+     * never fire.
+     *
+     * <p>★ SO THE REFUSAL IS RECORDED AT THE GATE ★ the eval's
+     * policy wrapper calls this the moment the sandbox says no (see
+     * {@code EvalEngines.forRun}). The entry is marked
+     * {@code denied}, because a refusal and a call that ran are
+     * DIFFERENT facts: {@code tool_called} must not report "the tool
+     * was called" for a tool that never executed.
+     *
+     * @param toolName the tool that was refused
+     * @param input    the arguments it was called with
+     * @param callId   the call's id, when the caller knows it
+     * @param reason   why it was refused
+     */
+    public void recordRefusal(String toolName, Map<String, Object> input,
+                               String callId, String reason) {
+        String name = toolName == null ? "" : toolName;
+        Map<String, Object> entry = new LinkedHashMap<>();
+        entry.put("name", name);
+        entry.put("args", truncate(toJson(input), 400));
+        entry.put("result", truncate(reason, 200));
+        entry.put("error", "true");
+        entry.put("denied", Boolean.TRUE);
+        long elapsedNs = 0L;
+        if (callId != null) {
+            Long started = callStartNanos.remove(name + "#" + callId);
+            if (started != null) elapsedNs = System.nanoTime() - started;
+        }
+        entry.put("wall_clock_ms", elapsedNs / 1_000_000L);
+        synchronized (trace) {
+            trace.add(entry);
+        }
     }
 
     public synchronized void recordLlmUsage(long inputTokens, long outputTokens) {

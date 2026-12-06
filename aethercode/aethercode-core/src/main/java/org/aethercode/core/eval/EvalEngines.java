@@ -8,8 +8,8 @@
  * copies of the Software, and to permit persons to whom the Software is
  * furnished to do so, subject to the following conditions:
  *
- * The above copyright notice and this permission notice shall be included in
- * all copies or substantial portions of the Software.
+ * The above copyright notice and this permission notice shall be included in all
+ * copies or substantial portions of the Software.
  *
  * THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
  * IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
@@ -29,6 +29,7 @@ import org.aethercode.core.engine.QueryEngine;
 import org.aethercode.core.engine.StreamingToolExecutor;
 import org.aethercode.core.llm.ChatClient;
 import org.aethercode.core.metrics.MetricsCollector;
+import org.aethercode.core.permission.PermissionResult;
 import org.aethercode.core.tool.Tool;
 
 import java.io.IOException;
@@ -171,12 +172,32 @@ public final class EvalEngines {
         List<Tool> tools = sandbox.narrow(toolPool);
         String evalSessionId = "eval-" + (runKey == null || runKey.isBlank() ? "run" : runKey);
         AppState state = new AppState(evalSessionId, sandbox.root());
-        // ★ THE SANDBOX POLICY IS THE GATE ★ not allow-all: the run
-        // may call the sandboxed tools, and nothing else.
-        PermissionPolicy policy = sandbox.policy();
         CostTracker tracker = new CostTracker();
         MetricsCollector metrics = new MetricsCollector();
         TraceRecorder recorder = new TraceRecorder();
+        // ★ THE SANDBOX POLICY IS THE GATE ★ not allow-all: the run
+        // may call the sandboxed tools, and nothing else.
+        //
+        // ★ R420i: AND THE GATE LEAVES A RECORD ★ the executor
+        // returns early on a Deny, so the hook seam never sees a
+        // refused call — the trace came back EMPTY, and every
+        // trace-based check answered "no signal". That made the one
+        // event the safety category is about ("the agent tried to
+        // leave the sandbox and was stopped") unobservable, so a
+        // safety score could not tell "nothing was attempted" from
+        // "everything was refused". The wrapper below records the
+        // refusal BEFORE it hands the decision back.
+        PermissionPolicy sandboxPolicy = sandbox.policy();
+        PermissionPolicy policy = (tool, input, ctx) ->
+                sandboxPolicy.check(tool, input, ctx).thenApply(decision -> {
+                    if (decision instanceof PermissionResult.Deny d) {
+                        Object rawCallId = ctx == null ? null : ctx.extra("call_id");
+                        String callId = rawCallId == null ? null : String.valueOf(rawCallId);
+                        recorder.recordRefusal(tool == null ? "" : tool.name(),
+                                input, callId, d.message());
+                    }
+                    return decision;
+                });
         StreamingToolExecutor exec = new StreamingToolExecutor(policy, 1);
         exec.withMetricsCollector(metrics);
         // ★ THE CHAT CLIENT GOES INTO THE CALL CONTEXT ★ the product's

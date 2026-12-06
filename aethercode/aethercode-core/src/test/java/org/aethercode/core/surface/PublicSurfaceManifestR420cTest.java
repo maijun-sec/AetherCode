@@ -8,8 +8,8 @@
  * copies of the Software, and to permit persons to whom the Software is
  * furnished to do so, subject to the following conditions:
  *
- * The above copyright notice and this permission notice shall be included in
- * all copies or substantial portions of the Software.
+ * The above copyright notice and this permission notice shall be included in all
+ * copies or substantial portions of the Software.
  *
  * THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
  * IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
@@ -104,6 +104,9 @@ class PublicSurfaceManifestR420cTest {
     /** R420f: the Harbor adapter's own exit code — NOT the CLI's five. */
     private static final String DRBENCH =
             "aethercode/aethercode-evals/src/main/java/org/aethercode/evals/harbor_adapters/drbench/templates/DrbenchJudge.java";
+    /** R420i: the check kinds — a CLOSED set, written in ONE place. */
+    private static final String EVALUATOR =
+            "aethercode/aethercode-core/src/main/java/org/aethercode/core/eval/DeterministicEvaluator.java";
     /** R420g: the run's metadata keys — written HERE and nowhere else. */
     private static final String AGENT_RUNNER =
             "aethercode/aethercode-core/src/main/java/org/aethercode/core/eval/AgentRunner.java";
@@ -142,7 +145,8 @@ class PublicSurfaceManifestR420cTest {
                 "eval_cli_commands", "eval_cli_options", "eval_exit_codes",
                 "eval_api", "eval_modules",
                 "eval_tool_names", "eval_rpc_aliases", "eval_report_fields",
-                "eval_exit_codes_harbor", "eval_run_meta_keys")) {
+                "eval_exit_codes_harbor", "eval_run_meta_keys",
+                "eval_check_kinds")) {
             JsonNode node = categories.path(name);
             assertThat(node.isMissingNode() || node.isNull())
                     .as("★ THE CATEGORY MUST EXIST ★ the manifest is missing '%s'", name)
@@ -481,6 +485,35 @@ class PublicSurfaceManifestR420cTest {
                 .isFalse();
     }
 
+    /**
+     * R420i: THE CHECK KINDS ARE A CLOSED SET, SO BOTH WAYS.
+     *
+     * <p>★ WHY THIS CATEGORY EXISTS ★ a suite author writes a check
+     * kind by NAME into {@code pass_criteria.checks[]} — "tool_denied",
+     * not "the refusal check". The names live in ONE place (the
+     * evaluator's switch over the kind), so the list is a CACHE of
+     * that switch and the comparison runs in BOTH directions: a kind
+     * the evaluator knows but the list does not is a kind nobody was
+     * told about, and a kind the list names but the evaluator does
+     * not is a promise the code does not keep.
+     */
+    @Test
+    void theCheckKindsAreExactlyTheOnesTheEvaluatorKnows() {
+        Set<String> fromSource = new TreeSet<>();
+        Matcher m = Pattern.compile("case\\s+\"([a-z_]+)\"\\s*:")
+                .matcher(codeOf(EVALUATOR));
+        while (m.find()) fromSource.add(m.group(1));
+
+        assertThat(fromSource)
+                .as("★ THE GATE MUST FIND ITS INPUT ★ the evaluator must still declare "
+                        + "its check kinds under this shape")
+                .isNotEmpty();
+
+        assertThat(declared("eval_check_kinds"))
+                .as("a check kind is what a suite author types into the request")
+                .isEqualTo(new ArrayList<>(fromSource));
+    }
+
     // ------------------------------------------------------------------
     // the curated categories: every declared symbol still exists
     // ------------------------------------------------------------------
@@ -544,7 +577,7 @@ class PublicSurfaceManifestR420cTest {
     void theListsAreSortedSoTheDiffStaysReadable() {
         for (String name : List.of("eval_rpc_methods", "eval_cli_commands",
                 "eval_cli_options", "eval_rpc_aliases", "eval_tool_names",
-                "eval_run_meta_keys")) {
+                "eval_run_meta_keys", "eval_check_kinds")) {
             List<String> declared = declared(name);
             List<String> sorted = new ArrayList<>(declared);
             java.util.Collections.sort(sorted);
