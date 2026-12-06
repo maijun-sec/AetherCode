@@ -248,14 +248,52 @@ export const StatusBar: React.FC<Props> = ({
         {label}
       </Text>
     );
+  // ★ R420v: THE TWO BADGES R350 DROPPED ★
+  //
+  // R350 (the PM/UX refactor) rewrote this bar and left two badges out,
+  // and NOTHING said so: the daemon still publishes both fields, this
+  // package still keeps them in state (and still dispatches the two
+  // actions), and the DESKTOP still draws them. Only this half was
+  // missing ⇒ the TUI received a permission-mode suggestion it could
+  // not show, and a "the skip counter is low" warning it could not say.
+  //
+  // ⇒ draw them here, with the SAME conditions the desktop uses. The
+  // desktop's `StatusBar.tsx` is the reference — the two renderers must
+  // not drift apart on what counts as "low" and what counts as "a
+  // suggestion worth showing".
+  const skipRemaining = state.skipConfirmationRemaining ?? 0;
+  const skipWaterline = state.skipLowWaterline ?? 5;
+  // ★ THE RECENT EVENT WINS ★ even if the counter has since dropped, the
+  // warning stays visible for ~5 s — otherwise the user blinks at it
+  // exactly when it matters.
+  const skipLowRecent = !!state.lastSkipLow && Date.now() - state.lastSkipLow.atMs < 5_000;
+  const skipLow =
+    skipRemaining > 0 && (skipLowRecent || (skipWaterline > 0 && skipRemaining <= skipWaterline));
+  // ★ ONLY WHEN THE MODE ACTUALLY DIFFERS ★ a suggestion that matches
+  // what the user already chose is noise, not advice.
+  const suggestedMode =
+    state.permissionModeSuggestion && state.permissionModeSuggestion.mode !== state.permissionMode
+      ? state.permissionModeSuggestion.mode
+      : null;
+
   const skipNode =
     state.skipConfirmationRemaining > 0 ? (
       // R362: R350 collapsed the bar to one line and shortened this badge to
       // `⏩ 5`, which dropped the word "skip" — a user glancing at the status
       // strip had no way to tell what the counter meant. Put the label back.
       // It costs 5 columns and makes the badge self-describing.
-      <Text color={t.warn}> · ⏩ skip {state.skipConfirmationRemaining}</Text>
+      <Text color={skipLow ? t.err : t.warn}>
+        {" · ⏩ skip "}
+        {state.skipConfirmationRemaining}
+        {skipLow ? " (low!)" : ""}
+      </Text>
     ) : null;
+
+  // ★ THE SUGGESTION BADGE ★ the engine's heuristic suggester proposes a
+  // permission mode; the user accepts it with /mode.
+  const suggestNode = suggestedMode ? (
+    <Text color={t.accent}> · 💡 suggested: {suggestedMode}</Text>
+  ) : null;
 
   // R371 — T-441's ContextInfo, finally wired.
   //
@@ -319,7 +357,14 @@ export const StatusBar: React.FC<Props> = ({
     `▌ ${state.connected ? "●" : "○"} ${label}` +
       (state.pending > 0 && state.submitting
         ? ` · ${state.pending} tool call${state.pending === 1 ? "" : "s"} in flight`
-        : ""),
+        : "") +
+      // ★ THE SKIP BADGE AND THE SUGGESTION BELONG TO THE LEFT HALF ★
+      // so they have to be MEASURED with it. The bar drops items from
+      // the RIGHT side, and a left half that was never measured is a
+      // row that silently overflows — the R388o shape. (The skip badge
+      // was never measured at all until now.)
+      (skipRemaining > 0 ? ` · ⏩ skip ${skipRemaining}${skipLow ? " (low!)" : ""}` : "") +
+      (suggestedMode ? ` · 💡 suggested: ${suggestedMode}` : ""),
   );
   const rightFixedCells =
     cellWidth(" · ") +
@@ -459,6 +504,7 @@ export const StatusBar: React.FC<Props> = ({
             </Text>
           ) : null}
           {skipNode}
+          {suggestNode}
         </Box>
         {/* R388h: an explicit gap. `justifyContent="space-between"`
             only inserts space while the row still has room — with a
