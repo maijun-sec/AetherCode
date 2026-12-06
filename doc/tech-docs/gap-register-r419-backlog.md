@@ -782,10 +782,17 @@ optional constant)", split across two categories:
 
 | category | what it holds | size |
 |---|---|---|
-| `metrics_snapshot_keys` | the published keys, EXCEPT the two the upstream ruled out of this list | 36 |
-| `metrics_snapshot_key_symbols` | the published keys that DO have a constant, mapped to the constant's symbol | 3 |
+| `metrics_snapshot_keys` | the published keys, EXCEPT the two the upstream ruled out of this list | 39 (was 36 at R420l) |
+| `metrics_snapshot_key_symbols` | the published keys that DO have a constant, mapped to the constant's symbol | 6 (was 3 at R420l) |
 | `metrics_fidelity_probe_keys` | the two SESSION-SIDE compression-fidelity gauges | 2 |
 | `metrics_extras_container_keys` | the key the metrics collector is STORED under in the context extras | 1 |
+
+★ **R420r grew the surface (2026-12-07):** the memory side got three snapshot
+keys of its own (`memoryCompressions` / `memoryModelSummaries` /
+`memoryTagOnlyFallbacks`), so the published face went **38 -> 41** and the two
+counts above went **36 -> 39** and **3 -> 6**. The manifest and the source
+changed in the SAME commit -- that is the point of the manifest: a downstream
+document diffs it and learns about the three new keys without being told.
 
 ★ **The upstream ruling (2026-12-07):** the two session-side gauges are NOT
 part of `metrics_snapshot_keys` — so they are not in that list. ★ **But they
@@ -933,10 +940,10 @@ coupling it was meant to remove. Slug uniqueness is checkable from the
 register; "this slug still points at the thing we registered" is checkable
 only by the human who chose it.
 
-**Why it is its own round:** 88 item-level rows carry an identity today
-(§2.3 8 + §三 17 + §四 6 + §五 1 + §7.2 56). Each needs a slug **chosen on
+**Why it is its own round:** 89 item-level rows carry an identity today
+(§2.3 8 + §三 17 + §四 6 + §五 1 + §7.2 57). Each needs a slug **chosen on
 purpose**, and a bulk-generated set would be derived from the current text --
-i.e. the failure, spelled differently. One round, 88 decisions, plus the
+i.e. the failure, spelled differently. One round, 89 decisions, plus the
 uniqueness gate.
 
 ★ **R420m: the per-section counts above are now CHECKED, not remembered.**
@@ -1277,6 +1284,50 @@ not a contract), and reports how many defaults it examined.
 
 ---
 
+### B23 - The memory side had no compression counters of its own
+
+**Shape:** the transcript side has TWELVE compression counters
+(`l1Offloads` / `l2Microcompacted` / `l3DedupHits` / `l4Strips` /
+`l5Compacts` / `lastCompactionTokens` / `compactFailures` /
+`fidelityProbes` / `lastFidelityScore` / ...) and every one of them answers
+"how much". The MEMORY side -- the project memory's own change-log
+summarisation -- had NONE. The information was already COMPUTED at the
+decision point (the chat client answered, or it did not), it was simply
+never counted.
+
+**=> the consequence is that two opposite failures share one number.**
+"the memory side never compressed" and "the memory side compressed five
+times and every one of them fell back to a placeholder line" both read as
+0 / silence. Their fixes are OPPOSITE -- a threshold problem versus a
+wiring problem -- so they must not share a counter.
+
+**=> the fix is three counters, not one.** `memoryCompressions` /
+`memoryModelSummaries` / `memoryTagOnlyFallbacks`: how many compressions
+ran, how many produced a MODEL summary, how many fell back to the tag-only
+`"[compressed: N entries]"` line. The snapshot keys are CONSTANTS, not
+literals -- a key spelled twice is two keys that drift (the same rule
+B22 applied to a timeout number).
+
+**=> both decision points report.** `ProjectMemoryStore.compressChangeBlock`
+is the only LIVE production path (`ProjectMemoryCompressor.maybeCompress`
+has no production caller), but a counter that only sees one of the two
+decision points is a counter with a blind spot.
+
+**=> the reporter resolves the collector AT CALL TIME.** The memory store is
+built before the engine is attached on some paths, so a reporter that
+captured the collector while the WIRING was written would report into
+nothing, forever -- and would look healthy while doing it.
+
+**=> a real defect fell out of the same lines.** A chat client that answers
+`""` (a provider that swallowed the request) used to have that blank
+written straight into the change block: the LINE COUNT survived, the
+CONTENT did not, and the tag-only fallback (which at least says how many
+entries were collapsed) was skipped. A blank is not a summary. Treating it
+as absent also makes the counter honest -- what the file holds and what the
+counter reports are the same thing.
+
+---
+
 ## C. Deliberately out of scope
 
 Recorded so they are not re-proposed every round:
@@ -1353,6 +1404,7 @@ starts from the truth):
 | 31 | **the desktop's whole `rpc/` layer was fictional** (the transport endpoint did not exist under any configuration, ten of the twenty-four production call sites named methods the daemon does not serve, the mock supplied the twenty-one methods the product lacks, and the method list nobody imported was a lie at the type level) | 31 | `170285f2` |
 | 32 | **B21** (the memory-side compression could never reach the model -- its fidelity was permanently 0: core's `ChatClient` had no single-shot `complete(prompt)`, so BOTH production wirings returned empty on every branch; and only the HTTP+WS daemon installed a resolver at all, so the stdio path had nowhere to go) | 32 | *this round* |
 | 33 | **B22** (the tools' own descriptions stated a default the code did not use -- bash said "Default timeout 30s" while the code used 180 000, and the MODEL reads the description; the same number was written in two places, and six more tools carried the same shape while still being equal) | 33 | *this round* |
+| 34 | **B23** (the memory side had no compression counters of its own -- the transcript side has twelve, all of which answer "how much", while "the memory never compressed" and "the memory compressed five times and every summary was a placeholder line" were the same number; the information was already computed at the decision point and simply never counted) | 34 | *this round* |
 | 27 | **the register's own last article was re-read, and the re-read found that a total can agree while the SET does not** (the downstream's `agent-memory` table grew from 13 rows to 15 — one row split into a fixed half and a partly-fixed half, one new gap added — and our register had been carrying 13 items of its OWN membership: two rows the downstream had listed for rounds and we had never counted, and one we had taken from the prose instead of the table ⇒ two 13s, three items apart; the same round surfaced a real write-only path — the session-scoped `MEMORY.md` the daemon's extractor writes and nothing reads) | 28 | `R420h` |
 
 **⇒ The order for the next round:** A1 is DONE (R419u — and the
