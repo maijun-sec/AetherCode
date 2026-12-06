@@ -142,6 +142,14 @@ export function EvalPanel({ onClose }: EvalPanelProps = {}) {
   // says so in words, because a reader who sees no number at all
   // still wonders whether it is zero.
   const notApplicable = report?.notApplicableMetrics ?? [];
+  // ★ R420b: THE CAPABILITY LEVEL ★ the counters above are missing
+  // INSTRUMENTS; this is what the run never TRIED. "This suite never
+  // covered multi-agent delegation" is the sentence a reader of a
+  // scorecard actually needs, and it cannot be derived from the
+  // counter names without a table nobody would have.
+  const capabilityCoverage = report?.capabilityCoverage ?? {};
+  const notCovered = report?.notApplicableCapabilities ?? [];
+  const covered = Object.keys(capabilityCoverage).filter((k) => capabilityCoverage[k]);
   const compareRows = comparison?.categories ?? [];
   const compareByCat: Record<string, EvalComparisonInfo['categories'][number]> = {};
   for (const d of compareRows) compareByCat[d.category] = d;
@@ -187,6 +195,22 @@ export function EvalPanel({ onClose }: EvalPanelProps = {}) {
                   也没有能派子任务的工具）⇒ 这些计数器
                   <strong>不是 0，是没量到</strong>。
                   面板不会把「没量到」印成 0。
+                </p>
+              </div>
+            )}
+
+            {notCovered.length > 0 && (
+              <div className="eval-not-measured" data-testid="eval-not-covered">
+                <strong>★ 没覆盖的能力 ★</strong>
+                <span className="eval-not-measured-names">
+                  {notCovered.join(', ')}
+                </span>
+                <p className="eval-hint">
+                  ★ 上面那行是<strong>没量到的计数器</strong>（缺的是仪表），
+                  这一行是<strong>这次评测根本没试过的能力</strong>。
+                  没覆盖 ⇒ 这个分数<strong>对它一个字都没说</strong>，
+                  不是「试了但没做好」。
+                  {covered.length > 0 && <> 这次覆盖到的能力：{covered.join(', ')}。</>}
                 </p>
               </div>
             )}

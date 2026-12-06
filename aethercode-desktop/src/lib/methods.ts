@@ -2364,6 +2364,24 @@ export interface EvalReportInfo {
    * from an absence.
    */
   notApplicableMetrics?: string[];
+  /**
+   * ★ R420b: the capabilities this suite did NOT cover.
+   *
+   * ★ THE COUNTERS ABOVE ARE INSTRUMENTS, THESE ARE CAPABILITIES ★
+   * "these three numbers are missing" is a statement about the
+   * report's plumbing; "this suite never tried multi-agent
+   * delegation" is a statement about what the score can say. A reader
+   * asks the second one.
+   */
+  notApplicableCapabilities?: string[];
+  /**
+   * ★ R420b: every known capability and whether this suite covered it.
+   * The covered ones are in here too — "what did this run cover" is
+   * the question a reader starts from.
+   */
+  capabilityCoverage?: Record<string, boolean>;
+  /** ★ R420b: the same, in words. */
+  notApplicableCapabilityReason?: string;
 }
 
 // R419y: the comparison of two reports. A difference below the MDE is

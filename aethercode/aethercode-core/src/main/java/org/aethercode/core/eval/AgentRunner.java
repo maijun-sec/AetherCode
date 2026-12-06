@@ -221,11 +221,23 @@ public final class AgentRunner {
             // published as zero.
             Set<String> notApplicable =
                     EvalMetricApplicability.notApplicable(eval.sandbox.allowedTools());
+            Set<String> notCovered = EvalMetricApplicability
+                    .notApplicableCapabilities(eval.sandbox.allowedTools());
             errMeta.put("metrics", EvalMetricApplicability.publishedMetrics(
                     eval.metrics.snapshot(), notApplicable));
             errMeta.put("metrics_not_applicable", List.copyOf(notApplicable));
             errMeta.put("metrics_not_applicable_reason",
                     EvalMetricApplicability.reason(notApplicable));
+            // ★ R420b: THE CAPABILITY LEVEL ★ the counters say which
+            // INSTRUMENTS are missing; these say what the run never
+            // TRIED — "this run never covered multi-agent delegation".
+            // The reader of a scorecard asks the second question, and
+            // the report has to answer it in its own words.
+            errMeta.put("capability_coverage",
+                    EvalMetricApplicability.capabilityCoverage(eval.sandbox.allowedTools()));
+            errMeta.put("capabilities_not_applicable", List.copyOf(notCovered));
+            errMeta.put("capability_coverage_reason",
+                    EvalMetricApplicability.capabilityReason(notCovered));
             return new EvalResult(
                     req.id, runIdx, output.toString(),
                     List.of(),
@@ -264,11 +276,22 @@ public final class AgentRunner {
         // out are published next to them.
         Set<String> notApplicable =
                 EvalMetricApplicability.notApplicable(eval.sandbox.allowedTools());
+        Set<String> notCovered = EvalMetricApplicability
+                .notApplicableCapabilities(eval.sandbox.allowedTools());
         meta.put("metrics", EvalMetricApplicability.publishedMetrics(
                 eval.metrics.snapshot(), notApplicable));
         meta.put("metrics_not_applicable", List.copyOf(notApplicable));
         meta.put("metrics_not_applicable_reason",
                 EvalMetricApplicability.reason(notApplicable));
+        // ★ R420b: THE CAPABILITY LEVEL ★ the counters above are an
+        // instrument-level statement; these are the capability-level
+        // one, and they are what a reader of the scorecard actually
+        // asks for: "what did this run never try?"
+        meta.put("capability_coverage",
+                EvalMetricApplicability.capabilityCoverage(eval.sandbox.allowedTools()));
+        meta.put("capabilities_not_applicable", List.copyOf(notCovered));
+        meta.put("capability_coverage_reason",
+                EvalMetricApplicability.capabilityReason(notCovered));
 
         if (budgetError != null) {
             meta.put("max_cost_usd", maxCostUsd);

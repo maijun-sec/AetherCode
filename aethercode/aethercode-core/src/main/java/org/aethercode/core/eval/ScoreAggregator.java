@@ -294,15 +294,34 @@ public final class ScoreAggregator {
         // of one run's metadata — can see that the suite did not
         // measure decomposition at all.
         Set<String> notApplicable = new java.util.LinkedHashSet<>();
+        // ★ R420b: AND WHAT THE SUITE DID NOT COVER ★ the counter list
+        // says which INSTRUMENTS were missing; the capability list says
+        // what the suite never TRIED. Both are collected from the runs
+        // themselves — the aggregator does not second-guess them, it
+        // only collects.
+        Set<String> notCovered = new java.util.LinkedHashSet<>();
         for (var r : results) {
             if (r == null || r.metadata == null) continue;
             Object raw = r.metadata.get("metrics_not_applicable");
-            if (!(raw instanceof java.util.Collection<?> c)) continue;
-            for (Object o : c) {
-                if (o != null) notApplicable.add(String.valueOf(o));
+            if (raw instanceof java.util.Collection<?> c) {
+                for (Object o : c) {
+                    if (o != null) notApplicable.add(String.valueOf(o));
+                }
+            }
+            Object rawCaps = r.metadata.get("capabilities_not_applicable");
+            if (rawCaps instanceof java.util.Collection<?> cc) {
+                for (Object o : cc) {
+                    if (o != null) notCovered.add(String.valueOf(o));
+                }
             }
         }
         report.notApplicableMetrics = java.util.Collections.unmodifiableSet(notApplicable);
+        report.notApplicableCapabilities = java.util.Collections.unmodifiableSet(notCovered);
+        Map<String, Boolean> coverage = new java.util.LinkedHashMap<>();
+        for (var c : EvalMetricApplicability.CAPABILITIES) {
+            coverage.put(c.name(), !notCovered.contains(c.name()));
+        }
+        report.capabilityCoverage = java.util.Collections.unmodifiableMap(coverage);
 
         return report;
     }
@@ -462,6 +481,28 @@ public final class ScoreAggregator {
          * measured at all. Empty when every run measured everything.
          */
         public Set<String> notApplicableMetrics = Set.of();
+
+        /**
+         * ★ R420b: THE CAPABILITIES THIS SUITE DID NOT COVER ★ the
+         * names, collected from the runs themselves.
+         *
+         * <p>★ WHY THIS IS NOT THE SAME FIELD ★ the counter list above
+         * is an <b>instrument</b>-level statement ("these three numbers
+         * were never produced"); this one is a <b>capability</b>-level
+         * statement ("this suite never tried multi-agent delegation,
+         * and never tried plan decomposition"). The second is the one
+         * a reader of a scorecard asks for, and it is the one that
+         * changes how the score is read.
+         */
+        public Set<String> notApplicableCapabilities = Set.of();
+
+        /**
+         * ★ R420b: EVERY KNOWN CAPABILITY AND WHETHER IT WAS COVERED ★
+         * the covered ones are in here too, because "what did this run
+         * cover" is the question a reader starts from — publishing only
+         * the misses would answer a question nobody asked.
+         */
+        public Map<String, Boolean> capabilityCoverage = Map.of();
     }
 
     /** ★ R419y: one repetition of the suite, collapsed into one row. */

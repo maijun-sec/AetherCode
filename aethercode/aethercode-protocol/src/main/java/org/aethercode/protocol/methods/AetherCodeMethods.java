@@ -38,6 +38,7 @@ import org.aethercode.sdd.SddPhaseState;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.aethercode.core.eval.AgentRunner;
+import org.aethercode.core.eval.EvalMetricApplicability;
 import org.aethercode.core.eval.EvalRequest;
 import org.aethercode.core.eval.EvalResult;
 import org.aethercode.core.transcript.CodeCheckpointStore;
@@ -11138,6 +11139,18 @@ public class AetherCodeMethods {
         // ★ R419z: THE COUNTERS THIS SUITE DID NOT MEASURE ★ so the
         // reader does not read the missing ones as zeros.
         m.put("notApplicableMetrics", r.notApplicableMetrics);
+        // ★ R420b: THE CAPABILITIES THIS SUITE DID NOT COVER ★ the
+        // counters above are an INSTRUMENT-level statement ("these
+        // three numbers were never produced"); these are the
+        // CAPABILITY-level one ("this suite never tried multi-agent
+        // delegation"), and that is the question a reader of a
+        // scorecard actually asks. The coverage map carries the
+        // covered ones too, because "what did this run cover" is the
+        // question a reader starts from.
+        m.put("capabilityCoverage", r.capabilityCoverage);
+        m.put("notApplicableCapabilities", r.notApplicableCapabilities);
+        m.put("notApplicableCapabilityReason",
+                EvalMetricApplicability.capabilityReason(r.notApplicableCapabilities));
         Map<String, Object> byRun = new LinkedHashMap<>();
         if (r.byRun != null) {
             for (var e : r.byRun.entrySet()) {

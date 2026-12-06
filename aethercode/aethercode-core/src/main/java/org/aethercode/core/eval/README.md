@@ -18,7 +18,7 @@ org.aethercode.core.eval
 ├── EvalCategories.java       ★ R419w 分类目录的唯一事实源
 ├── EvalStatistics.java       ★ R419y Wilson 区间 + MDE（唯一一份）
 ├── EvalComparison.java       ★ R419y 两份报告的比较（差异小于 MDE ⇒ 读不出）
-├── EvalMetricApplicability.java ★ R419z 哪些计数器这轮压根量不到（量不到 ⇒ 发缺，不发 0）
+├── EvalMetricApplicability.java ★ R419z 哪些计数器这轮压根量不到（量不到 ⇒ 发缺，不发 0）＋ ★ R420b 这次**没覆盖什么能力**
 └── ScoreAggregator.java      4 元组聚合 + 安全/成本/可靠性 gate
 ```
 
@@ -118,12 +118,13 @@ Request JSON 结构 (from `tests/A*_*/` JSON files)：
    - ★ **套件级判定放在「准确率分」上**，不放加权总分：总分按权重缩放，一份只跑了 A1 的套件里 A1 涨 80 点总分只涨 8，拿它去和不加权的 MDE 比是**拿两个不同的量比较**。准确率没被测到时（A9 这类非准确率类别单独跑）套件级判定**不存在**，而不是「差为 0」。
    - ★ **第三维补上了**：报告原来只有**类别维**与**任务维**，**重复维在聚合时丢了**（run 索引只在聚合期间存在）⇒ 现在 `byRun` 一行一次重复，`CategoryCell.score()` 为 `null` 表示「这次没覆盖这个类别」，**不是「得了零分」**。
 11. **★ 「没量到」不能长得像「量到 0」 ★** — 沙箱只有五个文件工具，**没有计划工具、没有派活工具** ⇒ `subTasksStarted` / `subTasksEnded` / `subAgentsSpawned` 在每次评测里都必然是 0；而 0 在 metrics 快照里**是一个数**，读者会读成「量到了 0：这个 agent 从不委派」（真相是「这轮没法委派」）。
-   - **能力 ⇒ 计数器的表只有一处**：`EvalMetricApplicability.COUNTER_CAPABILITIES`（`todo_write` / `sub_todo_write` ⇒ 两个任务计数器，`spawn_agent` ⇒ 派发计数器）。
+   - **能力 ⇒ 计数器的表只有一处**：`EvalMetricApplicability.CAPABILITIES`（**R420b 起它是唯一的根**：能力名 + 它管哪些计数器 + 它需要什么工具；`COUNTER_CAPABILITIES` 是**从它反推**出来的 —— `todo_write` / `sub_todo_write` ⇒ 两个任务计数器，`spawn_agent` ⇒ 派发计数器）。★ 一个计数器归两个能力会**直接抛** `IllegalStateException`：两份手写清单各说各话的代价，正是「一个计数器被当成假 0 发布」。
    - **量不到的计数器直接不发**（`publishedMetrics`）：**缺失比 0 更像「没量到」** —— 0 是数，缺失是「没有这个键」。
    - **发不出去的那些连名字带原因一起发**：`metrics_not_applicable` / `metrics_not_applicable_reason`（只发缺失，读者会以为面板坏了）。
    - **报告级再汇总一次**：`EvalReport.notApplicableMetrics` ⇒ 协议层上线（`notApplicableMetrics`），桌面面板把它**印在报告抬头**。
-   - **渲染器不许把缺失补成 0**（桌面的反向不变量）。
-   - ★ **诚实地说清楚哪半截还开着**：**「0 与『没量到』长得一样」关掉了**，**「评测依然量不到拆分」没关**（白名单里还是没有能派子任务的工具）—— 多 agent 场景的分层成本在评测里仍无处可查。
+   - ★ **R420b：还要在「能力」这一层再说一遍** —— 只说「哪几个**数**没量到」，读者就得自己把仪表名翻译回能力，而那份翻译表不在报告里 ⇒ 读者最可能读成「这个套件覆盖了多 agent，只是没发现问题」。⇒ 报告现在带 `capabilityCoverage`（**覆盖了的也在里面** —— 读者是从「这次覆盖了什么」问起的）/ `notApplicableCapabilities` / `notApplicableCapabilityReason`；桌面面板多印一块「★ 没覆盖的能力 ★」，写明「没覆盖 ⇒ 这个分数**对它一个字都没说**」。
+   - **渲染器不许把缺失补成 0**（桌面的反向不变量）；**也不许把没覆盖的能力印成 0**（R420b 的反向不变量）。
+   - ★ **诚实地说清楚哪半截还开着**：**「0 与『没量到』长得一样」关掉了（R419z）**，**「说清楚没覆盖什么」也关掉了（R420b）**，但**「让量具本身能跑起多步任务」没关**（白名单里还是没有能派子任务的工具 ⇒ 多 agent 这道题一次都没考过）—— **两件事，不能混成一件**。
 
 ## 测试覆盖
 
@@ -142,10 +143,13 @@ Request JSON 结构 (from `tests/A*_*/` JSON files)：
 - `HttpJsonRpcServerEvalUncertaintyR419yTest` — 3 个 test（**HTTP 传输也路由 `eval/compare`**：Lesson 770 的形状）
 - `EvalPanelR419y.test.ts` — 7 个 test（桌面：面板印区间与 MDE / 标「读不出」 / **自己不另算一套统计**）
 - `EvalSandboxBoundaryR419zTest` — 7 个 test（**包级反向不变量**：评测包内任何文件都不得碰用户的逃生口 / 不得依赖 tools 模块；白名单恰好 5 个文件工具；**调用方只能减不能增**；路径被改写而不只是被检查；**门禁本身不得空跑**）
-- `EvalMetricApplicabilityR419zTest` — 8 个 test（能力表 / **量不到的计数器被排除** / 原因要说成人话 / 端到端：一次评测的元数据里**没有**那三个假 0 / 报告汇总「没量到什么」）
+- `EvalMetricApplicabilityR419zTest` — 8 个 test（**计数器 → 工具**的表 / **量不到的计数器被排除** / 原因要说成人话 / 端到端：一次评测的元数据里**没有**那三个假 0 / 报告汇总「没量到什么」）
 - `DrbenchJudgeR419zTest`（在 `aethercode-evals`）— 9 个 test（**没评分就不写 `reward.json`** / breakdown 说 `scored:false` / 缺报告与缺分数是两回事 / 有上游分数就写真分数 / **不完整分数不是分数** / `compute(null)` 抛异常 / **源码钉：那个全 0 的辅助函数不许回来**）
 - `SurefireExcludeScopeR419zTest`（在 `aethercode-evals`）— 2 个 test（**排除规则不许悄悄吞掉新测试**：匹配排除模式却不在「故意排除清单」上的测试文件 ⇒ 变红；门禁自身不许空转）
 - `EvalPanelR419z.test.ts` — 6 个 test（桌面：面板**印出**没量到的计数器 / 说明「不是 0，是没量到」 / **渲染器不许把缺失补成 0**）
+- `EvalCapabilityCoverageR420bTest` — 8 个 test（**能力表是唯一的根**（计数器 → 工具从它**反推**）/ **一个计数器归两个能力就抛错** / 沙箱**一个能力都没覆盖** / 加上 spawn 工具只覆盖「派活」 / **覆盖了的也在覆盖表里** / 能力级的原因句**不许出现计数器名** / 端到端：run 的元数据说得出「没覆盖什么」 / 报告汇总「没覆盖什么能力」）
+- `AetherCodeMethodsEvalCapabilityR420bTest`（在 `aethercode-protocol`）— 2 个 test（协议层：**能力级三个字段都上线** / 全覆盖时也要说「全覆盖」，而不是「什么都没说」）
+- `EvalPanelR420b.test.ts` — 6 个 test（桌面：面板**印出没覆盖的能力** / 说明「没覆盖 ⇒ 这个分数对它一个字都没说」 / **渲染器不许把没覆盖的能力印成 0**）
 
 ## 集成到 R375 dashboard
 

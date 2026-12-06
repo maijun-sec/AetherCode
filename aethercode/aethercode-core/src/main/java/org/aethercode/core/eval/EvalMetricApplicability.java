@@ -16,8 +16,8 @@
  * FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
  * AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
  * LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
- * OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN
- * THE SOFTWARE.
+ * OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
+ * SOFTWARE.
  */
 
 package org.aethercode.core.eval;
@@ -34,6 +34,7 @@ import java.util.Set;
 
 /**
  * R419z: WHICH METRICS AN EVAL RUN ACTUALLY MEASURED.
+ * R420b: AND WHICH CAPABILITIES IT ACTUALLY COVERED.
  *
  * <p>★ THE PROBLEM ★ the eval sandbox (see {@link EvalSandbox}) offers
  * five file tools and nothing else — no shell, no network, and no
@@ -64,6 +65,16 @@ import java.util.Set;
  * explicit list of the ones that were not. A missing counter is
  * visibly missing; a zero is not.
  *
+ * <p>★ R420b: THE COUNTER LEVEL WAS NOT ENOUGH ★ "these three
+ * counters are missing" is still a statement about <b>instruments</b>.
+ * The reader of a scorecard does not care which counters are absent;
+ * they want to know <b>what the run never tried</b> — and the honest
+ * answer is a <b>capability</b>: "this run did not cover
+ * multi-agent delegation, and it did not cover plan decomposition".
+ * ⇒ The counter→tool map is now DERIVED from a capability table, so
+ * there is still exactly one list, and the report can speak in
+ * capabilities without anyone maintaining a second one.
+ *
  * <p>★ WHY THE TOOL NAMES ARE STRINGS ★ the tools live in another
  * module ({@code aethercode-tools}) and core does not depend on it —
  * on purpose, because the sandbox's boundary has to live in core. So
@@ -84,23 +95,86 @@ public final class EvalMetricApplicability {
     public static final String SPAWN_TOOL = "spawn_agent";
 
     /**
+     * A capability an eval run may or may not have covered.
+     *
+     * @param name the machine id, used on the wire
+     * @param description one line saying what the capability IS
+     * @param counters the counters this capability governs
+     * @param tools the tools whose presence makes the capability
+     *        reachable at all
+     */
+    public record Capability(String name, String description, List<String> counters,
+                             List<String> tools) {
+        public Capability {
+            counters = List.copyOf(counters);
+            tools = List.copyOf(tools);
+        }
+    }
+
+    /**
+     * ★ THE ONE LIST ★ every capability the eval suite knows about.
+     *
+     * <p>★ WHY THE CAPABILITY IS THE ROOT AND NOT THE COUNTER ★ the
+     * counter→tool map used to be the root, and the capability had to
+     * be reconstructed from it — which is only possible while every
+     * counter happens to need exactly one set of tools. The root is
+     * the thing a reader cares about; the counters are an
+     * implementation detail of it. So the capability comes first and
+     * the counter map is derived.
+     *
+     * <p>★ WHY THIS LIST IS HERE AND NOT AT THE USE SITE ★ the
+     * capability a counter needs is a fact about the counter, not
+     * about the run. If it were written at the call site, the call
+     * site would be free to forget one — and a forgotten counter is a
+     * counter published as a fake zero.
+     */
+    public static final List<Capability> CAPABILITIES = List.of(
+            new Capability("plan_decomposition",
+                    "breaking a task into sub-tasks",
+                    List.of(MetricsCollector.SUB_TASKS_STARTED, MetricsCollector.SUB_TASKS_ENDED),
+                    List.of(TODO_TOOL, SUB_TODO_TOOL)),
+            new Capability("agent_delegation",
+                    "handing work to another agent",
+                    List.of(MetricsCollector.SUB_AGENTS_SPAWNED),
+                    List.of(SPAWN_TOOL)));
+
+    /**
      * counter name → the tools whose presence makes the counter mean
      * something.
      *
-     * <p>★ WHY THIS IS THE ONLY LIST ★ the capability a counter needs
-     * is a fact about the counter, not about the run. If it were
-     * written at the call site, the call site would be free to
-     * forget one — and a forgotten counter is a counter published as a
+     * <p>★ DERIVED, NOT WRITTEN ★ this used to be the hand-written
+     * list; it is now inverted out of {@link #CAPABILITIES}. A second
+     * hand-written copy would be free to disagree with the first — and
+     * a disagreement here shows up as a counter that is published as a
      * fake zero.
      */
     public static final Map<String, Set<String>> COUNTER_CAPABILITIES;
 
+    /** counter name → the capability that governs it. */
+    public static final Map<String, String> COUNTER_CAPABILITY;
+
     static {
-        Map<String, Set<String>> m = new LinkedHashMap<>();
-        m.put(MetricsCollector.SUB_TASKS_STARTED, Set.of(TODO_TOOL, SUB_TODO_TOOL));
-        m.put(MetricsCollector.SUB_TASKS_ENDED, Set.of(TODO_TOOL, SUB_TODO_TOOL));
-        m.put(MetricsCollector.SUB_AGENTS_SPAWNED, Set.of(SPAWN_TOOL));
-        COUNTER_CAPABILITIES = Collections.unmodifiableMap(m);
+        Map<String, Set<String>> byCounter = new LinkedHashMap<>();
+        Map<String, String> capabilityOf = new LinkedHashMap<>();
+        for (Capability c : CAPABILITIES) {
+            for (String counter : c.counters()) {
+                String previous = capabilityOf.put(counter, c.name());
+                if (previous != null && !previous.equals(c.name())) {
+                    // ★ A COUNTER IN TWO CAPABILITIES WOULD MAKE THE
+                    // DERIVATION LOSSY ★ and a lossy derivation is
+                    // exactly the kind of quiet drift this table
+                    // exists to prevent.
+                    throw new IllegalStateException(
+                            "counter " + counter + " is claimed by two capabilities ("
+                                    + previous + ", " + c.name() + ") — the counter→tool "
+                                    + "map is derived from the capability table, so a "
+                                    + "counter may belong to exactly one");
+                }
+                byCounter.put(counter, Set.copyOf(c.tools()));
+            }
+        }
+        COUNTER_CAPABILITIES = Collections.unmodifiableMap(byCounter);
+        COUNTER_CAPABILITY = Collections.unmodifiableMap(capabilityOf);
     }
 
     private EvalMetricApplicability() {}
@@ -126,6 +200,53 @@ public final class EvalMetricApplicability {
             if (!movable) out.add(e.getKey());
         }
         return Collections.unmodifiableSet(out);
+    }
+
+    /**
+     * The capabilities this run could NOT have exercised.
+     *
+     * <p>★ WHY THIS IS THE QUESTION THE READER ACTUALLY HAS ★ the
+     * counter list answers "which instruments are missing"; this
+     * answers "what did this run never try". The second one is the
+     * one that changes how a scorecard is read: a suite that never
+     * covered multi-agent delegation cannot say anything about it,
+     * and the reader has to be told that in the report's own words.
+     *
+     * @param availableTools the tools the run's pool actually offered
+     * @return the capability names, in a stable order
+     */
+    public static Set<String> notApplicableCapabilities(Set<String> availableTools) {
+        Set<String> available = availableTools == null ? Set.of() : availableTools;
+        Set<String> out = new LinkedHashSet<>();
+        for (Capability c : CAPABILITIES) {
+            if (!covered(c, available)) out.add(c.name());
+        }
+        return Collections.unmodifiableSet(out);
+    }
+
+    /**
+     * Every known capability and whether this run covered it.
+     *
+     * <p>★ WHY THE COVERED ONES ARE PUBLISHED TOO ★ publishing only
+     * the misses answers "what is missing", not "what did this run
+     * cover" — and the second question is the one a scorecard reader
+     * starts from. A map of every capability with a yes/no is one
+     * field and answers both.
+     */
+    public static Map<String, Boolean> capabilityCoverage(Set<String> availableTools) {
+        Set<String> available = availableTools == null ? Set.of() : availableTools;
+        Map<String, Boolean> out = new LinkedHashMap<>();
+        for (Capability c : CAPABILITIES) {
+            out.put(c.name(), covered(c, available));
+        }
+        return Collections.unmodifiableMap(out);
+    }
+
+    private static boolean covered(Capability c, Set<String> available) {
+        for (String tool : c.tools()) {
+            if (available.contains(tool)) return true;
+        }
+        return false;
     }
 
     /**
@@ -172,5 +293,32 @@ public final class EvalMetricApplicability {
                 + " — the capability behind " + (caps.isEmpty() ? "these counters" : caps)
                 + " was not available in this run; a missing counter means "
                 + "'not measured', not 'measured zero'";
+    }
+
+    /**
+     * Why the listed capabilities were not covered, in one sentence.
+     *
+     * <p>★ WHY THE CAPABILITY GETS ITS OWN SENTENCE ★ the counter
+     * sentence names instruments; this one names <b>what the run never
+     * tried</b>. Reusing the counter sentence here would leave the
+     * reader to do the translation themselves — and the translation is
+     * the whole point.
+     */
+    public static String capabilityReason(Set<String> notCovered) {
+        if (notCovered == null || notCovered.isEmpty()) {
+            return "every capability in this run was covered";
+        }
+        List<String> names = new ArrayList<>();
+        List<String> tools = new ArrayList<>();
+        for (Capability c : CAPABILITIES) {
+            if (!notCovered.contains(c.name())) continue;
+            names.add(c.name() + " (" + c.description() + ")");
+            for (String tool : c.tools()) {
+                if (!tools.contains(tool)) tools.add(tool);
+            }
+        }
+        return "not covered: " + String.join(", ", names)
+                + " — this run offered none of " + (tools.isEmpty() ? "the tools they need" : tools)
+                + "; a capability that was not covered was never measured, not measured as zero";
     }
 }

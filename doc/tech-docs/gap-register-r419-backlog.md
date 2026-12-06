@@ -758,6 +758,7 @@ starts from the truth):
 | 18 | **the uncertainty of an eval score** (Wilson interval + MDE were in the repo but nothing called them; a difference below the MDE was reported as an improvement) | 19 | `R419y` |
 | 19 | **"not measured" looked exactly like "measured zero"** (the eval published structural zeros for counters its sandbox could never move; the sandbox boundary was pinned on ONE file; the DRBench entry point wrote a zero reward for runs it could not score) | 20 | `R419z` |
 | 20 | **the eval CLI's discovery interfaces were stubs and it had no entry point** (both `list` targets returned an empty list; the category list it read lived in `src/test/resources`, so the production jar threw on class init; the module shipped no runnable jar and every command shelled out to Python scripts that are not in this repository) | 21 | `R420a` |
+| 21 | **the eval report said which COUNTERS it could not measure, never which CAPABILITIES it never covered** (the reader has to translate instrument names back into capabilities, and that translation table is not in the report — so the reading a scorecard invites is "this suite covered multi-agent delegation and found it unremarkable", which is exactly the wrong reading: the eval sandbox has no tool that can spawn a sub-agent, so the question was never asked) | 22 | `R420b` |
 
 **⇒ The order for the next round:** A1 is DONE (R419u — and the
 claim itself was corrected on the way: the evaluation LOOP was always
@@ -815,3 +816,28 @@ memory order was decided by a random UUID when two memories scored the
 same, and a topic file whose text could not be read was silently scored
 as "irrelevant". It was found by the reactor, not by a blog — see
 §7.2 entry 32 of `blog-gap-status-2026-12-05.md`.
+**⇒ Waves 21 and 22 closed the evaluation CLI and the coverage
+statement** (R420a, R420b): the CLI's two discovery interfaces returned
+an empty list and the module shipped no runnable jar, so "the CLI
+knows nothing" and "the CLI knows nothing we can see" looked the same;
+the category list it read lived in `src/test/resources`, so the
+production jar threw on class init; and the report named the counters
+it could not measure but never the capabilities it never covered. The
+capability table is now the single root (the counter→tool map is
+derived from it), the report carries `capabilityCoverage` /
+`notApplicableCapabilities` / a sentence that says what "not covered"
+means, and the desktop panel prints it in words.
+
+**⇒ The order for the next round** — unchanged in shape, and the
+counts did not move with R420b (the agent-evaluation entry is still
+**13 fixed / 2 partial / 1 open**): R420b closed "say what it never
+covered", **not** "let the evaluation cover multi-agent" (the sandbox
+tool pool still has no tool that can spawn a sub-agent) — **two
+different things, and they must not be merged into one**.
+
+1. **CI really runs the evaluation suite, and the merge gate is
+   wired** — first step: `eval/compare` into the CI baseline replay.
+2. **tau3** — the layered subset is hard-coded history; it has to
+   become a record that carries its source.
+3. **The remaining register entries**, article by article, largest
+   first (agent-sandbox-isolation 15, agent-interop-protocols 14).
