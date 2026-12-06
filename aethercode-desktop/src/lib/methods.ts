@@ -2355,6 +2355,15 @@ export interface EvalReportInfo {
   minDetectableEffect: number;
   /** ★ R419y: the same, in words. */
   mdeText: string;
+  /**
+   * ★ R419z: the counters this suite did NOT measure.
+   *
+   * ★ THEY ARE NOT ZEROS ★ a counter the eval sandbox could never move
+   * (no plan tool, no delegation tool) is missing, not zero — and the
+   * report says which ones, so the reader is not left to infer "0"
+   * from an absence.
+   */
+  notApplicableMetrics?: string[];
 }
 
 // R419y: the comparison of two reports. A difference below the MDE is

@@ -24,6 +24,12 @@ package org.aethercode.core.support;
 
 import org.junit.jupiter.api.Test;
 
+import java.io.IOException;
+import java.nio.charset.StandardCharsets;
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.util.stream.Stream;
+
 import static org.assertj.core.api.Assertions.assertThat;
 
 /**
@@ -101,5 +107,64 @@ class JavaSourceScannerTest {
                 .as("a name mentioned in a comment is prose, not a code reference")
                 .doesNotContain("ToolHookRegistry");
         assertThat(code).contains("int x = 1;");
+    }
+
+    /**
+     * ★ R419z: THE FILE-SIZED ENTRY POINTS ARE COVERED TOO ★ a
+     * self-test that only covers the string overload leaves the file
+     * overload untested — and an untested path into the scanner is
+     * exactly the kind of hole this scanner exists to close.
+     */
+    @Test
+    void theFileSizedEntryPointsApplyTheSameRules() throws Exception {
+        Path dir = Files.createTempDirectory("scanner-selftest");
+        try {
+            Path java = dir.resolve("Sample.java");
+            Files.writeString(java, """
+                    // a comment mentioning ToolHookRegistry
+                    class Sample {
+                        String marker = "/**";
+                        int x = 1;
+                    }
+                    """, StandardCharsets.UTF_8);
+            Path other = dir.resolve("notes.txt");
+            Files.writeString(other, "not java", StandardCharsets.UTF_8);
+
+            assertThat(JavaSourceScanner.codeOnly(java))
+                    .as("the file overload must drop comments and blank literal "
+                            + "contents, exactly like the string overload")
+                    .doesNotContain("ToolHookRegistry")
+                    .doesNotContain("/**")
+                    .contains("int x = 1;");
+
+            assertThat(JavaSourceScanner.javaFiles(dir))
+                    .as("the file walk must return only .java files")
+                    .containsExactly(java);
+        } finally {
+            deleteTree(dir);
+        }
+    }
+
+    @Test
+    void walkingAMissingDirectoryYieldsNothingRatherThanFailing() throws Exception {
+        assertThat(JavaSourceScanner.javaFiles(Path.of("no-such-dir-here")))
+                .as("a gate that walks a package must not blow up when the "
+                        + "package is not where it expected — but it must also not "
+                        + "silently pass, which is why the caller asserts on the "
+                        + "file COUNT as well")
+                .isEmpty();
+    }
+
+    private static void deleteTree(Path dir) throws IOException {
+        if (!Files.exists(dir)) return;
+        try (Stream<Path> walk = Files.walk(dir)) {
+            walk.sorted(java.util.Comparator.reverseOrder()).forEach(p -> {
+                try {
+                    Files.deleteIfExists(p);
+                } catch (IOException ignored) {
+                    // best effort
+                }
+            });
+        }
     }
 }

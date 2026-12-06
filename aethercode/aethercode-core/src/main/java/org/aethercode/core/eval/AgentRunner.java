@@ -31,6 +31,7 @@ import java.util.ArrayList;
 import java.util.Iterator;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
 
 /**
  * Runs an {@link EvalRequest} through the AetherCode engine and returns
@@ -213,6 +214,18 @@ public final class AgentRunner {
             Map<String, Object> errMeta = new java.util.LinkedHashMap<>();
             errMeta.put("sandbox_files", sandboxFiles);
             errMeta.put("sandbox_root", eval.sandbox.root().toString());
+            // ★ R419z: THE ERRORED RUN ALSO REPORTS WHAT IT MEASURED ★
+            // a run that blew up is exactly the run whose numbers
+            // somebody would misread — so the same rule applies: the
+            // counters the sandbox could not move are left out, not
+            // published as zero.
+            Set<String> notApplicable =
+                    EvalMetricApplicability.notApplicable(eval.sandbox.allowedTools());
+            errMeta.put("metrics", EvalMetricApplicability.publishedMetrics(
+                    eval.metrics.snapshot(), notApplicable));
+            errMeta.put("metrics_not_applicable", List.copyOf(notApplicable));
+            errMeta.put("metrics_not_applicable_reason",
+                    EvalMetricApplicability.reason(notApplicable));
             return new EvalResult(
                     req.id, runIdx, output.toString(),
                     List.of(),
@@ -240,7 +253,22 @@ public final class AgentRunner {
         // none of its own — so "how many sub-tasks did this run
         // spawn" had no answer on the eval side. Now the run carries
         // its own set.
-        meta.put("metrics", eval.metrics.snapshot());
+        //
+        // ★ R419z: AND ONLY THE ONES IT MEASURED ★ the sandbox has no
+        // todo tool and no spawn tool, so the decomposition counters
+        // are structurally zero here. A zero in a metrics snapshot
+        // reads as "measured zero" — and that is a claim about the
+        // agent ("it never delegates") when the truth is about the
+        // harness ("it could not delegate"). So the counters the run
+        // could not move are LEFT OUT, and the names of the ones left
+        // out are published next to them.
+        Set<String> notApplicable =
+                EvalMetricApplicability.notApplicable(eval.sandbox.allowedTools());
+        meta.put("metrics", EvalMetricApplicability.publishedMetrics(
+                eval.metrics.snapshot(), notApplicable));
+        meta.put("metrics_not_applicable", List.copyOf(notApplicable));
+        meta.put("metrics_not_applicable_reason",
+                EvalMetricApplicability.reason(notApplicable));
 
         if (budgetError != null) {
             meta.put("max_cost_usd", maxCostUsd);

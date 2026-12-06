@@ -23,6 +23,7 @@
 package org.aethercode.evals.harbor_adapters.drbench.templates;
 
 import com.fasterxml.jackson.core.type.TypeReference;
+import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
 
 import java.io.IOException;
@@ -68,6 +69,15 @@ import java.util.stream.Stream;
  * embedding batching, judge-sampling cap, metric detail capture, the
  * composite (harmonic mean) and the reward / breakdown writers.</p>
  *
+ * <p>★ R419z: A RUN THAT WAS NOT SCORED DOES NOT GET A SCORE OF ZERO ★
+ * the entry point used to answer every run it could not score with a
+ * map of zeros, write those zeros to {@code reward.json}, and exit 0.
+ * The harness reads that file, so an unscored run looked exactly like
+ * a run that scored nothing — and the breakdown said nothing about the
+ * difference. Now the reward file is written only for a run that has
+ * an upstream score; a run without one writes a breakdown that says
+ * {@code scored: false}, and the exit code says it too.</p>
+ *
  * <p>The four metrics and the harmonic mean are the paper's own
  * (arXiv 2510.00172, Table 2: Insight Recall, Factuality, Distractor
  * Avoidance, Report Quality, Harmonic Mean), which also defines
@@ -80,6 +90,50 @@ public final class DrbenchJudge {
     private static final Path REPORT_PATH = Path.of("/app/report.md");
     private static final Path REWARD_JSON_PATH = Path.of("/logs/verifier/reward.json");
     private static final Path BREAKDOWN_PATH = Path.of("/logs/verifier/drbench_metrics.json");
+
+    /**
+     * ★ R419z: THE PATHS ARE OVERRIDABLE ★ the four paths above are
+     * absolute container paths, so on any other machine they cannot be
+     * written and the entry point cannot be exercised at all — and an
+     * entry point that cannot be exercised is an entry point whose
+     * behaviour is a claim rather than a fact. These properties move
+     * them; the defaults stay exactly what they were.
+     */
+    public static final String REPORT_PATH_PROPERTY = "aethercode.drbench.report";
+    public static final String REWARD_PATH_PROPERTY = "aethercode.drbench.reward";
+    public static final String BREAKDOWN_PATH_PROPERTY = "aethercode.drbench.breakdown";
+    /** where the upstream scores live (a JSON file with the four metrics). */
+    public static final String UPSTREAM_SCORES_PROPERTY = "aethercode.drbench.upstream-scores";
+    /** the same thing, as an environment variable. */
+    public static final String UPSTREAM_SCORES_ENV = "DRBENCH_UPSTREAM_SCORES";
+
+    /** the exit code the entry point uses when the run was not scored. */
+    public static final int EXIT_NOT_SCORED = 2;
+
+    /** where the report is read from. */
+    public static Path reportPath() {
+        return pathOrProperty(REPORT_PATH_PROPERTY, REPORT_PATH);
+    }
+
+    /** where the reward file is written. */
+    public static Path rewardPath() {
+        return pathOrProperty(REWARD_PATH_PROPERTY, REWARD_JSON_PATH);
+    }
+
+    /** where the breakdown is written. */
+    public static Path breakdownPath() {
+        return pathOrProperty(BREAKDOWN_PATH_PROPERTY, BREAKDOWN_PATH);
+    }
+
+    private static Path pathOrProperty(String key, Path fallback) {
+        String raw = System.getProperty(key);
+        if (raw == null || raw.isBlank()) return fallback;
+        try {
+            return Path.of(raw.trim());
+        } catch (RuntimeException e) {
+            return fallback;
+        }
+    }
 
     private static final ObjectMapper MAPPER = new ObjectMapper();
     private static final HttpClient HTTP = HttpClient.newHttpClient();
@@ -252,15 +306,103 @@ public final class DrbenchJudge {
         return values.size() / sum;
     }
 
-    /** Reward mapping for a run that produced nothing to score. */
-    public static Map<String, Double> zeroRewards() {
-        Map<String, Double> rewards = new LinkedHashMap<>();
-        rewards.put("reward", 0.0);
-        for (String name : METRIC_NAMES) {
-            rewards.put(name, 0.0);
+    /**
+     * ★ R419z: THE UPSTREAM METRICS THIS SCORE IS MISSING ★
+     *
+     * <p>★ WHY THIS IS A QUESTION AND NOT A DEFAULT ★ the old code
+     * defaulted every absent metric to {@code 0.0}. That default is
+     * the whole problem this round is about: a metric that was never
+     * computed became a number, and the number went into a reward
+     * file the harness reads as a measurement. So a missing metric is
+     * reported as missing, and the caller decides what to do with that.
+     *
+     * @param upstreamScores the scores upstream produced; null counts
+     *                       as "all four missing"
+     */
+    public static List<String> missingUpstreamMetrics(Map<String, Double> upstreamScores) {
+        List<String> missing = new ArrayList<>();
+        if (upstreamScores == null) {
+            missing.addAll(UPSTREAM_METRICS);
+            return missing;
         }
-        rewards.put("distractor_avoidance", 1.0);
-        return rewards;
+        for (String name : UPSTREAM_METRICS) {
+            Double v = upstreamScores.get(name);
+            if (v == null || !Double.isFinite(v)) missing.add(name);
+        }
+        return missing;
+    }
+
+    /**
+     * The four components the composite is computed from: upstream's
+     * own metrics with the paper's distractor-avoidance transform.
+     */
+    public static Map<String, Double> components(Map<String, Double> upstreamScores) {
+        Map<String, Double> components = new LinkedHashMap<>();
+        components.put("insights_recall", upstreamScores.getOrDefault("insights_recall", 0.0));
+        components.put("distractor_avoidance",
+                1.0 - upstreamScores.getOrDefault("distractor_recall", 0.0));
+        components.put("factuality", upstreamScores.getOrDefault("factuality", 0.0));
+        components.put("report_quality", upstreamScores.getOrDefault("report_quality", 0.0));
+        return components;
+    }
+
+    /**
+     * ★ R419z: READ THE UPSTREAM SCORES ★
+     *
+     * <p>The upstream package computes the four metrics in the verifier
+     * environment's Python install and hands them over as JSON. This
+     * reads that file. The shape may be the four metrics at the top
+     * level or nested under {@code scores} / {@code metrics} /
+     * {@code upstream_scores} — all three shapes are accepted, because
+     * a scorer that only accepts one spelling fails on the others
+     * with a zero score, which is the failure mode this round exists
+     * to remove.
+     *
+     * @return the metrics that were present; empty when the file is
+     *         missing, unreadable, or holds none of them
+     */
+    public static Optional<Map<String, Double>> readUpstreamScores(Path path) {
+        if (path == null || !Files.isRegularFile(path)) return Optional.empty();
+        try {
+            JsonNode root = MAPPER.readTree(path.toFile());
+            if (root == null || !root.isObject()) return Optional.empty();
+            JsonNode node = root;
+            for (String key : List.of("scores", "metrics", "upstream_scores")) {
+                JsonNode nested = node.get(key);
+                if (nested != null && nested.isObject()) {
+                    node = nested;
+                    break;
+                }
+            }
+            Map<String, Double> out = new LinkedHashMap<>();
+            for (String name : UPSTREAM_METRICS) {
+                JsonNode v = node.get(name);
+                if (v != null && v.isNumber()) out.put(name, v.asDouble());
+            }
+            return out.isEmpty() ? Optional.empty() : Optional.of(out);
+        } catch (IOException | RuntimeException ex) {
+            return Optional.empty();
+        }
+    }
+
+    /**
+     * Where the upstream scores come from: the first argument, then
+     * the system property, then the environment variable.
+     *
+     * @return the path, or null when the caller named none
+     */
+    public static Path upstreamScoresPath(String[] argv) {
+        if (argv != null && argv.length > 0 && argv[0] != null && !argv[0].isBlank()) {
+            return Path.of(argv[0].trim());
+        }
+        String raw = System.getProperty(UPSTREAM_SCORES_PROPERTY);
+        if (raw == null || raw.isBlank()) raw = System.getenv(UPSTREAM_SCORES_ENV);
+        if (raw == null || raw.isBlank()) return null;
+        try {
+            return Path.of(raw.trim());
+        } catch (RuntimeException e) {
+            return null;
+        }
     }
 
     /**
@@ -274,11 +416,12 @@ public final class DrbenchJudge {
      * report.</p>
      */
     public static String readReport() throws IOException {
-        if (Files.isRegularFile(REPORT_PATH)) {
-            return Files.readString(REPORT_PATH, StandardCharsets.UTF_8);
+        Path report = reportPath();
+        if (Files.isRegularFile(report)) {
+            return Files.readString(report, StandardCharsets.UTF_8);
         }
-        System.out.println("no report at " + REPORT_PATH + "; listing candidate locations");
-        for (Path probe : List.of(REPORT_PATH.getParent(), Path.of("/logs/artifacts"))) {
+        System.out.println("no report at " + report + "; listing candidate locations");
+        for (Path probe : List.of(report.getParent(), Path.of("/logs/artifacts"))) {
             try (Stream<Path> walk = Files.walk(probe)) {
                 List<String> listing = walk.sorted().map(Path::toString).limit(40).toList();
                 System.out.println("  " + probe + ": " + (listing.isEmpty() ? "empty" : listing));
@@ -286,7 +429,7 @@ public final class DrbenchJudge {
                 System.out.println("  " + probe + ": unreadable (" + ex.getMessage() + ")");
             }
         }
-        throw new MissingReportException("no report at " + REPORT_PATH);
+        throw new MissingReportException("no report at " + report);
     }
 
     /**
@@ -303,30 +446,40 @@ public final class DrbenchJudge {
     }
 
     /**
-     * Score the report and return the reward mapping plus a per-metric breakdown.
+     * ★ R419z: SCORE THE REPORT — OR REFUSE ★
      *
      * <p>The actual {@code drbench.score_report.score_report(...)} call is
      * not part of the Java port: the upstream package is Python and is
      * invoked from the verifier environment's entrypoint. The Java
      * version of this class supplies the helpers
-     * ({@link #composite}, {@link #zeroRewards}, {@link #readReport},
-     * {@link #scoringPackageVersions}, {@link #isPublicHost},
-     * {@link #fetchWithGuard}) that the Python entrypoint is expected
-     * to mirror.</p>
+     * ({@link #composite}, {@link #components}, {@link #readReport},
+     * {@link #readUpstreamScores}, {@link #scoringPackageVersions},
+     * {@link #isPublicHost}, {@link #fetchWithGuard}) that the Python
+     * entrypoint is expected to mirror.</p>
+     *
+     * <p>★ WHY IT THROWS INSTEAD OF DEFAULTING ★ this used to answer
+     * "no scores" with a map of zeros and a {@code distractor_avoidance}
+     * of {@code 1.0} — a score that looked like a measurement and was
+     * not one, and that the harness reads as a failed run rather than
+     * an unscored one. A missing metric is now a refusal, and the
+     * refusal says which metrics were missing.</p>
+     *
+     * @param upstreamScores the four upstream scores
+     * @throws NotScoredException when the upstream score is absent or
+     *                            incomplete
      */
     public static Map<String, Double> compute(Map<String, Double> upstreamScores) {
-        if (upstreamScores == null) {
-            return zeroRewards();
+        List<String> missing = missingUpstreamMetrics(upstreamScores);
+        if (!missing.isEmpty()) {
+            throw new NotScoredException(
+                    "the upstream score is incomplete (missing: " + String.join(", ", missing)
+                    + ") — refusing to publish a score that was never measured");
         }
-        double recall = upstreamScores.getOrDefault("insights_recall", 0.0);
-        double distractorRecall = upstreamScores.getOrDefault("distractor_recall", 0.0);
-        double factuality = upstreamScores.getOrDefault("factuality", 0.0);
-        double quality = upstreamScores.getOrDefault("report_quality", 0.0);
-        Map<String, Double> components = new LinkedHashMap<>();
-        components.put("insights_recall", recall);
-        components.put("distractor_avoidance", 1.0 - distractorRecall);
-        components.put("factuality", factuality);
-        components.put("report_quality", quality);
+        Map<String, Double> components = components(upstreamScores);
+        double recall = upstreamScores.get("insights_recall");
+        double distractorRecall = upstreamScores.get("distractor_recall");
+        double factuality = upstreamScores.get("factuality");
+        double quality = upstreamScores.get("report_quality");
         Map<String, Double> rewards = new LinkedHashMap<>();
         rewards.put("reward", composite(components));
         rewards.put("insights_recall", recall);
@@ -348,58 +501,144 @@ public final class DrbenchJudge {
     }
 
     /**
-     * Convenience entry point: compute the rewards, write the
-     * {@code reward.json}, and write the breakdown file.
+     * Convenience entry point: score the run, write the
+     * {@code reward.json}, and write the breakdown file — <b>or</b>,
+     * when the run could not be scored, write no reward file at all
+     * and exit non-zero.
      *
-     * @param upstreamScores the four upstream scores (in
-     *                       {@link #UPSTREAM_METRICS} order); may be
-     *                       {@code null} for a zero-reward report
+     * <p>★ R419z ★ this used to call {@code compute(null)}, which
+     * answered with a map of zeros: every run that could not be
+     * scored published a reward of {@code 0.0} and a breakdown that
+     * looked like a measurement. The reward file is now written only
+     * for a run that has an upstream score, and a run without one
+     * says so in the breakdown and in the exit code.</p>
+     *
+     * @param argv the first argument, when present, is the JSON file
+     *             holding the upstream scores
      */
     public static void main(String[] argv) {
-        Map<String, Double> rewards;
+        int code = run(argv);
+        if (code != 0) System.exit(code);
+    }
+
+    /**
+     * ★ R419z: THE ENTRY POINT'S WORK, WITH THE EXIT CODE RETURNED ★
+     *
+     * <p>★ WHY THE CODE IS RETURNED RATHER THAN EXITED ★ a
+     * {@code System.exit} inside the work makes the behaviour
+     * impossible to assert — and an entry point whose behaviour cannot
+     * be asserted is an entry point whose behaviour is a claim. The
+     * work is a method that returns a code; {@link #main} turns a
+     * non-zero code into an exit.</p>
+     *
+     * <p>★ THE CONTRACT ★ a run that was scored writes
+     * {@code reward.json} and exits 0. A run that was NOT scored
+     * writes NO {@code reward.json} — it writes a breakdown that says
+     * {@code scored: false} and exits {@link #EXIT_NOT_SCORED}. A
+     * reward file that was never written cannot be mistaken for a
+     * reward of zero, which is exactly what the old entry point
+     * published for every run it could not score.</p>
+     *
+     * @param argv the first argument, when present, is the JSON file
+     *             holding the upstream scores
+     * @return 0 when the run was scored, {@link #EXIT_NOT_SCORED}
+     *         otherwise
+     */
+    public static int run(String[] argv) {
         Map<String, Object> breakdown = new LinkedHashMap<>();
         // Validate the judge model up front. (The actual upstream check
         // happens in the Python entrypoint; the Java port surfaces the
         // configured model in the breakdown so a verifier that wants to
         // re-run can see what was asked for.)
-        String model = judgeModel();
-        breakdown.put("judge_model", model);
+        breakdown.put("judge_model", judgeModel());
         breakdown.put("requested_judge_model", requestedJudgeModel());
         breakdown.put("embedding_model", embeddingModel());
-        try {
-            rewards = compute(null);
-        } catch (RuntimeException ex) {
-            rewards = zeroRewards();
-            breakdown.put("error", ex.getClass().getSimpleName() + ": " + ex.getMessage());
-        }
-        // Add a minimal breakdown skeleton so the writer doesn't blow up.
-        breakdown.put("upstream_scores", Map.of());
-        breakdown.put("components", Map.of());
-        breakdown.put("composite", rewards.getOrDefault("reward", 0.0));
-        breakdown.put("unfetchable_citations", List.of());
-        breakdown.put("metric_detail", Map.of());
         try {
             breakdown.put("scoring_package_versions", scoringPackageVersions());
         } catch (Exception ex) {
             breakdown.put("scoring_package_versions",
                     Map.of("error", ex.getClass().getSimpleName() + ": " + ex.getMessage()));
         }
+
+        Path report = reportPath();
+        Path upstream = upstreamScoresPath(argv);
+        Optional<Map<String, Double>> scores = upstream == null
+                ? Optional.empty()
+                : readUpstreamScores(upstream);
+
+        // ★ WHY THE REPORT IS CHECKED ★ there is nothing to score
+        // without a report, and "the report is missing" is a different
+        // failure from "the scores are missing". They are reported
+        // differently for exactly that reason.
+        String notScored = null;
+        if (!Files.isRegularFile(report)) {
+            notScored = "no report at " + report;
+        } else if (scores.isEmpty()) {
+            notScored = upstream == null
+                    ? "no upstream scores: pass the scores file as the first argument, or set "
+                    + UPSTREAM_SCORES_PROPERTY + " / " + UPSTREAM_SCORES_ENV
+                    : "no upstream scores in " + upstream;
+        } else {
+            List<String> missing = missingUpstreamMetrics(scores.get());
+            if (!missing.isEmpty()) {
+                notScored = "the upstream score is incomplete (missing: "
+                        + String.join(", ", missing) + ")";
+            }
+        }
+
+        if (notScored != null) {
+            breakdown.put("scored", false);
+            breakdown.put("status", "not_scored");
+            breakdown.put("reason", notScored);
+            breakdown.put("upstream_scores", Map.of());
+            breakdown.put("components", Map.of());
+            breakdown.put("composite", null);
+            breakdown.put("unfetchable_citations", List.of());
+            breakdown.put("metric_detail", Map.of());
+            writeBreakdown(breakdown);
+            System.out.println("not scored: " + notScored);
+            System.out.println("no reward.json was written — a run that was not scored "
+                    + "must not look like a run that scored zero");
+            return EXIT_NOT_SCORED;
+        }
+
+        Map<String, Double> rewards = compute(scores.get());
+        breakdown.put("scored", true);
+        breakdown.put("status", "scored");
+        breakdown.put("upstream_scores", scores.get());
+        breakdown.put("components", components(scores.get()));
+        breakdown.put("composite", rewards.getOrDefault("reward", 0.0));
+        breakdown.put("unfetchable_citations", List.of());
+        breakdown.put("metric_detail", Map.of());
+        writeReward(rewards);
+        writeBreakdown(breakdown);
+        System.out.println("rewards=" + rewards);
+        return 0;
+    }
+
+    private static void writeReward(Map<String, Double> rewards) {
         try {
-            Files.createDirectories(REWARD_JSON_PATH.getParent());
-            Files.writeString(REWARD_JSON_PATH,
+            Path path = rewardPath();
+            Path parent = path.getParent();
+            if (parent != null) Files.createDirectories(parent);
+            Files.writeString(path,
                     MAPPER.writeValueAsString(rewards) + "\n", StandardCharsets.UTF_8);
         } catch (IOException ex) {
             System.out.println("could not write reward.json: " + ex.getMessage());
         }
+    }
+
+    private static void writeBreakdown(Map<String, Object> breakdown) {
         try {
-            Files.createDirectories(BREAKDOWN_PATH.getParent());
-            Files.writeString(BREAKDOWN_PATH,
+            Path path = breakdownPath();
+            Path parent = path.getParent();
+            if (parent != null) Files.createDirectories(parent);
+            Files.writeString(path,
                     MAPPER.writerWithDefaultPrettyPrinter().writeValueAsString(breakdown) + "\n",
                     StandardCharsets.UTF_8);
         } catch (IOException ex) {
             System.out.println("could not write breakdown: " + ex.getMessage());
         }
-        System.out.println("rewards=" + rewards);
     }
 
     /** Reduce a metric result to its per-gold-insight verdicts, bounded in count and length. */
@@ -454,6 +693,21 @@ public final class DrbenchJudge {
     /** Thrown when the agent produced no report at the expected path. */
     public static class MissingReportException extends IOException {
         public MissingReportException(String message) {
+            super(message);
+        }
+    }
+
+    /**
+     * ★ R419z: THROWN WHEN A SCORE IS ASKED FOR AND THERE IS NONE ★
+     *
+     * <p>★ WHY IT IS AN EXCEPTION AND NOT A ZERO ★ a zero is a
+     * measurement of "nothing scored well". This is the refusal to
+     * measure at all, and the two must not wear the same clothes: the
+     * first goes into a reward file, the second must not go into one
+     * at all.</p>
+     */
+    public static class NotScoredException extends RuntimeException {
+        public NotScoredException(String message) {
             super(message);
         }
     }

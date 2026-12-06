@@ -476,9 +476,22 @@ class MemoryCapabilityTest {
         // We don't have direct access, so use the public defaults to
         // verify the normalisation invariant indirectly: the score
         // must always be in [0, 1].
+        // ★ R419z: ONE CLOCK READING ★ the recency term is
+        // `exp(-(now - updatedAt) / tau)` with tau = 30 days, so the
+        // gap between the entry's timestamp and the scoring instant
+        // shows up in the score at a scale of 1e-8 per ~25 ms. This
+        // test used to read the wall clock THREE times (entry
+        // created, entry updated, score taken) and then asserted the
+        // score equals 1.0 to within 1e-9 — so it went red whenever
+        // the machine took longer than ~2.6 ms between those reads
+        // (a GC pause was enough). The assertion was asking the wall
+        // clock to be fast, not asking the product to be correct;
+        // the two sibling tests in this file already read the clock
+        // once and pass `now` everywhere.
+        Instant now = Instant.now();
         MemoryEntry e = new MemoryEntry(null, MemoryKind.SEMANTIC, "x", "y",
-                Instant.now(), Instant.now(), null, null, "success", 1.0, 100, List.of());
-        double s = p.score(e, 100, Instant.now());
+                now, now, null, null, "success", 1.0, 100, List.of());
+        double s = p.score(e, 100, now);
         assertTrue(s >= 0 && s <= 1, "score must be normalised to [0, 1], was " + s);
         // Also: with utility=1.0, frequency=log(101)/log(101)=1, recency=1, score=1.
         assertEquals(1.0, s, 1e-9);

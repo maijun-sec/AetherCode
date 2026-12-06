@@ -135,6 +135,13 @@ export function EvalPanel({ onClose }: EvalPanelProps = {}) {
   // ★ R419y: THE UNCERTAINTY ★ the report now carries the interval
   // around each score and the suite's minimum detectable effect.
   const mdeText = report?.mdeText ?? '—';
+  // ★ R419z: WHAT THE SUITE DID NOT MEASURE ★ the eval sandbox has
+  // five file tools and no way to delegate, so the decomposition
+  // counters were structurally zero. They are no longer published as
+  // zeros — they are missing, and the report names them. The panel
+  // says so in words, because a reader who sees no number at all
+  // still wonders whether it is zero.
+  const notApplicable = report?.notApplicableMetrics ?? [];
   const compareRows = comparison?.categories ?? [];
   const compareByCat: Record<string, EvalComparisonInfo['categories'][number]> = {};
   for (const d of compareRows) compareByCat[d.category] = d;
@@ -169,6 +176,21 @@ export function EvalPanel({ onClose }: EvalPanelProps = {}) {
 
         {!loading && runCount > 0 && (
           <>
+            {notApplicable.length > 0 && (
+              <div className="eval-not-measured" data-testid="eval-not-measured">
+                <strong>★ 没量到的计数器 ★</strong>
+                <span className="eval-not-measured-names">
+                  {notApplicable.join(', ')}
+                </span>
+                <p className="eval-hint">
+                  评测沙箱只给白名单里那五个文件工具（没有 shell、没有网络、
+                  也没有能派子任务的工具）⇒ 这些计数器
+                  <strong>不是 0，是没量到</strong>。
+                  面板不会把「没量到」印成 0。
+                </p>
+              </div>
+            )}
+
             <div className="eval-totals">
               <div><label>Total score</label><span>{(report?.totalScore ?? 0).toFixed(2)}</span></div>
               <div><label>Runs</label><span>{runCount}</span></div>

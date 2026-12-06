@@ -152,6 +152,21 @@ public final class MetricsCollector {
     private final AtomicLong subAgentsSpawned            = new AtomicLong();
 
     /**
+     * ★ R419z: THE SNAPSHOT KEYS, IN ONE PLACE ★
+     *
+     * <p>★ WHY THE NAMES ARE CONSTANTS ★ the decomposition counters
+     * have a second consumer now: the eval side has to say which
+     * counters it did NOT measure, and it must name them with the
+     * same spellings the snapshot uses. A literal spelled twice is two
+     * literals that can drift — and a counter that is renamed on one
+     * side and not the other is a counter the eval reports as
+     * "measured" while the snapshot publishes it under another name.
+     */
+    public static final String SUB_TASKS_STARTED  = "subTasksStarted";
+    public static final String SUB_TASKS_ENDED    = "subTasksEnded";
+    public static final String SUB_AGENTS_SPAWNED = "subAgentsSpawned";
+
+    /**
      * ★ R419r (B8): THE KEY THE COLLECTOR TRAVELS UNDER ★
      *
      * <p>★ WHY A TOOL NEEDS IT ★ The spawn counter can only be honest
@@ -420,9 +435,9 @@ public final class MetricsCollector {
         // you cannot see" — so the shape of the plan is now a number:
         // how many sub-tasks were started, how many of them finished,
         // and how many sub-agents the model actually spawned.
-        m.put("subTasksStarted",   subTasksStarted.get());
-        m.put("subTasksEnded",     subTasksEnded.get());
-        m.put("subAgentsSpawned",  subAgentsSpawned.get());
+        m.put(SUB_TASKS_STARTED,   subTasksStarted.get());
+        m.put(SUB_TASKS_ENDED,     subTasksEnded.get());
+        m.put(SUB_AGENTS_SPAWNED,  subAgentsSpawned.get());
         return m;
     }
 

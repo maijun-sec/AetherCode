@@ -199,9 +199,21 @@
                 <configuration>
                     <excludes>
                         <!-- DrbenchAdapter / ContextbenchAdapter tests require
-                             python-side fixtures; left out of the unit cycle. -->
-                        <exclude>**/Drbench*Test.java</exclude>
-                        <exclude>**/Contextbench*Test.java</exclude>
+                             python-side fixtures; left out of the unit cycle.
+                             ★ R419z: THE PATTERN WAS TOO WIDE ★ it used to
+                             read `**/Drbench*Test.java`, and there is NO file
+                             matching it in this tree — so the only thing it
+                             actually did was swallow every NEW test class
+                             that happens to start with "Drbench"
+                             (`DrbenchJudgeR419zTest` was silently never
+                             run: the file compiled, the class existed, and
+                             the build stayed green). A broad exclude is a
+                             rule that eats the next thing that matches it.
+                             The gate `SurefireExcludeScopeR419zTest` now
+                             fails when an exclude pattern matches a test
+                             file that is not on the intentional list below. -->
+                        <exclude>**/DrbenchAdapterTest.java</exclude>
+                        <exclude>**/ContextbenchAdapterTest.java</exclude>
                     </excludes>
                 </configuration>
             </plugin>

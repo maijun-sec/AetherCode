@@ -155,3 +155,24 @@
   background: #16191f;
 }
 .eval-compare .eval-hint + .eval-hint { margin-top: 4px; }
+
+/* R419z: what the suite did NOT measure. ★ THE ABSENCE IS THE
+   MESSAGE ★ a counter the eval sandbox could never move is missing,
+   not zero — so the panel says which ones and why, instead of
+   leaving the reader to read "0" into a hole. */
+.eval-not-measured {
+  margin-bottom: 14px;
+  padding: 8px 10px;
+  border: 1px solid #3a3320;
+  border-radius: 6px;
+  background: #201d14;
+  color: #e6c76a;
+  font-size: 12px;
+}
+.eval-not-measured-names {
+  margin-left: 6px;
+  font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+  color: #f0d98c;
+}
+.eval-not-measured .eval-hint { margin: 4px 0 0; }
+.eval-not-measured .eval-hint strong { color: #f0d98c; }

@@ -22,6 +22,13 @@
 
 package org.aethercode.core.support;
 
+import java.io.IOException;
+import java.nio.charset.StandardCharsets;
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.util.List;
+import java.util.stream.Stream;
+
 /**
  * R419x: ONE implementation of "read the code out of Java text".
  *
@@ -156,5 +163,39 @@ public final class JavaSourceScanner {
     /** comments dropped, literal contents KEPT. */
     public static String codeWithLiterals(String src) {
         return stripJava(src, false);
+    }
+
+    /**
+     * ★ R419z: THE SAME RULES, APPLIED TO A FILE ★
+     *
+     * <p>★ WHY A FILE-SIZED ENTRY POINT ★ a gate that reads a whole
+     * PACKAGE needs two things: the list of files, and the code of
+     * each one. The code of each one must go through the SAME
+     * stripper — a second, slightly different stripper inside the
+     * gate is how "the gate did not see the code" becomes a green
+     * test. So both live here, next to the rules they apply.
+     *
+     * @param file the file to read
+     * @return its code: comments dropped, literal contents blanked
+     * @throws IOException when the file cannot be read
+     */
+    public static String codeOnly(Path file) throws IOException {
+        return codeOnly(Files.readString(file, StandardCharsets.UTF_8));
+    }
+
+    /**
+     * Every {@code .java} file under a directory, sorted by path.
+     *
+     * @param dir the directory to walk
+     * @return the files; empty when the directory does not exist
+     * @throws IOException when the directory cannot be walked
+     */
+    public static List<Path> javaFiles(Path dir) throws IOException {
+        if (dir == null || !Files.isDirectory(dir)) return List.of();
+        try (Stream<Path> walk = Files.walk(dir)) {
+            return walk.filter(p -> p.getFileName().toString().endsWith(".java"))
+                    .sorted()
+                    .toList();
+        }
     }
 }

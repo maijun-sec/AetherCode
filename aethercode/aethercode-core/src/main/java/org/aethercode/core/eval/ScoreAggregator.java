@@ -26,6 +26,7 @@ import java.util.HashMap;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
 
 /**
  * Aggregates per-test results into the 4-tuple (accuracy x cost x latency x reliability)
@@ -285,6 +286,24 @@ public final class ScoreAggregator {
 
         report.deploymentGate = computeGate(avgAccuracy, safetyScore, maxCategoryAvgCost, reliabilitySource);
 
+        // ★ R419z: WHAT THE SUITE DID NOT MEASURE ★ the runs each say
+        // which counters they could not move (the eval sandbox has no
+        // plan tool and no delegation tool, so the decomposition
+        // counters are structurally zero there). The report collects
+        // the union, so a reader of the SCORECARD — not only a reader
+        // of one run's metadata — can see that the suite did not
+        // measure decomposition at all.
+        Set<String> notApplicable = new java.util.LinkedHashSet<>();
+        for (var r : results) {
+            if (r == null || r.metadata == null) continue;
+            Object raw = r.metadata.get("metrics_not_applicable");
+            if (!(raw instanceof java.util.Collection<?> c)) continue;
+            for (Object o : c) {
+                if (o != null) notApplicable.add(String.valueOf(o));
+            }
+        }
+        report.notApplicableMetrics = java.util.Collections.unmodifiableSet(notApplicable);
+
         return report;
     }
 
@@ -434,6 +453,15 @@ public final class ScoreAggregator {
          * difference the suite can read at the suite level.
          */
         public double accuracyMinDetectableEffect;
+
+        /**
+         * ★ R419z: THE COUNTERS THIS SUITE DID NOT MEASURE ★ the
+         * names, collected from the runs themselves. A report that
+         * only carries the measured numbers invites the reader to
+         * assume the rest were zero; this says which ones were never
+         * measured at all. Empty when every run measured everything.
+         */
+        public Set<String> notApplicableMetrics = Set.of();
     }
 
     /** ★ R419y: one repetition of the suite, collapsed into one row. */

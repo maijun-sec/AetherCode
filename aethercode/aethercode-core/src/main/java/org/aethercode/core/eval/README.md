@@ -18,6 +18,7 @@ org.aethercode.core.eval
 ├── EvalCategories.java       ★ R419w 分类目录的唯一事实源
 ├── EvalStatistics.java       ★ R419y Wilson 区间 + MDE（唯一一份）
 ├── EvalComparison.java       ★ R419y 两份报告的比较（差异小于 MDE ⇒ 读不出）
+├── EvalMetricApplicability.java ★ R419z 哪些计数器这轮压根量不到（量不到 ⇒ 发缺，不发 0）
 └── ScoreAggregator.java      4 元组聚合 + 安全/成本/可靠性 gate
 ```
 
@@ -116,6 +117,13 @@ Request JSON 结构 (from `tests/A*_*/` JSON files)：
    - ★ **公式只有一份**：它们原来在 `aethercode-evals` 的 `harbor.Stats` 里，**零调用方** —— 公式在仓内，能力不在；那份副本已删。
    - ★ **套件级判定放在「准确率分」上**，不放加权总分：总分按权重缩放，一份只跑了 A1 的套件里 A1 涨 80 点总分只涨 8，拿它去和不加权的 MDE 比是**拿两个不同的量比较**。准确率没被测到时（A9 这类非准确率类别单独跑）套件级判定**不存在**，而不是「差为 0」。
    - ★ **第三维补上了**：报告原来只有**类别维**与**任务维**，**重复维在聚合时丢了**（run 索引只在聚合期间存在）⇒ 现在 `byRun` 一行一次重复，`CategoryCell.score()` 为 `null` 表示「这次没覆盖这个类别」，**不是「得了零分」**。
+11. **★ 「没量到」不能长得像「量到 0」 ★** — 沙箱只有五个文件工具，**没有计划工具、没有派活工具** ⇒ `subTasksStarted` / `subTasksEnded` / `subAgentsSpawned` 在每次评测里都必然是 0；而 0 在 metrics 快照里**是一个数**，读者会读成「量到了 0：这个 agent 从不委派」（真相是「这轮没法委派」）。
+   - **能力 ⇒ 计数器的表只有一处**：`EvalMetricApplicability.COUNTER_CAPABILITIES`（`todo_write` / `sub_todo_write` ⇒ 两个任务计数器，`spawn_agent` ⇒ 派发计数器）。
+   - **量不到的计数器直接不发**（`publishedMetrics`）：**缺失比 0 更像「没量到」** —— 0 是数，缺失是「没有这个键」。
+   - **发不出去的那些连名字带原因一起发**：`metrics_not_applicable` / `metrics_not_applicable_reason`（只发缺失，读者会以为面板坏了）。
+   - **报告级再汇总一次**：`EvalReport.notApplicableMetrics` ⇒ 协议层上线（`notApplicableMetrics`），桌面面板把它**印在报告抬头**。
+   - **渲染器不许把缺失补成 0**（桌面的反向不变量）。
+   - ★ **诚实地说清楚哪半截还开着**：**「0 与『没量到』长得一样」关掉了**，**「评测依然量不到拆分」没关**（白名单里还是没有能派子任务的工具）—— 多 agent 场景的分层成本在评测里仍无处可查。
 
 ## 测试覆盖
 
@@ -126,13 +134,18 @@ Request JSON 结构 (from `tests/A*_*/` JSON files)：
 - `EvalCategoriesR419wTest` — 5 个 test（目录自身的不变量 + 「别处不得再有一份」的反向不变量）
 - `EvalScoreBaselineRegressionR419wTest` — 2 个 test（记录基线重放 + 基线资源必须在）
 - `EvalSandboxR419xTest` — 10 个 test（白名单窄化 / 越界即拒 / 相对路径被改写 / **源码钉「不吃逃生口」** / 两次运行不共享目录 / 端到端：工具真被调用、文件真落在沙箱里、`files_were_moved` 真被满足 / 沙箱跑完即删）
-- `JavaSourceScannerTest` — 3 个 test（共享扫描器的自测：像注释的字面量不许吞掉后面的代码）
+- `JavaSourceScannerTest` — 5 个 test（共享扫描器的自测：像注释的字面量不许吞掉后面的代码 / **文件版入口点也归它管** / 目录不存在时返回空而不是炸）
 - `EvalStatisticsR419yTest` — 6 个 test（Wilson 区间对着手算值 / 空样本没有区间 / 区间随样本变窄 / **MDE 对着博客那张表** / 差异小于 MDE 不可读 / 判定要说成人话）
 - `EvalReportUncertaintyR419yTest` — 5 个 test（每类别带区间 / 报告带 MDE / **run 维被留住** / 没覆盖的类别不是零分 / 空报告不说假数）
 - `EvalComparisonR419yTest` — 5 个 test（小差异读不出 / 大差异读得出 / **一份报告不是比较** / 单边才有的类别不是变化 / **没有准确率类别就没有套件级判定**）
 - `AetherCodeMethodsEvalUncertaintyR419yTest` — 5 个 test（协议层：区间与 MDE 上线 / 没有第二份报告时明说 / 两次聚合的比较 / 显式给两批结果也能比）
 - `HttpJsonRpcServerEvalUncertaintyR419yTest` — 3 个 test（**HTTP 传输也路由 `eval/compare`**：Lesson 770 的形状）
 - `EvalPanelR419y.test.ts` — 7 个 test（桌面：面板印区间与 MDE / 标「读不出」 / **自己不另算一套统计**）
+- `EvalSandboxBoundaryR419zTest` — 7 个 test（**包级反向不变量**：评测包内任何文件都不得碰用户的逃生口 / 不得依赖 tools 模块；白名单恰好 5 个文件工具；**调用方只能减不能增**；路径被改写而不只是被检查；**门禁本身不得空跑**）
+- `EvalMetricApplicabilityR419zTest` — 8 个 test（能力表 / **量不到的计数器被排除** / 原因要说成人话 / 端到端：一次评测的元数据里**没有**那三个假 0 / 报告汇总「没量到什么」）
+- `DrbenchJudgeR419zTest`（在 `aethercode-evals`）— 9 个 test（**没评分就不写 `reward.json`** / breakdown 说 `scored:false` / 缺报告与缺分数是两回事 / 有上游分数就写真分数 / **不完整分数不是分数** / `compute(null)` 抛异常 / **源码钉：那个全 0 的辅助函数不许回来**）
+- `SurefireExcludeScopeR419zTest`（在 `aethercode-evals`）— 2 个 test（**排除规则不许悄悄吞掉新测试**：匹配排除模式却不在「故意排除清单」上的测试文件 ⇒ 变红；门禁自身不许空转）
+- `EvalPanelR419z.test.ts` — 6 个 test（桌面：面板**印出**没量到的计数器 / 说明「不是 0，是没量到」 / **渲染器不许把缺失补成 0**）
 
 ## 集成到 R375 dashboard
 

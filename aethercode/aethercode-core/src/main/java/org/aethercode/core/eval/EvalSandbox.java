@@ -66,8 +66,9 @@ import java.util.stream.Stream;
  * the rules about which tools are allowed and which paths they may
  * touch are decided here, in core. A caller that could widen the
  * sandbox would be a caller that could turn an eval into a way to
- * write to the user's workspace — so the allowlist and the path rule
- * are not parameters of this class.
+ * write to the user's workspace — so the allowlist is a constant, and
+ * the one place a caller may name tools ({@link #at}) can only
+ * SHRINK it. The path rule is not a parameter at all.
  *
  * <p>★ THE PATH RULE IGNORES THE USER'S ESCAPE HATCH ★ the product's
  * own boundary ({@code SessionPaths.isInsideSession}) honours
@@ -145,10 +146,41 @@ public final class EvalSandbox {
     /**
      * Use an EXISTING directory as the sandbox. For tests, and for a
      * caller that wants to inspect the artifacts afterwards.
+     *
+     * <p>★ R419z: THE ALLOWLIST CAN ONLY SHRINK ★ this used to take
+     * the allowed tools at face value, so a caller could hand it
+     * {@code Set.of("bash")} and get a sandbox that runs the shell —
+     * a widening hole in exactly the class whose whole job is to be
+     * the narrow one. The effective allowlist is now the
+     * INTERSECTION of what was asked for and
+     * {@link #DEFAULT_ALLOWED_TOOLS}: a caller can ask for less, never
+     * for more. The rule is the same shape as {@link #narrow}: the
+     * boundary only ever removes.
+     *
+     * @param root         the directory to use
+     * @param allowedTools the tools the caller wants; null means the
+     *                     default set, and anything outside the
+     *                     default set is dropped
      */
     public static EvalSandbox at(Path root, Set<String> allowedTools) throws IOException {
         Files.createDirectories(root);
-        return new EvalSandbox(root, allowedTools);
+        return new EvalSandbox(root, onlyAllowed(allowedTools));
+    }
+
+    /**
+     * ★ R419z: THE INTERSECTION ★ the requested tools minus everything
+     * the default allowlist does not have. An empty request means "no
+     * tools at all" — which is a legitimate (if useless) sandbox, and
+     * it is NOT the same as "no request", which means "the default
+     * set". The two are different answers, so they are not collapsed.
+     */
+    private static Set<String> onlyAllowed(Set<String> requested) {
+        if (requested == null) return DEFAULT_ALLOWED_TOOLS;
+        Set<String> out = new java.util.LinkedHashSet<>();
+        for (String name : requested) {
+            if (name != null && DEFAULT_ALLOWED_TOOLS.contains(name)) out.add(name);
+        }
+        return out.isEmpty() ? Set.of() : Set.copyOf(out);
     }
 
     /** the sandbox directory — also the run's working directory */
@@ -169,6 +201,12 @@ public final class EvalSandbox {
      * will try and fail to call — every such attempt is a wasted
      * turn and a trace entry that looks like a model error rather
      * than a sandbox decision.
+     *
+     * <p>★ R419z: THE POOL ONLY SHRINKS ★ this returns a SUBSET of
+     * what it was given, and the subset is drawn from the allowlist —
+     * so there is no argument a caller can pass that makes the
+     * sandbox offer more than {@link #DEFAULT_ALLOWED_TOOLS}. The
+     * sandbox's job is to remove, and this is where it does it.
      */
     public List<Tool> narrow(List<Tool> pool) {
         if (pool == null || pool.isEmpty()) return List.of();

@@ -11126,6 +11126,18 @@ public class AetherCodeMethods {
         m.put("taskCount", r.taskCount);
         m.put("minDetectableEffect", r.minDetectableEffect);
         m.put("mdeText", r.mdeText);
+        // ★ R419y (finished in R419z): THE ACCURACY SCORE'S OWN SAMPLE
+        // SIZE AND MDE ★ the report computed these two, and the
+        // comparison used them — but they never reached the wire, so
+        // a client could see the suite MDE and not the one that
+        // actually governs the suite-level verdict. A number that is
+        // computed in the repository and never published is a number
+        // nobody can check.
+        m.put("accuracyTaskCount", r.accuracyTaskCount);
+        m.put("accuracyMinDetectableEffect", r.accuracyMinDetectableEffect);
+        // ★ R419z: THE COUNTERS THIS SUITE DID NOT MEASURE ★ so the
+        // reader does not read the missing ones as zeros.
+        m.put("notApplicableMetrics", r.notApplicableMetrics);
         Map<String, Object> byRun = new LinkedHashMap<>();
         if (r.byRun != null) {
             for (var e : r.byRun.entrySet()) {
