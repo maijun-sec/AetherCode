@@ -22,6 +22,7 @@
 
 package org.aethercode.core.tool;
 
+import org.aethercode.core.support.JavaSourceScanner;
 import org.junit.jupiter.api.Test;
 
 import java.io.IOException;
@@ -98,8 +99,8 @@ class HookMechanismUniquenessR419vTest {
                     hits.add("FILE " + root.relativize(f));
                 }
                 String raw = Files.readString(f, StandardCharsets.UTF_8);
-                String code = stripJava(raw, true);
-                String codeWithLiterals = stripJava(raw, false);
+                String code = JavaSourceScanner.codeOnly(raw);
+                String codeWithLiterals = JavaSourceScanner.codeWithLiterals(raw);
                 for (String needle : LEGACY_NAMES) {
                     if (code.contains(needle)) {
                         hits.add(root.relativize(f) + " -> " + needle);
@@ -126,146 +127,10 @@ class HookMechanismUniquenessR419vTest {
         Path exec = Path.of("src", "main", "java", "org", "aethercode", "core",
                 "engine", "StreamingToolExecutor.java");
         assertThat(Files.exists(exec)).isTrue();
-        String code = stripJava(Files.readString(exec, StandardCharsets.UTF_8), true);
+        String code = JavaSourceScanner.codeOnly(
+                Files.readString(exec, StandardCharsets.UTF_8));
         assertThat(code)
                 .as("the live hook seam must survive")
                 .contains("HookBridge");
-    }
-
-    /**
-     * ★ THE SCANNER'S OWN SELF-TEST ★ a scanner with no self-test has
-     * its bugs found by whichever gate happens to trip over them, which
-     * is not a plan (Lesson 1235). Two literal shapes that LOOK like
-     * comments are used in this very tree:
-     *
-     * <ul>
-     *   <li>{@code "/**"} — a real string literal (a javadoc marker
-     *       search). A naive block-comment stripper (slash-star,
-     *       anything, slash-star) reads it as the start of a block
-     *       comment and swallows everything up to the next closing
-     *       marker — a TRUNCATED extraction, which is the most
-     *       expensive kind of green (Lesson 1234): the gate would
-     *       pass because it stopped reading.</li>
-     *   <li>{@code "https://..."} — a real string literal (provider
-     *       base URLs). A naive line-comment stripper reads the rest of
-     *       that line as a comment and deletes code with it.</li>
-     * </ul>
-     */
-    @Test
-    void theScannerItselfIsNotBlind() {
-        String src = """
-                String marker = "/**";
-                String url = "https://example.com";
-                ToolHookRegistry registry = new ToolHookRegistry();
-                """;
-
-        String code = stripJava(src, true);
-
-        assertThat(code)
-                .as("a literal that looks like a block comment must not swallow "
-                        + "the code after it")
-                .contains("ToolHookRegistry");
-        assertThat(code)
-                .as("a literal that looks like a line comment must not delete the "
-                        + "rest of its line")
-                .contains("String url");
-        assertThat(code)
-                .as("literal CONTENTS are blanked, so a legacy name spelled inside a "
-                        + "string is prose, not a code reference")
-                .doesNotContain("/**");
-    }
-
-    /**
-     * Drop comments; optionally blank out literal CONTENTS.
-     *
-     * <p>★ WHY CONTENTS ARE BLANKED ★ a legacy name inside a string
-     * literal is not a code reference — it is prose, and the gate must
-     * not fire on prose. Blanking keeps the two apart.
-     *
-     * <p>★ WHY THE LITERALS ARE PARSED AT ALL ★ the scanner has to
-     * know where a literal ends, or a literal's own {@code //} or
-     * {@code /*} ends the comment early and the rest of the file is
-     * read as prose (and a real code reference after it is invisible).
-     */
-    private static String stripJava(String src, boolean blankLiterals) {
-        StringBuilder out = new StringBuilder(src.length());
-        int i = 0;
-        int n = src.length();
-        while (i < n) {
-            char c = src.charAt(i);
-
-            // line comment
-            if (c == '/' && i + 1 < n && src.charAt(i + 1) == '/') {
-                while (i < n && src.charAt(i) != '\n') {
-                    i++;
-                }
-                continue;
-            }
-            // block comment
-            if (c == '/' && i + 1 < n && src.charAt(i + 1) == '*') {
-                int end = src.indexOf("*/", i + 2);
-                i = (end < 0) ? n : end + 2;
-                out.append(' ');
-                continue;
-            }
-            // string / text block
-            if (c == '"') {
-                boolean textBlock = i + 2 < n
-                        && src.charAt(i + 1) == '"' && src.charAt(i + 2) == '"';
-                int delimLen = textBlock ? 3 : 1;
-                int j = i + delimLen;
-                while (j < n) {
-                    if (src.charAt(j) == '\\' && j + 1 < n) {
-                        j += 2;
-                        continue;
-                    }
-                    if (!textBlock && src.charAt(j) == '"') {
-                        j++;
-                        break;
-                    }
-                    if (textBlock && src.charAt(j) == '"' && j + 2 < n
-                            && src.charAt(j + 1) == '"' && src.charAt(j + 2) == '"') {
-                        j += 3;
-                        break;
-                    }
-                    j++;
-                }
-                int contentEnd = Math.min(j - delimLen, n);
-                out.append(src, i, i + delimLen);
-                for (int k = i + delimLen; k < contentEnd; k++) {
-                    char d = src.charAt(k);
-                    out.append(blankLiterals ? (d == '\n' ? '\n' : ' ') : d);
-                }
-                out.append(src, contentEnd, Math.min(contentEnd + delimLen, n));
-                i = Math.min(contentEnd + delimLen, n);
-                continue;
-            }
-            // char literal
-            if (c == '\'') {
-                int j = i + 1;
-                while (j < n) {
-                    if (src.charAt(j) == '\\' && j + 1 < n) {
-                        j += 2;
-                        continue;
-                    }
-                    if (src.charAt(j) == '\'') {
-                        j++;
-                        break;
-                    }
-                    j++;
-                }
-                out.append('\'');
-                for (int k = i + 1; k < Math.min(j - 1, n); k++) {
-                    char d = src.charAt(k);
-                    out.append(blankLiterals ? (d == '\n' ? '\n' : ' ') : d);
-                }
-                out.append('\'');
-                i = Math.min(j, n);
-                continue;
-            }
-            out.append(c);
-            i++;
-        }
-        return out.toString();
     }
 }

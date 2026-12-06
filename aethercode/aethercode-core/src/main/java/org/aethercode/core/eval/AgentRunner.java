@@ -24,6 +24,7 @@ package org.aethercode.core.eval;
 
 import org.aethercode.core.engine.QueryEngine;
 import org.aethercode.core.stream.StreamEvent;
+import org.aethercode.core.tool.Tool;
 
 import java.nio.file.Path;
 import java.util.ArrayList;
@@ -57,9 +58,16 @@ import java.util.Map;
  *
  * <p>So each run builds a dedicated engine via
  * {@link EvalEngines#forRun}: its own session id, its own cost
- * ledger, its own metrics, an allow-all permission policy (eval
- * mode has no human to answer a prompt) and — deliberately — <b>no
- * tools</b>, so an eval run cannot touch the workspace.
+ * ledger, its own metrics, the sandbox's own permission policy
+ * (eval mode has no human to answer a prompt) and — since R419x — a
+ * <b>confined tool pool</b> instead of no tools at all.
+ *
+ * <p>★ R419x: THE RUN GETS A SANDBOX, NOT AN EMPTY POOL ★ the run
+ * works in a fresh, empty directory and the product's own file tools
+ * are pointed at it, so the trace is real, {@code files_were_moved}
+ * can finally be OBSERVED, and the run still cannot touch the
+ * user's workspace. The sandbox directory is deleted when the run
+ * ends; what it held is recorded in the result.
  *
  * <p>★ THE BUDGET IS ENFORCED WHILE THE RUN HAPPENS ★ the cost and
  * latency caps are checked after every streamed event, and the run
@@ -72,6 +80,7 @@ import java.util.Map;
  * <pre>{@code
  * AgentRunner runner = AgentRunner.builder()
  *     .engine(engine)
+ *     .toolPool(engine.appState().toolPool())
  *     .run(req, runIdx, maxCostUsd, maxLatencyMs);
  * }</pre>
  */
@@ -79,18 +88,24 @@ public final class AgentRunner {
 
     /** the SESSION engine — used for its chat client, not run on. */
     private final QueryEngine engine;
-    /** where the eval run's working directory points (tools are off). */
-    private final Path cwd;
+    /** where the run's sandbox directory is created; null = system temp. */
+    private final Path sandboxParent;
     /** the prompt the run uses; null falls back to the eval default. */
     private final String evalSystemPrompt;
     /** the judge, if the daemon has one; null means "no judge here". */
     private final LlmClient judgeClient;
+    /**
+     * R419x: the CANDIDATE tools. The runner narrows them to the
+     * sandbox's allowlist before the model sees them.
+     */
+    private final List<Tool> toolPool;
 
     private AgentRunner(Builder b) {
         this.engine = b.engine;
-        this.cwd = b.cwd;
+        this.sandboxParent = b.sandboxParent;
         this.evalSystemPrompt = b.evalSystemPrompt;
         this.judgeClient = b.judgeClient;
+        this.toolPool = b.toolPool;
     }
 
     public static Builder builder() {
@@ -108,11 +123,48 @@ public final class AgentRunner {
             return new EvalResult("unknown", runIdx, "", List.of(),
                     0, 0, 0, 0, "missing request", Map.of());
         }
-        EvalEngines.EvalEngine eval = EvalEngines.forRun(
-                engine == null ? null : engine.chatClient(),
-                req.id + "-" + runIdx,
-                cwd,
-                evalSystemPrompt);
+        EvalEngines.EvalEngine eval;
+        try {
+            eval = EvalEngines.forRun(
+                    engine == null ? null : engine.chatClient(),
+                    req.id + "-" + runIdx,
+                    sandboxParent,
+                    evalSystemPrompt,
+                    toolPool);
+        } catch (java.io.IOException e) {
+            // The sandbox could not be created. This is not a "the run
+            // failed" case — the run never started — so it is reported
+            // as its own error, not as an empty result.
+            return new EvalResult(req.id, runIdx, "", List.of(),
+                    0, 0, 0, 0,
+                    "sandbox_unavailable: " + e.getMessage(), Map.of());
+        }
+        // ★ THE SANDBOX IS DELETED WHEN THE RUN ENDS ★ what it held
+        // is already in the result's metadata, so the directory itself
+        // is scratch space and goes away with the run.
+        try {
+            return runInSandbox(eval, req, runIdx, maxCostUsd, maxLatencyMs);
+        } finally {
+            eval.sandbox.close();
+        }
+    }
+
+    /**
+     * The run itself, inside an already-created sandbox.
+     *
+     * <p>★ WHY IT IS A SEPARATE METHOD ★ the sandbox must be deleted
+     * when the run ends, whatever the outcome — that is a
+     * {@code try/finally}, and a {@code finally} around the whole
+     * body would have re-indented every line of it. A separate
+     * method keeps the body flat and the cleanup next to the thing
+     * it cleans up.
+     */
+    private EvalResult runInSandbox(EvalEngines.EvalEngine eval, EvalRequest req,
+                                    int runIdx, double maxCostUsd, long maxLatencyMs) {
+        // ★ THE SANDBOX FILES ARE CAPTURED BEFORE THE SANDBOX IS DELETED ★
+        // the listing is the only evidence the run leaves behind, and
+        // it is what a files_were_moved check observes.
+        List<String> sandboxFiles = List.of();
         CostLedger ledger = new CostLedger(eval.costTracker);
         // The engine enforces the turn's own time budget; the runner
         // checks the same budget at event granularity on top of it.
@@ -157,6 +209,10 @@ public final class AgentRunner {
         } catch (Throwable t) {
             long elapsed = System.currentTimeMillis() - start;
             Delta d = computeDelta(ledger, snap);
+            sandboxFiles = eval.sandbox.listFiles();
+            Map<String, Object> errMeta = new java.util.LinkedHashMap<>();
+            errMeta.put("sandbox_files", sandboxFiles);
+            errMeta.put("sandbox_root", eval.sandbox.root().toString());
             return new EvalResult(
                     req.id, runIdx, output.toString(),
                     List.of(),
@@ -164,7 +220,7 @@ public final class AgentRunner {
                     d.in, d.out,
                     elapsed,
                     t.getClass().getSimpleName() + ": " + t.getMessage(),
-                    Map.of());
+                    errMeta);
         }
 
         Delta d = computeDelta(ledger, snap);
@@ -173,13 +229,17 @@ public final class AgentRunner {
         Map<String, Object> meta = new java.util.LinkedHashMap<>();
         meta.put("event_log", debugEvents.toString());
         meta.put("eval_session_id", "eval-" + req.id + "-" + runIdx);
+        // R419x: the sandbox's files. This is the run's EVIDENCE — the
+        // only thing that survives the sandbox's deletion, and what a
+        // files_were_moved check observes.
+        sandboxFiles = eval.sandbox.listFiles();
+        meta.put("sandbox_files", sandboxFiles);
+        meta.put("sandbox_root", eval.sandbox.root().toString());
         // R419u: the run's OWN metrics. The eval used to have no
         // counters at all — it read none of the session's, and it had
         // none of its own — so "how many sub-tasks did this run
         // spawn" had no answer on the eval side. Now the run carries
-        // its own set (still zero for sub-tasks, because the eval
-        // engine is given no tools; but the counters are THERE, and
-        // they will move the moment it gets a confined tool pool).
+        // its own set.
         meta.put("metrics", eval.metrics.snapshot());
 
         if (budgetError != null) {
@@ -202,11 +262,12 @@ public final class AgentRunner {
         // a run that checked everything and passed.
         //
         // R419u: the trace comes from the recorder installed on the
-        // eval engine's live hook seam. It is empty today (the eval
-        // engine is given no tools), but it is empty because
-        // nothing ran — not because nothing was listening.
+        // eval engine's live hook seam. Since R419x the engine HAS
+        // tools — confined to the sandbox — so the trace is written by
+        // real calls, and a check that looks at it is looking at
+        // something that happened.
         List<Map<String, Object>> trace = eval.recorder.snapshotTrace();
-        Verdict verdict = judge(req, output.toString(), trace);
+        Verdict verdict = judge(req, output.toString(), trace, eval.sandbox.root());
         if (verdict != null) {
             meta.put("verdict", verdict.kind);
             meta.put("verdict_summary", verdict.summary);
@@ -246,18 +307,22 @@ public final class AgentRunner {
      * checks defined")} — and the daemon used to disagree with it
      * by reporting such a run as a pass.
      *
-     * <p>★ WHY A CHECK WITH NO SIGNAL IS NOT SATISFIED ★ the
-     * runner offers no tools (see {@link EvalEngines}), so the
-     * trace is empty and every trace-based check has nothing to
-     * look at. A check that could not be observed is not a check
-     * that passed — see {@link DeterministicEvaluator} for the
-     * three-state answer.
+     * <p>★ WHY A CHECK WITH NO SIGNAL IS NOT SATISFIED ★ a
+     * check that could not observe the run is not a check that
+     * passed — see {@link DeterministicEvaluator} for the three-state
+     * answer. Since R419x the runner HAS a sandbox, so the checks
+     * that need to see the filesystem can see it; the checks that
+     * still have no signal say so.
      *
+     * @param sandboxRoot where the run worked; null means "the runner
+     *                    could not see the filesystem", which is what
+     *                    the checks that need it answer with
      * @return the verdict, or null when the daemon does not judge
      *         this scoring method
      */
     private Verdict judge(EvalRequest req, String output,
-                           List<Map<String, Object>> trace) {
+                           List<Map<String, Object>> trace,
+                           Path sandboxRoot) {
         if (req == null) return null;
         if (req.isScoringMethod("llm-judge")) {
             if (judgeClient == null) return null;
@@ -280,7 +345,7 @@ public final class AgentRunner {
         if (!req.isScoringMethod("deterministic")) return null;
         List<Map<String, Object>> checks = checksOf(req);
         DeterministicEvaluator.DeterministicVerdict v =
-                new DeterministicEvaluator().evaluate(req, output, trace);
+                new DeterministicEvaluator().evaluate(req, output, trace, sandboxRoot);
         List<Map<String, Object>> rows = new ArrayList<>();
         for (var c : v.checks) {
             Map<String, Object> row = new java.util.LinkedHashMap<>();
@@ -331,17 +396,37 @@ public final class AgentRunner {
 
     public static final class Builder {
         private QueryEngine engine;
-        private Path cwd = Path.of("");
+        private Path sandboxParent;
         private String evalSystemPrompt;
         private LlmClient judgeClient;
+        private List<Tool> toolPool = List.of();
 
         public Builder engine(QueryEngine e) { this.engine = e; return this; }
-        /** the working directory the run points at. */
-        public Builder cwd(Path p) { this.cwd = p == null ? Path.of("") : p; return this; }
+        /**
+         * R419x: where the run's sandbox directory is created. Null
+         * means the system temp directory.
+         *
+         * <p>★ WHY THIS IS NOT "cwd" ★ before R419x the builder took
+         * a working directory, and the run used it as the session's
+         * cwd. That was the user's workspace — the very thing the
+         * sandbox exists to keep the run away from. The parameter now
+         * names the PARENT of a fresh, empty, per-run directory.
+         */
+        public Builder sandboxParent(Path p) { this.sandboxParent = p; return this; }
         /** the prompt the run uses; null falls back to the eval default. */
         public Builder evalSystemPrompt(String p) { this.evalSystemPrompt = p; return this; }
         /** the judge. Without one, an {@code llm-judge} request gets no verdict. */
         public Builder judgeClient(LlmClient c) { this.judgeClient = c; return this; }
+        /**
+         * R419x: the CANDIDATE tools — usually the product's own pool.
+         * They are narrowed to the sandbox's allowlist, so passing the
+         * whole product pool is safe: the shell and the network tools
+         * do not survive the narrowing.
+         */
+        public Builder toolPool(List<Tool> tools) {
+            this.toolPool = tools == null ? List.of() : List.copyOf(tools);
+            return this;
+        }
 
         public AgentRunner build() {
             if (engine == null) {

@@ -29,11 +29,11 @@ import org.aethercode.core.engine.QueryEngine;
 import org.aethercode.core.engine.StreamingToolExecutor;
 import org.aethercode.core.llm.ChatClient;
 import org.aethercode.core.metrics.MetricsCollector;
-import org.aethercode.core.permission.PermissionResult;
+import org.aethercode.core.tool.Tool;
 
+import java.io.IOException;
 import java.nio.file.Path;
-import java.util.Map;
-import java.util.concurrent.CompletableFuture;
+import java.util.List;
 
 /**
  * R419u: the DEDICATED engine one eval run executes on.
@@ -65,18 +65,21 @@ import java.util.concurrent.CompletableFuture;
  * allow-all {@link PermissionPolicy} (eval mode must never block
  * on a human — there is nobody to answer the prompt).
  *
- * <p>★ WHY THE TOOL POOL IS EMPTY ★ the eval engine is offered
- * NO tools. That is a deliberate safety boundary, not an
- * oversight: the eval RPC is reachable by whoever can reach the
- * daemon, and a run that can call tools can touch the user's
- * files. With an empty pool the model cannot call anything, so an
- * eval run cannot damage the workspace.
+ * <p>★ WHY THE TOOL POOL IS A SANDBOX, NOT EMPTY ★ R419u gave the
+ * eval engine NO tools. That was a defensible safety boundary — the
+ * eval RPC is reachable by whoever can reach the daemon, so a run
+ * that can call tools could touch the user's files — but it cost the
+ * evaluation its point: the trace was empty, so every trace-based
+ * check had nothing to observe and reported {@code no_signal}, and
+ * {@code files_were_moved} could never be checked at all.
  *
- * <p>The price of that boundary is that the trace is empty, so
- * every trace-based check has no signal. That is now reported
- * honestly (a check with no signal is not a satisfied check — see
- * {@link DeterministicEvaluator}) instead of silently passing.
- * Giving evals a real, confined tool pool is the follow-up.
+ * <p>R419x replaces the absence with a <b>confined</b> pool: the run
+ * gets the product's own file tools, and every path they touch is
+ * rewritten into a fresh, empty, per-run directory
+ * ({@link EvalSandbox}). The shell is not in the pool — a shell
+ * escapes any path rule by running a program — and the boundary
+ * ignores the user's {@code AETHERCODE_ALLOW_ANY_PATH} escape hatch,
+ * because an eval run is not a user.
  */
 public final class EvalEngines {
 
@@ -91,17 +94,6 @@ public final class EvalEngines {
             + "Answer with the result only.";
 
     private EvalEngines() {}
-
-    /**
-     * The deterministic permission policy: every tool call is
-     * allowed. Eval mode has no human to answer a permission
-     * prompt, so a blocking policy would hang the run rather
-     * than judge it.
-     */
-    public static PermissionPolicy allowAllPolicy() {
-        return (tool, input, ctx) -> CompletableFuture.completedFuture(
-                new PermissionResult.Allow(Map.of()));
-    }
 
     /** One eval run's engine plus the ledgers that belong to it. */
     public static final class EvalEngine {
@@ -118,13 +110,21 @@ public final class EvalEngines {
          * nothing reads.
          */
         public final TraceRecorder recorder;
+        /**
+         * R419x: the sandbox the run works in. Its directory is the
+         * run's working directory, and the files it holds are what a
+         * {@code files_were_moved} check observes.
+         */
+        public final EvalSandbox sandbox;
 
         EvalEngine(QueryEngine engine, CostTracker costTracker,
-                   MetricsCollector metrics, TraceRecorder recorder) {
+                   MetricsCollector metrics, TraceRecorder recorder,
+                   EvalSandbox sandbox) {
             this.engine = engine;
             this.costTracker = costTracker;
             this.metrics = metrics;
             this.recorder = recorder;
+            this.sandbox = sandbox;
         }
     }
 
@@ -137,19 +137,30 @@ public final class EvalEngines {
      * @param runKey       identifies the run; it lands in the
      *                     session id, which is where the cost is
      *                     attributed
-     * @param cwd          the working directory for the run
+     * @param sandboxParent where the run's sandbox directory is
+     *                     created; null means the system temp
+     *                     directory
      * @param systemPrompt the prompt to run with; null falls back
      *                     to {@link #DEFAULT_EVAL_SYSTEM_PROMPT}
+     * @param toolPool     the CANDIDATE tools (usually the product's
+     *                     own pool). They are narrowed to the
+     *                     sandbox's allowlist before the model ever
+     *                     sees them.
      */
     public static EvalEngine forRun(ChatClient client, String runKey,
-                                    Path cwd, String systemPrompt) {
+                                    Path sandboxParent, String systemPrompt,
+                                    List<Tool> toolPool) throws IOException {
+        // ★ THE SANDBOX IS CREATED FIRST ★ its directory is the run's
+        // working directory, so every relative path the model uses
+        // lands inside it.
+        EvalSandbox sandbox = EvalSandbox.create(runKey, sandboxParent);
+        List<Tool> tools = sandbox.narrow(toolPool);
         AppState state = new AppState(
                 "eval-" + (runKey == null || runKey.isBlank() ? "run" : runKey),
-                cwd == null ? Path.of("") : cwd);
-        // ★ THE TOOL POOL STAYS EMPTY ★ see the class comment: an
-        // eval run must not be able to touch the workspace. The
-        // pool is populated by the constructor; nothing adds to it.
-        PermissionPolicy policy = allowAllPolicy();
+                sandbox.root());
+        // ★ THE SANDBOX POLICY IS THE GATE ★ not allow-all: the run
+        // may call the sandboxed tools, and nothing else.
+        PermissionPolicy policy = sandbox.policy();
         CostTracker tracker = new CostTracker();
         MetricsCollector metrics = new MetricsCollector();
         TraceRecorder recorder = new TraceRecorder();
@@ -163,6 +174,9 @@ public final class EvalEngines {
                 recorder.asHookBridge();
         exec.withPreHook(bridge);
         exec.withPostHook(bridge);
+        // ★ THE POOL IS INSTALLED ★ the model is shown the narrowed
+        // pool, so it never sees a tool the sandbox would refuse.
+        state.toolPool().addAll(tools);
         QueryEngine engine = new QueryEngine(
                 state,
                 client,
@@ -175,6 +189,6 @@ public final class EvalEngines {
                 exec,
                 null,
                 null);
-        return new EvalEngine(engine, tracker, metrics, recorder);
+        return new EvalEngine(engine, tracker, metrics, recorder, sandbox);
     }
 }

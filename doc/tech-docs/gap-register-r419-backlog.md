@@ -97,8 +97,9 @@ classpath":
 **Fixed in R419u.** The run now gets its **own engine**
 (`EvalEngines.forRun`: its own session id, its own `CostTracker`,
 its own `MetricsCollector`, an allow-all `PermissionPolicy`, and —
-deliberately — **no tools**, so an eval run cannot touch the
-workspace), so the cost is a **measurement** and the session's
+as of R419x — a **confined sandbox tool pool** instead of no tools
+at all, so an eval run can neither touch the workspace nor leave
+its trace empty), so the cost is a **measurement** and the session's
 budget is untouched; the budget is checked **while the run is
 happening** and stops it; the judge is reachable from inside the
 daemon (`eval/judge` on both transports, `ChatClientJudge` bridging
@@ -753,6 +754,7 @@ starts from the truth):
 | 14 | **A1** (the evaluation module off the production classpath) | 15 | `R419u` |
 | 15 | **A10 "Hooks v2"** (the whole second hook system is dead) | 16 | `R419v` |
 | 16 | **A13 + D6** (the eval catalog had three copies; the desktop panel was unreachable; CI did not regress on a score) | 17 | `R419w` |
+| 17 | **the confined eval tool pool** (the eval engine was offered no tools, so its trace was empty) | 18 | `R419x` |
 
 **⇒ The order for the next round:** A1 is DONE (R419u — and the
 claim itself was corrected on the way: the evaluation LOOP was always
@@ -779,11 +781,22 @@ CI did not regress on a score change at all.
 **⇒ After that, the remaining register entries (the 130 the status
 document counts) one at a time, largest first** — plus the one
 evaluation-side item R419u and R419w both left open: **a confined
-tool pool for evals**. The eval engine is still offered **no tools**
-on purpose, so its trace is still empty and every trace-based check
-still reports "no signal" rather than a finding. Giving evals a real,
-**confined** tool pool (a sandbox the run cannot escape) is the next
-step, and it is a **safety design**, not a wiring change.
+tool pool for evals**. **★ That one is DONE (R419x).** The eval
+engine had been offered **no tools** on purpose, so its trace was
+empty and every trace-based check reported "no signal" rather than a
+finding — a safe boundary that made the evaluation hollow. It is now
+a **sandbox** rather than an absence (`EvalSandbox`): the product's
+own file tools, narrowed to an allowlist (**no shell** — a shell
+escapes any path rule by running a program), with every relative path
+**rewritten** into a fresh per-run directory (checking alone is not
+enough: the tool resolves a relative path against its own base), and
+**without** the user's `AETHERCODE_ALLOW_ANY_PATH` escape hatch — an
+eval run is not a user, and the daemon exposes the eval RPC to
+whoever can reach it. The boundary lives in core, not in the caller:
+the daemon hands over the candidate tools, core decides what
+survives. The run's files are recorded before the sandbox is deleted,
+so `files_were_moved` became an observation instead of an
+unconditional "no signal".
 
 **⇒ Wave 16 corrected the backlog's own count, not just the code**
 (R419v): the A10 entry claimed *two* hook systems; the tree had

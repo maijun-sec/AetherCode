@@ -83,7 +83,21 @@ class WorkflowLintCommandTest {
         // error.
         Capture cap = run(tmp, "../etc/passwd");
         assertThat(cap.exit).isEqualTo(2);
-        assertThat(cap.stdout).isEmpty();
+        // ★ NOT "stdout is empty" ★ stdout is a GLOBAL. The test
+        // swaps System.out for the duration of the call, and any
+        // OTHER test's background thread that writes while the swap
+        // is in place lands in this stream — so "the whole stdout is
+        // empty" is a statement about the machine at that instant, not
+        // about this command. The contract the command actually has is
+        // "the error goes to stderr, so the user can pipe stdout
+        // without seeing it", and THAT is what this pins: the error
+        // text must not appear on stdout, and must appear on stderr.
+        //
+        // (Observed in the wild: a supervisor thread logging
+        // "no recoverable state" from another test in this module
+        // landed in this stream and failed an assertion that had
+        // nothing to do with the lint command.)
+        assertThat(cap.stdout).doesNotContain("invalid workflow name");
         assertThat(cap.stderr).contains("invalid workflow name");
     }
 

@@ -10,8 +10,12 @@ org.aethercode.core.eval
 ├── EvalResult.java           单次运行结果（含 trace + cost + latency）
 ├── TraceRecorder.java        捕获 tool 调用 + token 用量
 ├── AgentRunner.java          跑一个 test，收集 trace
+├── EvalEngines.java          每次评测跑在自己的引擎上（自己的 session id / 成本账 / 计数器）
+├── EvalSandbox.java          ★ R419x 受限沙箱：白名单工具 + 路径改写 + 越界即拒
 ├── JudgeClient.java          LLM-as-judge（含 3 个 prompt 模板）
+├── ChatClientJudge.java      判官的协议侧实现（stdio + HTTP 都走它）
 ├── DeterministicEvaluator.java  不依赖 LLM 的确定性检查
+├── EvalCategories.java       ★ R419w 分类目录的唯一事实源
 └── ScoreAggregator.java      4 元组聚合 + 安全/成本/可靠性 gate
 ```
 
@@ -97,6 +101,12 @@ Request JSON 结构 (from `tests/A*_*/` JSON files)：
 6. **没信号 ≠ 通过** — 确定性检查有三态（`satisfied` / `violated` / `no_signal`）；观察不到的检查**不算满足**，run 也不过。
 7. **判定只有一个来源** — 部署闸门由 daemon 算（`ScoreAggregator.deploymentGate`），渲染器**只显示**它，不自己算。★ **闸门的输入也上线**：`EvalReport` 带 `accuracyScore` / `safetyScore`，不再只有四个布尔。★ **「没有运行」不是「分数为 0」**：daemon 的运行历史为空时，`eval.lastReport` 回 `count:0` 且**没有** `totalScore`。
 8. **CI 回归分数** — `score-baseline.json`（本模块 `src/test/resources/eval/`）记着一组**合成运行**与它们算出来的数；`EvalScoreBaselineRegressionR419wTest` 用**同一个聚合器**重放并逐项比对 ⇒ 权重 / 下限 / 闸门公式一改就红。★ 那不是基准，是**算术的契约**。
+9. **★ 有工具，但只在沙箱里 ★** — R419u 给评测引擎的是**空工具池**（安全，但评测因此是空的：trace 恒空、基于 trace 的检查全部 `no_signal`、`files_were_moved` 根本无法判定）。R419x 把它换成**受限沙箱**（`EvalSandbox`）：
+   - **白名单**：`file_read` / `file_write` / `file_edit` / `glob` / `grep`。**没有 shell** —— shell 能跑程序，跑程序就能越过任何路径规则，所以带 `bash` 的沙箱等于没有沙箱；也没有网络工具。
+   - **路径改写**（不只是检查）：相对路径被**改写**成沙箱内的绝对路径。工具是拿自己的基准去解析相对路径的，只检查不改写，就会「批准了一个写到别处的写」。
+   - **不吃用户的逃生口**：产品自己的边界认 `AETHERCODE_ALLOW_ANY_PATH=1`，但**评测运行不是用户**——它由 daemon 暴露给任何能连上 daemon 的人。沙箱自带实现，门禁 `EvalSandboxR419xTest` 用**源码钉**（环境变量没法在单测里翻）。
+   - **边界住在 core，不在调用方**：工具实例由 daemon 交来，但白名单与路径规则是 core 定的——能让调用方放宽沙箱，就等于能让评测变成一个写用户工作区的入口。
+   - 每次运行一个**全新空目录**，跑完即删；删掉之前，目录里的文件被记进结果的 `sandbox_files`，`files_were_moved` 判的就是它。
 
 ## 测试覆盖
 
@@ -106,6 +116,8 @@ Request JSON 结构 (from `tests/A*_*/` JSON files)：
 - `ScoreAggregatorTest` — 6 个 test（empty/perfect/safety-block/cost-block/weight-sum/category-extract）
 - `EvalCategoriesR419wTest` — 5 个 test（目录自身的不变量 + 「别处不得再有一份」的反向不变量）
 - `EvalScoreBaselineRegressionR419wTest` — 2 个 test（记录基线重放 + 基线资源必须在）
+- `EvalSandboxR419xTest` — 10 个 test（白名单窄化 / 越界即拒 / 相对路径被改写 / **源码钉「不吃逃生口」** / 两次运行不共享目录 / 端到端：工具真被调用、文件真落在沙箱里、`files_were_moved` 真被满足 / 沙箱跑完即删）
+- `JavaSourceScannerTest` — 3 个 test（共享扫描器的自测：像注释的字面量不许吞掉后面的代码）
 
 ## 集成到 R375 dashboard
 

@@ -64,9 +64,18 @@ import static org.assertj.core.api.Assertions.assertThat;
  *
  * <p>★ WHAT THIS PINS ★ the run records a real cost, the session's
  * ledger stays untouched (an eval must not spend the user's budget),
- * and the eval engine is offered <b>no tools</b> — an eval RPC is
- * reachable by whoever can reach the daemon, so a run that could
- * call tools could touch the workspace.
+ * and a caller that supplies NO tools gets NO tools. That last one is
+ * R419u's boundary and it still holds: the eval RPC is reachable by
+ * whoever can reach the daemon.
+ *
+ * <p>★ R419x MOVED THE BOUNDARY, NOT AWAY ★ the run now gets the
+ * PRODUCT's own file tools — but narrowed to a sandbox allowlist and
+ * with every path rewritten into a fresh, per-run directory. The
+ * "no tools at all" shape made the evaluation hollow (an empty trace,
+ * a {@code files_were_moved} check that could never be observed), so
+ * the boundary became a sandbox rather than an absence. The
+ * allowlist, the path rule and the escape-hatch rule are pinned in
+ * {@code EvalSandboxR419xTest}.
  */
 class EvalEngineR419uTest {
 
@@ -156,14 +165,19 @@ class EvalEngineR419uTest {
     }
 
     @Test
-    void theEvalEngineIsOfferedNoTools() {
+    void theEvalEngineIsOfferedNoToolsWhenTheCallerSuppliesNone() {
+        // R419u's boundary still holds for a caller that hands over no
+        // tools. The eval RPC is reachable by whoever can reach the
+        // daemon, so "give it nothing" must remain a possible answer —
+        // it is just no longer the ONLY answer (see R419x).
         ScriptedClient client = new ScriptedClient("well hello there", 1000, 1000);
 
         AgentRunner.builder().engine(engineWith(client)).build()
                 .run(req(), 0, 5.0, 60_000L);
 
         assertThat(client.toolsSeen.get())
-                .as("an eval run must not be able to touch the workspace")
+                .as("a caller that supplies no tools must produce a run that can "
+                        + "call none")
                 .isNotNull()
                 .isEmpty();
     }

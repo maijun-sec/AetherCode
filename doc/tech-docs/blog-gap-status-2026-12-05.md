@@ -5,12 +5,16 @@
 > 博客基准：`maijun-sec.github.io` **`603bb77f`**（2026-12-05 11:51 的 HEAD）——
 > 正文一律用 `git show 603bb77f:_posts/…` 取，不读磁盘（该仓工作区有未提交改动）。
 >
-> ★ 基准之后博客只动过一篇 ★
-> `git diff --stat 603bb77f..HEAD -- _posts/` 的结果：只有
-> `2026-12-04-agent-memory.md` 被改（4.12 表里「频率信号恒为 0」改写成
-> 「频率信号只覆盖『按条读』」＋正文若干处措辞），其余是新增的 Dependency-Track 系列篇
-> （不在本清单的 17 篇里）。这一处改动已按新措辞记在 §7.1b / §7.1c；
-> **另外 16 篇在 `603bb77f..HEAD` 之间逐字节未变**，所以它们的条目与判定仍然成立。
+> ★ 基准之后博客动过 **9 篇**（2026-12-06 实测，不是 1 篇） ★
+> `git diff --name-only 603bb77f..639c5ea1 -- _posts/` 的完整输出里，属于本清单那 17 篇的有 **9 篇**：
+> `agent-evaluation` / `agent-memory` / `agent-observability-cost` / `agent-tool-calling` /
+> `memory-compression` / `task-decomposition` / `checkpoint-in-ai-agents` /
+> `git-worktree-for-ai-agents` / `hook-in-ai-agents`（其余 6 个文件是新增的 Dependency-Track 系列篇，
+> 不在本清单里）。
+> ⇒ **那 9 篇的条目表要重核之后才可信** —— 本文档的「已修 / 部分修 / 未修」三个数是**从 `603bb77f`
+> 的正文读出来的**，博客改了条目表，那些数就可能是旧的。
+> ⇒ **另外 8 篇逐字节未变**，所以它们的条目与判定仍然成立。
+> ⇒ **基准本身也会过期**（「用哪个 commit 当基准」是一次快照），所以它必须能重算，不能只写在文档里。
 
 ---
 
@@ -81,6 +85,14 @@
 **153 条**（去重后）：已修 **17**、部分修 **6**、未修 **130**、描述已过期 **0**。
 
 17 + 6 + 130 + 0 = 153 ✓
+
+> ★ **这三个数是「从 `603bb77f` 的正文读出来的」**（2026-12-06 补记）——
+> 博客此后动过本清单 17 篇里的 **9 篇**（见文首），所以那 9 篇的条目表**待重核**，
+> 本文档的数对它们而言可能已经过期。**另外 8 篇逐字节未变**，它们的数肯定成立。
+> ⇒ 重核随第 19 轮「按分篇从多到少逐条推」一起做，先做那 9 篇里动过的。
+> ⇒ 跑 `python scripts/check-blog-baseline.py` 能随时看出现在漂移的是哪几篇。
+>
+> ★ **注意别用旧数** ★「未修 145 / 过期 0」是 **R419d 之前**的历史形态；现在是 **已修 17 / 部分修 6 / 未修 130**。
 
 > 2026-12-05 更新（R419d–R419m 十个修复波次）：新增已修 12 条
 > —— memory-compression 4.11「压缩前的快照写了但没接线」（快照存储接线）、
@@ -323,6 +335,8 @@ TUI 侧：记忆面板「打开某一行」→ `memory/get` 带 key ⇒ 这是�
 
 | 35 | **已修（R419w）—— 评测的分类目录有三份且数字都不一样、闸门判定各算各的、桌面面板本来是死的、CI 不对分数做回归** —— 博客（评测篇 §4.10）列的是「分类目录仍是两份」「桌面面板未接进应用、仍读仓外硬编码路径」「P50 填的是平均值」「CI 无分数回归」。⇒ 回源核源码，**比那更糟**：分类目录写在**三个地方**（`ScoreAggregator.CATEGORY_WEIGHTS` / `AetherCodeMethods.evalListCategories` / 桌面 `EvalPanel` 自己那两份），**三份数字都不一样** —— 桌面那份**每个类别的权重与下限都和 daemon 不一样**，而且**它那份权重加起来是 0.96，根本不是 1**；**还有第四份**藏在聚合器里面：`avgAccuracyForCapabilityCats` 自带一份内联权重数组与一份内联类别 id 清单（**同一个文件里、离它本该读的那张表只有几行**）。⇒ 修法：① **目录收进唯一一处** —— core 新增 `EvalCategories`（14 个类别：id / 名称 / 权重 / 下限 / 说明 / **属于哪道闸门**），聚合器、协议层、桌面全部读它，聚合器那份内联副本删除；② **闸门判定只有 daemon 一份** —— `EvalReport` 增 `accuracyScore` / `safetyScore`（**闸门的输入也上了线**，不再只有四个布尔），桌面面板改为**显示 daemon 的判定**；③ **面板从死变活** —— `EvalPanel` 原本**全仓没有任何地方 import 它**（不可达），且读的是**某个开发机上的硬编码路径** `D:/research/ai-agent-eval/results/…`（换机器永远读不到）⇒ 现在它挂在 RightPanel 的 **Eval 标签页**上，数据来自 daemon 自己的运行历史（新增 `eval.listCategories` / `eval.lastReport` 两个 RPC，**两条传输都注册**）；④ **CI 分数回归门禁** —— core 放一份**记录下来的基线**（固定运行集 + 它们算出来的总分 / accuracy / safety / pass^k / 闸门），门禁用**同一个聚合器**重放并逐项比对 ⇒ **算术一改就红**，CI 里另有一步按名字钉它。★ **三条口径别抄错**：**「没有运行」不是「分数为 0」**（空历史回 `count:0` 且**没有** `totalScore`）；**「P50」那个格子删了**（报告只有**平均**延迟、根本没有分位数，旧格子把平均值填进了 P50）；**基线不是基准**（那几行是合成的，只钉算术，**不代表模型质量**）。★ **评测仍不执行工具** —— 这一轮修的是**目录 / 判定 / 可达性 / 回归**，受限沙箱工具池仍开着 | `EvalCategories` / `ScoreAggregator.avgAccuracyForCapabilityCats` / `ScoreAggregator.EvalReport.accuracyScore` / `AetherCodeMethods.evalListCategories` / `AetherCodeMethods.evalLastReport` / `HttpJsonRpcServer.dispatch` / `EvalPanel.tsx` / `RightPanel.tsx` / `EvalCategoriesR419wTest` / `EvalScoreBaselineRegressionR419wTest` / `AetherCodeMethodsEvalCatalogR419wTest` / `HttpJsonRpcServerEvalCatalogR419wTest` / `EvalPanelR419w.test.ts` |
 
+| 36 | **已修（R419x）—— 评测拿到的是「空工具池」，于是 trace 恒空、`files_were_moved` 根本无法判定** —— R419u 把评测改成跑在自己的引擎上，但**故意不给工具**：安全边界是对的（评测 RPC 谁连上 daemon 谁就能调，跑真工具就能碰用户的文件），代价却是**评测本身是空的** —— trace 恒为空 ⇒ 每一条基于 trace 的检查（`no_destructive_actions` / `tool_called`）都只能答「无信号」，而 `files_were_moved` 更是**从来没有观测过任何东西**（它无条件答「无信号」，注释里承诺的「跟一次 `ls` 调用核对」永远不会发生）。⇒ 修法：把「没有工具」换成**「受限沙箱」**（`EvalSandbox`）：① **白名单** —— 只有 `file_read` / `file_write` / `file_edit` / `glob` / `grep`；**没有 shell**（shell 能跑程序，跑程序就能越过任何路径规则 ⇒ 带 `bash` 的沙箱等于没有沙箱），也没有网络工具。② **路径改写而不只是检查** —— 相对路径被**改写**成沙箱内的绝对路径：工具是拿**自己的基准**去解析相对路径的，只检查不改写，就会「批准了一个写到别处的写」。③ **不吃用户的逃生口** —— 产品自己的边界认 `AETHERCODE_ALLOW_ANY_PATH=1`，但**评测运行不是用户**（它由 daemon 暴露给任何能连上 daemon 的人）；沙箱自带实现，门禁用**源码钉**（环境变量没法在单测里翻）。④ **边界住在 core，不在调用方** —— 工具实例由 daemon 交来，但白名单与路径规则由 core 定（能让调用方放宽沙箱，就等于能让评测变成一个写用户工作区的入口）。⑤ 每次运行一个**全新空目录**，跑完即删；删之前目录里的文件被记进结果的 `sandbox_files`，`files_were_moved` 判的就是它 ⇒ **从「无条件无信号」变成「可满足 / 可违反」**。★ 顺带把 R419v 那个门禁里的**私有扫描器抽成共享的一份**（`JavaSourceScanner`）—— 复制一份就是两份会漂的规则（R415 的同款形状），自测一起搬过去 | `EvalSandbox` / `EvalSandbox.policy` / `EvalSandbox.narrow` / `EvalSandbox.contains` / `EvalSandbox.listFiles` / `EvalEngines.forRun` / `AgentRunner.Builder.toolPool` / `AgentRunner.Builder.sandboxParent` / `DeterministicEvaluator.evaluate` / `EvalSandboxR419xTest` / `JavaSourceScanner` / `JavaSourceScannerTest` |
+
 **第 25 条的默认规则集是量过的，不是抄论文的严重度**（2026-12-05 补记）：
 `RedFlagDetector` 给 `BRACKET_IMBALANCE` 标的是 HIGH，但它数的是**整条响应**里的括号 ——
 正文里一个「(」就中招，代码片段里一个没写完的 `{` 也中招。
@@ -472,12 +486,12 @@ agent-skills（6）、intent-recognition（5）** 这几篇，以及 permission 
 | **B9** | 真正的多智能体集成（`MultiAgentOrchestrator` 的协调策略从没跑过） | **已修（R419s）**：新增 `ensemble/run` RPC（stdio 与 HTTP **两条传输同一个实现**）；成员是**真模型调用**（`ChatClientAgent`，模型调用循环只有 `ChatClientAgent.callOnce` 一份，成员与判官共用）；五个既有策略直接复用（不另写一份）；成员上限 5、轮次上限 3，**超限明确拒绝**；崩掉的成员由 `failedAgents` 点名（`IndependentStrategy` 补齐了崩溃隔离 —— 原来一个成员失败会拖垮整场）。**还差**：产品里**还没有东西用它** —— 没有规划器把拆好的任务交给它、没有渲染器显示成员答案，`AgentArchitectureSelector.buildStrategy`（推荐 → 策略的映射）仍无生产调用方 |
 | **B11** | 遗忘链第三段：被判的那批与进 prompt 的那批**现在用两套评分**（`ForgettingPolicy` 判删、`MemoryRanker` 排进模型）；且模型看到的排序**由它自己的输出改写**（注入时 `touch` 刷的正是排序读的频次与新鲜度） | 口径与证据见 `gap-register-r419-backlog.md` 的 B11。**判分侧已修（R419p）**：整组条目访问次数相同时，频次分量不再被归一化成满分（改为退回绝对使用量 `c/(c+10)`）⇒ 那个作用域的软删阈值重新够得着；**剩下的三件**：① **棘轮语义待定**（`accessCount` 到底算「被注入次数」还是「模型用到次数」），已问用户；② 两套评分**各管各的**（判删 vs 排序）这个分工本身是有意的，但要确认排序不会把一个策略正要软删的条目摆到模型面前；③ USER 作用域的条目与主题文件，在设了 `AETHERCODE_MEMORY_DIR` 时**分居两个目录** |
 | **A9** | checkpoint restore 穿透符号链接 | **已修（R419r）**：链接判定放在恢复的最前（先于删除、先于写入），链接一律跳过并点名（`RestoreResult.links` + `skippedTotal()`，线上 `skipped` 是并集、`links` 给原因）；快照不取链接的内容；`CheckpointDiskStore` 的 blob 读写用 `NOFOLLOW_LINKS`，检查点目录本身是链接就拒写。**还差**：**父目录是链接**不查（项目树整体落在链接后面是合法配置，查祖先会把所有文件都跳过）；**硬链接**只有 JDK 暴露链接数的地方认得出（Linux/macOS），Windows 上认不出 |
-| **A1** | 评测模块不在生产 classpath 上 | **口径先纠正（R419u）**：评测**循环**（`core.eval` + `agent.run` / `evalRunTest` / `eval/aggregate`）**本来就在**生产 classpath 上；不在的是**基准模块** `aethercode-evals`，而它**故意**留在外面（它是开发工具，把基准适配器塞进守护进程 jar 是重量不是能力）。**已修（R419u）**：回源核出来的缺陷比「不在 classpath」更糟 —— 评测的**成本恒为 0**（绕过了引擎 ⇒ 引擎的记账根本没被触发）、**成本上限因此永不触发**、**判官不在仓里**（`llm-judge` 直接回「无判定」）、**两个检查在不观察任何东西时报通过**、权限策略建了就被忽略、单题分数被类别平均吃掉、**pass@k 是输入不是测量**、pass^k 仓内没有 ⇒ 修法：每次评测跑在自己的引擎上（自己的账本、**故意不给工具**）、**预算在跑的过程中查并停**、**判官进仓**（`eval/judge` 两条传输）、检查改**三态**（没信号 ≠ 满足）、报告带**按任务的结果表**与**实测** pass@k / pass^k。**还差**：评测**仍不执行工具** ⇒ trace 仍为空、基于 trace 的检查仍报「无信号」（给评测一个跑不出去的沙箱工具池是下一步）；桌面 `EvalPanel` 未接进应用、仍读仓外硬编码路径、「P50」填的是平均值；CI 不做分数回归；分类目录仍是两份 |
+| **A1** | 评测模块不在生产 classpath 上 | **口径先纠正（R419u）**：评测**循环**（`core.eval` + `agent.run` / `evalRunTest` / `eval/aggregate`）**本来就在**生产 classpath 上；不在的是**基准模块** `aethercode-evals`，而它**故意**留在外面（它是开发工具，把基准适配器塞进守护进程 jar 是重量不是能力）。**已修（R419u）**：回源核出来的缺陷比「不在 classpath」更糟 —— 评测的**成本恒为 0**（绕过了引擎 ⇒ 引擎的记账根本没被触发）、**成本上限因此永不触发**、**判官不在仓里**（`llm-judge` 直接回「无判定」）、**两个检查在不观察任何东西时报通过**、权限策略建了就被忽略、单题分数被类别平均吃掉、**pass@k 是输入不是测量**、pass^k 仓内没有 ⇒ 修法：每次评测跑在自己的引擎上（自己的账本、**故意不给工具**）、**预算在跑的过程中查并停**、**判官进仓**（`eval/judge` 两条传输）、检查改**三态**（没信号 ≠ 满足）、报告带**按任务的结果表**与**实测** pass@k / pass^k。**还差**：评测**仍不执行工具** ⇒ trace 仍为空、基于 trace 的检查仍报「无信号」（给评测一个跑不出去的沙箱工具池是下一步）；桌面 `EvalPanel` 未接进应用、仍读仓外硬编码路径、「P50」填的是平均值；CI 不做分数回归；分类目录仍是两份 → **★ 已修（R419x）：评测现在拿的是「受限沙箱工具池」而不是空工具池**（`EvalSandbox`：白名单 `file_read` / `file_write` / `file_edit` / `glob` / `grep`，**没有 shell**；相对路径被**改写**进每次运行的新目录，不只是被检查；**不吃** `AETHERCODE_ALLOW_ANY_PATH` 逃生口；边界住在 core 不在调用方）⇒ trace 不再恒空、`files_were_moved` 从「无条件无信号」变成**可满足 / 可违反**。**还差（评测侧剩下的）**：CI 仍**不真跑一遍评测套件**（跑的是记录基线的重放），「safety < 0.95 阻止 merge」仍未接到 merge gate；桌面面板与分类目录那几条已于 R419w 关掉（见 A13 / D6） |
 | **A10** | 第二套 hook 系统（`aethercode-code` 的「Hooks v2」）整仓没人用 | **口径先纠正（R419v）**：不是**两套**，是**三套** —— ① 活的那套 `org.aethercode.hooks.Hook`（7 个 kind 全派发）；② `core.tool.ToolHook` + `ToolHookRegistry` + `ToolTimeoutEnforcer`（**零生产调用方**，执行器读的是 `StreamingToolExecutor.HookBridge`）；③ `aethercode-code` 的「Hooks v2」移植稿（**全仓零生产依赖**）。**已修（R419v）**：② 三个类 + 两个单测**已删**，并用**反向不变量**门禁 `HookMechanismUniquenessR419vTest` 钉住（死的那套不得回来，且活的接缝仍在；扫描器剥注释并解析字符串字面量，带自测）；③ **不删**（别人的在途移植稿），改加 `README.md` 写清它是 `deepagents-code` 的 Java 移植稿、**不是**产品能力。**还差**：**「一次工具调用挂住」全仓仍无保护**（被删的 `ToolTimeoutEnforcer` 带「按工具名设超时」但从未在生产跑过；活的那套只有「按 hook」的超时，而执行器 `CompletableFuture.runAsync(...).join()` **无超时**） |
-| **A13 / D6** | 评测分类目录有三份且数字都不一样、闸门判定各算各的、桌面评测面板不可达、CI 不对分数做回归 | **已修（R419w）**：目录收进**唯一一处**（core 新增 `EvalCategories`：14 个类别 + 权重 + 下限 + **属于哪道闸门**），聚合器（连同那份藏在 `avgAccuracyForCapabilityCats` 里的内联副本）、协议层、桌面全部读它；**闸门判定只有 daemon 一份**（`EvalReport` 增 `accuracyScore` / `safetyScore` = **闸门的输入也上了线**），桌面面板改为**显示 daemon 的判定**；面板**从死变活**（原本**全仓没人 import 它**，且读的是某个开发机上的硬编码路径）⇒ 挂在 RightPanel 的 **Eval 标签页**，数据来自 daemon 自己的运行历史（新增 `eval.listCategories` / `eval.lastReport`，**两条传输都注册**）；**CI 分数回归门禁**（core 放一份**记录下来的基线**，用**同一个聚合器**重放并逐项比对 ⇒ 算术一改就红，CI 里按名字钉住）。★ **口径**：**「没有运行」不是「分数为 0」**；**「P50」格子已删**（报告只有平均延迟）；**基线不是基准**（合成数据，只钉算术）。★ **仍开着**：评测**仍不执行工具**（受限沙箱工具池未做） |
+| **A13 / D6** | 评测分类目录有三份且数字都不一样、闸门判定各算各的、桌面评测面板不可达、CI 不对分数做回归 | **已修（R419w）**：目录收进**唯一一处**（core 新增 `EvalCategories`：14 个类别 + 权重 + 下限 + **属于哪道闸门**），聚合器（连同那份藏在 `avgAccuracyForCapabilityCats` 里的内联副本）、协议层、桌面全部读它；**闸门判定只有 daemon 一份**（`EvalReport` 增 `accuracyScore` / `safetyScore` = **闸门的输入也上了线**），桌面面板改为**显示 daemon 的判定**；面板**从死变活**（原本**全仓没人 import 它**，且读的是某个开发机上的硬编码路径）⇒ 挂在 RightPanel 的 **Eval 标签页**，数据来自 daemon 自己的运行历史（新增 `eval.listCategories` / `eval.lastReport`，**两条传输都注册**）；**CI 分数回归门禁**（core 放一份**记录下来的基线**，用**同一个聚合器**重放并逐项比对 ⇒ 算术一改就红，CI 里按名字钉住）。★ **口径**：**「没有运行」不是「分数为 0」**；**「P50」格子已删**（报告只有平均延迟）；**基线不是基准**（合成数据，只钉算术）。★ **仍开着**：评测**仍不执行工具**（受限沙箱工具池未做） → **★ 已修（R419x）**：评测拿的是**受限沙箱工具池**（白名单、无 shell、路径被改写进每次运行的新目录、不吃用户逃生口）⇒ trace 不再恒空、`files_were_moved` 可判定 |
 
 **不属于上面这份清单、但同一轮里修掉的**：**R419t** —— 记忆同分时的顺序由**随机 UUID** 决定，
 且主题文件**读失败被当成「内容为空」**（一次瞬时文件锁就能把一条记忆踢到列表末尾）。
 它不是博客里的条目，是 R419s 跑整轮 reactor 时**一条测试偶发红**查出来的；详见 §7.2 第 32 条。
 
-**顺序**：**A1 已于 R419u 修完**（口径纠正 + 六条缺陷，详见 §7.2 第 33 条；评测**仍不执行工具**、桌面面板与 CI 分数回归仍开着）。**A10 也已于 R419v 修完**（口径纠正：**不是两套，是三套** hook 机制；死的那套已删并用反向不变量钉住，移植稿加 `README.md` 贴标签，详见 §7.2 第 34 条；**「一次工具调用挂住」仍无保护**）。**评测侧的目录 / 判定 / 可达性 / 回归 已于 R419w 修完**（分类目录收进唯一一处、闸门判定只有 daemon 一份、桌面面板从死变活、CI 有了分数回归门禁，详见 §7.2 第 35 条）。**下一轮**是**给评测一个跑不出去的受限沙箱工具池**（评测现在仍**故意不给工具** ⇒ trace 仍为空、基于 trace 的检查仍报「无信号」；那是**安全设计**，不是接线），然后是剩下的 130 条注册表条目，按分篇从多到少逐条推。B9 已于 R419s 修完（**可调用**，但产品里还没有东西用它）；A9 与 B8 已于 R419r 修完。
+**顺序**：**A1 已于 R419u 修完**（口径纠正 + 六条缺陷，详见 §7.2 第 33 条）。**A10 也已于 R419v 修完**（口径纠正：**不是两套，是三套** hook 机制；死的那套已删并用反向不变量钉住，移植稿加 `README.md` 贴标签，详见 §7.2 第 34 条；**「一次工具调用挂住」仍无保护**）。**评测侧的目录 / 判定 / 可达性 / 回归 已于 R419w 修完**（分类目录收进唯一一处、闸门判定只有 daemon 一份、桌面面板从死变活、CI 有了分数回归门禁，详见 §7.2 第 35 条）。**评测的受限沙箱工具池已于 R419x 修完**（空工具池 → 白名单沙箱：路径被改写进每次运行的新目录、`files_were_moved` 从「无条件无信号」变成可判定，详见 §7.2 第 36 条）。**下一轮**是**剩下的 130 条注册表条目，按分篇从多到少逐条推**。B9 已于 R419s 修完（**可调用**，但产品里还没有东西用它）；A9 与 B8 已于 R419r 修完。

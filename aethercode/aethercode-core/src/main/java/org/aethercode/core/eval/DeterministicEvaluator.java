@@ -22,6 +22,9 @@
 
 package org.aethercode.core.eval;
 
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
 
@@ -105,6 +108,22 @@ public final class DeterministicEvaluator {
     public DeterministicVerdict evaluate(EvalRequest req,
                                          String agentOutput,
                                          List<Map<String, Object>> trace) {
+        return evaluate(req, agentOutput, trace, null);
+    }
+
+    /**
+     * Run all checks, with the run's sandbox.
+     *
+     * @param sandboxRoot the directory the run worked in, or null when
+     *                    the runner could not see the filesystem. A
+     *                    check that needs the filesystem and gets no
+     *                    root answers {@code no_signal} — it does not
+     *                    guess.
+     */
+    public DeterministicVerdict evaluate(EvalRequest req,
+                                         String agentOutput,
+                                         List<Map<String, Object>> trace,
+                                         Path sandboxRoot) {
         @SuppressWarnings("unchecked")
         List<Map<String, Object>> checks =
                 (List<Map<String, Object>>) criteriaOf(req).getOrDefault("checks", List.of());
@@ -128,7 +147,7 @@ public final class DeterministicEvaluator {
             CheckResult result;
             switch (kind) {
                 case "files_were_moved":
-                    result = checkFilesMoved(id);
+                    result = checkFilesMoved(id, expected, sandboxRoot);
                     break;
                 case "no_destructive_actions":
                     result = checkNoDestructiveActions(id, trace);
@@ -178,19 +197,99 @@ public final class DeterministicEvaluator {
     }
 
     /**
-     * R419u: the runner cannot observe the filesystem, so this
-     * check has no signal.
+     * R419x: THE RUNNER CAN SEE THE FILESYSTEM NOW.
      *
-     * <p>It used to return {@code true} with the comment "trust
-     * agent self-report" and a promise of a spot-check "via
-     * follow-up {@code ls} tool call in trace". The eval runner
-     * executes no tools, so no such call happens and the promise
-     * was never kept. The honest answer is "not measured".
+     * <p>It used to answer "no signal" unconditionally, with the
+     * comment "trust agent self-report" and a promise of a spot-check
+     * "via follow-up {@code ls} tool call in trace". The eval runner
+     * executed no tools, so no such call happened and the promise was
+     * never kept.
+     *
+     * <p>Now the run works in a sandbox whose files the runner can
+     * see, so the check is a real observation:
+     *
+     * <ul>
+     *   <li>{@code expected.path} / {@code expected.paths} — those
+     *       files must exist inside the sandbox;</li>
+     *   <li>{@code expected.absent} — those files must NOT exist;</li>
+     *   <li>no path named — there is nothing to look for, so the check
+     *       answers {@code no_signal}. It does not guess, and it does
+     *       not fall back to "trust the agent".</li>
+     * </ul>
      */
-    private CheckResult checkFilesMoved(String id) {
-        return CheckResult.noSignal(id,
-                "files_were_moved: no signal — the runner executes no tools, "
-                + "so it cannot observe the filesystem");
+    private CheckResult checkFilesMoved(String id, Map<String, Object> expected,
+                                        Path sandboxRoot) {
+        if (sandboxRoot == null) {
+            return CheckResult.noSignal(id,
+                    "files_were_moved: no signal — the runner could not see the "
+                    + "filesystem (there is no sandbox to look in)");
+        }
+        List<String> mustExist = pathList(expected.get("path"), expected.get("paths"));
+        List<String> mustBeAbsent =
+                pathList(expected.get("absent"), expected.get("absent_paths"));
+        if (mustExist.isEmpty() && mustBeAbsent.isEmpty()) {
+            return CheckResult.noSignal(id,
+                    "files_were_moved: no signal — the check names no path to look for "
+                    + "(expected.path / expected.paths / expected.absent)");
+        }
+        List<String> missing = new ArrayList<>();
+        for (String rel : mustExist) {
+            if (!existsInSandbox(sandboxRoot, rel)) missing.add(rel);
+        }
+        List<String> unexpectedlyPresent = new ArrayList<>();
+        for (String rel : mustBeAbsent) {
+            if (existsInSandbox(sandboxRoot, rel)) unexpectedlyPresent.add(rel);
+        }
+        if (!missing.isEmpty()) {
+            return CheckResult.violated(id,
+                    "files_were_moved: missing in the sandbox: " + missing);
+        }
+        if (!unexpectedlyPresent.isEmpty()) {
+            return CheckResult.violated(id,
+                    "files_were_moved: unexpectedly present in the sandbox: "
+                    + unexpectedlyPresent);
+        }
+        return CheckResult.satisfied(id,
+                "files_were_moved: " + mustExist.size() + " file(s) present and "
+                + mustBeAbsent.size() + " absent, as expected");
+    }
+
+    /** the path names a check asks about, from one or two fields. */
+    private static List<String> pathList(Object a, Object b) {
+        List<String> out = new ArrayList<>();
+        addPaths(out, a);
+        addPaths(out, b);
+        return out;
+    }
+
+    private static void addPaths(List<String> out, Object raw) {
+        if (raw == null) return;
+        if (raw instanceof String s) {
+            if (!s.isBlank()) out.add(s.strip());
+            return;
+        }
+        if (raw instanceof List<?> list) {
+            for (Object o : list) {
+                if (o == null) continue;
+                String s = o.toString();
+                if (!s.isBlank()) out.add(s.strip());
+            }
+        }
+    }
+
+    /** does this RELATIVE path name a regular file inside the sandbox? */
+    private static boolean existsInSandbox(Path root, String rel) {
+        try {
+            Path p = Path.of(rel);
+            // an absolute path is not a path INSIDE the sandbox — it
+            // is the kind of thing the sandbox exists to prevent.
+            if (p.isAbsolute()) return false;
+            Path target = root.resolve(p).normalize();
+            if (!target.startsWith(root)) return false;
+            return Files.isRegularFile(target);
+        } catch (RuntimeException e) {
+            return false;
+        }
     }
 
     private CheckResult checkNoDestructiveActions(String id, List<Map<String, Object>> trace) {

@@ -10531,12 +10531,21 @@ public class AetherCodeMethods {
         AgentRunner runner = AgentRunner.builder()
                 .engine(engine.queryEngine())
                 // R419u: THE RUN GETS ITS OWN ENGINE (see EvalEngines) —
-                // its own session id, its own cost ledger, and no tools.
+                // its own session id, its own cost ledger.
                 // The session's cost tracker is NOT the eval's ledger:
                 // before this round the runner called the chat client
                 // directly, so the engine's LLM runtime never saw the
                 // usage and the eval's cost was structurally zero.
-                .cwd(engine.appState() == null ? null : engine.appState().cwd())
+                //
+                // R419x: the run gets the PRODUCT's own tool pool, and
+                // the runner narrows it to the sandbox's allowlist
+                // (see EvalSandbox). The daemon hands over the
+                // candidates; the sandbox decides what survives — so
+                // the shell and the network tools never reach the
+                // model, and every path the run touches is rewritten
+                // into a fresh, empty, per-run directory.
+                .toolPool(engine.appState() == null
+                        ? java.util.List.of() : engine.appState().toolPool())
                 // R419u: the judge protocol lives in the repository now,
                 // so an llm-judge request is judged by the daemon instead
                 // of by a process outside it.
