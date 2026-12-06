@@ -39,6 +39,7 @@ import java.io.PrintStream;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.time.Instant;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.LinkedHashMap;
@@ -511,11 +512,79 @@ public final class Cli {
             case "tiers" -> emitList(KNOWN_TIERS, args.json, out);
             case "models" -> emitListModels(args, out);
             case "evals" -> emitListEvals(args, out);
+            case "tau3" -> emitTau3(args, out);
             default -> {
                 out.println("error: unknown list target: " + args.listTarget);
                 yield EXIT_CONFIG;
             }
         };
+    }
+
+    /**
+     * R420k: {@code list tau3} — THE TIERING, AND HOW MUCH OF IT CAN BE
+     * TRUSTED.
+     *
+     * <p>★ WHY A READER SURFACE ★ a tiering that expires quietly is a
+     * conclusion without a timestamp, and the only way a reader learns that
+     * a difficulty tier is stale is by being able to ASK. The status is
+     * computed from the tiering's provenance and the clock, so it cannot
+     * claim to be fresh while the fields underneath it are not.</p>
+     *
+     * <p>★ THE ROWS CARRY THE PROVENANCE ★ the reference model, the rollout
+     * measurement's identity and the date travel with every row, so a
+     * reader who looks at one task learns where that task's tier came
+     * from — not just that some tier exists.</p>
+     *
+     * <p>★ ONE VOCABULARY ★ the JSON keys are the provenance record's own
+     * component names, so the wire and the Java API cannot drift into two
+     * spellings of the same fact.</p>
+     */
+    private static int emitTau3(Parsed args, PrintStream out) {
+        Tau3Subset.TieringStatus status = Tau3Subset.tieringStatus(Instant.now());
+        List<Map<String, Object>> rows = new ArrayList<>();
+        for (Tau3Subset.SubsetTask t : Tau3Subset.tasks()) {
+            Tau3Subset.TieringProvenance p = t.provenance();
+            Map<String, Object> row = new LinkedHashMap<>();
+            row.put("taskId", t.taskId());
+            row.put("tier", t.tier().label());
+            row.put("referenceModel", p.referenceModel());
+            row.put("rolloutRunId", p.rolloutRunId());
+            row.put("measuredAt", p.measuredAt() == null ? null : p.measuredAt().toString());
+            row.put("rollouts", p.rollouts());
+            row.put("rolloutsSolved", p.rolloutsSolved());
+            rows.add(row);
+        }
+
+        if (args.json) {
+            Map<String, Object> payload = new LinkedHashMap<>();
+            payload.put("status", status.state().label());
+            payload.put("reason", status.reason());
+            payload.put("tasks", rows);
+            emitJson(payload, out);
+            return EXIT_OK;
+        }
+
+        // R420k: ★ THE SEPARATOR IS ASCII ON PURPOSE ★ this JVM writes stdout
+        // in the PLATFORM's native charset — `stdout.encoding`, which is NOT
+        // `file.encoding` (on this Windows host: stdout.encoding=GBK while
+        // file.encoding=UTF-8, and `-Dfile.encoding=UTF-8` does not change
+        // stdout at all). ⇒ a decorative em dash here is written as GBK bytes
+        // and a consumer that decodes UTF-8 (a pipe, a log, a CI step) shows
+        // two replacement characters instead of a dash. This surface carries
+        // ids, tiers, model names and counts — nothing localized — so every
+        // character in it can be ASCII and must be.
+        out.println("tau3 tiering status: " + status.state().label()
+                + " - " + status.reason());
+        for (Map<String, Object> row : rows) {
+            out.println("  " + row.get("tier") + "  " + row.get("taskId")
+                    + "  " + row.get("rolloutsSolved") + "/" + row.get("rollouts")
+                    + "  " + row.get("referenceModel")
+                    + "  rolloutRunId=" + (row.get("rolloutRunId") == null
+                            ? "<never recorded>" : row.get("rolloutRunId"))
+                    + "  measuredAt=" + (row.get("measuredAt") == null
+                            ? "<never recorded>" : row.get("measuredAt")));
+        }
+        return EXIT_OK;
     }
 
     /**
@@ -1279,7 +1348,8 @@ public final class Cli {
             ciGate.addValue("--report", null, "Where to write the gate's JSON report.");
             ciGate.addFlag("--json", "Emit machine-readable JSON.");
 
-            Sub list = addSub("list", "Discover categories / tiers / models / evals.");
+            Sub list = addSub("list",
+                    "Discover categories / tiers / models / evals / tau3.");
             // `--json` is declared on the `list` parent so the parser
             // accepts it regardless of which child subcommand follows.
             // (The Python argparse version inherits parent flags to
@@ -1295,6 +1365,10 @@ public final class Cli {
             listEvals.addValue("--category", null, "Filter by capability category (A1 ... A14).");
             listEvals.addValue("--kind", null, "Filter by kind (capability / benchmark / harbor).");
             listEvals.addFlag("--json", null);
+            // R420k: the tau3 tiering, with the provenance of every row and
+            // the status of the tiering as a whole.
+            list.addSub("tau3", "Show the tau3 tiering, its provenance and its status.")
+                    .addFlag("--json", null);
         }
 
         private void addSharedRunOptions(Sub sub) {

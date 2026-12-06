@@ -164,9 +164,9 @@ public record RadarLayout(String title, String theme,
 **测什么**: 从 `sierra-research/tau3-bench` 选 30 个任务,按难度分层,用来探测 deep-agent 的对话行为 (不是 leaderboard parity, 是 behavior probe)。
 
 **任务分布** (R-radar-2 修正):
-- **EASY (2 个)**: Opus 4.8 solved 3/3 rollouts — 可靠通过
-- **MEDIUM (7 个)**: Opus 4.8 solved 1-2/3 rollouts — 间歇通过
-- **HARD (21 个)**: Opus 4.8 solved 0/3 rollouts — 不通过
+- **EASY (2 个)**: solved 3/3 rollouts — 可靠通过
+- **MEDIUM (7 个)**: solved 1-2/3 rollouts — 间歇通过
+- **HARD (21 个)**: solved 0/3 rollouts — 不通过
 
 > **2 + 7 + 21 = 30, 总数不变**。之前 R-radar-1 写错 2/8/20 (MEDIUM 多 1, HARD 少 1), R-radar-2 修正。
 
@@ -174,24 +174,46 @@ public record RadarLayout(String title, String theme,
 - **Banking knowledge** (24 个): `tau3-banking_knowledge-task-NNN`
 - **Telecom** (6 个): `tau3-telecom-service-issue-...` (复合场景名)
 
-**核心 API**:
+**核心 API** (R420k 起, 分层带出处):
 ```java
 public static final String DATASET = "sierra-research/tau3-bench";
+public static final String REFERENCE_MODEL = "anthropic:claude-opus-4-8";
+public static final int ROLLOUTS_PER_TASK = 3;
+public static final String ROLLOUT_RUN_ID = null;   // 那次 rollout 从未被记录
+public static final Instant MEASURED_AT = null;      // 测量日期从未被记录
+public static final Duration REFRESH_CADENCE = Duration.ofDays(180);
+
 public enum Tier { EASY("easy"), MEDIUM("medium"), HARD("hard"); ... }
-public record SubsetTask(String taskId, Tier tier, String justification) { ... }
+public record TieringProvenance(String referenceModel, String rolloutRunId,
+                                Instant measuredAt, int rollouts, int rolloutsSolved) { ... }
+public record SubsetTask(String taskId, Tier tier, TieringProvenance provenance) { ... }
+public record TieringStatus(State state, String reason) { ... }   // ATTESTED / UNATTESTED / STALE
+
 public static List<SubsetTask> tasks();
 public static List<SubsetTask> tasksByTier(Tier tier);
-public static String includeTasks();  // "DATASET__taskId DATASET__taskId ..."
+public static String includeTasks();          // "DATASET__taskId DATASET__taskId ..."
+public static TieringStatus tieringStatus(Instant now);
+public static TieringStatus statusOf(TieringProvenance provenance, Instant now);
 ```
 
-**构造时校验** (R-radar-2 测试锁定):
+**R420k: 分层带出处, 档位派生, 过期可见**
+- **出处三槽位**: `referenceModel` (谁测的) / `rolloutRunId` (哪次 rollout) / `measuredAt` (什么时候) —— 全是机器可比的字段, 不是散文。
+- **档位是派生的**: `Tier.fromMeasurement(solved, total)` 算出档位, 构造器**拒绝**与自己的测量不一致的档位 ⇒ 一行不可能与自己的测量打架。
+- **人读的那句话是渲染的**: `SubsetTask.justification()` 由出处 + 任务 id 渲染 ⇒ 散文与字段不会各说各话。
+- **空的槽位是空, 不是编的**: 上游那次测量把每个任务的结果写成散文, **没留 run id、没留日期、也没留任何产物** —— 本仓、上游检出（无 git 的解包副本）、上游 scorecard（记的是**评测**的 run, 不是分层测量）三处都核过 ⇒ 那两个槽位**留空**, 状态**明说**「未记录」。
+- **状态是算出来的**: `tieringStatus(now)` 给出 `ATTESTED` / `UNATTESTED` / `STALE` 三态之一 —— **未记录** 比 **过期** 更强 (它压根没法跟一次重测比较)。
+- **读者能问**: `java -jar aethercode-evals.jar list tau3` 打印状态与每行的出处; `--json` 给出机器可读的一份 (字段名 = 记录的分量名, 同一个词汇表)。
+
+**构造时校验** (R-radar-2 测试锁定, R420k 加了三条):
 - `taskId` 必须以 `tau3-` 开头
-- `justification` 必须 non-blank
 - 静态 block 检查 duplicate task_id
+- ★ `tier` 必须等于由测量派生的档位
+- ★ `provenance` 不得为 null
+- ★ 每一行必须属于**同一次测量** (同一参考模型 / 同一 rollout / 同一日期 / 同一 rollout 数)
 
 **includeTasks 是 single source of truth**: CI / Harbor workflow 读 `Tau3Subset.includeTasks()`,避免 "tasks() 和 includeTasks() 漂移"。
 
-**测试** (R-radar-1 + R-radar-2 共 16 tests): 30 任务 / 唯一 id / tau3- 前缀 / justification non-blank / 难度分布 / tier 过滤 / includeTasks 和 tasks 一致 / banking + telecom 都有
+**测试** (R-radar-1 + R-radar-2 + R420k): 30 任务 / 唯一 id / tau3- 前缀 / 难度分布 / tier 过滤 / includeTasks 和 tasks 一致 / banking + telecom 都有; R420k 另加 `Tau3TieringProvenanceR420kTest` (档位派生 / 同一代测量 / 散文由出处渲染 / 当前状态钉为 UNATTESTED / 过期规则 / 读者面)
 
 ### 3.4 ⭐ DRBench — Deep Research Bench
 

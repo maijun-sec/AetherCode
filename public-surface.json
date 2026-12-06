@@ -27,6 +27,7 @@
       "models",
       "radar",
       "run",
+      "tau3",
       "tiers",
       "trials"
     ],
@@ -118,6 +119,10 @@
         "source": "aethercode/aethercode-evals/src/main/java/org/aethercode/evals/evals/Cli.java"
       },
       {
+        "symbol": "org.aethercode.evals.evals.Cli#cmdList",
+        "source": "aethercode/aethercode-evals/src/main/java/org/aethercode/evals/evals/Cli.java"
+      },
+      {
         "symbol": "org.aethercode.evals.evals.Cli#listKnownEvals",
         "source": "aethercode/aethercode-evals/src/main/java/org/aethercode/evals/evals/Cli.java"
       },
@@ -144,6 +149,34 @@
       {
         "symbol": "org.aethercode.evals.evals.Radar#generateRadar",
         "source": "aethercode/aethercode-evals/src/main/java/org/aethercode/evals/evals/Radar.java"
+      },
+      {
+        "symbol": "org.aethercode.evals.evals.Tau3Subset#SubsetTask",
+        "source": "aethercode/aethercode-evals/src/main/java/org/aethercode/evals/evals/Tau3Subset.java"
+      },
+      {
+        "symbol": "org.aethercode.evals.evals.Tau3Subset#Tier",
+        "source": "aethercode/aethercode-evals/src/main/java/org/aethercode/evals/evals/Tau3Subset.java"
+      },
+      {
+        "symbol": "org.aethercode.evals.evals.Tau3Subset#TieringProvenance",
+        "source": "aethercode/aethercode-evals/src/main/java/org/aethercode/evals/evals/Tau3Subset.java"
+      },
+      {
+        "symbol": "org.aethercode.evals.evals.Tau3Subset#includeTasks",
+        "source": "aethercode/aethercode-evals/src/main/java/org/aethercode/evals/evals/Tau3Subset.java"
+      },
+      {
+        "symbol": "org.aethercode.evals.evals.Tau3Subset#tasks",
+        "source": "aethercode/aethercode-evals/src/main/java/org/aethercode/evals/evals/Tau3Subset.java"
+      },
+      {
+        "symbol": "org.aethercode.evals.evals.Tau3Subset#tasksByTier",
+        "source": "aethercode/aethercode-evals/src/main/java/org/aethercode/evals/evals/Tau3Subset.java"
+      },
+      {
+        "symbol": "org.aethercode.evals.evals.Tau3Subset#tieringStatus",
+        "source": "aethercode/aethercode-evals/src/main/java/org/aethercode/evals/evals/Tau3Subset.java"
       }
     ],
     "eval_modules": [
@@ -238,7 +271,16 @@
     ],
     "eval_error_prefixes": [
       "sandbox_unavailable"
+    ],
+    "eval_tiering_fields": [
+      "measuredAt",
+      "referenceModel",
+      "rolloutRunId",
+      "rollouts",
+      "rolloutsSolved",
+      "taskId",
+      "tier"
     ]
   },
-  "scope_note_added_after_r420c": "The categories added after the R420c baseline are: eval_tool_names, eval_rpc_aliases, eval_report_fields, eval_exit_codes_harbor, eval_run_meta_keys, eval_check_kinds, eval_error_prefixes. ★ The check is chosen per category, not uniformly: whatever is MECHANICALLY extracted (tool names, RPC aliases, the Harbor exit code, the run metadata keys, the check kinds, the error reason prefixes) is a CACHE of the extraction and the comparison runs in BOTH directions; what is CURATED (the report's field names - there are hundreds of report fields and only some of them are quoted) can only be checked ONE way. ★ The run metadata keys became their own category in R420g: they are a CLOSED set written in ONE place (the runner's meta and errMeta maps), so they CAN be extracted both ways - and while the report fields were curated, a name the downstream quoted that we had not registered was INVISIBLE to us (that is how sandbox_root was missed). ★ The check kinds became their own category in R420i, for the same reason: they are a CLOSED set written in ONE place (the evaluator's switch over the check kind), so they CAN be extracted both ways - and a suite author writes 'tool_denied', not 'the refusal check', so a renamed kind is a name that disappears from every suite that used it without a word of warning. ★ The error branch's reason string is NOT a field name: when the sandbox cannot be created, the result carries 'sandbox_unavailable: ' in its ERROR slot and its metadata is EMPTY - so it is deliberately NOT in eval_report_fields; putting a value where the category says 'field name' would make that category lie. ★ R420j: it IS registered - in its own category eval_error_prefixes, which says what it IS: the LITERAL reason prefix that sits in the error slot. The downstream quotes that token verbatim, and the set is a CLOSED set written in ONE place (the runner's EvalResult constructions), so it CAN be extracted both ways - the same rule the tool names, the RPC aliases, the run metadata keys and the check kinds follow. (The other error-slot reason is DYNAMIC - an exception class name plus ': ' - so it is not a name anybody can quote, and it is not registered.) The boundary answer: the non-slash RPC spellings (eval.compare / evalRunTest / agent.run) ARE in scope - they are the same evaluation entry points; DrbenchJudge's EXIT_NOT_SCORED is in scope too (it is an evaluation-side exit code) and is extracted separately from the CLI's own exit codes. eval_exit_codes_harbor is a separate category on purpose: EXIT_NOT_SCORED is 2 and the CLI's EXIT_CONFIG is also 2 - same digit, different programs. Flattening them into one map would make a downstream read that as a conflict; keeping them apart says what is true, which is that the two programs choose their own exit codes."
+  "scope_note_added_after_r420c": "The categories added after the R420c baseline are: eval_tool_names, eval_rpc_aliases, eval_report_fields, eval_exit_codes_harbor, eval_run_meta_keys, eval_check_kinds, eval_error_prefixes, eval_tiering_fields. ★ The check is chosen per category, not uniformly: whatever is MECHANICALLY extracted (tool names, RPC aliases, the Harbor exit code, the run metadata keys, the check kinds, the error reason prefixes) is a CACHE of the extraction and the comparison runs in BOTH directions; what is CURATED (the report's field names - there are hundreds of report fields and only some of them are quoted) can only be checked ONE way. ★ The run metadata keys became their own category in R420g: they are a CLOSED set written in ONE place (the runner's meta and errMeta maps), so they CAN be extracted both ways - and while the report fields were curated, a name the downstream quoted that we had not registered was INVISIBLE to us (that is how sandbox_root was missed). ★ The check kinds became their own category in R420i, for the same reason: they are a CLOSED set written in ONE place (the evaluator's switch over the check kind), so they CAN be extracted both ways - and a suite author writes 'tool_denied', not 'the refusal check', so a renamed kind is a name that disappears from every suite that used it without a word of warning. ★ The error branch's reason string is NOT a field name: when the sandbox cannot be created, the result carries 'sandbox_unavailable: ' in its ERROR slot and its metadata is EMPTY - so it is deliberately NOT in eval_report_fields; putting a value where the category says 'field name' would make that category lie. ★ R420j: it IS registered - in its own category eval_error_prefixes, which says what it IS: the LITERAL reason prefix that sits in the error slot. The downstream quotes that token verbatim, and the set is a CLOSED set written in ONE place (the runner's EvalResult constructions), so it CAN be extracted both ways - the same rule the tool names, the RPC aliases, the run metadata keys and the check kinds follow. (The other error-slot reason is DYNAMIC - an exception class name plus ': ' - so it is not a name anybody can quote, and it is not registered.) ★ R420k: eval_tiering_fields holds the field names of the tau3 tiering as they travel on the wire - the CLI's 'list tau3' JSON rows. It is CLOSED and mechanically extractable (the CLI writes every one of them), so it is compared in BOTH directions, and it is ALSO compared against the Java records it comes from: the wire names ARE the record components of Tau3Subset.SubsetTask and Tau3Subset.TieringProvenance. That second comparison is the point - a string literal in the CLI and a component name in a record are two spellings of one fact, and without the check they would drift apart while both stayed plausible. The boundary answer: the non-slash RPC spellings (eval.compare / evalRunTest / agent.run) ARE in scope - they are the same evaluation entry points; DrbenchJudge's EXIT_NOT_SCORED is in scope too (it is an evaluation-side exit code) and is extracted separately from the CLI's own exit codes. eval_exit_codes_harbor is a separate category on purpose: EXIT_NOT_SCORED is 2 and the CLI's EXIT_CONFIG is also 2 - same digit, different programs. Flattening them into one map would make a downstream read that as a conflict; keeping them apart says what is true, which is that the two programs choose their own exit codes."
 }

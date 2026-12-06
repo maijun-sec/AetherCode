@@ -57,7 +57,7 @@
 |---|---|---|---|---|
 | **⭐ CLBench** | `clbench/` | `DeepAgentsSystem.java` + `ClbenchTypes.java` | 18 KB | **Continual Learning** — agent 跨 instance 学习能力 (测 Memory) |
 | **⭐ Radar** | `evals/` | `Radar.java` | 14 KB | **多维雷达图评分** — 5 维: success / efficiency / robustness / safety / cost |
-| **⭐ Tau3Subset** | `evals/` | `Tau3Subset.java` | 11 KB | **30 个对话行为任务** (telecom + banking), 3 难度 (easy/medium/hard) |
+| **⭐ Tau3Subset** | `evals/` | `Tau3Subset.java` | 23 KB | **30 个对话行为任务** (telecom + banking), 3 难度 (easy/medium/hard), **档位由实测通过率派生, 每行带出处** (R420k) |
 | **⭐ DRBench** | (待整合) | `DrbenchAdapter.java` (extracted) | 55 KB | **Deep Research Bench** — 深度研究 (搜 + 整合 + 总结) |
 | **⭐ ContextBench** | (待整合) | `ContextbenchAdapter.java` (extracted) | 18 KB | **Context 压缩效果** — 测 8 段式 compact |
 
@@ -100,7 +100,7 @@ aethercode evals <subcommand> [options]
 | `Cli` | `evals/Cli.java` | 37 KB | 统一 CLI 入口, 7 子命令, 4 exit code, ShellRunner 抽象 |
 | `DeepAgentsSystem` | `clbench/system/DeepAgentsSystem.java` | 14 KB | DeepAgent 适配 CLBench (用 agent 自己的 memory 机制) |
 | `Radar` | `evals/Radar.java` | 14 KB | 雷达图 (Python 端口, 留 hook 给任意 plotting lib) |
-| `Tau3Subset` | `evals/Tau3Subset.java` | 11 KB | 30 个对话任务, 3 难度, Opus pass rate 标注 |
+| `Tau3Subset` | `evals/Tau3Subset.java` | 23 KB | 30 个对话任务, 3 难度由实测通过率派生, 每行带出处 (参考模型 / rollout / 时间) |
 | `ClbenchTypes` | `clbench/system/ClbenchTypes.java` | 4 KB | ContinualLearningSystem interface + 数据类型 |
 
 ### 2.4 ⭐ LangGraph 集成

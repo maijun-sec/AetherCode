@@ -122,19 +122,36 @@ class Tau3SubsetTest {
     @Test
     void subsetTaskRejectsMissingPrefix() {
         assertThrows(IllegalArgumentException.class,
-                () -> new SubsetTask("banking-task-001", Tier.EASY, "x"));
+                () -> new SubsetTask("banking-task-001", Tier.EASY, provenance(3)));
     }
 
+    /**
+     * ★ R420k: the justification is RENDERED, so there is no blank one to
+     * reject any more — what a row can get wrong instead is DISAGREEING
+     * with its own measurement, and that is what the constructor refuses.
+     */
     @Test
-    void subsetTaskRejectsBlankJustification() {
+    void subsetTaskRejectsATierThatDisagreesWithItsMeasurement() {
         assertThrows(IllegalArgumentException.class,
-                () -> new SubsetTask("tau3-banking-task-001", Tier.EASY, "  "));
+                () -> new SubsetTask("tau3-banking-task-001", Tier.EASY, provenance(0)));
+        assertThrows(IllegalArgumentException.class,
+                () -> new SubsetTask("tau3-banking-task-001", Tier.HARD, provenance(1)));
     }
 
     @Test
-    void subsetTaskRejectsNullJustification() {
+    void subsetTaskRejectsNullProvenance() {
         assertThrows(IllegalArgumentException.class,
                 () -> new SubsetTask("tau3-banking-task-001", Tier.EASY, null));
+    }
+
+    /** A provenance in the module's own generation. */
+    private static Tau3Subset.TieringProvenance provenance(int rolloutsSolved) {
+        return new Tau3Subset.TieringProvenance(
+                Tau3Subset.REFERENCE_MODEL,
+                Tau3Subset.ROLLOUT_RUN_ID,
+                Tau3Subset.MEASURED_AT,
+                Tau3Subset.ROLLOUTS_PER_TASK,
+                rolloutsSolved);
     }
 
     @Test
@@ -183,6 +200,6 @@ class Tau3SubsetTest {
     void tasksListIsImmutable() {
         List<SubsetTask> tasks = Tau3Subset.tasks();
         assertThrows(UnsupportedOperationException.class,
-                () -> tasks.add(new SubsetTask("tau3-x", Tier.EASY, "x")));
+                () -> tasks.add(new SubsetTask("tau3-x", Tier.EASY, provenance(3))));
     }
 }

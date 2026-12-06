@@ -772,7 +772,7 @@ block) — those are two of the 34. Renaming either is silent: the manifest
 cannot see it, and the downstream's own token gate has to carry the row
 instead.
 
-**⇒ FIX SHAPE (R420k):** extract the category from the keys the snapshot
+**⇒ FIX SHAPE (R420l — the round AFTER the tau3 wave, which took R420k):** extract the category from the keys the snapshot
 **PUBLISHES** (`MetricsCollector.snapshot()`'s `put("…")` literals) and
 compare it in **both directions** — the rule the tool names, the RPC
 aliases, the run metadata keys and the check kinds already follow. The
@@ -785,6 +785,78 @@ where it is true.
 blog's items ⇒ it does not displace the agreed order (tau3 next). It is
 recorded here so it is not lost, and the downstream's two long-term rows
 stay until it lands.
+
+### B15 · The tau3 tiering's measurement was never identified -- filling the two empty slots needs a re-run
+
+**Shape:** R420k gave the tiering a machine-comparable provenance
+(`Tau3Subset.TieringProvenance`: reference model / rollout id / measured
+at) and made the tier DERIVED from the measured outcome. But the two slots
+that identify the MEASUREMENT are empty, and they are empty because nobody
+ever recorded them:
+
+- the upstream Python module (`deepagents_evals/tau3_subset.py`) wrote each
+  task's outcome in prose and kept no run id, no date and no artifact;
+- the upstream checkout on this machine is an unpacked archive with **no git
+  history**, so there is no commit to date it from;
+- the upstream scorecard records EVALUATION runs (with run ids and dates),
+  not the tiering measurement -- and the tiering's own run predates them
+  (its user simulator was on gpt-5.2, while the scorecard's judge is
+  gpt-5.6);
+- this repository carried the file in from its initial commit, unchanged.
+
+=> The slots stay EMPTY and the status says so out loud (`UNATTESTED`),
+rather than a made-up id that would be indistinguishable from a real one
+once it is in the file.
+
+**=> ORDERING:** this is the residue of the tau3 item, not a new item. It
+does not displace the agreed order (the remaining register entries,
+article by article). It is recorded here because it is a JOB, not a commit:
+closing it means re-running the rollouts (upstream harness + a real model
++ hours of wall clock) -- and the result would still expire again next
+time, which is exactly why the fix was to make the provenance comparable
+and the staleness visible, not to re-run once more.
+
+### B16 · The eval CLI writes its text output in the platform's native charset -- its localized content is mojibake for a UTF-8 consumer
+
+**Shape:** R420k added a reader surface (`list tau3`) and the end-to-end run
+came back with **two replacement characters** where a dash should have been.
+The cause is NOT the source encoding -- the class file holds the right bytes
+(`\xe2\x80\x94`) and `project.build.sourceEncoding=UTF-8` is set -- it is
+the PRINT step. The JVM writes stdout in the **platform's native** charset:
+measured on this Windows host, `stdout.encoding=GBK`, `file.encoding=UTF-8`,
+`native.encoding=GBK` -- and `-Dfile.encoding=UTF-8` does **not** change
+stdout (only `-Dstdout.encoding` does).
+
+So the defect that matters is not the decorative separator (that one is
+closed, see below); it is that the CLI's **localized** content goes out in
+whatever charset the host happens to use. The capability category names are
+Chinese (`list categories`, `list evals`), so on this host those bytes are
+GBK, and a consumer that decodes UTF-8 (a pipe, a log, a CI step, a desktop
+renderer) sees mojibake -- and there is nothing in the output that says which
+encoding it is.
+
+**What R420k closed:** the decorative em dash in the `list tau3` status line
+became ASCII, and a gate pins that this surface -- which carries ids, tiers,
+model names and counts and **nothing localized** -- is pure ASCII. Reverse
+verification: put the em dash back and exactly that one gate turns red.
+
+**What stays open:** the CLI's text output is still written in the platform's
+charset, so its localized content is still at the mercy of the consumer's
+decoder. Two candidate fixes, and they are different work:
+1. **force UTF-8 on the CLI's output stream** (an explicit UTF-8 `PrintStream`
+   in `Cli.main`, or a launcher flag) -- one place, but it changes the bytes
+   of every surface, including the ones that work today on a GBK console;
+2. **keep the text surface ASCII-only** and let the localized names travel on
+   the JSON surface -- which means the text surface has to stop printing them,
+   and the category names have to be transliterated or referenced by id.
+
+**=> ORDERING:** this is a hole in **our own** surface, found by our own
+end-to-end run -- not one of the blog's items => it does not displace the
+agreed order. It is recorded here because the gate added in R420k is
+deliberately scoped to ONE surface, and that scoping only makes sense while
+this row is open. (A gate that said "the whole CLI must be ASCII" would be
+**wrong**: the CLI legitimately prints Chinese category names, and a gate that
+misstates the product's contract is worse than no gate.)
 
 ---
 
@@ -1132,8 +1204,17 @@ open one is still tau3) ⇒ **the counts did not move**. The order is:
    behind a gate — otherwise the CI's green/red belongs to the
    provider's rate limit (which is how the 429 on 2026-12-06 turned
    the whole reactor red).
-2. **tau3** — the layered subset is hard-coded history; it has to
-   become a record that carries its source.
+2. ~~**tau3** — the layered subset is hard-coded history; it has to
+   become a record that carries its source.~~ — **DONE (R420k)**: every
+   row now carries a machine-comparable provenance (reference model /
+   rollout id / measured at), the tier is DERIVED from the measured
+   outcome, the human-readable line is RENDERED from the provenance, the
+   status is COMPUTED (`ATTESTED` / `UNATTESTED` / `STALE`) and a reader
+   can ask for it (`list tau3`), and the build compares it.
+   **but two of the three slots are EMPTY** — the measurement's run id and
+   date were never recorded anywhere (see **B15**) ⇒ they stay empty and
+   the status says `UNATTESTED`; filling them needs a re-run, which is a
+   job, not a commit.
    ★ **THE WORDING IS NOW BINDING** (2026-12-07, the blog session moved
    §4.10 item 16 to "and it does not even have a source — which rollout,
    which reference model, when, all written into a human-readable
@@ -1147,3 +1228,18 @@ open one is still tau3) ⇒ **the counts did not move**. The order is:
    register exists to catch, and it would be ours this time.
 3. **The remaining register entries**, article by article, largest
    first (agent-sandbox-isolation 15, agent-interop-protocols 14).
+
+**R420k closed item 2** and moved the agent-evaluation entry to
+**14 fixed / 2 partial / 0 open** -- the tau3 item became a PARTIAL, not a
+fixed one: its wording still says the tiering is hard-coded history that
+needs a manual re-run, and that is still literally true. The subtotal is
+now **22 / 9 / 102** (12 articles / 133 items) and the current state
+**30 / 9 / 116** (155 items); the two axes stay item-for-item equal.
+
+★ **WHICH ROUND NUMBER GETS THE NAME ★ B14's "fix shape" was written as
+`(R420k)` back in R420j, before tau3's turn came up -- and the backlog's
+own ordering rule decides it: "this is a hole in **our own** surface, not
+one of the blog's items => it does not displace the agreed order (tau3
+next)". ⇒ **R420k is the tau3 wave** and **B14's fix is R420l**. Two
+different things wearing one round number is how a later reader ends up
+diffing the wrong commit.

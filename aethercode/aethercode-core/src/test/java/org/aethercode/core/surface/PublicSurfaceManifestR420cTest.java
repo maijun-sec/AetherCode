@@ -110,6 +110,9 @@ class PublicSurfaceManifestR420cTest {
     /** R420g: the run's metadata keys — written HERE and nowhere else. */
     private static final String AGENT_RUNNER =
             "aethercode/aethercode-core/src/main/java/org/aethercode/core/eval/AgentRunner.java";
+    /** R420k: the tau3 tiering — the record whose components are the wire names. */
+    private static final String TAU3 =
+            "aethercode/aethercode-evals/src/main/java/org/aethercode/evals/evals/Tau3Subset.java";
 
     /**
      * R420g: the note no longer belongs to one round - it enumerates every
@@ -146,7 +149,7 @@ class PublicSurfaceManifestR420cTest {
                 "eval_api", "eval_modules",
                 "eval_tool_names", "eval_rpc_aliases", "eval_report_fields",
                 "eval_exit_codes_harbor", "eval_run_meta_keys",
-                "eval_check_kinds", "eval_error_prefixes")) {
+                "eval_check_kinds", "eval_error_prefixes", "eval_tiering_fields")) {
             JsonNode node = categories.path(name);
             assertThat(node.isMissingNode() || node.isNull())
                     .as("★ THE CATEGORY MUST EXIST ★ the manifest is missing '%s'", name)
@@ -223,9 +226,21 @@ class PublicSurfaceManifestR420cTest {
     @Test
     void theCliCommandsAreExactlyTheOnesTheCliDispatches() {
         Set<String> fromSource = new TreeSet<>();
-        Matcher m = Pattern.compile("case\\s+\"([^\"]+)\"\\s*->\\s*(?:cmd|emit)[A-Za-z]*\\s*\\(")
+        // ★ R420k: THE METHOD NAME MAY CARRY A DIGIT ★ the pattern used to
+        // allow letters only, so a command dispatched by `emitTau3(...)` was
+        // INVISIBLE to this comparison — and a gate that cannot see a
+        // command cannot tell that the manifest forgot it. The hole was
+        // silent in both directions: an undeclared command slipped through,
+        // and a declared one looked declared.
+        Matcher m = Pattern.compile(
+                "case\\s+\"([^\"]+)\"\\s*->\\s*(?:cmd|emit)[A-Za-z0-9]*\\s*\\(")
                 .matcher(codeOf(CLI));
         while (m.find()) fromSource.add(m.group(1));
+
+        assertThat(fromSource)
+                .as("★ THE GATE MUST FIND ITS INPUT ★ the CLI must still dispatch "
+                        + "its commands")
+                .isNotEmpty();
 
         assertThat(declared("eval_cli_commands"))
                 .as("a command name is what a person types")
@@ -563,9 +578,79 @@ class PublicSurfaceManifestR420cTest {
                 .isEqualTo(new ArrayList<>(fromSource));
     }
 
+    /**
+     * ★ R420k: THE TIERING'S WIRE FIELDS ARE A CLOSED SET, AND THEY ARE THE
+     * RECORDS' OWN COMPONENT NAMES ★
+     *
+     * <p>★ WHY THIS CATEGORY EXISTS ★ the downstream quotes the tau3
+     * tiering — its rows, their fields, the provenance behind them. A field
+     * name that changes in the CLI but not in the record (or the other way
+     * round) is two spellings of one fact, and neither copy would look
+     * wrong on its own: the CLI would keep emitting the old key while the
+     * record declared the new component, and the reader would see a field
+     * the Java API does not have.</p>
+     *
+     * <p>⇒ The check runs BOTH ways against the CLI (the set is closed and
+     * written in one place) and then against the two records, whose
+     * component names the wire names ARE — with the one exception the gate
+     * states explicitly: the nested provenance object is flattened into the
+     * row, so it is a component of {@code SubsetTask} but not a field of
+     * the row.</p>
+     */
+    @Test
+    void theTieringFieldsAreExactlyTheOnesTheCliWritesAndTheRecordsDeclare() {
+        Set<String> fromCli = new TreeSet<>();
+        String body = methodBody(codeOf(CLI), "emitTau3(Parsed args, PrintStream out)");
+        Matcher puts = Pattern.compile("row\\.put\\(\"([^\"]+)\"").matcher(body);
+        while (puts.find()) fromCli.add(puts.group(1));
+
+        assertThat(fromCli)
+                .as("★ THE GATE MUST FIND ITS INPUT ★ the CLI must still write the "
+                        + "tiering's rows")
+                .isNotEmpty();
+
+        assertThat(declared("eval_tiering_fields"))
+                .as("★ A FIELD NAME IS A CONTRACT ★ the downstream reads these names "
+                        + "off the wire; a name the CLI stopped writing is a name a "
+                        + "quoted document would keep describing")
+                .isEqualTo(new ArrayList<>(fromCli));
+
+        // and the wire names ARE the records' component names
+        List<String[]> task = recordComponents(codeOf(TAU3), "SubsetTask");
+        List<String[]> provenance = recordComponents(codeOf(TAU3), "TieringProvenance");
+        assertThat(task)
+                .as("★ THE GATE MUST FIND ITS INPUT ★ the task record must still "
+                        + "declare its components")
+                .isNotEmpty();
+        assertThat(provenance)
+                .as("★ THE GATE MUST FIND ITS INPUT ★ the provenance record must "
+                        + "still declare its components")
+                .isNotEmpty();
+
+        List<String> expected = new ArrayList<>();
+        for (String[] component : task) {
+            // the nested provenance object is flattened into the row, so it
+            // is a component of the record but not a field of the row
+            if (!component[0].equals("TieringProvenance")) {
+                expected.add(component[1]);
+            }
+        }
+        for (String[] component : provenance) {
+            expected.add(component[1]);
+        }
+        java.util.Collections.sort(expected);
+
+        assertThat(declared("eval_tiering_fields"))
+                .as("★ ONE VOCABULARY ★ the wire names and the record components are "
+                        + "one fact written twice; if they drift, the reader sees a "
+                        + "field the Java API does not have")
+                .isEqualTo(expected);
+    }
+
     // ------------------------------------------------------------------
     // the curated categories: every declared symbol still exists
     // ------------------------------------------------------------------
+
     @Test
     void everyDeclaredApiSymbolStillExists() {
         JsonNode api = manifest().path("categories").path("eval_api");
@@ -625,7 +710,8 @@ class PublicSurfaceManifestR420cTest {
     void theListsAreSortedSoTheDiffStaysReadable() {
         for (String name : List.of("eval_rpc_methods", "eval_cli_commands",
                 "eval_cli_options", "eval_rpc_aliases", "eval_tool_names",
-                "eval_run_meta_keys", "eval_check_kinds", "eval_error_prefixes")) {
+                "eval_run_meta_keys", "eval_check_kinds", "eval_error_prefixes",
+                "eval_tiering_fields")) {
             List<String> declared = declared(name);
             List<String> sorted = new ArrayList<>(declared);
             java.util.Collections.sort(sorted);
@@ -693,6 +779,67 @@ class PublicSurfaceManifestR420cTest {
             }
         }
         return code.length();
+    }
+
+    /**
+     * R420k: the body of one method, found by its signature — so a gate can
+     * look at what ONE method writes without scanning the whole file (the
+     * CLI writes rows in several places and only some of them are the
+     * tiering's).
+     */
+    private static String methodBody(String code, String signature) {
+        int at = code.indexOf(signature);
+        if (at < 0) {
+            return "";
+        }
+        int open = code.indexOf('{', at);
+        if (open < 0) {
+            return "";
+        }
+        return code.substring(open, matchingBrace(code, open) + 1);
+    }
+
+    private static int matchingBrace(String code, int openIndex) {
+        int depth = 0;
+        for (int i = openIndex; i < code.length(); i++) {
+            char c = code.charAt(i);
+            if (c == '{') depth++;
+            else if (c == '}') {
+                depth--;
+                if (depth == 0) return i;
+            }
+        }
+        return code.length();
+    }
+
+    /**
+     * R420k: the components of a record declaration, as {type, name} pairs.
+     *
+     * <p>Read out of the DECLARATION, not out of a hand-written list: the
+     * point of the gate is that the wire names are the record's own
+     * component names, so the two cannot drift — which only means something
+     * if the record is the source of truth for the names.</p>
+     */
+    private static List<String[]> recordComponents(String code, String recordName) {
+        List<String[]> out = new ArrayList<>();
+        int at = code.indexOf("record " + recordName + "(");
+        if (at < 0) {
+            return out;
+        }
+        int open = code.indexOf('(', at);
+        int close = matchingParen(code, open);
+        for (String part : topLevelArgs(code.substring(open + 1, close))) {
+            String p = part.trim();
+            if (p.isEmpty()) {
+                continue;
+            }
+            Matcher m = Pattern.compile("([A-Za-z_][A-Za-z0-9_]*)\\s*$").matcher(p);
+            if (!m.find()) {
+                continue;
+            }
+            out.add(new String[] {p.substring(0, m.start(1)).trim(), m.group(1)});
+        }
+        return out;
     }
 
     /**

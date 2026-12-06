@@ -69,6 +69,14 @@ memory at `C:\Users\maijun\.minimax\agents\mavis\memory\MEMORY.md`.
   (default-overwrite refuses > 5 KB target with recovery hint,
   mode="append" preserves original content, mode="overwrite"
   explicit bypasses the guard).
+- `Tau3TieringProvenanceR420kTest` — pins the tau3 tiering's
+  provenance: the tier is **derived** from the measured outcome (the
+  constructor refuses a row that disagrees with its own measurement),
+  every row belongs to one measurement generation, the human-readable
+  line is **rendered** from the provenance, the current tiering's status
+  is pinned at `UNATTESTED` (the upstream measurement's run id and date
+  were never recorded — see AGENTS.md Lesson 1788), and `list tau3`
+  shows the status to a reader.
 - `MemoryMethods` RPC round-trips are exercised at the daemon
   level — verify with `curl -X POST http://127.0.0.1:22888/rpc
   -d '{"jsonrpc":"2.0","id":1,"method":"memory/list","params":{"scope":"project"}}'`.
@@ -189,6 +197,18 @@ memory at `C:\Users\maijun\.minimax\agents\mavis\memory\MEMORY.md`.
   `QueryEnginePreFlightCompactR720Test` with 3 cases (small
   skips, oversize fires, env-var escape hatch smoke check).
   Future L5 changes need to add a case here.
+- **`WorkflowExecutorTest.waitAnyCompletesAsSoonAsOneBranchSucceeds` is a
+  wall-clock assertion**: it asserts `elapsed < 1200` while the slow
+  branch (`b1`) is a 1500 ms delay ⇒ under load the FAST branch's **shell
+  process spawn** (Windows `cmd.exe`) can blow the budget ⇒ the whole
+  reactor goes red on a test that has nothing to do with the change under
+  test. `docs/R744-silent-death-4th-path.md` already records
+  `WorkflowExecutorTest` as one of the classes that "went red in
+  full-module runs" and were "proven pre-existing". **Isolated, it is
+  green: 3/3 runs on 2026-12-07** ⇒ **read it as a pre-existing flake, not
+  as a regression** ⇒ **isolate-run it three times before you touch the
+  product.** The measurement, not the system, is the flaky part (the
+  branch it times is a process spawn, not the executor).
 - **`file_write` truncate (Lesson 1023)**: the schema default
   for `file_write` is `TRUNCATE_EXISTING`. The Q19 RAG incident
   destroyed 130 lines of `progress.md` because the model issued
@@ -7688,3 +7708,126 @@ Doc: `docs/R405-imperative-position.md`.
     JSON 没有注释语法、**根本不可能**带这个头 ⇒ 那条告警**永远无法被任何改动消除** ⇒ 补进豁免表。
   - **⇒ 推广**：① **从哪个文件复制模板，也是在继承它的形态** ⇒ 复制前先量一下多数派；
     ② **一个告警如果永远消不掉，那它是工具的洞，不是文件的洞** ⇒ 先分清这两者再动手。
+
+- **★ 「出处」不等于「时间戳」——而当出处**根本不存在**时，正确做法是让记录**说出来**，不是编一个**（R420k；实测）
+  - 评测篇 §4.10 第 16 条要求 tau3 分层带出处：**哪次 rollout / 哪个参考模型 / 什么时候**，三样都要有、
+    要能被构建拿去比；并明说「只补一个时间戳不算」。
+  - **回源核实**：**那次测量的身份在两个仓里都没记过** —— 上游 Python 原件
+    （`deepagents_evals/tau3_subset.py`）同样只有散文；上游检出是**无 git 的解包副本**（没有提交可用来定日期）；
+    上游 scorecard 记的是**评测**的 run（带 run id 与日期），**不是分层测量**，而且分层那次测量比那些 run 更早
+    （它的 user simulator 还跑在 gpt-5.2 上，scorecard 的判官已是 gpt-5.6）；本仓从初始提交原样带来。
+  - ⇒ **能补的是形状**：三槽位进记录（`Tau3Subset.TieringProvenance`）、**档位由测量派生**、
+    **散文由出处渲染**、**状态算出来**（`ATTESTED` / `UNATTESTED` / `STALE`）、**读者能问**（`list tau3`）、
+    **构建能拿去比**。★ **两个槽位留空**，状态**明说「未记录」** ⇒ **不编一个 run id 或日期**
+    （编的与真的进了文件之后**再也分不出来**）。
+  - **⇒ 推广**：① **判据：问「这个槽位我能核实吗？」** —— 核实不了的，**要么留空并让它显形，要么别开这个槽位**；
+    ② **「出处」要先分清是哪一种**（测量的身份 vs 拷贝的来源）：两者都是出处，但**只有前者会过期**；
+    ③ **补齐一个出处的代价可能是「工作」而不是「提交」**（重跑 rollout）⇒ 这种残余要**明确记成 backlog 项**
+    （B15），不要含糊地写成「已修」。
+
+- **★ 一个字段能由别的字段算出来，就**别手写** —— 手写的那一份迟早与算出来的那一份各说各话（R420k；实测）
+  - tau3 分层表原本每一行是「一个手写的档位 + 一句手写的散文」，而**测量结果**（solve 了几次 / 共几次）
+    **只存在于散文里** ⇒ 同一件事住两处，一致性只能靠人守。
+  - ⇒ 现在：**档位由 `Tier.fromMeasurement(solved, total)` 派生**（构造器**拒绝**与自己的测量不一致的档位），
+    **散文由 `justification()` 渲染**，连**领域标签**也是**从 task id 推**的 ⇒ **三十行里一行手写散文都不剩**。
+  - **⇒ 推广**：① **判据：问「这个字段能不能从别的字段算出来？」** 能 ⇒ **算**；
+    ② **派生值与手写值同时存在 = 两个真相**；③ **让不一致在构造时炸掉**，比在评审时发现便宜。
+
+- **★ 门禁的抽取式**自己**也会有盲区**：方法名里带数字的命令，在「命令名 ↔ 清单」的比对里**根本不存在**（R420k；实测）
+  - 清单比对 CLI 命令名用的正则是 `case "X" -> (cmd|emit)[A-Za-z]*\(` ⇒ **只允许字母**
+    ⇒ 本轮新增的 `emitTau3`（方法名带数字）**进不了抽取** ⇒ 一个**没登记的命令**可以悄悄溜过去，
+    而清单里那一条也会显得「已登记」⇒ **双向核在一侧是空的**。
+  - ⇒ 放宽为 `[A-Za-z0-9]*`（反向验：只多出 `tau3` 这一个）。
+  - **⇒ 推广**：① **抽取式是在描述源码的真实形状** ⇒ 遇到第一个不符合形状的真实例子时，**先问抽取式对不对**，
+    别急着改数据；② **双向核的门禁，两侧都得真的抽得到** —— 一侧抽不到时，「没红」与「没问题」长得一模一样；
+    ③ **新加的名字常常是抽取式的第一个反例**（数字、下划线、大写）。
+
+- **★ 你逐字引用了别人的一整块表面，就该在清单里登记那一整块 —— 而「登记了符号」不等于「登记了那一块」（R420k；实测）
+  - 对方文章**逐字引用**了 `Tau3Subset` / `SubsetTask` / `Tier` / `DATASET`，而公开面清单里**从没有它们**
+    ⇒ 下游 diff 清单**看不到**这一块动过 ⇒ 清单的机制对这一块**完全失效**（D11 说的正是这件事）。
+  - ⇒ 现在 `eval_api` 里逐个登记，并新增**新的一类 `eval_tiering_fields`**（wire 字段名 = 记录的分量名，
+    **一个词汇表**，双向核）。
+  - **⇒ 推广**：① **清单要按「对方会引用的东西」登记，不是按「我改过的符号」登记**；
+    ② **「登记了一个符号」不等于「登记了那一块」**（那一块还有字段名、值、选项名）；
+    ③ 补登记**要趁早** —— 清单的价值在于 **diff**，缺登记的那一块**从现在起都是盲区**。
+
+- **★ 拿生产函数去比生产函数的产出 = 自满足的检查：反向验会当场抓出来（R420k；实测）
+  - 新门禁有一条「每行的档位由它的测量派生」，写法是
+    `assertThat(row.tier()).isEqualTo(Tier.fromMeasurement(row.solved(), row.total()))`
+    ⇒ 看着像「档位不能与自己的测量打架」，其实**两边都来自同一个函数** ⇒ **把派生规则改坏，
+    两边一起变，门禁照样绿**。
+  - ★ **反向验当场抓到了**：把 `Tier.fromMeasurement` 改成恒返回 `MEDIUM` ⇒ 旧的断言**仍然绿**，
+    只有别处的断言（难度分布 2/7/21）变红 ⇒ **那条门禁等于没有**。
+  - ⇒ 修法：**期望值在测试里自己算**（把规则写一遍：`solved == total ⇒ EASY`，`solved == 0 ⇒ HARD`，
+    其余 `MEDIUM`），再单独一条断言把**生产函数**对到这条规则上 ⇒ 两条断的是不同的东西。
+  - **⇒ 推广**：① **「期望」不能由被测的那段代码产出** —— 派生值与派生它的函数**不是独立的**；
+    ② **反向验要挑一个「只有这一条断言能抓到」的破坏**，而不是挑一个「整套会红」的破坏
+    （后者会掩盖这条断言其实没在咬）；③ **一条门禁自己绿着，不代表它在咬** —— 要问「什么破坏
+    只有它能发现」。
+
+- **★ 例数要数的不是「日志」，是「这一轮真跑了什么」—— 连**过滤器**都要挑对：锚在日志级别上，恰好把「有跳过」的那批行吞掉（R420k；实测）
+  - ★ **这是同一个家族的第三次**：R407（Lesson 1539）与 R420f（Lesson 1778）两次栽在
+    **数错地方**（数 `surefire-reports` 的 XML 文件数 ⇒ 残留着源码已删的测试类的报告），
+    本轮栽在**数错过滤** —— 地方对了（reactor 日志），**过滤器**错了。
+    ⇒ **Lesson 1778 那个「真实值 796 类 / 7153 例」至今是对的**（我用新脚本重量 `wave25-reactor-final.log`，分毫不差）
+    ⇒ **方法早就是对的，是这一轮重新实现时把正则写窄了。**
+  - **错法一（漏）**：surefire 的逐类汇总行在**该类有跳过用例**时打成 `[WARNING] Tests run: …`，
+    否则打成 `[INFO] Tests run: …`；**模块汇总行同理**（模块里有任何跳过，整行就变 `[WARNING]`）。
+    ⇒ 计数脚本锚死 `^\[INFO\]` ⇒ **恰好把 5 个「有跳过」的类（35 例）与 2 个模块汇总（Core 2224、Tools 537）全吞了**
+    ⇒ 本轮报成 **795 类 / 7152 例**，真值 **800 类 / 7187 例**；
+    上一轮同一只脚 ⇒ 报成 **794 类 / 7139 例**，真值 **799 类 / 7174 例**。
+    ★ **越是有东西值得说（跳过、失败），这个数就越小** —— 误差不是随机的，它**有方向**。
+  - **错法二（重）**：surefire 既打逐类行，**又打一个等于它们之和的模块汇总**
+    ⇒ 「逐类求和 + 汇总求和」= **每个用例数了两遍** ⇒ 上一轮报出的 `11554` = `7139 + 4415`（实测复现）。
+  - ⇒ 修法三条：① **匹配载荷，别匹配日志级别**（`Tests run: …` 而不是 `^\[INFO\]`）；
+    ② **只数一种**（逐类行），模块汇总只当**交叉核**；③ **★ 把口径做成仓内脚本，而不是每次重写一遍正则**
+    ⇒ 新增 `scripts/count_reactor_tests.py`（自带「每个模块的类求和必须命中某个已打印的汇总」这条交叉核，
+    退出码 0/1/2）—— **Lesson 1778 写的是方法，方法不会自己防止下一次写窄。**
+  - **⇒ 推广**：① **「数日志」的脚本要先问「这条行会以几种级别出现？」** —— 日志级别是**内容的一部分**，
+    不是装饰；② **文档里写过的方法，重新实现时照样会写错** ⇒ **口径要落成工具**，
+    让人**调用**而不是**复述**；③ **一个数被写进报告和别人的信之前，必须能被别人重算**（所以它得有脚本，不能靠手敲）；
+    ④ **错的方向是有信号的**：一个小数不是「运气不好」，它多半在**系统性偏**某一边 ⇒ 差值本身要去解释
+    （本轮 +13 = 新测试类 11 例 + 清单门禁 16→18 的 2 例，**逐项对得上**，才敢报）。
+
+- **★ CLI 的 stdout 走的是平台原生编码，不是 `file.encoding` ⇒ 装饰性字符用 ASCII（R420k；实测）
+  - ★ **实测（本机 Windows，JDK 25）**：`stdout.encoding=GBK`、`file.encoding=UTF-8`、`native.encoding=GBK`，
+    `defaultCharset=UTF-8`。⇒ **`-Dfile.encoding=UTF-8` 改不动 stdout**，只有 `-Dstdout.encoding=UTF-8` 才行。
+  - ⇒ 本轮 `list tau3` 的状态行里有一个装饰性 em dash ⇒ JVM 按 GBK 写成 2 字节 ⇒ 端到端那一步
+    （PowerShell 5.1 的 `>` 重定向按 UTF-8 解码）拿到的是 **2 个 U+FFFD 替换符**，不是破折号。
+    ⇒ 编译是**对的**（class 文件里的常量是 `â`，`project.build.sourceEncoding=UTF-8` 也在），
+    坏在**打印**这一步 ⇒ **查根因要从「字节在哪一步变了」入手，别一上来怀疑源码编码**。
+  - ⇒ 修法：装饰性分隔符用 ASCII（`" - "`），并加门禁「`list tau3` 的文本面必须是纯 ASCII」。
+    ★ **门禁的范围要写准**：这个 CLI **本来就吐中文**（能力类目名是中文，`list categories` / `list evals`）
+    ⇒ 立「整个 CLI 必须纯 ASCII」是**错的门禁**；正确的是「**这个面**是 ASCII」——
+    它只带 id、档位、模型名和计数，**没有本地化内容** ⇒ 每个字符都可以是 ASCII，也必须是。
+  - **⇒ 推广**：① **「输出里能不能放非 ASCII」是一个逐面（surface）的问题，不是逐程序的问题** ——
+    内容（本地化名字）归平台编码，结构（分隔符、标签、键名）应当 ASCII；
+    ② **门禁的前提要先核**：立一条门禁之前，先量一下现状（哪些面本来就吐非 ASCII），
+    否则门禁会把**既有事实**判成缺陷；③ **`stdout.encoding` ≠ `file.encoding`** ——
+    凡是要控制「程序吐什么字节」，认的是前者。
+
+- **★ `SubagentPoolTest.submit_multipleConcurrently` 是已知的时序易红（第二次撞上，R420k）★
+  - ⇒ **症状**：`expected: <4> but was: <3>`，挂在**第 126 行 `pool.completedCount()`**，
+    而**不是**第 125 行的 `done.get()` ⇒ ★ **竞态不在任务里，在池的记账里**：
+    任务体已经跑完（`done` 已加到 4、latch 已归零），但 `SubagentPool` 的完成计数**在 worker 返回之后才加**
+    ⇒ 断言读到 3。⇒ 满载（整机有 daemon 在跑）时更容易撞上。
+  - ⇒ **与本轮无关**：`SubagentPool` 与它的测试自 **R391**（许可证头那两个提交）起**没有功能改动**，
+    本轮一行都不碰 `agent/`。⇒ 隔离复跑 **5/5 全绿**（19 例），整轮重跑即过。
+  - ⇒ **既有记录**：R415 那轮已经栽过一次（AGENTS.md 里那条「构建第一次栽在 … 上」）。
+    ⇒ **按既有约定**：helper 自动重试，如实记下，**不藏**。
+
+- **★ 无 BOM 的 `.ps1` 会被 PowerShell 5.1 按 ANSI 码页读 ⇒ 脚本里的中文在到达程序之前就已经是乱码（R420k；实测）
+  - ⇒ **症状**：提交信息写的是「R420k：tau3 的分层……」，落进 git 却成了「R420k锛歵au3 鐨勫垎灞€……」
+    ⇒ **UTF-8 字节被当成 GBK 解码、再被编码成 UTF-8**（经典的「锛」＝「：」）。
+  - ⇒ **根因不在 git，也不在编码参数**：那个 `.ps1` 是**无 BOM 的 UTF-8**，而 **PowerShell 5.1 读无 BOM 的脚本
+    一律按 ANSI 码页（本机 = GBK）** ⇒ 脚本里的字面量在**解析时**就已经是乱码了 ⇒
+    后面无论 git 怎么存，存的都已经是乱码。⇒ **历史提交全部正常**（那些脚本里没有中文）——
+    **同一个脚本里"前几个 commit 好好的"不能证明这次的也没事**，判据是**这个文件里有没有非 ASCII**。
+  - ⇒ **修法**：非 ASCII 不进 `.ps1` 字面量 ⇒ 用 Python 写成 **UTF-8 文件**，再
+    `git commit -F <file>`（git 读文件**原始字节**，不经任何码页转换）⇒ 校验办法是
+    **把 git 对象里的字节解出来，跟「我以为我写进去的那句」逐字比**（`git cat-file commit <sha>`）。
+  - ⇒ **这是同一个家族的第三个实例**：① CLI 的 stdout 走 `stdout.encoding`（不是 `file.encoding`）；
+    ② 计数脚本锚在日志级别上；③ **脚本文件自身的编码**。
+    ⇒ **⇒ 推广**：① **「谁读这个字节」要一路问到底** —— 源码、脚本、提交信息、命令行参数、管道，
+    **每一环都有自己的默认编码**；② **中文不入 shell 脚本**：写成 UTF-8 文件，用 `-F` / 显式 UTF-8 读；
+    ③ **校验要针对字节，不是针对屏幕** —— 终端可能把对的显示成错的，也可能把错的显示成对的。
