@@ -410,7 +410,8 @@ export const StatusBar: React.FC<Props> = ({
   const jarBudget = innerWidth - used - jarLabelCells;
   // ★ R420u: the slot key is "tail" now (the chip, or the jar label) —
   // and the jar name still gets whatever is left AFTER it.
-  const jar = !drop.has("tail") && jarBudget >= 4 ? fitCells(jarName(state.jarPath), jarBudget) : "";
+  const jar =
+    !drop.has("tail") && jarBudget >= 4 ? fitCells(jarName(state.jarPath), jarBudget) : "";
 
   return (
     <Box flexDirection="column" paddingX={1} flexShrink={0}>
@@ -510,10 +511,7 @@ export const StatusBar: React.FC<Props> = ({
             <>
               <Text dimColor> · </Text>
               {chipParts.map((p, i) => (
-                <Text
-                  key={i}
-                  color={p.tone === "err" ? t.err : p.tone === "warn" ? t.warn : t.dim}
-                >
+                <Text key={i} color={p.tone === "err" ? t.err : p.tone === "warn" ? t.warn : t.dim}>
                   {i === 0 ? p.text : ` ${p.text}`}
                 </Text>
               ))}

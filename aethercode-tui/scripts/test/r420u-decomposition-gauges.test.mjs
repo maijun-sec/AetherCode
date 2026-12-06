@@ -146,7 +146,10 @@ test("R420u: ★ the renderers do NOT divide two counters themselves", () => {
 });
 
 test("R420u: the Ink status bar draws the chip", () => {
-  assert.match(bar, /import\s*\{[^}]*decompositionChipParts[^}]*\}\s*from\s*"\.\.\/decompositionGauges\.js"/);
+  assert.match(
+    bar,
+    /import\s*\{[^}]*decompositionChipParts[^}]*\}\s*from\s*"\.\.\/decompositionGauges\.js"/,
+  );
   assert.match(bar, /decompositionChipParts\(state\.decomposition\)/);
   assert.match(bar, /chipText/);
 });
@@ -154,7 +157,10 @@ test("R420u: the Ink status bar draws the chip", () => {
 test("R420u: the line-mode status line draws the SAME chip", () => {
   assert.match(line, /decompositionChipParts\(state\.decomposition\)/);
   // the line renderer has no width budget, so the chip goes in whole
-  assert.match(line, /import\s*\{[^}]*decompositionChipParts[^}]*\}\s*from\s*"\.\/decompositionGauges\.js"/);
+  assert.match(
+    line,
+    /import\s*\{[^}]*decompositionChipParts[^}]*\}\s*from\s*"\.\/decompositionGauges\.js"/,
+  );
 });
 
 test("R420u: the state carries the gauges", () => {
