@@ -858,6 +858,61 @@ this row is open. (A gate that said "the whole CLI must be ASCII" would be
 **wrong**: the CLI legitimately prints Chinese category names, and a gate that
 misstates the product's contract is worse than no gate.)
 
+### B17 · Every item-level row of the gap register needs a stable identifier -- today a row's identity lives in the ARTICLE's text
+
+**Shape:** the register addresses a gap by **where the article puts it**, not
+by anything that belongs to the register itself:
+
+- §三's key column is `<article> <section> <ordinal>` -- e.g.
+  `memory-compression 4.11 第 15 条`, `task-decomposition 4.10 #11`,
+  `agent-permission 4.9 一`;
+- §7.2 quotes the **article's own title** in 44 of its 57 rows;
+- §2.1 keys on `(article, section)`.
+
+All three move the moment the peer edits an article: a reworded title, a
+renumbered section, an inserted item. The register keeps its rows and its
+counts, so nothing goes red -- the key simply stops resolving.
+
+**Observed:** the `task-decomposition` §4.10 #11 slot was re-titled
+「递归深度上限根本没生效」 -> 「深度闸门的提示语没跟上」 while the slot kept
+holding an **open** gap. Our register still keyed on the old title (and on the
+old wording of the rejection message), so the two sides read the same slot
+differently and **both readings were internally consistent** -- which is why
+the discrepancy could not be settled by recounting.
+
+⇒ The number that mattered is not the count: it is **which thing is in this
+slot**. A title answers "what does the article say NOW"; it cannot answer
+「这个槽位里现在装的是不是当初那条？」 -- that is the only question a
+cross-round comparison actually needs.
+
+**The fix:** give every item-level row a short ASCII slug
+(`<article>-<nn>-<claim>`), chosen from the **substance** of the claim,
+**assigned once**, and **never re-derived**. The article's section, ordinal
+and title become *recorded attributes* that the alignment procedure re-checks,
+not the key.
+
+★ **The slug must NOT be generated from the current text.** Auto-generating a
+slug from the title reproduces the exact failure it is meant to fix: the slug
+then changes with the wording, and the two sides are back to keying on the
+article.
+
+★ **The gate that checks this may read the register only.** A gate that
+resolves a slug by looking the article's text up has re-introduced the
+coupling it was meant to remove. Slug uniqueness is checkable from the
+register; "this slug still points at the thing we registered" is checkable
+only by the human who chose it.
+
+**Why it is its own round:** 89 item-level rows carry an identity today
+(§2.3 8 + §三 17 + §四 6 + §五 1 + §7.2 57). Each needs a slug **chosen on
+purpose**, and a bulk-generated set would be derived from the current text --
+i.e. the failure, spelled differently. One round, 89 decisions, plus the
+uniqueness gate.
+
+**=> ORDERING:** this does not displace the agreed order (the remaining
+register entries, article by article). It is recorded here because it is a
+JOB, not a commit -- and because until it is done, every cross-round
+comparison has to be re-keyed by hand against wording that may have moved.
+
 ---
 
 ## C. Deliberately out of scope
