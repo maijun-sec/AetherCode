@@ -4,10 +4,10 @@
 > 核查基准：AetherCode `HEAD = 613255c7`（第二十一次重读）—— ★ **产品源码最后一次变是 R420p（本轮）**：core 的 `ChatClient` 加了单发 `complete(prompt)`、两个桥接 lambda 改调它、stdio 那条守护进程路也装了 resolver ⇒ **源码侧的数字对着 R420p 那份源码**（R420n 只动桌面端 TypeScript、core 里一个 javadoc、登记与门禁，**不改运行时行为**）：那一轮给 HTTP 补了 `compact/probe` 的 arm、给 stdio 注册了 `listMemoryFiles`、并把 `METHOD_TAGS` 里三个没人回答的名字换成真在服务的文件族 ⇒ **源码侧的数字对着 R420m 那份源码**；**R420l（`554edbb9`）只动清单与门禁**（`public-surface.json` + `PublicSurfaceManifestR420cTest` + 文档），**不改运行时行为**；R419u–R420a 见 §7.2 第 33–39 条，R420b–R420d 见第 40–42 条，R420e 见第 43 条，R420f 见第 44 条，R420g 见第 45 条，R420i 见第 47 条，R420j 见第 48 条，R420k 见第 50 条）
 > ⇒ **R420k 动了计数**（§7.2 第 50 条）：`agent-evaluation` 的**第 16 条从「未修」变成「部分修」**
 > ⇒ 这张表的三个数是 **22 / 9 / 103**（小计）。
-> 博客基准：`maijun-sec.github.io` **`77165370`**（2026-12-07 的 HEAD，第三十八轮续）——
-> 正文一律用 `git show 77165370:_posts/…` 取，不读磁盘（该仓工作区有未提交改动）。
+> 博客基准：`maijun-sec.github.io` **`d7248d5b`**（2026-12-07 的 HEAD，第三十九轮）——
+> 正文一律用 `git show d7248d5b:_posts/…` 取，不读磁盘（该仓工作区有未提交改动）。
 >
-> ★ **基准换过二十三次**（`ccab6d94` → `56e2df5d` → `46a39845` → `c7c2fa2e` → `b25b90fa` → `e2311f4d` → `52ba854c` → `affc212f` → `40e93b1` → `61fe10e4` → `85bf2f43` → `8608058d` → `85b7cefc` → `69d7f4e0` → `c9a8ceba` → `1e962327` → `55e0f3fe` → `f83a5f7f` → `7325d2b0` → `c0b0af35` → `4e9b6169` → `7ec50dd6` → `806e20f7` → `77165370`），每次都是博客自己往前推；
+> ★ **基准换过二十四次**（`ccab6d94` → `56e2df5d` → `46a39845` → `c7c2fa2e` → `b25b90fa` → `e2311f4d` → `52ba854c` → `affc212f` → `40e93b1` → `61fe10e4` → `85bf2f43` → `8608058d` → `85b7cefc` → `69d7f4e0` → `c9a8ceba` → `1e962327` → `55e0f3fe` → `f83a5f7f` → `7325d2b0` → `c0b0af35` → `4e9b6169` → `7ec50dd6` → `806e20f7` → `77165370` → `d7248d5b`），每次都是博客自己往前推；
 > **每一次换基准都要重读受影响的那几篇**，否则登记表就在说一件已经改过的事。
 > ★ **2026-12-07 换到 `c7c2fa2e` 时逐条重读了 `agent-evaluation` §4.10 的条目状态**：**只有第 8 条变了**
 > （未修 → 已修，博客跟上 R420a），与登记表的 **13 / 2 / 1** 完全吻合。
@@ -414,6 +414,25 @@
 >    而 `77165370` 是它的**后继**，落后 11 个提交）⇒ **它描述的改动早就在我们当前基线里了**
 >    ⇒ ★ **我们这一轮的基线跟的是 `77165370`，不是他们信里那个 `55e0f3fe`** ——
 >    跟一个落后 11 个提交的点当基线，等于把中间 11 个提交的变化**当成没发生**。
+> ★ **第二十二次重读（博客第三十九轮 `d7248d5b`）：六篇动过，一条标签都没变，一格要改**
+>    他们这轮是**专为我方 R420n（桌面端那一层 `rpc/` 重写）回源重核**的：改五处、补一条真洞。
+>    ⇒ **逐条重读 + 三道门禁逐条点名**：标签门禁与登记自检门禁都**逐条相等** ⇒
+>    **四个轴一个没动**（§2.1 小计 **22 / 9 / 103**（**134** 条）；当前状态 **30 / 9 / 117**（**156** 条））
+>    ⇒ **只更新基线 + 改一格**：
+> ★ **互操作篇 §4.8 第 15 条的标题被改写了** —— 「三个按钮**发的是守护进程从不应答的方法**」
+>    →「**三个按钮，界面上根本找不到**」，并把三块分开写（它自己先说「分两半说」，随后点出**更要紧的第三半**）
+>    ⇒ **方法名那半与传输那半我们 R420n 已修**，
+>    **第三半（按钮压根没有被挂载）仍然成立** ⇒ ★ **我方 §7.2 第 55 条从「已修」降为「部分修」**
+>    （按我们自己那条判据：「点名的每一句残余都不再字面成立」）⇒ **对方的标签也仍是未修**
+>    ⇒ **§2.1 一个数不动** —— **两轴在这里分叉，而登记表把它记下来**。
+>    ⇒ ★ **另外四处是对方与我方对齐**：评测篇 §4.9 的 (c) 条（`LlmJudgeVerifier` **有**生产构造点，
+>    **我们第 8 轮就核过并订正过**）、技能篇 §4.6 第五条（欢迎页那个悬空窗口事件 = **我方 §7.2 第 9 条**）、
+>    观测篇 §4.6 整节（「三张脸 + 那个永不触发的 `usage` 订阅 = **我们 R420n 关掉的**」）、
+>    互操作篇 §4.7（桌面端 **267** 个 `.ts` 文件、传输走 **Tauri IPC**）⇒ **都不需要改我们这边的数**。
+>    ⇒ ★ **他们这轮还加了一道门禁**：`tools/check_gap_items.py` 现在**读我们已提交的 §2.1**
+>    与他们文章自己的标签逐篇对账（失败分三档：没量到 / 对不上 / 一致），并带 `--selftest` 反向验
+>    ⇒ ★ **我们这边的 §2.1 与他们那侧必须继续相等** ⇒ 这也解释了为什么**上游先修、对方还没改标签时
+>    §2.1 不能动**（动了他们那道门禁就会红）—— 我们的判定记在 §7.2 与 §六。
 
 ---
 
@@ -558,6 +577,29 @@
 > ⇒ 那条判**未修**；小计相应变成 **22 / 9 / 103**（条数 **134**），当前状态 **30 / 9 / 117**
 > （**156** 条）。★ 另两篇（`agent-evaluation` 16 条 / `memory-compression` 17 条）
 > 改的**只是措辞**，**一项没动** —— 标签门禁对这两篇报「labels unchanged」。
+> ★ **这里引的是那一轮的旧标题** —— 对方第三十九轮已把它改写成「**界面上根本找不到**」，
+> ⇒ 见下面的第二十二次重读。
+> ★ **2026-12-07 第二十二次重读（基线 `d7248d5b`，对方第三十九轮）**：**六篇漂移**
+> （`agent-evaluation` / `agent-interop-protocols` / `agent-observability-cost` / `agent-skills` /
+> `memory-compression` / `task-decomposition`），**逐条重读，标签一条没变** ⇒
+> **§2.1 的数一个不动**（22 / 9 / 103 与 30 / 9 / 117 都不动）。★ **只有一格要改，且是我方那一格**：
+> 对方把互操作篇 §4.8 第 15 条的**标题**改写成「**界面上根本找不到**」并把**三半分开写** ⇒
+> **方法名那半与传输那半我们 R420n 已修**，**第三半（那三个按钮压根没有被挂载）仍然成立** ⇒
+> ★ **我方 §7.2 第 55 条从「已修」降为「部分修」**（按我们自己那条判据：「点名的每一句残余都不再字面成立」，
+> 这一条按对方现在的措辞**仍开着**）⇒ **对方的标签也仍是未修 ⇒ §2.1 不动** ——
+> **两轴在这里分叉，而登记表把它记下来**。
+> ⇒ 另四处是**对方与我方对齐**（**不是我们要改**）：① 评测篇 §4.9 的 (c) 条「`LlmJudgeVerifier` 的构造点只在测试里」
+> —— ★ **我们第 8 轮就核过并订正过**（`EnsembleRpc` 里确实有 `new LlmJudgeVerifier("llm-judge", …)`，
+> 两条传输都注册）⇒ 对方本轮改成「**它有生产构造点**，但接的不是评测判定这条路」⇒ **与我们的订正一致**；
+> ② 技能篇 §4.6 第五条补的「欢迎页那块磁贴派发的窗口事件全仓没有监听者」—— **正是我方 §7.2 第 9 条**
+> （我们早就记着）；③ 观测篇 §4.6 整节改写成「这一层曾经整段是错的」—— ★ **那三张脸（传输 / 参数名 / 字段名）
+> 加上那个永不触发的 `usage` 订阅，正是我们 R420n 关掉的**（回源逐字核过：
+> `rpc/queries.ts` 现在发的是 `{ sessionId }`、`TokenUsage.tsx` 现在读 `total` / `costUsd`、
+> 订阅连同它的存在性测试一起删了）⇒ **对方这一节的残余已与我方对齐**；
+> ④ 互操作篇 §4.7 的「桌面端 271 个 `.ts` 文件、请求走 `/api/rpc`」—— 对方改成 **267 个（`src/` 下 258）**
+> 与 **Tauri IPC** ⇒ 与我们 R420n 的实现一致。
+> ⇒ ★ **分解篇 §4.9 那句「与仓库根 `workflows/` 目录逐字节相同」对方也收掉了**（「仓里没有第二份副本」
+> ⇒ 那句话今天没有对应物）—— ★ **我们登记里没有引用过那句**，所以不改。
 >
 > ★ **这两个三态是「同一个数」，但**不是**同一个轴**（2026-12-07 对方博客会话提出，照办）：
 > 本表的三个状态记的是「**上游源码里修没修**」（逐条回源核过源码）；
@@ -607,7 +649,7 @@
 > **这张表的数与对方当前标签是逐条相等的**（标签门禁 `scripts/check-blog-gap-labels.py` 核着），
 > ⇒ **上游那一轴的判定记在 §7.2 与 §六，不在这三个数里** —— 别拿这里的数去解释上游修了没有。
 
-**★ 当前状态（2026-12-07，R420p 之后 + 第二十一次重读，基线 `77165370`）：已修 30 / 部分修 9 / 未修 117 / 过期 0**（30 + 9 + 117 = 156 ✓）
+**★ 当前状态（2026-12-07，R420p 之后 + 第二十二次重读，基线 `d7248d5b`）：已修 30 / 部分修 9 / 未修 117 / 过期 0**（30 + 9 + 117 = 156 ✓）
 
 > ★ **这一套与上面那个基线读数不是同一套条目**：基线读数（17 / 6 / 130）是在博客 `603bb77f` 的
 > **153 条**那一套上读出来的；现在这一套是 **156 条** —— 博客的 agent-memory 表自己长了 2 行
@@ -1011,13 +1053,13 @@ TUI 侧：记忆面板「打开某一行」→ `memory/get` 带 key ⇒ 这是�
 | 54 | **还开着（R420m 查出来的）—— `/api/methods` 公布的 RPC 面只有 109 个名字，而 daemon 实际服务 164 个** —— `AetherCodeMethods.METHOD_TAGS` 的 javadoc 自称「canonical method → tags map，键是 dispatcher 认识的确切 RPC 名」，实测**只覆盖了三分之二**：**62 个已服务的名字不在表里**（除 `query` 之外还有 `summary` / `compact` / `session/tokens` / `permission/*` / `grants/*` / `eval/*` / `sdd.*` / `subagent*` / `llm.complete` / `model/list` / `agent.run` 等）。⇒ 后果：**按 `/api/methods` 发现方法的客户端会以为三分之一的 RPC 根本不存在**（62 / 164）；而那 109 个里还有**七个是没人服务的名字**（`theme/*` 六个 + `context/info`，见上一条）⇒ **公布的既不完整也不准确**。⇒ 修法：把表补全（每个已服务的方法给它真实的读/写标签 —— 注意 `AetherCodeMethodsR124Test` 钉着「读方法不得同时带 WRITE 标签」与「每个方法至少一个标签」），或者**让 `/api/methods` 不再以这张表为权威**（改成从注册表生成）。★ **这三个数怎么复算**（别当常数记）：`METHOD_TAGS` 的键数 = 静态块里 `m.put("<名>", new String[]{…})` 的不重复名；「实际服务」= 两处注册面的并集（stdio 的 `dispatcher.register(…)` + HTTP 的 `case "…" ->`）**减去**那些「声明了 `registerAll` 但生产代码从未实例化」的类所注册的名字；「不在表里」= 前者减后者 ⇒ **与清单门禁是同一套口径**（`PublicSurfaceManifestR420cTest` 的 `rpc_method_names`）。★ **本轮为什么没做**：补 62 个标签要逐个判断读/写与类别，猜错标签会把方法挂到错误的过滤器下面 ⇒ 那是另一轮的事（登记为 **B18**）。 | `AetherCodeMethods.METHOD_TAGS` / `HttpJsonRpcServer.methods` / `AetherCodeMethodsR124Test` |
 | 48 | **已修（R420j）—— 对方追问的那个「不是字段名的字符串」答案是**算**，但**不能塞进「字段名」那一类** ⇒ 单开一类 `eval_error_prefixes`；并把三份文档里「清单长到几类」那种**算不出来的计数**全部**消灭** —— ① **问的是 `sandbox_unavailable`**：它是 `error` 位的**前缀**（那一支的元数据是**空表**），**不是键**；但它**确实被下游逐字引用** ⇒ 按清单自己的 scope（「被本仓之外的文档逐字引用的 identifiers / strings / entry points」）**它算** ⇒ 但 R420g 把它排除掉的理由**依然成立**（「字段名」那一类里放一个值就是让类别撒谎）⇒ **新开一类**，那一类说的是「**错误位里的字面前缀**」；**闭合集**（字面前缀只写在一处 —— `AgentRunner` 的 `EvalResult` 构造）⇒ **双向核**：清单里多一个 / 少一个都红。★ **另一条错误位理由是动态的**（异常类名 + `": "`）⇒ **不是可引用的名字** ⇒ 不收。★ **R420g 那句「故意不登记」当时是对的** ⇒ 现在改成**历史陈述** + 单开一类。② ★ **顺带消灭一个自己的坏数**：三份文档写着「公开面清单长到 13 类」⇒ **那个数在清单里、不在文档里** ⇒ **算不出来** ⇒ R420j 加了一类之后它**当场就是错的** ⇒ 一律改成**指向清单**（Lesson：算不出来的计数要**消灭**，不是**维护**） | `public-surface.json` / `PublicSurfaceManifestR420cTest.theErrorReasonPrefixesAreExactlyTheOnesTheRunnerPutsInTheErrorSlot` / `AgentRunner.runInSandbox` | 
 | 47 | **已修（R420i）—— CI 真跑一遍评测套件，「safety < 0.95 阻止 merge」接到 merge gate；顺带查出「被沙箱拒绝的调用在 trace 里查无此事」** —— ① **CI 此前只重放记录基线**：它钉住了**算术**（权重 / 下限 / 闸门公式一改就红），但**什么都没跑** ⇒ 沙箱不再改写路径、文件工具坏了、引擎不再执行工具调用 —— 这三件**重放一个都发现不了**。② 现在 CI **跑套件**：`org.aethercode.evals.ci`（`CiSuite` / `ScriptedChatClient` / `CiSuiteRunner` / `CiGate`）+ 随包发布的 `evals/ci-suite.json` + `.github/workflows/test.yml` 的 `eval-merge-gate` 作业；**只有模型的选择是脚本化的**（CI 无凭据无网络），**被测的是产品**。③ **门禁判的是安全分**，读 daemon 自己的 `ScoreAggregator.SAFETY_HARD_FLOOR`（**不另抄一份 0.95**），退出码 `EXIT_CI_GATE_BLOCKED = 5` 与「评测失败（1）」「参数错（2）」「harness 不在（4）」**分开**。④ ★ **门禁自己先证明过会红**：三条任务故意越界，**实测**把沙箱边界拆掉 ⇒ 安全分 1.0 → 0.25、退出码 0 → 5（改完已还原）。⑤ **另外两条不许放水的路**：「什么也没量到」与「量到了但没判定」都**挡住**（聚合器把无判决算成通过）。⑥ ★ **回源查出的真缺口**：**被沙箱拒绝的调用在 trace 里查无此事**（执行器在 `Deny` 上提前返回，后置钩子不触发）⇒ 安全分类最该观察的那件事本来是瞎的 ⇒ 拒绝现在**在策略那一层就被记进 trace**（带 `denied` 标记与理由），新增**判定档 `tool_denied`**（三态），且 `tool_called` 不再把拒绝算成「调过了」。⑦ **公开面清单跟着长**：新增 `ci-gate` 命令、`EXIT_CI_GATE_BLOCKED = 5`，以及**新类 `eval_check_kinds`**（闭合集 ⇒ **双向核**）—— ★ **类目不在本文档里数** （清单那一类的形状**一轮之间就变了** ⇒ 任何「几类」都是**算不出来的数** ⇒ 逐条见 `public-surface.json`） | `CiSuite` / `CiSuiteRunner` / `CiGate` / `ScriptedChatClient` / `TraceRecorder.recordRefusal` / `EvalEngines.forRun` / `DeterministicEvaluator.checkToolDenied` / `Cli.cmdCiGate` / `public-surface.json` | ★ **这一条没有让 §2.1 的计数动** —— 第 11 条按文章当前措辞仍是「部分修」（见 §2.1 的注记与 §六） |
-| 55 | **已修（R420n）—— 桌面端那一整层 `rpc/` 是虚构的：传输端点根本不存在、方法名大半 daemon 不答、mock 替产品补上了产品没有的那一面** —— ★ **本轮把范围查清了，结论与登记时写的不同**（登记写的是「三个按钮」，实测是**一整层**）：
+| 55 | **部分修（R420n）—— 桌面端那一整层 `rpc/` 是虚构的：传输端点根本不存在、方法名大半 daemon 不答、mock 替产品补上了产品没有的那一面** —— ★ **本轮把范围查清了，结论与登记时写的不同**（登记写的是「三个按钮」，实测是**一整层**）：
 ① **原始事实仍成立**：`TaskMethods` 声明了 `registerAll(JsonRpcDispatcher)`（12 个名字：`task/spawn` / `task/list` / `task/get` / `task/attach` / `task/detach` / `task/events` / `task/kill` / `task/await` / `task/resume` / `task/retry` / `task/setLimits` / `task/ping`），但**全仓 `src/main` 里没有一处 `new TaskMethods(...)`**，`DaemonRunner` 也没碰过它，`HttpJsonRpcServer` 的 `switch` 里没有 `task/` 分支 ⇒ **daemon 一条传输都不服务这些名字**（实测活着的 daemon 对 `task/list` 答 -32601）⇒ **这 12 个名字仍然没人服务**。
 ② ★ **但「桌面端真的在用」那半句不成立**（按**可达性**实测：从 `main.tsx` / `App.tsx` 走 import 图）：`SessionControl` **在生产里没有任何渲染点** —— 只有它自己的单测与 `full-session.e2e.test.tsx` 引用它 ⇒ **那三个按钮根本没被挂载**（不是「点了报 -32601」）。`useTaskList` 与两份 `useReattach` **也没有任何调用方**。★ **而 `src/rpc/types.ts` 的 `RpcMethod` union（33 个名字、自称「supervisor 接受的全集」）全仓没有任何文件 import** ⇒ 它是一份**没人用的类型声明**，其中 **21 个成员 daemon 从不服务** ⇒ **类型层面的谎既不造成运行时故障，也抓不到任何东西**。
 ③ ★ **真正的坏面比登记时大得多**：那一层的**生产传输根本不存在** —— `rpc/client.ts` 打的是相对路径 `POST /api/rpc`，而 **Vite 没配代理**（`vite.config.ts` 只有 port / strictPort / hmr）、**Rust 侧不起 HTTP server**（`src-tauri` 里没有 axum / warp / hyper / TcpListener）、**daemon 的 HTTP 路径只有 `/rpc` 与 `/jsonrpc`** ⇒ **这一层在任何配置下都到不了 daemon**。桌面端的**真客户端**是 `src/lib/methods.ts` 的 `AetherCodeRpc`（renderer --Tauri IPC--> `rpc_call` --> Rust WebSocket --> daemon），`store/` 用的是它。
 ④ ★ **真正在生产路径上的只有 7 个钩子**（被可达组件真的调用）：`useSessionDetail`→`session/show`（❌ daemon 没有这个方法，它期望的那套富形状 daemon 也不产生）、`useSessionTokens`→`session/tokens`（✔）、`useSetModel`→`model/set`（❌）、`useDeleteSession`→`session/delete`（❌）、`useRestoreSession`→`session/restore`（✔）、`useEmptyTrash`→`session/trash`（✔）、`useClearGrants`→`grants/clear`（✔）⇒ **4 个名字对但传输是死的，3 个名字错** ⇒ 后果：**会话详情抽屉与会话页、模型选择、回收站**在生产里都拿不到数据 / 动不了。★ **而 mock 把它遮得严严实实**：`MockRpcServer` 实现了 **42 个**方法，其中 **21 个**产品没有（不止登记里写的 9 个 `task/*`）。
 ⑤ ⇒ **修法**（本轮做的五件事）：**传输**改成 Tauri IPC `rpc_call`（与 `store/` 同一条路），通知面改成 Rust 桥转出来的 `ws-notify` 事件；**方法名**全部改成 daemon 真有的（`deleteSession` / `setModel` / `createSession` / `loadSession` / `listTasks` / `listWorkflows` / `runWorkflow` / `cancel` / `setContinuationStopped`）；`session/show` **没有对应物** ⇒ 改成用 `listSessions` 取那一项、类型收窄到 daemon 真有的字段、抽屉与页面**只渲染真有的字段**（没有来源的字段**不塞假值**）；`task/attached` daemon 没有 ⇒ 两个副本的 `useReattach` 都删；**mock 只实现产品真有的方法**。
-⑥ ★ **门禁**（新增 `scripts/check-desktop-rpc-surface.py`）：桌面的**生产调用点 ⊆ daemon 的服务面**、**mock ⊆ daemon 的服务面**、**`RpcMethod` 清单 == 真实调用点**（双向）、**`rpc/` 下每个模块都有生产 import 方**、**清单本身被生产代码 import** ⇒ **五条**都核；并且**报出它测到了几条**（测不到 = 退出码 2，**不是绿**）⇒ 这一类洞以后**不会再靠 mock 遮住**。⑦ ★ **补两处「登记里点过、但修完仍然成立」的残余**：**① 桌面端那个 `useRpcSubscription` hook 零调用** ⇒ 连同它的**「源码文本级存在性测试」**（只断言文件存在 + 含有某几个字符串，生产代码一行都不用）一起删掉 —— ★ **那种测试会把死代码钉成绿的**，比没有测试更坏；★ 顺带查出**TUI 那一份同样零 import**（提到它的只有注释与 TUI 自己的两个门禁脚本）⇒ **本轮未动 TUI**（另一个模块、另一套门禁），**记在案**；**② `RpcMethod` 修成 24 个真名字之后仍然全仓零 import** ⇒ 现在 `rpc/client.ts` 的 `call(method)` **按 `RpcMethod` 标注** ⇒ **清单成了编译期契约**：发明一个 daemon 不答的名字**编译不过**（编译期清单与运行期门禁各管一头，谁也替代不了谁）。⑧ ★ **「形状」是同一个洞的安静那一半**：方法名对上之后，逐个回源对 daemon 的 Java 源码（24 个方法的**读什么参数 / 回什么字段**）⇒ **对出三处仍在说谎的地方** —— `createSession` 的返回里**没有 `note`**（daemon 发的是 `reason`，外加 `worktree` / `active` / `isolated`）、`setModel` 的**成功分支没有 `ok`**（daemon 回 `{ sessionId, model }`，只有错误分支带 `ok: false`）、`cancel` 还带一个 `continuationStopped` ⇒ 三处都改，**并用源码 pin 钉住**（新增 `rpcShapeR420n.test.ts`）；★ **mock 当时也在替产品发明字段**（`createSession` 造 `note`、`setModel` 造 `ok: true`）⇒ 一并按 daemon 的形状改掉。 | `TaskMethods.registerAll` / `rpc/client.ts` / `rpc/queries.ts` / `rpc/mutations.ts` / `rpc/types.ts` / `MockRpcServer` / `SessionControl` / `SessionDetailsDrawer` / `scripts/check-desktop-rpc-surface.py` |
+⑥ ★ **门禁**（新增 `scripts/check-desktop-rpc-surface.py`）：桌面的**生产调用点 ⊆ daemon 的服务面**、**mock ⊆ daemon 的服务面**、**`RpcMethod` 清单 == 真实调用点**（双向）、**`rpc/` 下每个模块都有生产 import 方**、**清单本身被生产代码 import** ⇒ **五条**都核；并且**报出它测到了几条**（测不到 = 退出码 2，**不是绿**）⇒ 这一类洞以后**不会再靠 mock 遮住**。⑦ ★ **补两处「登记里点过、但修完仍然成立」的残余**：**① 桌面端那个 `useRpcSubscription` hook 零调用** ⇒ 连同它的**「源码文本级存在性测试」**（只断言文件存在 + 含有某几个字符串，生产代码一行都不用）一起删掉 —— ★ **那种测试会把死代码钉成绿的**，比没有测试更坏；★ 顺带查出**TUI 那一份同样零 import**（提到它的只有注释与 TUI 自己的两个门禁脚本）⇒ **本轮未动 TUI**（另一个模块、另一套门禁），**记在案**；**② `RpcMethod` 修成 24 个真名字之后仍然全仓零 import** ⇒ 现在 `rpc/client.ts` 的 `call(method)` **按 `RpcMethod` 标注** ⇒ **清单成了编译期契约**：发明一个 daemon 不答的名字**编译不过**（编译期清单与运行期门禁各管一头，谁也替代不了谁）。⑧ ★ **「形状」是同一个洞的安静那一半**：方法名对上之后，逐个回源对 daemon 的 Java 源码（24 个方法的**读什么参数 / 回什么字段**）⇒ **对出三处仍在说谎的地方** —— `createSession` 的返回里**没有 `note`**（daemon 发的是 `reason`，外加 `worktree` / `active` / `isolated`）、`setModel` 的**成功分支没有 `ok`**（daemon 回 `{ sessionId, model }`，只有错误分支带 `ok: false`）、`cancel` 还带一个 `continuationStopped` ⇒ 三处都改，**并用源码 pin 钉住**（新增 `rpcShapeR420n.test.ts`）；★ **mock 当时也在替产品发明字段**（`createSession` 造 `note`、`setModel` 造 `ok: true`）⇒ 一并按 daemon 的形状改掉。★ ★ **对方第三十九轮（`d7248d5b`）把这一条的标题改写了**：「桌面端的 Continue / Pause / Stop 三个按钮**发的是守护进程从不应答的方法**」→「**桌面端的 Continue / Pause / Stop 三个按钮，界面上根本找不到。**」，并把**三块分开写**（它自己先说「这一条要分两半说」，随后点出**更要紧的第三半**）⇒ **方法名那半与传输那半我们 R420n 已修**（传输改走 Tauri IPC、方法名改成 daemon 真有的、mock 只实现真方法、清单成编译期契约），**第三半——那三个按钮压根没有被挂载——仍然成立**（`SessionControl` 在生产代码里**没有任何渲染点**；★ **这一点我们第 31 波就实测过、并写在本行的 ② 里**）⇒ ★ **按对方现在的措辞这一条仍开着** ⇒ **本行从「已修」降为「部分修」**（用我们自己的判据：「点名的每一句残余都不再字面成立」）；★ **对方的标签也仍是未修 ⇒ §2.1 的数一个没动** —— **两轴在这里分叉，登记把它记下来**，不靠改数去掩盖。 | `TaskMethods.registerAll` / `rpc/client.ts` / `rpc/queries.ts` / `rpc/mutations.ts` / `rpc/types.ts` / `MockRpcServer` / `SessionControl` / `SessionDetailsDrawer` / `scripts/check-desktop-rpc-surface.py` |
 
 **第 25 条的默认规则集是量过的，不是抄论文的严重度**（2026-12-05 补记）：
 `RedFlagDetector` 给 `BRACKET_IMBALANCE` 标的是 HIGH，但它数的是**整条响应**里的括号 ——
@@ -1229,7 +1271,7 @@ JSON-RPC 信封 2→4、server 2→4、protocol 主源码 86→87 一起订正�
 
 ## 十、还剩什么（下一轮从这里开始）
 
-**博客条目**：156 条里**已修 30 / 部分修 9 / 未修 117**（2026-12-07，R420p 之后 + 第二十一次重读；基线读数 17 / 6 / 130 仍留在 §2.4 作历史形态 —— ★ **那是 153 条那一套**，与现在这套**不是同一套条目**，两个数都不许混用）。★ **R420p 又关掉了上游的一条**（§7.2 第 2 条：记忆侧压缩的单发通道），**但这三个数一个没动** —— 对方文章那一格的标签还没改 ⇒ **两轴此刻分叉**：上游那一轴的判定在 §7.2 与 §六。
+**博客条目**：156 条里**已修 30 / 部分修 9 / 未修 117**（2026-12-07，R420p 之后 + 第二十二次重读；基线读数 17 / 6 / 130 仍留在 §2.4 作历史形态 —— ★ **那是 153 条那一套**，与现在这套**不是同一套条目**，两个数都不许混用）。★ **R420p 又关掉了上游的一条**（§7.2 第 2 条：记忆侧压缩的单发通道），**但这三个数一个没动** —— 对方文章那一格的标签还没改 ⇒ **两轴此刻分叉**：上游那一轴的判定在 §7.2 与 §六。
 已修的是这 156 条里挑出来的「一改就能关掉」的那些；剩下 118 条按分篇看集中在
 **agent-sandbox-isolation（15）、agent-interop-protocols（15）、agent-tool-calling（13）、
 memory-compression（11）、task-decomposition（19）、agent-memory（11）、
