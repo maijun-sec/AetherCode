@@ -4,10 +4,10 @@
 > 核查基准：AetherCode `HEAD = c1e63105`（R420j；R419u–R420a 见 §7.2 第 33–39 条，R420b–R420d 见第 40–42 条，R420e 见第 43 条，R420f 见第 44 条，R420g 见第 45 条，R420i 见第 47 条，R420j 见第 48 条，R420k 见第 50 条）
 > ⇒ **R420k 动了计数**（§7.2 第 50 条）：`agent-evaluation` 的**第 16 条从「未修」变成「部分修」**
 > ⇒ 这张表的三个数是 **22 / 9 / 102**（小计）。
-> 博客基准：`maijun-sec.github.io` **`7325d2b0`**（2026-12-07 的 HEAD）——
-> 正文一律用 `git show 7325d2b0:_posts/…` 取，不读磁盘（该仓工作区有未提交改动）。
+> 博客基准：`maijun-sec.github.io` **`c0b0af35`**（2026-12-07 的 HEAD）——
+> 正文一律用 `git show c0b0af35:_posts/…` 取，不读磁盘（该仓工作区有未提交改动）。
 >
-> ★ **基准换过十八次**（`ccab6d94` → `56e2df5d` → `46a39845` → `c7c2fa2e` → `b25b90fa` → `e2311f4d` → `52ba854c` → `affc212f` → `40e93b1` → `61fe10e4` → `85bf2f43` → `8608058d` → `85b7cefc` → `69d7f4e0` → `c9a8ceba` → `1e962327` → `55e0f3fe` → `f83a5f7f` → `7325d2b0`），每次都是博客自己往前推；
+> ★ **基准换过十九次**（`ccab6d94` → `56e2df5d` → `46a39845` → `c7c2fa2e` → `b25b90fa` → `e2311f4d` → `52ba854c` → `affc212f` → `40e93b1` → `61fe10e4` → `85bf2f43` → `8608058d` → `85b7cefc` → `69d7f4e0` → `c9a8ceba` → `1e962327` → `55e0f3fe` → `f83a5f7f` → `7325d2b0` → `c0b0af35`），每次都是博客自己往前推；
 > **每一次换基准都要重读受影响的那几篇**，否则登记表就在说一件已经改过的事。
 > ★ **2026-12-07 换到 `c7c2fa2e` 时逐条重读了 `agent-evaluation` §4.10 的条目状态**：**只有第 8 条变了**
 > （未修 → 已修，博客跟上 R420a），与登记表的 **13 / 2 / 1** 完全吻合。
@@ -273,8 +273,28 @@
 > ⇒ ★ **标签门禁也这么说**（`scripts/check-blog-gap-labels.py`）：17 篇里**没有一个条目的标签变了**
 > ⇒ **散文改不动我们的数** —— 这句话是**量出来的**。
 
+> ⇒ ★ **标签门禁也这么说**（`scripts/check-blog-gap-labels.py`）：17 篇里**没有一个条目的标签变了**
+> ⇒ **散文改不动我们的数** —— 这句话是**量出来的**。
+>
+> ★ **换到 `c0b0af35` 时第十七次重读**（博客第三十五轮：动了四篇 —— `agent-reasoning-budget` /
+> `agent-sandbox-isolation` / `memory-compression` / `task-decomposition`）——
+> 这一轮他们自己回了源核，撞到**五处过期的强断言**，全部改成更精确的说法（**结论一条没变**）：
+> ① 沙箱篇「`aethercode-partner-quickjs` 出现在两处」—— 实际是**三处**（父 pom 模块清单 + 父 pom
+> `dependencyManagement` 版本锁定 + 自身 pom）⇒ 改成逐个点名；`aethercode-code` 同样漏了 `dependencyManagement` 那一处
+> （**反向依赖边确为 0 条**，结论不变）；② 推理预算篇「这两个是引导整个机制的两个入口，都没人调」
+> 会被 grep 当场反驳（`HarnessProfile` 有十来个 public static 入口，`registerHarnessProfile` 被 5 个 profile 类调）
+> ⇒ 改成**三层判定口径**（两个方法无调用者 + 其余静态入口的 `src/main` 调用点**全部落在
+> `core/runtime/llm/` 与 `core/runtime/llm/profiles/` 两个包里 ⇒ **整族不可达**，结论不变）；
+> ③ 任务拆分篇 §4.7「`SelfCorrectionLoop` 至今仍然没有生产调用方」与同节 35 行前的分层版打架
+> ⇒ 回源核：它在 `src/main` 确有引用方（`AgentRuntime` 持有它、`RuntimeTrace.absorb` 把一次尝试折进轨迹），
+> **真正没有的是构造点** ⇒ 改成「只有 `orchestration/runtime/` 那一包在引它 + 生产上没有被构造过」；
+> ④ 压缩篇 §4.6「快照永远是 null / 一次都不会写」是**旧状态用现在时写**（守护进程在 stdio 与 HTTP 两条路上
+> 都装了 `SnapshotStore`）⇒ 改成历史陈述。
+> ⇒ **四个轴一个没动**（22 / 9 / 102 与 30 / 9 / 116）⇒ **标签门禁也这么说**：17 篇里**没有一个条目的标签变了**
+> ⇒ **散文改不动我们的数** —— 这句话是**量出来的**。
+
 > ★ **两个数不是同一个数**：「相对 `603bb77f` 动过 **11 篇**」是**那次全量重核的范围**（11 篇已逐条重核）；
-> 「相对**当前基线** `7325d2b0`」是**漂移检查的范围**（现在为 0 篇 —— 这一轮重读之后基线与博客 HEAD 同点；这一轮博客自己动了 2 篇：`agent-evaluation` 与 `agent-observability-cost`，**已逐条重读**）。
+> 「相对**当前基线** `c0b0af35`」是**漂移检查的范围**（现在为 0 篇 —— 这一轮重读之后基线与博客 HEAD 同点；这一轮博客自己动了 4 篇：`agent-reasoning-budget` / `agent-sandbox-isolation` / `memory-compression` / `task-decomposition`，**已逐条重读**）。
 > 下一个读的人若把两者当成同一个数，就会以为「11 篇已重核」等于「现在没有漂移」。
 >
 > ★ 前一个基准 `603bb77f` 之后博客动过 **11 篇**（2026-12-07 实测；先前记的是 9 篇，
@@ -455,7 +475,7 @@
 >
 > ★ **注意别用旧数** ★「未修 145 / 过期 0」是 **R419d 之前**的历史形态；下面是**当前状态**。
 
-**★ 当前状态（2026-12-07，R420k 之后 + 第十六次重读，基线 `7325d2b0`）：已修 30 / 部分修 9 / 未修 116 / 过期 0**（30 + 9 + 116 = 155 ✓）
+**★ 当前状态（2026-12-07，R420k 之后 + 第十七次重读，基线 `c0b0af35`）：已修 30 / 部分修 9 / 未修 116 / 过期 0**（30 + 9 + 116 = 155 ✓）
 
 > ★ **这一套与上面那个基线读数不是同一套条目**：基线读数（17 / 6 / 130）是在博客 `603bb77f` 的
 > **153 条**那一套上读出来的；现在这一套是 **155 条** —— 博客的 agent-memory 表自己长了 2 行
@@ -669,7 +689,7 @@ A2A 服务端仍挂 `echoHandler()`、任务状态仍在内存、认证只有声
 > **17 篇全部收敛**。
 **已修**：遗忘机制现在真的软删（§三 第 2 条）。
 **部分修三条**：① 遗忘机制的执行路径只差硬删那一档（§四 第 1 条 —— 硬删 `ForgettingPolicy.prune` **零生产调用方**，`runDecayPass` 在生产路径上只传过 `force=false`）；② 记忆生命周期还有三条路不装（§四 第 2 条 —— `wireMemoryLifecycle` 只在 stdio 与 HTTP+WS 两条 daemon 路径上，`--print` / `--stream-json` / `createEngine` 现造的引擎仍不装）；③ 召回仍然是词法的（§四 第 4 条 —— 排序器不碰 embedding，仍是字符串匹配）。
-**未修十一条**：① **策略只管条目那一半** —— 主题文件不打分、不软删（`ForgettingPolicy` 只在 `FileBackedMemory` 的条目上跑），条目侧低于软删阈值的压根不进池（`MemoryLifecycle.collectEntryCandidates` 里一句 `if (score < floor) continue;`）；② Tier 3 的「每 session 一次」闸门没实现（`MemoryLifecycle` 只有 `extractStrategyGated` 与关键词启发式，`strategyExtractions` 是**计数器**不是闸门）；③ 衰减按条目数节流没实现（`decayMaxItems` 在 `MemoryLifecycle` 里**只作为构造参数存在，从未被读取**）；④「排除本会话自己的项目记忆」失效（写入用生命周期自己的会话 id、过滤用引擎侧的会话 id）；⑤ 敏感度标了但不生效（`Sensitivity.isHiddenByDefault` **无生产调用方**，审计里的 `filtered-pii` 至今无产生者）；⑥ 审计只覆盖三种动作（枚举十种，生产路径上只有 `write` / `recall` / `decay` 出现过）；⑦ **十类**能力是纸面的（`MemoryTools` / `MemorySnapshotSync` / `SelectiveForgettingPolicy` / `MemoryCriticAgent` / `GraphMemoryStore` / `DynamicLinker` / `MemoryShare` / `TeamMemorySync` / `TaskMemoryStore` / `HeuristicExtractor` **全部零生产构造点** —— **原是十一类**，`MemoryPromptBuilder` 现在有生产调用方）；⑧ ★ **抽取器写进会话记忆的那份摘要没人读**（**新缺口，已回源核实为真**：daemon 侧真装的 `MemoryExtractor` 把长会话摘要写进 `MemoryPaths.agentMemoryDir("default", MemoryScope.SESSION, null)` 目录下的 `MEMORY.md`，而召回只扫 USER / PROJECT（`AetherCodeEngine.buildUnifiedMemorySection` 与 `buildMemorySystemSection` 都把 `MemoryScope.SESSION` 显式跳过），`MemoryRecall.candidates` 还按名字跳过 `MEMORY.md` ⇒ **只写不读**）；⑨ 检索老虎机的奖励是检索层的、不是任务层的（`RetrievalPolicyBandit` 自己的 javadoc 就写着这一句）；⑩ 记忆内容没有「数据 / 指令」标记；⑪ 经验库的检索是 token 重叠。
+**未修十一条**：① **策略只管条目那一半** —— 主题文件不打分、不软删（`ForgettingPolicy` 只在 `FileBackedMemory` 的条目上跑），条目侧低于软删阈值的压根不进池（`MemoryLifecycle.collectEntryCandidates` 里一句 `if (score < floor) continue;`）；② Tier 3 的「每 session 一次」闸门没实现（`MemoryLifecycle` 只有 `extractStrategyGated` 与关键词启发式，`strategyExtractions` 是**计数器**不是闸门）；③ 衰减按条目数节流没实现（`decayMaxItems` 在 `MemoryLifecycle` 里**只作为构造参数存在，从未被读取**）；④「排除本会话自己的项目记忆」失效（写入用生命周期自己的会话 id、过滤用引擎侧的会话 id）；⑤ 敏感度标了但不生效（`Sensitivity.isHiddenByDefault` **无生产调用方**，审计里的 `filtered-pii` 至今无产生者）；⑥ 审计只覆盖三种动作（枚举十种，生产路径上只有 `write` / `recall` / `decay` 出现过）；⑦ **十类**能力是纸面的（`MemoryTools` / `MemorySnapshotSync` / `SelectiveForgettingPolicy` / `MemoryCriticAgent` / `GraphMemoryStore` / `DynamicLinker` / `MemoryShare` / `TeamMemorySync` / `TaskMemoryStore` / `HeuristicExtractor` **全部零生产构造点** —— **原是十一类**，`MemoryPromptBuilder` 现在有生产调用方）；⑧ ★ **抽取器写进会话记忆的那份摘要没人读**（**新缺口，已回源核实为真**：daemon 侧真装的 `MemoryExtractor` 把长会话摘要写进 `MemoryPaths.agentMemoryDir("default", MemoryScope.SESSION, null)` 目录下的 `MEMORY.md`，而召回只扫 USER / PROJECT（`AetherCodeEngine.buildUnifiedMemorySection` 与 `buildMemorySystemSection` 都把 `MemoryScope.SESSION` 显式跳过），`MemoryRecall.candidates` 还按名字跳过 `MEMORY.md` ⇒ **只写不读**；★ **这一条只指 daemon 侧真装的 `MemoryExtractor` 这一个写者** —— **不是**「项目变更日志」那个写者（`PROJECT_MEMORY.md` 的 session-changes 会被引擎注入系统提示词最前面，**写读两侧已对上，那一条已修**），**也不是** `HeuristicExtractor`（Tier-3 的纸面草图，零生产调用方，与这一条无关））；⑨ 检索老虎机的奖励是检索层的、不是任务层的（`RetrievalPolicyBandit` 自己的 javadoc 就写着这一句）；⑩ 记忆内容没有「数据 / 指令」标记；⑪ 经验库的检索是 token 重叠。
 
 ### agent-observability-cost（8 条，1 已修 + 7 未修）
 子智能体没有独立的美元账（`SubagentRegistry.addTokens` 仍零生产调用方）；父子 token 重复计入；模型调用不是跨度；缓存 token 无维度；跨度队列仍 256 条；失败调用的钱没单独记；估算与实测混在一起（且估算分支连 `addCostUsd` 都没写，美元口径进一步分叉）。
@@ -994,7 +1014,7 @@ R419c 的做法是**绕过这个冲突**（让被判分的那批绕开召回器�
 
 ## 十、还剩什么（下一轮从这里开始）
 
-**博客条目**：155 条里**已修 30 / 部分修 9 / 未修 116**（2026-12-07，R420k 之后 + 第十六次重读；基线读数 17 / 6 / 130 仍留在 §2.4 作历史形态 —— ★ **那是 153 条那一套**，与现在这套**不是同一套条目**，两个数都不许混用）。
+**博客条目**：155 条里**已修 30 / 部分修 9 / 未修 116**（2026-12-07，R420k 之后 + 第十七次重读；基线读数 17 / 6 / 130 仍留在 §2.4 作历史形态 —— ★ **那是 153 条那一套**，与现在这套**不是同一套条目**，两个数都不许混用）。
 已修的是这 155 条里挑出来的「一改就能关掉」的那些；剩下 117 条按分篇看集中在
 **agent-sandbox-isolation（15）、agent-interop-protocols（14）、agent-tool-calling（13）、
 memory-compression（11）、task-decomposition（19）、agent-memory（11）、
