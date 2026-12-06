@@ -88,6 +88,12 @@ public class ProjectMemoryCompressor {
     public static final ChatClient NOOP = prompt -> Optional.empty();
 
     private final ChatClient chat;
+
+    /** R420r (B23): where a compression reports its outcome. ★ THE
+     *  REPORTER IS OPTIONAL ★ a memory store built without one still
+     *  compresses — it just compresses unobserved, which is exactly
+     *  the state this counter exists to end. */
+    private volatile MemoryCompressionReporter reporter = MemoryCompressionReporter.NOOP;
     private final java.util.concurrent.ConcurrentHashMap<Path, ReentrantLock> locks =
             new java.util.concurrent.ConcurrentHashMap<>();
 
@@ -96,6 +102,13 @@ public class ProjectMemoryCompressor {
     }
 
     public ChatClient chat() { return chat; }
+
+    /** R420r (B23): install the reporter that learns whether a
+     *  compression produced a model summary or a tag-only line.
+     *  Pass null to clear it. */
+    public void setCompressionReporter(MemoryCompressionReporter r) {
+        this.reporter = r == null ? MemoryCompressionReporter.NOOP : r;
+    }
 
     /**
      * Maybe-compress the project memory file. Reads the file,
@@ -134,8 +147,21 @@ public class ProjectMemoryCompressor {
                 return new CompressResult(false, entryLines.size(), 0, "nothing to compress");
             }
             List<String> oldest = entryLines.subList(0, oldestCount);
-            String summary = chat.complete(buildPrompt(oldest)).orElseGet(() ->
-                    tagOnlySummary(oldest));
+            Optional<String> modelSummary = chat.complete(buildPrompt(oldest));
+            // ★ R420r: A BLANK ANSWER IS NOT A SUMMARY ★ the model can
+            // answer "" (a provider that swallowed the request, a
+            // content filter that returned nothing). The old code
+            // wrote that blank straight into the file, so the change
+            // block kept its line count but LOST its content — and
+            // the tag-only fallback (which at least says how many
+            // entries were collapsed) was skipped. Treating blank as
+            // absent also keeps the counter honest: what the file
+            // holds and what the counter reports are the same thing.
+            boolean usedModelSummary = modelSummary.isPresent()
+                    && !modelSummary.get().isBlank();
+            String summary = usedModelSummary
+                    ? modelSummary.get()
+                    : tagOnlySummary(oldest);
             // Rebuild the file: keep the non-entry header lines
             // + a single summary line + the recent entries.
             List<String> rebuilt = new ArrayList<>();
@@ -149,6 +175,10 @@ public class ProjectMemoryCompressor {
             Files.write(file, rebuilt, StandardCharsets.UTF_8,
                     StandardOpenOption.TRUNCATE_EXISTING,
                     StandardOpenOption.WRITE);
+            // ★ R420r: report AFTER the write ★ a compression that
+            // failed to persist did not compress anything — counting
+            // it would make the counter disagree with the file.
+            reporter.record(usedModelSummary);
             LOG.info("compressed project memory {}: {} -> {} entries",
                     file, entryLines.size(), keepRecent + 1);
             return new CompressResult(true, entryLines.size(), keepRecent + 1, "ok");

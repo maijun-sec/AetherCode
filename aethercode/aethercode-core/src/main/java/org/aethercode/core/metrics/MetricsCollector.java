@@ -151,6 +151,21 @@ public final class MetricsCollector {
      *  that was refused (depth limit) or never ran. */
     private final AtomicLong subAgentsSpawned            = new AtomicLong();
 
+    /** R420r (B23): how many times the MEMORY side compressed. ★ NOT
+     *  the transcript pipeline above — this is the memory store's own
+     *  change-log summarisation (the project-memory change block).
+     *  Zero used to mean two different things at once: "the memory
+     *  side never compressed" and "the memory side compressed and
+     *  nobody could see it". */
+    private final AtomicLong memoryCompressions          = new AtomicLong();
+    /** R420r (B23): of those compressions, how many produced a MODEL
+     *  summary (the chat client answered with real text). */
+    private final AtomicLong memoryModelSummaries        = new AtomicLong();
+    /** R420r (B23): of those compressions, how many fell back to the
+     *  tag-only "[compressed: N entries]" line — no chat client wired,
+     *  the call failed, or the model answered with a blank. */
+    private final AtomicLong memoryTagOnlyFallbacks      = new AtomicLong();
+
     /**
      * ★ R419z: THE SNAPSHOT KEYS, IN ONE PLACE ★
      *
@@ -165,6 +180,13 @@ public final class MetricsCollector {
     public static final String SUB_TASKS_STARTED  = "subTasksStarted";
     public static final String SUB_TASKS_ENDED    = "subTasksEnded";
     public static final String SUB_AGENTS_SPAWNED = "subAgentsSpawned";
+
+    /** R420r (B23): the memory-side compression keys. ★ CONSTANTS, NOT
+     *  LITERALS ★ the desktop / TUI read these out of the snapshot by
+     *  name, and a key spelled twice is two keys that drift. */
+    public static final String MEMORY_COMPRESSIONS      = "memoryCompressions";
+    public static final String MEMORY_MODEL_SUMMARIES   = "memoryModelSummaries";
+    public static final String MEMORY_TAG_ONLY_FALLBACKS = "memoryTagOnlyFallbacks";
 
     /**
      * ★ R419r (B8): THE KEY THE COLLECTOR TRAVELS UNDER ★
@@ -282,6 +304,33 @@ public final class MetricsCollector {
     public long subTasksEnded()     { return subTasksEnded.get(); }
     /** R419r (B8): how many sub-agents were spawned. */
     public long subAgentsSpawned()  { return subAgentsSpawned.get(); }
+
+    /** R420r (B23): record one MEMORY-side compression.
+     *
+     * <p>★ WHY THIS IS A TRIPLE ★ the transcript side has twelve
+     * compression counters and every one of them answers "how much".
+     * The memory side had NONE — so "the memory side compressed zero
+     * times" and "the memory side compressed three times and every
+     * one of them was a placeholder line" looked identical, and both
+     * looked like "nothing happened". The split matters because the
+     * two failures have opposite fixes: no compression at all is a
+     * threshold problem; all-placeholder compression is a wiring
+     * problem.
+     *
+     * @param usedModelSummary true iff the summary came from the
+     *        model; false iff it fell back to the tag-only line
+     */
+    public void incMemoryCompression(boolean usedModelSummary) {
+        memoryCompressions.incrementAndGet();
+        if (usedModelSummary) memoryModelSummaries.incrementAndGet();
+        else memoryTagOnlyFallbacks.incrementAndGet();
+    }
+    /** R420r (B23): how many memory-side compressions ran. */
+    public long memoryCompressions()      { return memoryCompressions.get(); }
+    /** R420r (B23): how many of them produced a model summary. */
+    public long memoryModelSummaries()   { return memoryModelSummaries.get(); }
+    /** R420r (B23): how many of them fell back to the tag-only line. */
+    public long memoryTagOnlyFallbacks() { return memoryTagOnlyFallbacks.get(); }
 
     /** R727: protocol-layer entry point for idle-turn
      *  detection. The {@code AetherCodeMethods.query()} and
@@ -438,6 +487,14 @@ public final class MetricsCollector {
         m.put(SUB_TASKS_STARTED,   subTasksStarted.get());
         m.put(SUB_TASKS_ENDED,     subTasksEnded.get());
         m.put(SUB_AGENTS_SPAWNED,  subAgentsSpawned.get());
+        // R420r (B23): the memory-side compression gauge. ★ THE PAIR IS
+        // THE POINT ★ "memoryCompressions: 3" says the memory side
+        // compressed three times; "memoryModelSummaries: 0" says every
+        // one of them was a placeholder line — a session that looks
+        // busy and remembers nothing.
+        m.put(MEMORY_COMPRESSIONS,       memoryCompressions.get());
+        m.put(MEMORY_MODEL_SUMMARIES,    memoryModelSummaries.get());
+        m.put(MEMORY_TAG_ONLY_FALLBACKS, memoryTagOnlyFallbacks.get());
         return m;
     }
 

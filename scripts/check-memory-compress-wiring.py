@@ -32,6 +32,35 @@ regress into "the model is asked" being a claim rather than a fact:
      streaming→one-shot bridge.  Two copies of one truth drift, and
      the copy that drifts is the one nobody reads twice.
 
+★ R420r (B23): AND THE MEMORY SIDE MUST HAVE ITS OWN COUNTERS ★
+
+The blog's next sub-claim was "the memory-side compression still has no
+counters of its own" — and it was true: the transcript side has TWELVE
+compression counters and every one of them answers "how much", while the
+memory side had NONE. So "the memory side never compressed" and "the
+memory side compressed five times and every summary was a placeholder
+line" were the same number, and both looked like "nothing happened".
+The two failures have opposite fixes (a threshold problem vs a wiring
+problem), so they must not share a number.
+
+  8. the memory module declares the reporter seam
+     (``MemoryCompressionReporter.record(boolean)``) — the place where
+     "did the model answer, or did we fall back?" is told.
+  9. BOTH compression decision points report — the store's
+     ``compressChangeBlock`` (the only LIVE path) AND the compressor's
+     ``maybeCompress``. A counter that only sees one of the two paths
+     is a counter with a blind spot.
+ 10. the daemon installs a reporter into BOTH the compressor and the
+     layered store — and the layered store forwards it to the per-cwd
+     project stores it builds.
+ 11. core's ``MetricsCollector`` declares the three memory-side counters
+     AND publishes them in the snapshot (a counter that is not in the
+     snapshot is a counter nobody can read).
+ 12. the daemon's reporter resolves the collector AT CALL TIME — the
+     memory store is built before the engine is attached on some paths,
+     so a reporter that captures the collector when the WIRING is
+     written would report into nothing, forever.
+
 ★ THREE STATES, NOT TWO ★ (same rule as ``check-blog-baseline.py``)
 
   ``0`` OK — every invariant holds.
@@ -43,83 +72,116 @@ body CALL X" — and a comment that says "call complete(prompt)" would
 satisfy the question while the code does not.  The stripper removes
 block and line comments while leaving string literals alone.
 
+★ WHY THE REVERSE CHECKS LIVE IN THE GATE ★ a gate that has never been
+observed to go red is a gate that might not be able to. ``--reverse``
+mutates a COPY of the tree once per invariant and asserts the mutation
+is caught — so "this gate bites" is a measurement, not a claim, and it
+is reproducible from the repository instead of living in a throwaway
+script.
+
 Usage:
 
     python scripts/check-memory-compress-wiring.py [--root <repo>]
+    python scripts/check-memory-compress-wiring.py --reverse
 """
 
 import argparse
 import re
+import shutil
 import sys
+import tempfile
 from pathlib import Path
 
 _DEFAULT_ROOT = Path(__file__).resolve().parent.parent
 
 CORE_CHAT = "aethercode/aethercode-core/src/main/java/org/aethercode/core/llm/ChatClient.java"
+CORE_METRICS = "aethercode/aethercode-core/src/main/java/org/aethercode/core/metrics/MetricsCollector.java"
 PROTOCOL = "aethercode/aethercode-protocol/src/main/java/org/aethercode/protocol/methods/AetherCodeMethods.java"
 CLI = "aethercode/aethercode-cli/src/main/java/org/aethercode/cli/DaemonRunner.java"
 MEMORY = "aethercode/aethercode-memory/src/main/java/org/aethercode/memory/ProjectMemoryCompressor.java"
+MEMORY_STORE = "aethercode/aethercode-memory/src/main/java/org/aethercode/memory/ProjectMemoryStore.java"
+MEMORY_LAYERED = "aethercode/aethercode-memory/src/main/java/org/aethercode/memory/LayeredMemoryStore.java"
+MEMORY_REPORTER = "aethercode/aethercode-memory/src/main/java/org/aethercode/memory/MemoryCompressionReporter.java"
 JUDGE = "aethercode/aethercode-core/src/main/java/org/aethercode/core/eval/ChatClientJudge.java"
 
-fail = []
-checked = 0
-
-
-def bad(msg):
-    fail.append(msg)
-    print("  X " + msg)
-
-
-def ok(msg):
-    print("  . " + msg)
+ALL_FILES = (CORE_CHAT, CORE_METRICS, PROTOCOL, CLI, MEMORY, MEMORY_STORE,
+             MEMORY_LAYERED, MEMORY_REPORTER, JUDGE)
 
 
 # --------------------------------------------------------------- comment strip
 def strip_comments(src: str) -> str:
-    """Remove block and line comments; leave string literals untouched."""
+    """Remove block and line comments, leaving string literals alone.
+
+    ★ WHY ★ every check asks "does this body CALL X" — a comment that
+    says "call complete(prompt)" would answer yes while the code does
+    not.  Newlines are preserved so line-based patterns still work.
+    """
     out = []
     i = 0
     n = len(src)
+    in_block = False
+    in_line = False
+    in_str = False
+    in_chr = False
     while i < n:
         c = src[i]
+        nxt = src[i + 1] if i + 1 < n else ""
+        if in_line:
+            if c == "\n":
+                in_line = False
+                out.append(c)
+            else:
+                out.append(" ")
+            i += 1
+            continue
+        if in_block:
+            if c == "*" and nxt == "/":
+                in_block = False
+                out.append("  ")
+                i += 2
+                continue
+            out.append("\n" if c == "\n" else " ")
+            i += 1
+            continue
+        if in_str:
+            out.append(c)
+            if c == "\\" and i + 1 < n:
+                out.append(src[i + 1])
+                i += 2
+                continue
+            if c == '"':
+                in_str = False
+            i += 1
+            continue
+        if in_chr:
+            out.append(c)
+            if c == "\\" and i + 1 < n:
+                out.append(src[i + 1])
+                i += 2
+                continue
+            if c == "'":
+                in_chr = False
+            i += 1
+            continue
+        if c == "/" and nxt == "*":
+            in_block = True
+            out.append("  ")
+            i += 2
+            continue
+        if c == "/" and nxt == "/":
+            in_line = True
+            out.append("  ")
+            i += 2
+            continue
         if c == '"':
-            # a string literal — copy it verbatim (escapes included)
+            in_str = True
             out.append(c)
             i += 1
-            while i < n:
-                out.append(src[i])
-                if src[i] == "\\" and i + 1 < n:
-                    out.append(src[i + 1])
-                    i += 2
-                    continue
-                if src[i] == '"':
-                    i += 1
-                    break
-                i += 1
             continue
         if c == "'":
+            in_chr = True
             out.append(c)
             i += 1
-            while i < n:
-                out.append(src[i])
-                if src[i] == "\\" and i + 1 < n:
-                    out.append(src[i + 1])
-                    i += 2
-                    continue
-                if src[i] == "'":
-                    i += 1
-                    break
-                i += 1
-            continue
-        if c == "/" and i + 1 < n and src[i + 1] == "/":
-            while i < n and src[i] != "\n":
-                i += 1
-            continue
-        if c == "/" and i + 1 < n and src[i + 1] == "*":
-            i += 2
-            while i + 1 < n and not (src[i] == "*" and src[i + 1] == "/"):
-                i += 1
-            i += 2
             continue
         out.append(c)
         i += 1
@@ -127,7 +189,7 @@ def strip_comments(src: str) -> str:
 
 
 def body_after(text: str, start: int):
-    """The ``{ ... }`` block whose opening brace follows `start`."""
+    """Return the text of a brace-delimited body starting at/after ``start``."""
     i = text.find("{", start)
     if i < 0:
         return None
@@ -139,22 +201,271 @@ def body_after(text: str, start: int):
         elif text[j] == "}":
             depth -= 1
             if depth == 0:
-                return text[i:j + 1]
+                return text[i + 1:j]
         j += 1
     return None
 
 
 def method_body(text: str, decl_re):
-    """The body of the method whose declaration matches `decl_re`.
-
-    ★ Located BY THE DECLARATION, not by the shape of its text — a file
-    can hold several same-shaped blocks, and a checker that picks the
-    wrong one measures nothing.
-    """
     m = decl_re.search(text)
     if not m:
         return None
     return body_after(text, m.end())
+
+
+def run_checks(root: Path):
+    """Run every invariant against ``root``.
+
+    Returns ``(checked, problems)`` — ``problems`` is a list of strings.
+    A file that cannot be read is a PROBLEM, never a pass.
+    """
+    sources = {}
+    for rel in ALL_FILES:
+        path = root / rel
+        try:
+            sources[rel] = strip_comments(path.read_text(encoding="utf-8"))
+        except OSError as exc:
+            return 0, ["NOT MEASURED: %s is not readable: %s" % (rel, exc)]
+
+    chat = sources[CORE_CHAT]
+    metrics = sources[CORE_METRICS]
+    methods = sources[PROTOCOL]
+    cli = sources[CLI]
+    memory = sources[MEMORY]
+    store = sources[MEMORY_STORE]
+    layered = sources[MEMORY_LAYERED]
+    reporter_iface = sources[MEMORY_REPORTER]
+    judge = sources[JUDGE]
+
+    problems = []
+    checked = 0
+
+    # -- 1. core declares the single-shot capability -------------------
+    decl = re.search(r"default\s+Optional<String>\s+complete\s*\(\s*String\s+prompt\s*\)", chat)
+    if decl is None:
+        problems.append("1. core's ChatClient does not declare `default Optional<String> complete(String prompt)`")
+    else:
+        checked += 1
+
+    # -- 2. the default implementation really collects the text -------
+    bodies = []
+    for m in re.finditer(r"default\s+Optional<String>\s+complete\s*\(", chat):
+        b = body_after(chat, m.end())
+        if b:
+            bodies.append(b)
+    if not bodies:
+        problems.append("2. could not locate the body of any `complete(...)` overload")
+    else:
+        union = "\n".join(bodies)
+        if "TextDelta" not in union:
+            problems.append("2. no `complete(...)` overload reads a TextDelta — it would hand back nothing")
+        elif "Optional.of(" not in union:
+            problems.append("2. no `complete(...)` overload returns Optional.of(...) — it would hand back nothing")
+        else:
+            checked += 1
+
+    # -- 3. the RPC-side wiring calls it ------------------------------
+    rpc_body = method_body(methods, re.compile(r"private\s+ProjectMemoryCompressor\.ChatClient\s+compressorChatClient\s*\("))
+    if rpc_body is None:
+        problems.append("3. could not locate `AetherCodeMethods.compressorChatClient`")
+    elif ".complete(" not in rpc_body:
+        problems.append("3. `compressorChatClient` never CALLS the one-shot completion")
+    else:
+        checked += 1
+
+    # -- 4. the daemon-side wiring calls it ---------------------------
+    build_body = method_body(
+        cli, re.compile(r"static\s+org\.aethercode\.memory\.LayeredMemoryStore\s+buildMemoryStore\s*\("))
+    if build_body is None:
+        problems.append("4. could not locate `DaemonRunner.buildMemoryStore`")
+    else:
+        lam = re.search(r"ProjectMemoryCompressor\.ChatClient\s+client\s*=\s*prompt\s*->\s*\{", build_body)
+        if not lam:
+            problems.append("4. could not locate the compressor client lambda inside `buildMemoryStore`")
+        else:
+            lam_body = body_after(build_body, lam.end() - 1)
+            if lam_body is None:
+                problems.append("4. could not read the compressor client lambda's body")
+            elif ".complete(" not in lam_body:
+                problems.append("4. the compressor client lambda never CALLS the one-shot completion")
+            else:
+                checked += 1
+
+    # -- 5. BOTH daemon paths install a resolver -----------------------
+    all_sites = len(re.findall(r"setChatClientResolver\s*\(", cli))
+    http_sites = len(re.findall(r"http\.methods\(\)\.setChatClientResolver\s*\(", cli))
+    if all_sites < 2:
+        problems.append("5. only %d chat client resolver(s) in DaemonRunner — the stdio path has none, "
+                        "so its compressor's one-shot call has nowhere to go" % all_sites)
+    elif http_sites >= all_sites:
+        problems.append("5. every chat client resolver in DaemonRunner is on the HTTP path — "
+                        "the stdio path (the daemon the TUI drives) still has none")
+    else:
+        checked += 1
+
+    # -- 6. the memory module's contract is still the single-shot one --
+    if not re.search(r"interface\s+ChatClient\s*\{[^}]*Optional<String>\s+complete\s*\(\s*String\s+prompt\s*\)",
+                     memory, re.S):
+        problems.append("6. `ProjectMemoryCompressor.ChatClient` no longer declares "
+                        "`Optional<String> complete(String prompt)` — the bridge has nothing to bridge to")
+    else:
+        checked += 1
+
+    # -- 7. the judge's bridge DELEGATES — one implementation -----------
+    judge_body = method_body(
+        judge, re.compile(r"public\s+String\s+complete\s*\(\s*String\s+prompt\s*,\s*int\s+maxTokens\s*\)"))
+    if judge_body is None:
+        problems.append("7. could not locate `ChatClientJudge.complete(String, int)`")
+    elif ".stream(" in judge_body:
+        problems.append("7. `ChatClientJudge` carries its OWN streaming→one-shot bridge — "
+                        "that is a second copy of one truth; it must delegate to core's `complete(prompt)`")
+    elif "client.complete(" not in judge_body:
+        problems.append("7. `ChatClientJudge` does not delegate to core's one-shot `complete(prompt)`")
+    else:
+        checked += 1
+
+    # -- 8. the memory module declares the reporter seam --------------
+    if not re.search(r"interface\s+MemoryCompressionReporter\s*\{", reporter_iface):
+        problems.append("8. `MemoryCompressionReporter` no longer declares the seam the "
+                        "memory-side compression reports into")
+    elif not re.search(r"void\s+record\s*\(\s*boolean\s+usedModelSummary\s*\)", reporter_iface):
+        problems.append("8. `MemoryCompressionReporter` no longer declares "
+                        "`record(boolean usedModelSummary)` — the seam cannot say WHICH branch was taken")
+    else:
+        checked += 1
+
+    # -- 9. BOTH decision points report -------------------------------
+    store_body = method_body(
+        store, re.compile(r"private\s+CompressOutcome\s+compressChangeBlock\s*\(\s*int\s+keepRecentOverride"))
+    comp_body = method_body(
+        memory, re.compile(r"public\s+CompressResult\s+maybeCompress\s*\("))
+    if store_body is None:
+        problems.append("9. could not locate `ProjectMemoryStore.compressChangeBlock`")
+    elif "reporter.record(" not in store_body:
+        problems.append("9. `ProjectMemoryStore.compressChangeBlock` never REPORTS its outcome — "
+                        "the only LIVE memory-side compression path stays unobserved")
+    elif comp_body is None:
+        problems.append("9. could not locate `ProjectMemoryCompressor.maybeCompress`")
+    elif "reporter.record(" not in comp_body:
+        problems.append("9. `ProjectMemoryCompressor.maybeCompress` never REPORTS its outcome — "
+                        "a second decision point with a blind spot")
+    else:
+        checked += 1
+
+    # -- 10. the daemon installs the reporter on BOTH holders ---------
+    if build_body is None:
+        problems.append("10. could not locate `DaemonRunner.buildMemoryStore`")
+    else:
+        comp_install = re.search(r"compressor\s*\.\s*setCompressionReporter\s*\(", build_body)
+        layered_install = re.search(r"layered\s*\.\s*setCompressionReporter\s*\(", build_body)
+        if not comp_install:
+            problems.append("10. the daemon never installs a reporter on the compressor — "
+                            "one of the two decision points reports into nothing")
+        elif not layered_install:
+            problems.append("10. the daemon never installs a reporter on the layered store — "
+                            "the per-cwd project stores it builds report into nothing")
+        else:
+            checked += 1
+
+    # -- 11. the counters exist AND are published ---------------------
+    for field, key in (("memoryCompressions", "MEMORY_COMPRESSIONS"),
+                       ("memoryModelSummaries", "MEMORY_MODEL_SUMMARIES"),
+                       ("memoryTagOnlyFallbacks", "MEMORY_TAG_ONLY_FALLBACKS")):
+        if not re.search(r"AtomicLong\s+%s\s*=" % field, metrics):
+            problems.append("11. `MetricsCollector` has no `%s` counter — the memory side "
+                            "still has no counter of its own" % field)
+            break
+        if not re.search(r"public\s+static\s+final\s+String\s+%s\s*=" % key, metrics):
+            problems.append("11. `MetricsCollector` has no `%s` snapshot-key constant — "
+                            "the key would be spelled twice" % key)
+            break
+        if ("m.put(%s," % key) not in metrics:
+            problems.append("11. `MetricsCollector.snapshot()` does not publish `%s` — "
+                            "a counter that is not in the snapshot is a counter nobody can read" % key)
+            break
+    else:
+        if "incMemoryCompression" not in metrics:
+            problems.append("11. `MetricsCollector` has no `incMemoryCompression` — "
+                            "nothing can record a memory-side compression")
+        else:
+            checked += 1
+
+    # -- 12. the reporter resolves the collector AT CALL TIME ----------
+    if build_body is None:
+        problems.append("12. could not locate `DaemonRunner.buildMemoryStore`")
+    else:
+        rep = re.search(r"MemoryCompressionReporter\s+reporter\s*=\s*", build_body)
+        if not rep:
+            problems.append("12. `buildMemoryStore` declares no reporter — the memory-side "
+                            "compression reports into nothing")
+        else:
+            rep_body = body_after(build_body, rep.end() - 1)
+            if rep_body is None:
+                problems.append("12. could not read the reporter's body")
+            elif "metricsCollectorField()" not in rep_body:
+                problems.append("12. the daemon's reporter does NOT resolve the collector at call time — "
+                                "a reporter that captures it while the wiring is written reports into "
+                                "nothing, because the engine is not attached yet")
+            else:
+                checked += 1
+
+    return checked, problems
+
+
+# ------------------------------------------------------------------ reverse
+REVERSE_MUTATIONS = [
+    ("8. the reporter seam's `record` declaration",
+     MEMORY_REPORTER, "void record(boolean usedModelSummary);", ""),
+    ("9. the store's report call",
+     MEMORY_STORE, "reporter.record(usedModelSummary);", ""),
+    ("9. the compressor's report call",
+     MEMORY, "reporter.record(usedModelSummary);", ""),
+    ("10. the compressor's reporter installation",
+     CLI, "compressor.setCompressionReporter(reporter);", ""),
+    ("10. the layered store's reporter installation",
+     CLI, "layered.setCompressionReporter(reporter);", ""),
+    ("11. one snapshot key",
+     CORE_METRICS, "m.put(MEMORY_TAG_ONLY_FALLBACKS, memoryTagOnlyFallbacks.get());", ""),
+    ("12. the collector is resolved at call time",
+     CLI, "methods.metricsCollectorField()", "null"),
+]
+
+
+def run_reverse(root: Path):
+    """Mutate a COPY of the tree once per invariant and assert it is caught."""
+    print("reverse checks: each mutation must turn the gate RED")
+    print()
+    missed = []
+    with tempfile.TemporaryDirectory(prefix="memory-gate-rev-") as tmp:
+        base = Path(tmp) / "tree"
+        for rel in ALL_FILES:
+            dst = base / rel
+            dst.parent.mkdir(parents=True, exist_ok=True)
+            shutil.copyfile(root / rel, dst)
+
+        for label, rel, old, new in REVERSE_MUTATIONS:
+            path = base / rel
+            text = path.read_text(encoding="utf-8")
+            if old not in text:
+                print("  X SETUP BROKEN: %s -- the mutation anchor is not in the file" % label)
+                missed.append(label)
+                continue
+            path.write_text(text.replace(old, new, 1), encoding="utf-8")
+            _checked, problems = run_checks(base)
+            if problems:
+                print("  OK %-52s -> %d problem(s): %s"
+                      % (label, len(problems), problems[0][:90]))
+            else:
+                print("  X %-52s -> NOT CAUGHT (the mutation survived)" % label)
+                missed.append(label)
+            path.write_text(text, encoding="utf-8")
+
+    print()
+    if missed:
+        print("REVERSE BROKEN: %d mutation(s) survived" % len(missed))
+        return 1
+    print("OK: every mutation was caught (%d reverse check(s))" % len(REVERSE_MUTATIONS))
+    return 0
 
 
 def main():
@@ -165,137 +476,27 @@ def main():
 
     ap = argparse.ArgumentParser()
     ap.add_argument("--root", default=None, help="path to the repository root")
+    ap.add_argument("--reverse", action="store_true",
+                    help="mutate a copy of the tree and assert each invariant is caught")
     args = ap.parse_args()
     root = Path(args.root) if args.root else _DEFAULT_ROOT
 
-    sources = {}
-    for rel in (CORE_CHAT, PROTOCOL, CLI, MEMORY, JUDGE):
-        path = root / rel
-        try:
-            sources[rel] = strip_comments(path.read_text(encoding="utf-8"))
-        except OSError as exc:
-            print("NOT MEASURED: %s is not readable: %s" % (rel, exc))
-            return 2
-
-    chat = sources[CORE_CHAT]
-    methods = sources[PROTOCOL]
-    cli = sources[CLI]
-    memory = sources[MEMORY]
-    judge = sources[JUDGE]
+    if args.reverse:
+        return run_reverse(root)
 
     print("root: %s" % root)
     print()
-
-    # -- 1. core declares the single-shot capability -------------------
-    global checked
-    decl = re.search(r"default\s+Optional<String>\s+complete\s*\(\s*String\s+prompt\s*\)", chat)
-    if decl is None:
-        bad("1. core's ChatClient does not declare `default Optional<String> complete(String prompt)`")
-    else:
-        checked += 1
-        ok("1. core's ChatClient declares the single-shot `complete(prompt)`")
-
-    # -- 2. the default implementation really collects the text -------
-    # ★ THE OVERLOADS' BODIES ARE TAKEN TOGETHER ★ the one-arg form may
-    # legitimately delegate to the two-arg one (that is the shape it has
-    # today), so looking at one body alone would measure the wrong thing
-    # — and a checker that measures the wrong thing is worse than none.
-    bodies = []
-    for m in re.finditer(r"default\s+Optional<String>\s+complete\s*\(", chat):
-        b = body_after(chat, m.end())
-        if b:
-            bodies.append(b)
-    if not bodies:
-        bad("2. could not locate the body of any `complete(...)` overload")
-    else:
-        union = "\n".join(bodies)
-        has_delta = "TextDelta" in union
-        has_of = "Optional.of(" in union
-        if not has_delta:
-            bad("2. no `complete(...)` overload reads a TextDelta — it would hand back nothing")
-        elif not has_of:
-            bad("2. no `complete(...)` overload returns Optional.of(...) — it would hand back nothing")
-        else:
-            checked += 1
-            ok("2. the `complete(...)` overloads collect the text deltas and hand them back")
-
-    # -- 3. the RPC-side wiring calls it ------------------------------
-    rpc_body = method_body(methods, re.compile(r"private\s+ProjectMemoryCompressor\.ChatClient\s+compressorChatClient\s*\("))
-    if rpc_body is None:
-        bad("3. could not locate `AetherCodeMethods.compressorChatClient`")
-    elif ".complete(" not in rpc_body:
-        bad("3. `compressorChatClient` never CALLS the one-shot completion")
-    else:
-        checked += 1
-        ok("3. `compressorChatClient` calls the one-shot completion")
-
-    # -- 4. the daemon-side wiring calls it ---------------------------
-    build_body = method_body(
-        cli, re.compile(r"static\s+org\.aethercode\.memory\.LayeredMemoryStore\s+buildMemoryStore\s*\("))
-    if build_body is None:
-        bad("4. could not locate `DaemonRunner.buildMemoryStore`")
-    else:
-        lam = re.search(r"ProjectMemoryCompressor\.ChatClient\s+client\s*=\s*prompt\s*->\s*\{", build_body)
-        if not lam:
-            bad("4. could not locate the compressor client lambda inside `buildMemoryStore`")
-        else:
-            lam_body = body_after(build_body, lam.end() - 1)
-            if lam_body is None:
-                bad("4. could not read the compressor client lambda's body")
-            elif ".complete(" not in lam_body:
-                bad("4. the compressor client lambda never CALLS the one-shot completion")
-            else:
-                checked += 1
-                ok("4. the daemon's compressor client lambda calls the one-shot completion")
-
-    # -- 5. BOTH daemon paths install a resolver -----------------------
-    all_sites = len(re.findall(r"setChatClientResolver\s*\(", cli))
-    http_sites = len(re.findall(r"http\.methods\(\)\.setChatClientResolver\s*\(", cli))
-    if all_sites < 2:
-        bad("5. only %d chat client resolver(s) in DaemonRunner — the stdio path has none, "
-            "so its compressor's one-shot call has nowhere to go" % all_sites)
-    elif http_sites >= all_sites:
-        bad("5. every chat client resolver in DaemonRunner is on the HTTP path — "
-            "the stdio path (the daemon the TUI drives) still has none")
-    else:
-        checked += 1
-        ok("5. both daemon paths install a chat client resolver (%d site(s), %d of them on the HTTP path)"
-           % (all_sites, http_sites))
-
-    # -- 6. the memory module's contract is still the single-shot one --
-    if not re.search(r"interface\s+ChatClient\s*\{[^}]*Optional<String>\s+complete\s*\(\s*String\s+prompt\s*\)",
-                     memory, re.S):
-        bad("6. `ProjectMemoryCompressor.ChatClient` no longer declares "
-            "`Optional<String> complete(String prompt)` — the bridge has nothing to bridge to")
-    else:
-        checked += 1
-        ok("6. the memory module's contract is still the single-shot completion")
-
-    # -- 7. the judge's bridge DELEGATES — one implementation -----------
-    # ★ THE SECOND COPY ★ core.eval.ChatClientJudge used to carry its own
-    # streaming→one-shot bridge.  It is the same truth as core's
-    # `complete(prompt)`, so it must DELEGATE: a judge that keeps its own
-    # copy is a copy that drifts (it already drifted once — it did not
-    # fail-closed on an errored call).
-    judge_body = method_body(
-        judge, re.compile(r"public\s+String\s+complete\s*\(\s*String\s+prompt\s*,\s*int\s+maxTokens\s*\)"))
-    if judge_body is None:
-        bad("7. could not locate `ChatClientJudge.complete(String, int)`")
-    elif ".stream(" in judge_body:
-        bad("7. `ChatClientJudge` carries its OWN streaming→one-shot bridge — "
-            "that is a second copy of one truth; it must delegate to core's `complete(prompt)`")
-    elif "client.complete(" not in judge_body:
-        bad("7. `ChatClientJudge` does not delegate to core's one-shot `complete(prompt)`")
-    else:
-        checked += 1
-        ok("7. the judge's bridge delegates to core's one-shot completion (one implementation)")
-
+    checked, problems = run_checks(root)
+    for p in problems:
+        print("  X " + p)
+    for p in problems:
+        pass
     print()
     print("checked %d invariant(s)" % checked)
-    if fail:
-        print("BROKEN: %d problem(s)" % len(fail))
+    if problems:
+        print("BROKEN: %d problem(s)" % len(problems))
         return 1
-    print("OK: the memory-side compression really reaches the model.")
+    print("OK: the memory-side compression really reaches the model, and it is counted.")
     return 0
 
 

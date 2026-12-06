@@ -1773,6 +1773,16 @@ public class AetherCodeMethods {
         return chatClientResolver;
     }
 
+    /** R420r (B23): the engine's metrics collector — the seam the
+     *  memory-side compression reports into. ★ READ LAZILY ★ the
+     *  memory store is built before the engine is attached on some
+     *  paths, so the collector must be resolved when the compression
+     *  HAPPENS, not when the wiring is written. Returns null when no
+     *  engine is attached. */
+    public org.aethercode.core.metrics.MetricsCollector metricsCollectorField() {
+        return engine == null ? null : engine.metrics();
+    }
+
     public void setCurrentProvider(String provider, String model) {
         this.currentProviderName = provider;
         this.currentModelId = model;

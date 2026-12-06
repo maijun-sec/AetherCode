@@ -2054,7 +2054,22 @@ final class DaemonRunner {
         };
         org.aethercode.memory.ProjectMemoryCompressor compressor =
                 new org.aethercode.memory.ProjectMemoryCompressor(client);
-        return new org.aethercode.memory.LayeredMemoryStore(
+        // ★ R420r (B23): THE MEMORY SIDE'S OWN COUNTERS ★ the
+        // transcript side has twelve compression counters; the memory
+        // side had none, so "the memory never compressed" and "the
+        // memory compressed and every summary was a placeholder line"
+        // looked the same. ★ THE COLLECTOR IS RESOLVED AT CALL TIME ★
+        // the engine may not be attached yet when this method runs,
+        // so the reporter looks it up when the compression HAPPENS.
+        org.aethercode.memory.MemoryCompressionReporter reporter =
+                usedModelSummary -> {
+                    org.aethercode.core.metrics.MetricsCollector mc =
+                            methods.metricsCollectorField();
+                    if (mc != null) mc.incMemoryCompression(usedModelSummary);
+                };
+        compressor.setCompressionReporter(reporter);
+        org.aethercode.memory.LayeredMemoryStore layered =
+                new org.aethercode.memory.LayeredMemoryStore(
                 memoryBase, agentType, sessionStore, compressor,
                 // R280: production defaults — compress once project memory
                 // has more than 20 session-change entries, keep the most
@@ -2063,6 +2078,8 @@ final class DaemonRunner {
                 // matches the user-facing brief: "阈值 20, LLM 压缩,
                 // 保留最近 5 次".
                 20, 5, true);
+        layered.setCompressionReporter(reporter);
+        return layered;
     }
 
     /** prior round: build the unified registry-reload service

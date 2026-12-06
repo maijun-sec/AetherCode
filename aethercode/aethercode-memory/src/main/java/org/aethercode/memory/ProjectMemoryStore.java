@@ -123,6 +123,13 @@ public final class ProjectMemoryStore {
     private final int keepRecent;
     private final ReentrantLock lock = new ReentrantLock();
 
+    /** R420r (B23): where a compression reports its outcome. ★ THE
+     *  PRODUCTION PATH ★ the memory side's only live compression path
+     *  is {@link #compressChangeBlock} — `ProjectMemoryCompressor
+     *  .maybeCompress` has no production caller — so this is the seam
+     *  that makes the memory side observable at all. */
+    private volatile MemoryCompressionReporter reporter = MemoryCompressionReporter.NOOP;
+
     public ProjectMemoryStore(Path file,
                               ProjectMemoryCompressor compressor,
                               int projectCompressThreshold,
@@ -134,6 +141,13 @@ public final class ProjectMemoryStore {
     }
 
     public Path file() { return file; }
+
+    /** R420r (B23): install the reporter that learns whether a
+     *  compression produced a model summary or a tag-only line.
+     *  Pass null to clear it. */
+    public void setCompressionReporter(MemoryCompressionReporter r) {
+        this.reporter = r == null ? MemoryCompressionReporter.NOOP : r;
+    }
 
     // ------------------------------------------------------------------
     // Read
@@ -374,10 +388,18 @@ public final class ProjectMemoryStore {
             List<String> oldest = body.subList(0, oldestCount);
             List<String> recent = body.subList(oldestCount, body.size());
             String summary;
+            boolean usedModelSummary = false;
             String prompt = buildCompressPrompt(oldest);
             if (compressor != null) {
                 var opt = compressor.chat().complete(prompt);
-                summary = opt.orElseGet(() -> tagOnlySummary(oldest.size()));
+                // ★ R420r: A BLANK ANSWER IS NOT A SUMMARY ★ see the
+                // same note in ProjectMemoryCompressor — a blank would
+                // otherwise be written into the change block, keeping
+                // the line count and losing the content.
+                usedModelSummary = opt.isPresent() && !opt.get().isBlank();
+                summary = usedModelSummary
+                        ? opt.get()
+                        : tagOnlySummary(oldest.size());
             } else {
                 summary = tagOnlySummary(oldest.size());
             }
@@ -398,6 +420,9 @@ public final class ProjectMemoryStore {
             // Append any trailing content after SESSION_CHANGES_END
             for (int i = endIdx + 1; i < lines.length; i++) sb.append(lines[i]).append("\n");
             writeFile(sb.toString());
+            // ★ R420r: report AFTER the write ★ a compression that
+            // failed to persist did not compress anything.
+            reporter.record(usedModelSummary);
             return new CompressOutcome(true, true, body.size(), keep + 1, "ok");
         } catch (IOException e) {
             LOG.warn("compress change block failed: {} — {}", file, e.getMessage());

@@ -24,6 +24,9 @@
       "l5Compacts",
       "lastCompactionTokens",
       "loopStops",
+      "memoryCompressions",
+      "memoryModelSummaries",
+      "memoryTagOnlyFallbacks",
       "outputTokens",
       "permissionAsks",
       "permissionAutoApprovals",
@@ -521,6 +524,9 @@
       "theme/set"
     ],
     "metrics_snapshot_key_symbols": {
+      "memoryCompressions": "MetricsCollector.MEMORY_COMPRESSIONS",
+      "memoryModelSummaries": "MetricsCollector.MEMORY_MODEL_SUMMARIES",
+      "memoryTagOnlyFallbacks": "MetricsCollector.MEMORY_TAG_ONLY_FALLBACKS",
       "subAgentsSpawned": "MetricsCollector.SUB_AGENTS_SPAWNED",
       "subTasksEnded": "MetricsCollector.SUB_TASKS_ENDED",
       "subTasksStarted": "MetricsCollector.SUB_TASKS_STARTED"

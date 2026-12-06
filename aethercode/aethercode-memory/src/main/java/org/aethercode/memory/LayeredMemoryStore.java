@@ -93,6 +93,14 @@ public final class LayeredMemoryStore {
     private final int keepRecent;
     private final boolean autoCompress;
 
+    /** R420r (B23): where the memory-side compression reports its
+     *  outcome. ★ READ AT CALL TIME ★ the stores this builds are
+     *  cached per (cwd, agentType) and the daemon installs the
+     *  reporter right after construction, so the value has to be read
+     *  when the compression HAPPENS — not when the store was built. */
+    private volatile MemoryCompressionReporter compressionReporter =
+            MemoryCompressionReporter.NOOP;
+
     public LayeredMemoryStore(
             Path memoryBase,
             String agentType,
@@ -111,6 +119,12 @@ public final class LayeredMemoryStore {
     }
 
     public Path memoryBase() { return memoryBase; }
+
+    /** R420r (B23): install the reporter the per-cwd project memory
+     *  stores report into. Pass null to clear it. */
+    public void setCompressionReporter(MemoryCompressionReporter r) {
+        this.compressionReporter = r == null ? MemoryCompressionReporter.NOOP : r;
+    }
     public String agentType() { return agentType; }
     public SessionMemoryStore sessionStore() { return sessionStore; }
     public int projectCompressThreshold() { return projectCompressThreshold; }
@@ -301,11 +315,21 @@ public final class LayeredMemoryStore {
                 .computeIfAbsent(agentType, k -> {
                     Path dir = MemoryPaths.agentMemoryDir(agentType, MemoryScope.PROJECT, Path.of(cwd));
                     try { Files.createDirectories(dir); } catch (IOException ignore) {}
-                    return new ProjectMemoryStore(
+                    ProjectMemoryStore store = new ProjectMemoryStore(
                             dir.resolve(ProjectMemoryStore.FILENAME),
                             autoCompress ? compressor : null,
                             projectCompressThreshold,
                             keepRecent);
+                    // ★ R420r: the reporter is looked up AT CALL TIME ★
+                    // the store outlives the wiring call, and the
+                    // daemon installs the reporter after constructing
+                    // this store — so the lambda must NOT capture the
+                    // reporter itself, only this store's current one.
+                    store.setCompressionReporter(usedModelSummary -> {
+                        MemoryCompressionReporter r = compressionReporter;
+                        r.record(usedModelSummary);
+                    });
+                    return store;
                 });
     }
 
