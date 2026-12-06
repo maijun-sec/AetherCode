@@ -902,10 +902,10 @@ coupling it was meant to remove. Slug uniqueness is checkable from the
 register; "this slug still points at the thing we registered" is checkable
 only by the human who chose it.
 
-**Why it is its own round:** 86 item-level rows carry an identity today
-(§2.3 8 + §三 17 + §四 6 + §五 1 + §7.2 54). Each needs a slug **chosen on
+**Why it is its own round:** 87 item-level rows carry an identity today
+(§2.3 8 + §三 17 + §四 6 + §五 1 + §7.2 55). Each needs a slug **chosen on
 purpose**, and a bulk-generated set would be derived from the current text --
-i.e. the failure, spelled differently. One round, 86 decisions, plus the
+i.e. the failure, spelled differently. One round, 87 decisions, plus the
 uniqueness gate.
 
 ★ **R420m: the per-section counts above are now CHECKED, not remembered.**
@@ -929,12 +929,23 @@ comparison has to be re-keyed by hand against wording that may have moved.
 the *canonical* method-to-tags map whose "keys are the exact RPC names the
 dispatcher understands". Measured against the daemon's two registration
 surfaces (the stdio dispatcher's `dispatcher.register(...)` calls and
-`HttpJsonRpcServer`'s hand-rolled switch), it carries **108** names while the
-daemon serves **163** -- **55 served names are absent**, and three of the 108
-are **names no transport answers to** (`readMemory` / `writeMemory` -- the
-file-based handlers are `readMemoryFile` / `writeMemoryFile`; `setCwd` -- the
-desktop routes a cwd change through the Rust `bindSessionCwd` command, which
-lands on `switchProject`).
+`HttpJsonRpcServer`'s hand-rolled switch), it carries **109** names while the
+daemon serves **164** -- **62 served names are absent**, and **7 of the 109 are
+names no transport answers to** (`theme/*` x6 and `context/info` -- see B19).
+
+★ **How to recompute those three numbers** (they are measurements, not
+constants): the tag map's size is the number of distinct names in its static
+block; "served" is the union of the two registration surfaces **minus** the
+names declared by a class that production code never instantiates; "absent"
+is the difference. Same rule as the manifest gate
+(`PublicSurfaceManifestR420cTest`, category `rpc_method_names`).
+
+★ **Already fixed in R420m:** the map used to advertise `readMemory` /
+`writeMemory` (names no transport ever answered to -- the file-based handlers
+are `readMemoryFile` / `writeMemoryFile`) and `setCwd` (the desktop routes a
+cwd change through the Rust `bindSessionCwd` command, which lands on
+`switchProject`). Those three were replaced by the four live file-based names
+(`listMemoryFiles` / `readMemoryFile` / `writeMemoryFile` / `deleteMemoryFile`).
 
 **Why it matters:** `/api/methods` is how a client *discovers* the surface.
 A client that trusts it will conclude that half the RPCs do not exist, and
@@ -943,9 +954,9 @@ place that was supposed to be the single source of truth -- its own javadoc
 says so -- so its incompleteness is invisible: nothing reads it and compares.
 
 **Observed (R420m):** 164 names are now extracted mechanically from the two
-registration surfaces, and the three stale names were dropped from the tag
-map in favour of the four live file-based ones. **The remaining gap is the
-55 names that are served but untagged.**
+registration surfaces (and published in the manifest), and the three stale
+names were dropped from the tag map in favour of the four live file-based
+ones. **The remaining gap is the 62 names that are served but untagged.**
 
 **The fix:** give every served method a real read/write tag (the R124 test
 pins that a read method must not also carry WRITE, and that every entry has
@@ -994,6 +1005,62 @@ cannot stay suspended: the wire is what a downstream document quotes.
 
 **=> ORDERING:** with B18 -- both are about the same surface, and the tag map
 is where they meet.
+
+---
+
+### B20 · The desktop's Continue / Pause / Stop buttons call `task/*` -- and the mock implements exactly the surface the product is missing
+
+**Shape:** `TaskMethods` declares `registerAll(JsonRpcDispatcher)` with twelve
+`task/*` names (`task/spawn` / `task/list` / `task/get` / `task/attach` /
+`task/detach` / `task/events` / `task/kill` / `task/await` / `task/resume` /
+`task/retry` / `task/setLimits` / `task/ping`), but **no production code
+constructs it** -- there is no `new TaskMethods(...)` anywhere under `src/main`,
+and `DaemonRunner` never mentions it. `HttpJsonRpcServer`'s switch has no
+`task/` arm either, so **no transport serves any of the twelve**: a live
+daemon answers `-32601` for `task/list`.
+
+That would still be "a capability nobody uses" -- if the desktop did not use
+it. It does. `SessionControl`'s **Continue / Pause / Stop** buttons dispatch
+`task/resume` / `task/pause` / `task/kill` (`useTaskControl` builds the name
+as `task/${op}`), and `useTaskList` calls `task/list`. The desktop's RPC
+client posts to `/api/rpc` -- the daemon's own HTTP surface. **Every one of
+those buttons is a `-32601` in production.**
+
+★ **And the tests cannot see it**: `MockRpcServer` implements `task/spawn` /
+`task/resume` / `task/pause` / `task/kill` / `task/attach` / `task/attached` /
+`task/list` / `task/events` / `task/setLimits`, so `SessionControl.test.tsx`
+("clicking Pause dispatches task/pause with the active task id") and
+`full-session.e2e.test.tsx` are green. **The mock supplies the very surface
+the product is missing** -- the R371 shape again, this time in a renderer's
+test double rather than in the protocol's own test.
+
+★ **Two of the names exist in neither place**: `task/pause` and
+`task/attached` are not among `TaskMethods`' twelve, so even wiring the
+adapter would leave the Pause button broken.
+
+★ **The TUI already fixed its half of this in R375**: `aethercode-tui`'s
+`commands.ts` routes "continue" / "pause" to the daemon's real
+`setContinuationStopped` and "stop" / "kill" to `cancel`, and
+`rpcCapabilities.ts` explains why `task/*` cannot be served. **The desktop
+was not changed with it.** (Both `cancel` and `setContinuationStopped` are
+registered on the stdio dispatcher *and* have a `case` arm in the HTTP
+switch, as does the task registry behind `listTasks` / `updateTaskStatus` --
+so the desktop has a real destination for every one of those buttons.)
+
+**Why it matters:** this is the first missing wire on this surface that is
+not an unused feature but a **user-visible button that silently fails**. The
+desktop's own e2e suite is the evidence that it fails, and it is green.
+
+**The fix:** change the desktop the way the TUI already did -- `SessionControl`
+points at `cancel` / `setContinuationStopped` (and the list at `listTasks`),
+`task/pause` / `task/attached` are dropped from the `RpcMethod` union, and
+**the mock stops implementing methods the product does not serve** (or the
+e2e asserts against the real method surface). Wiring `TaskMethods` into the
+daemon is the alternative, but it needs a supervisor process the daemon does
+not start, and it still would not provide `task/pause`.
+
+**=> ORDERING:** with B19 -- the same surface, and the same lesson: a method
+name in a client is not a method in the product.
 
 ---
 
