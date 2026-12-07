@@ -176,9 +176,14 @@ describe('Phase 7 / T-7-09: Desktop smoke (38 checks)', () => {
   it('check 20: useSessionTokens polls every 5s', () => {
     expect(read('src/rpc/queries.ts')).toMatch(/refetchInterval/);
   });
-  it('check 21: TokenChart exists with SVG', () => {
-    expect(exists('src/components/TokenChart.tsx')).toBe(true);
-    expect(read('src/components/TokenChart.tsx')).toMatch(/<svg/);
+  it('check 21: the token chart that lost its place is gone', () => {
+    // ★ R442: TokenChart was a half-built chart -- not one CSS rule
+    // in the whole tree, and its "24h / 7d" history was the CLIENT's
+    // own deltas (gone with the page). The live surface is
+    // TokenUsage's numbers table, on the same hook. The pin follows
+    // the code: the dead copy must NOT come back.
+    expect(exists('src/components/TokenChart.tsx')).toBe(false);
+    expect(exists('src/components/TokenUsage.css')).toBe(true);
   });
   it('check 22: TokenUsage wired to session/tokens', () => {
     expect(read('src/components/TokenUsage.tsx')).toMatch(/useSessionTokens/);
@@ -237,13 +242,20 @@ describe('Phase 7 / T-7-09: Desktop smoke (38 checks)', () => {
   });
 
   // 12. Clear conversation rendering (3)
-  it('check 34: SummaryFooter extracts ## Summary', () => {
-    expect(exists('src/components/chat/SummaryFooter.tsx')).toBe(true);
-    expect(read('src/components/chat/SummaryFooter.tsx')).toMatch(/extractSummary/);
+  it('check 34: the summary is rendered inline, and the dead card is gone', () => {
+    // ★ R442: SummaryFooter extracted a `## Summary` heading -- a
+    // convention the engine's main path does not use (the summary
+    // the user sees is the sub-task result, rendered as a markdown
+    // blockquote and always open). The dead copy must NOT come back.
+    expect(exists('src/components/chat/SummaryFooter.tsx')).toBe(false);
+    expect(read('src/components/MessageList.tsx')).toMatch(/subTask\.summary/);
   });
-  it('check 35: ToolCallCard collapsed by default', () => {
-    expect(exists('src/components/chat/ToolCallCard.tsx')).toBe(true);
-    expect(read('src/components/chat/ToolCallCard.tsx')).toMatch(/defaultExpanded\s*=\s*false/);
+  it('check 35: tool events are markdown, and the dead card is gone', () => {
+    // ★ R442: ToolCallCard's card UI was replaced by the markdown
+    // renderer ("the markdown IS the UI" -- no more bordered cards,
+    // no pills, no chevrons). The dead copy must NOT come back.
+    expect(exists('src/components/chat/ToolCallCard.tsx')).toBe(false);
+    expect(read('src/components/MessageList.tsx')).toMatch(/toolEventToMarkdown/);
   });
   it('check 36: the chat cards that lost their place are gone', () => {
     // ★ R440: FileDiffCard + PlanCard were duplicates of what the

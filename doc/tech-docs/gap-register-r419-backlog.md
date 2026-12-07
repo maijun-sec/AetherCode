@@ -1005,10 +1005,10 @@ coupling it was meant to remove. Slug uniqueness is checkable from the
 register; "this slug still points at the thing we registered" is checkable
 only by the human who chose it.
 
-**Why it is its own round:** 121 item-level rows carry an identity today
-(§2.3 8 + §三 17 + §四 6 + §五 1 + §7.2 89). Each needs a slug **chosen on
+**Why it is its own round:** 122 item-level rows carry an identity today
+(§2.3 8 + §三 17 + §四 6 + §五 1 + §7.2 90). Each needs a slug **chosen on
 purpose**, and a bulk-generated set would be derived from the current text --
-i.e. the failure, spelled differently. One round, 121 decisions, plus the
+i.e. the failure, spelled differently. One round, 122 decisions, plus the
 uniqueness gate.
 
 ★ **R420x: the counts moved because §7.2 grew** (rows 67-74: the two
@@ -1863,7 +1863,7 @@ list IS these eighteen, and it is the **only copy** of the names (the
 register points at it) ⇒ a **new** unreachable file still turns the gate
 red.
 
-### B43 · PARTIAL (R440) -- seven of the eighteen deleted, eleven still open
+### B43 · PARTIAL (R442) -- fifteen of the eighteen deleted, three still open
 
 ★ **the sweep had to sort them into three buckets first** -- "delete it" and
 "wire it up" are different jobs, and mixing them is how a capability gets
@@ -1893,13 +1893,58 @@ duplicates are not imported.
 ★ **the stylesheets were checked before deleting them**: `TaskList.css` was
 **never loaded in production** (only the dead `TaskList.tsx` imported it) and
 the `task-status-*` classes it defines are also defined by `TaskSummary.css`
-/ `Header.css` ⇒ deleting it loses no styling; `chat.css` is shared with the
-live `ToolCallCard`, so only the two dead rule sections were removed from it
-(`file-diff-card-*`, `plan-card-*` -- both used by nothing else).
+/ `Header.css` ⇒ deleting it loses no styling; `chat.css` was handled in
+R442 (below -- the R440 note about it was **wrong**, and the correction is
+part of this round's findings).
 
-⇒ **the gate's list is now eleven** (the seven deleted ones left it) ⇒ a
-**new** unreachable file still turns the gate red, and the eleven are named
-on every run.
+⇒ **the gate's list was eleven** after R440 ⇒ a **new** unreachable file
+still turns the gate red, and the eleven were named on every run.
+
+---
+
+★ **R442: the remaining eleven were measured one by one, and the buckets had
+to be refined again** -- the R440 buckets were about the COMPONENT; what
+actually decides is **the data behind it**:
+
+| file | what decided it | what happened |
+|---|---|---|
+| `chat/ToolCallCard.tsx` | the live chat renders tool events as **markdown** (`toolEventToMarkdown`) -- "the markdown IS the UI", no more bordered cards, no pills, no chevrons | **deleted** (with its test and its CSS) |
+| `chat/SummaryFooter.tsx` | the `## Summary` convention belongs to the **supervisor** path, not to the engine's main path; the summary the user actually sees is the sub-task result, rendered as a markdown blockquote and always open | **deleted** |
+| `chat/SummaryFallbackBadge.tsx` | `SummaryBlock.fallback` has **no producer** -- the daemon writes a plain-text line into the message body, not a payload ⇒ the type went with it | **deleted** |
+| `components/StaleWarning.tsx` | the repo's **own pin** says it must not be mounted (`preparingCardR177.test.ts`), and its 30s tier is the one the user **rejected** in R349 (the floor is 60s) | **deleted** (with its CSS) |
+| `components/ConfirmDialog.tsx` | the live consent modal is `ConsentModal`; the risk explanation it adds needs `matchedRules` / `categories` / `callSummary` -- **none of them is on the wire** | **deleted** -- the missing explanation is registered as **B45** |
+| `components/TaskWindow.tsx` | the live task surface is `KanbanPanel`; `cancelTask`'s own comment says the daemon has **no per-task kill RPC** | **deleted** |
+| `components/ThemeSettings.tsx` | it wants the `aethercode-themes` package's `ThemeStore`, which the desktop does not depend on, and the daemon's `theme/*` RPCs were **withdrawn in R437** | **deleted** |
+| `components/TokenChart.tsx` | half-built: **not one CSS rule** in the whole tree, and its "24h / 7d" history was the CLIENT's own deltas (gone with the page) | **deleted** |
+| `permissions/GrantsFilter.tsx` | the data is all there (`Grant` + `useGrantsList`) -- what is missing is the filter on the **live** settings page | **kept** -- to be wired (next wave) |
+| `permissions/GrantsList.tsx` | the live `PermissionsTab` renders the same rows; only the filter is worth keeping | **kept** -- goes with the filter wiring |
+| `session/SessionListRow.tsx` | the daemon really fills `lastAgentEvent` (`listSessions` with `withPreview`), and the live list does not render it | **kept** -- to be wired (next wave) |
+
+⇒ **the gate's list is now three** (18 → 11 → 3) ⇒ a **new** unreachable
+file still turns the gate red, and the three are named on every run.
+
+★ **AND A REAL DEFECT FELL OUT OF IT**: `components/chat/chat.css` was
+imported by **NOBODY** -- not one `import './chat.css'` in the whole tree,
+and no `@import` either ⇒ the whole stylesheet was dead, **including the
+rules for `SubagentSpawnCard`, which IS live** (the chat renders it when a
+background subagent spawns) ⇒ ★ **the live card was rendering unstyled**.
+⇒ the rules moved next to the component (`components/chat/SubagentSpawnCard.css`,
+imported by the component) and the rest of the file went with the dead
+components. ⇒ ★ **the R440 note in this register was WRONG** ("chat.css is
+shared with the live ToolCallCard") -- it was shared with nothing, and the
+card was not live. ⇒ ★ **the lesson: "a stylesheet nobody imports" is not a
+"shared" stylesheet -- it is a dead one, and the classes it defines can still
+be LIVE classes** ⇒ ⇒ **"check the stylesheet before deleting it" has to ask
+two questions**: **does anybody import it** (is it dead) **and do the classes
+it defines have a live user** (is it carrying a live component's styles).
+
+★ **and two tests that pinned nothing went with them**: `stress10h.test.tsx`
+had a "TokenChart buffer cap" case and a "SummaryFooter patch loop" case --
+**neither imported the component**; each rewrote the algorithm locally and
+then asserted its own copy ("delete the component and the test still passes")
+⇒ a test that pins a locally rewritten copy of a deleted component pins
+nothing ⇒ both cases went with the components. ★ **the same shape as the
+`_Unused` imports**: what kept them alive was the test, not the product.
 
 ---
 
@@ -1977,6 +2022,29 @@ assertion was idling.
 the register's §九 table under the number **77**, which is **§7.2's** row 77
 (a different item) -- a duplicated id in the wrong table.  It now sits in §7.2
 as row 88, and this round's entry is row 89.
+
+---
+
+### B45 · Six capabilities the deleted components promised -- still not in the product
+
+**Shape:** deleting the eight dead components (B43) removed **no live
+capability** -- nothing rendered them. But each of them carried a promise, and
+a promise that is neither implemented nor registered is a promise that gets
+forgotten. ⇒ the six that are still open:
+
+| # | the promise | why it is still open | where the data is |
+|---|---|---|---|
+| 1 | **the consent dialog explains WHY a call is risky** | the daemon's `permission_request` payload is `{requestId, runId, tool, input, reason, riskLevel}` -- **no `matchedRules`, no `categories`, no `callSummary`** ⇒ **neither** renderer can show it | the engine HAS it: `RiskCategorizer` fills `CategoryResult.matchedRules`, and `GrantsAuditLog` writes it into the audit log. The **TUI's** `ConsentPrompt` already renders a "Matched rules" section -- **from a field that never arrives** |
+| 2 | **the user is told when a turn produced no summary** | `SummaryBlock` had no producer; the supervisor path writes a plain-text line into the message body instead | the daemon side (`PostTurnSummaryHook` / `SummaryFallback` in `aethercode-tasks`) |
+| 3 | **the stall escalates (30s / 2m / 5m)** | the desktop has ONE stale signal: the Header's status pill, with the 60s floor the user chose in R349 | the store has everything (`lastChunkTs`, `isStreaming`, `currentSubTaskId`) |
+| 4 | **a task detail view** (id / created / duration / cancel / status filter) | the live task surface is `KanbanPanel` -- a board of cards with drag-to-change-status | `listTasks` returns `TaskInfo` with `createdAtMs` / `endedAtMs` (duration is computable); `cancelTask` cancels the in-flight run (there is no per-task kill RPC) |
+| 5 | **the theme catalogue, the font family, the font size** | the desktop's theme is a binary light/dark toggle persisted in `localStorage`; the `aethercode-themes` package is not a declared dependency | the package exists at the repository root, but the daemon's `theme/*` RPCs were **withdrawn in R437** ⇒ the wire cannot carry it either |
+| 6 | **token use over time** | the live `TokenUsage` panel is a numbers table (in / out / total / cost) | `session/tokens` returns a **cumulative** snapshot -- there is no per-bucket series ⇒ a chart would have to be built client-side, and would not survive a page reload |
+
+⇒ **each of them is a separate job**, not one wave. #1 is the one with the
+most value per line: the data exists on both sides and only the daemon's
+notification payload lacks it. #4 and #6 are "the product never had this"
+rather than "it broke".
 
 ---
 
@@ -2747,8 +2815,17 @@ starts from the truth):
 | 57 | **the published RPC surface hid a third of the real one, and it advertised seven capabilities that answered -32601 on every transport** (the tag map carried 111 names, of which seven were served by nobody ⇒ only 104 of the daemon's 166 served names were tagged ⇒ **62 served methods were invisible to every client**; the map's own javadoc called it "the canonical map" and nothing ever compared it with anything ⇒ **the map now carries all 166 served names, and the two classes behind the seven unserved names are deleted**) | 57 | *this round* |
 | 58 | **仓里有一道「门禁」永远不会绿，而且它查的是错的词** —— `scripts/check-bundle.py` 不是门禁，是一次改名时的一次性诊断：它硬编码了一个**构建产物的哈希**（`index-By-FySOd.js`）和一条**绝对路径**，只打印计数、**从不返回非零退出码** ⇒ 谁跑它谁看到一条 `FileNotFoundError` ⇒ 「18 道门禁里 1 道红」成了**常驻假警报**，而真正的缺陷被淹没在那条异常里。★ **而且它查的词也错了**：它找 `minimax` 这个**词** —— 可 MiniMax 是本产品**支持的模型厂商**（`minmax/MiniMax-M3`、`api.minimaxi.com`），那个词出现在桌面端源码里是**正常的**；真正会伤人的是**退休的数据目录** `~/.minimax/`（产品把家目录改名成了 `~/.aethercode/`，一个仍然写着它的发布产物会把用户的设置指向错误的地方）⇒ **改写成真门禁**：源码（**剥注释、保留字符串字面量** —— 注释里提一句历史是文档，代码里用它才是缺陷）与构建产物各查一次退休路径，配两项反向验（注入退休路径**必红** / 注释里提一句历史**不该红**），退出码 0 / 1 / 2 | 58 | *this round* |
 | 59 | **桌面端三个控制面板组件在生产里没有任何渲染点** —— `PresetSelector` / `TrashList` / `WorkflowPicker` 三个组件写好了、**零生产 import**，而**同一件事的第二份拷贝就挂在生产界面上**（`pages/SettingsPage.tsx` 有自己的预设 UI / `pages/TrashPage.tsx` 有自己的回收站列表 / 工作流列表由设置页自己 `useWorkflowList()` 读）⇒ ★ **这是「同一件事的第二份拷贝」，不是「能力缺失」**⇒ **先量过第二实现真的在跑，再删**（`/settings/permissions` 与 `/trash` 两条路由都渲染着它）⇒ 三个组件连同它们的测试一起删掉；★ 那个 `WorkflowPicker.test.tsx` 里其实有**两个** describe（一个钉 `WorkflowEditorModal`，**App.tsx 渲染它**；一个钉那个死掉的 picker）⇒ 只有后一半该删，前一半搬到 `components/__tests__/WorkflowEditorModal.test.tsx`（★ **测试文件的名字必须说清它钉的是哪一个东西**）⇒ 新门禁 `scripts/check-desktop-reachability.py`：`src/components/**` 里每个文件都必须**从入口可达**（★ 判据是**可达**不是「被导入」：**要传递**，且 **import ≠ 使用** —— `LeftPanel.tsx` 的 `import { ProjectList as _ProjectListUnused }` 是一个**假装被用**的导入）⇒ 同一把尺量出**还有十八个**同类文件 ⇒ 登记为 **B43** | 59 | *this round* |
-| 60 | **桌面端十八个「零渲染点」组件：七个是重复品（删），十一个是能力缺失或局部缺失（留）** —— 波次 61 / R440 用可达性门禁把 B43 分成三堆：★ **重复品**（`ActivityIndicator` → `StreamingIndicator`、`ChatView` → `MessageList` + `MessageInput`、`ProjectList` → `ProjectGroupList`、`TaskList` → `KanbanPanel`、`chat/FileDiffCard` → `MessageList` 里的 diff 片段、`chat/PlanCard` → `AgentTasksPanel`、`modelDropdownValue` → R342 换成的两级弹层）⇒ **七个连同样式表与测试一起删掉**；★ **最刺眼的一处**：`LeftPanel.tsx` 里那两行 `as _Unused` 假导入**存在的唯一理由**是让一条源码 pin 测试继续匹配到名字 ⇒ **一个为了留住测试而存在的导入不是接线** ⇒ 假导入删掉，pin 改成「钉在跑的那一份」+「那一份不在了」；★ **`permissions/GrantsList` 不能盲删**：授权**过滤器**只在那里面被用（`filter.scope` / `filter.decision` / `filter.category` / `filter.query`），而活着的设置页授权列表**一个过滤都没有** ⇒ 删它是丢能力 ⇒ 它与 `chat/SummaryFooter` / `chat/SummaryFallbackBadge` / `ThemeSettings` / `TokenChart`（桌面端**根本没有第二份**）、以及 `ConfirmDialog`（风险解释，且 `matchedRules` 在 wire 上无来源）/ `StaleWarning`（30s / 2m / 5m 三档，活着的 `Header` 只有单一 60s 阈值）/ `TaskWindow`（任务详情面板）/ `SessionListRow`（`lastAgentEvent` 行，daemon 有真数据而活列表就是不渲染）一起**留在门禁名单上**（18 → 11）⇒ 下一波逐条裁定那十一个 | 桌面端 `components/ActivityIndicator.tsx` / `components/ChatView.tsx` / `components/ProjectList.tsx` / `components/TaskList.tsx` / `components/chat/FileDiffCard.tsx` / `components/chat/PlanCard.tsx` / `components/modelDropdownValue.ts` / `components/LeftPanel.tsx` |
+| 60 | **桌面端十八个「零渲染点」组件：七个是重复品（删），十一个是能力缺失或局部缺失（留）** —— 波次 61 / R440 用可达性门禁把 B43 分成三堆：★ **重复品**（`ActivityIndicator` → `StreamingIndicator`、`ChatView` → `MessageList` + `MessageInput`、`ProjectList` → `ProjectGroupList`、`TaskList` → `KanbanPanel`、`chat/FileDiffCard` → `MessageList` 里的 diff 片段、`chat/PlanCard` → `AgentTasksPanel`、`modelDropdownValue` → R342 换成的两级弹层）⇒ **七个连同样式表与测试一起删掉**；★ **最刺眼的一处**：`LeftPanel.tsx` 里那两行 `as _Unused` 假导入**存在的唯一理由**是让一条源码 pin 测试继续匹配到名字 ⇒ **一个为了留住测试而存在的导入不是接线** ⇒ 假导入删掉，pin 改成「钉在跑的那一份」+「那一份不在了」；★ **`permissions/GrantsList` 不能盲删**：授权**过滤器**只在那里面被用（`filter.scope` / `filter.decision` / `filter.category` / `filter.query`），而活着的设置页授权列表**一个过滤都没有** ⇒ 删它是丢能力 ⇒ 它与 `chat/SummaryFooter` / `chat/SummaryFallbackBadge` / `ThemeSettings` / `TokenChart`（桌面端**根本没有第二份**）、以及 `ConfirmDialog`（风险解释，且 `matchedRules` 在 wire 上无来源）/ `StaleWarning`（30s / 2m / 5m 三档，活着的 `Header` 只有单一 60s 阈值）/ `TaskWindow`（任务详情面板）/ `SessionListRow`（`lastAgentEvent` 行，daemon 有真数据而活列表就是不渲染）一起**留在门禁名单上**（18 → 11）⇒ 下一波逐条裁定那十一个 | 桌面端 `components/ActivityIndicator.tsx` / `components/ChatView.tsx` / `components/ProjectList.tsx` / `components/TaskList.tsx` / `components/chat/FileDiffCard.tsx` / `components/chat/PlanCard.tsx` / `components/modelDropdownValue.ts` / `components/LeftPanel.tsx` | 61 | `f024c451` |
 | 61 | **the public surface manifest registered the tau3 tiering's SYMBOLS but not its STATUS** —— 对方第 28 封说 `eval_api` 漏登 `UNATTESTED` ⇒ 回源核实**属实**，而且比信里写的**更窄**：状态根本不是 API 符号，它是一个**取值集合** + 一组**wire 字段名** + 一个**当前值** ⇒ ★ **「登记了一个符号」不等于「登记了那一块」**（那一块还有字段名、值、选项名）⇒ 清单新增三类：`eval_tiering_status_states`（枚举常量名**映射到** CLI 打印的小写标签）、`eval_tiering_status_fields`（`Cli.emitTau3` 为状态本身写的那两个键）、`eval_tiering_current_status`（出处推出来的当前状态 —— rollout run id 从没被记过 ⇒ `UNATTESTED`，门禁会问它 ⇒ 这个值不会烂掉）⇒ 门禁 `PublicSurfaceManifestR420cTest.theTieringStatusIsPublishedAndItIsTheOneTheProvenanceImplies`（三道检查，每道都带「门禁必须看得见东西」的守卫）+ **十一项反向验，每项精确只咬一条断言**；★ **顺带修掉上一波的登记错位**：R440 那条被追加进了 §九 的表，编号 **77** —— 而 **77 是 §7.2 的行号**（另一件事）⇒ 同一个 id 出现在两张表里 ⇒ 挪回 §7.2 作第 88 行，本轮这条是第 89 行 | 62 | *this round* |
+| 62 | **桌面端剩下的十一个「零渲染点」组件：八个删掉，三个接线** —— 波次 63 / R442 逐条量了剩下的十一个：★ **判据不是「组件像不像重复品」，是「它背后的数据有没有」** ⇒ ToolCallCard（活的那份是 markdown 渲染器，「markdown 就是 UI」）/ SummaryFooter（`## Summary` 是 supervisor 那条路的约定，引擎主路径不用它）/ SummaryFallbackBadge（`SummaryBlock.fallback` 没有生产者）/ StaleWarning（仓里自己的 pin 写着它不许挂载，而且 30s 阈值是用户 R349 否决过的）/ ConfirmDialog（活的那份是 ConsentModal，而它独有的风险解释要 `matchedRules`/`categories`/`callSummary` —— **三个都不在 wire 上**）/ TaskWindow（活的那份是 KanbanPanel，而 `cancelTask` 自己的注释就说守护进程没有 per-task kill RPC）/ ThemeSettings（它要 `aethercode-themes` 的 `ThemeStore`，桌面端没声明这个依赖，守护进程的 `theme/*` 已在 R437 撤下）/ TokenChart（半成品：全仓**一条 CSS 规则都没有**，「24h/7d」的历史还是客户端自己合成的增量）⇒ **八个连同各自的样式表与测试一起删掉**；⇒ 剩下三个是**接线**（授权过滤器只在那两个死组件里被用，而守护进程真的填了 `lastAgentEvent` 而活列表不渲染）⇒ 门禁名单 11 → 3 ⇒ ★ **顺带查出一个真的用户可见缺陷**：`components/chat/chat.css` **没有任何文件 import 它**（全树没有一条 `import './chat.css'`，也没有 `@import`）⇒ 整份是死的 —— **而它里面藏着 `SubagentSpawnCard` 的样式，那个组件是活的**（聊天里渲染后台子 agent 的卡片）⇒ ★ **那张活卡片一直是没样式的** ⇒ 样式搬回组件旁边（`components/chat/SubagentSpawnCard.css`，组件自己 import）⇒ ★ **R440 登记里那句「chat.css 与活着的 ToolCallCard 共用」是错的**（它跟谁都不共用，那张卡也不是活的）⇒ ★ 顺带删掉两条**钉不到任何东西**的测试：`stress10h.test.tsx` 的「TokenChart buffer cap」与「SummaryFooter patch loop」两条用例**都不 import 那个组件** —— 各自在本地重写了一遍算法再断言自己那份 ⇒ 「把组件删了它们照样绿」⇒ 跟组件一起走 | 63 | *this round* |
+★ **the Wave cell is the wave that added the row** -- that is what it is
+for rows 1-40 and for rows 60+. **For rows 41-59 it duplicates the row
+index instead** (those cells were filled in mechanically, and the rounds
+were renumbered afterwards), so those cells do **not** carry a wave number
+-- reading them as one puts a wrong number in a register that is supposed
+to be quotable.  Row 60 had lost both trailing cells altogether (it was
+written with three cells instead of four) until R442 restored them.
+
 **⇒ The order for the next round:** A1 is DONE (R419u — and the
 claim itself was corrected on the way: the evaluation LOOP was always
 on the production classpath; what was off it is the benchmark

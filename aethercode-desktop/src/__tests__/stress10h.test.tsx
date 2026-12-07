@@ -24,17 +24,20 @@
 // We compress a 10-hour session into ~10 seconds by
 // pushing 1000 events at high rate. The goal:
 //
-//   1. Verify the TokenChart buffer cap (2_000) holds
-//      against 10h of usage events.
-//   2. Verify the AgentTasksPanel handles 1000 todo_update
+//   1. Verify the AgentTasksPanel handles 1000 todo_update
 //      events without losing responsiveness (rolling
 //      a single state per event). AgentTasksPanel replaced
 //      the R200+ TodoBoard in R228; see R230 for the merge.
-//   3. Verify the SummaryFooter patch loop fires once
-//      per assistant turn (~100 turns) and the body
-//      stays valid (no UTF-8 corruption, no double-append).
-//   4. Verify memory use stays flat — the ring buffers
-//      in the RPC layer + the chart must not unbounded-grow.
+//   2. Verify memory use stays flat — the ring buffers
+//      in the RPC layer must not unbounded-grow.
+//
+// ★ R442: two cases are gone. They were named after TokenChart and
+// SummaryFooter, but neither imported the component -- each one
+// rewrote the algorithm locally and then asserted its own copy
+// ("the test still passes if the component is deleted"). A test
+// that pins a locally rewritten copy of a deleted component is a
+// test that pins nothing; both components were deleted, so both
+// cases went with them.
 //
 // Each test creates its own session id so the global
 // mock state is isolated. The mock's per-session
@@ -47,8 +50,6 @@ import { JsonRpcClient } from '../rpc/client';
 import { subscribeKind } from '../rpc/events';
 import type { RpcEvent } from '../rpc/types';
 
-const TEN_HOUR_MS = 10 * 60 * 60 * 1000;
-const EVENT_COUNT = 1000;
 const TURN_COUNT = 100;
 
 describe('Phase 7 / T-7-07: 10-hour stress (1000 events)', () => {
@@ -66,36 +67,6 @@ describe('Phase 7 / T-7-07: 10-hour stress (1000 events)', () => {
 
   afterEach(() => {
     try { mock.closeSession(sessionId); } catch {}
-  });
-
-  it('TokenChart buffer cap holds: 10h of events stays under 2000', async () => {
-    const cap = 2_000;
-    const buf: number[] = [];
-    const received: number[] = [];
-    const unsub = subscribeKind(sessionId, 'text_delta', (ev: RpcEvent) => {
-      const p = ev.params as { input?: number; output?: number } | undefined;
-      const delta = (p?.input ?? 0) + (p?.output ?? 0);
-      received.push(delta);
-      if (buf.length >= cap) buf.shift();
-      buf.push(delta);
-    }, { client });
-
-    const startMs = Date.now();
-    for (let i = 0; i < EVENT_COUNT; i++) {
-      const ts = startMs + Math.floor((i / EVENT_COUNT) * TEN_HOUR_MS);
-      mock.pushEvent(sessionId, {
-        kind: 'text_delta',
-        ts,
-        params: { input: 200 + (i % 5) * 60, output: 100 + (i % 3) * 40 },
-      });
-    }
-    await new Promise((r) => setTimeout(r, 50));
-    unsub();
-
-    expect(received.length).toBeGreaterThanOrEqual(EVENT_COUNT);
-    expect(buf.length).toBeLessThanOrEqual(cap);
-    const last = received[received.length - 1];
-    expect(buf[buf.length - 1]).toBe(last);
   });
 
   it('AgentTasksPanel rolling state: 100 todo_update events stay coherent', async () => {
@@ -131,26 +102,6 @@ describe('Phase 7 / T-7-07: 10-hour stress (1000 events)', () => {
     expect(states.every((n) => n > 0)).toBe(true);
   });
 
-  it('SummaryFooter patch loop: 100 turns, no double-append', async () => {
-    const bodies: string[] = [];
-    let body = '## Plan\n1. step one\n';
-    for (let i = 0; i < TURN_COUNT; i++) {
-      const summary = `summary of turn ${i}`;
-      // Strip any prior `## Summary` block before adding
-      // the new one. The SummaryFooter card does the same
-      // via `extractSummary` + append.
-      const stripped = body.replace(/\n*##\s*Summary[\s\S]*$/, '').replace(/\s+$/, '');
-      body = `${stripped}\n\n## Summary\n${summary}\n`;
-      bodies.push(body);
-      // Count `## Summary` headings in the body.
-      const matches = body.match(/^#{1,6}\s*summary/gim);
-      expect(matches?.length).toBe(1);
-    }
-    // Final body is a non-empty string with the last
-    // summary present.
-    expect(bodies[bodies.length - 1]).toContain('summary of turn 99');
-  });
-
   it('Memory stays flat: 10000 events across 3 streams do not unbounded-grow', async () => {
     const cap = 500;
     const usageBuf: any[] = [];
@@ -178,9 +129,8 @@ describe('Phase 7 / T-7-07: 10-hour stress (1000 events)', () => {
     await new Promise((r) => setTimeout(r, 100));
     u1(); u2(); u3();
 
-    // Production code caps its own buffers (TokenChart:
-    // 2000, AgentTasksPanel: 1). The test caps at 500 via
-    // explicit shift; we assert the cap holds.
+    // The test caps at 500 via explicit shift; we assert the
+    // cap holds.
     expect(usageBuf.length).toBeLessThanOrEqual(cap);
     expect(todoBuf.length).toBeLessThanOrEqual(cap);
     expect(summaryBuf.length).toBeLessThanOrEqual(cap);

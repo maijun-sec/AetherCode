@@ -114,7 +114,7 @@
   --chat-warning-soft: rgba(245, 158, 11, 0.18);
   --chat-warning: #fbbf24;
   /* R350 (UX P1-7): unified tool/task status tokens. The
-   * ToolCallCard / SessionListRow / StatusBar budget pill /
+   * SessionListRow / StatusBar budget pill /
    * LoopGuardBanner tier colors all needed to read as
    * "the same shape, different state". The 5 states map to
    * the canonical tool/task lifecycle:

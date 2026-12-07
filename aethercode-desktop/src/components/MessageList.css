@@ -1824,40 +1824,12 @@
 }
 .preparing-done .preparing-chevron { display: none; }
 
-/* Stale tier colours. Mirrors the old StaleWarning's
- * 30s/2m/5m escalation. prior round folded the banner
- * into this single card so the user sees the staleness
- * in context with the live counters. */
-.preparing-card.preparing-stale-30s {
-  border-color: rgba(244, 196, 113, 0.45);
-  background: rgba(244, 196, 113, 0.06);
-}
-.preparing-card.preparing-stale-30s .preparing-dot {
-  background: #f4c471;
-  box-shadow: 0 0 0 3px rgba(244, 196, 113, 0.22);
-}
-.preparing-card.preparing-stale-30s .preparing-elapsed { color: #f4c471; }
-
-.preparing-card.preparing-stale-2m {
-  border-color: rgba(244, 163, 113, 0.55);
-  background: rgba(244, 163, 113, 0.08);
-}
-.preparing-card.preparing-stale-2m .preparing-dot {
-  background: #f4a371;
-  box-shadow: 0 0 0 3px rgba(244, 163, 113, 0.26);
-}
-.preparing-card.preparing-stale-2m .preparing-elapsed { color: #f4a371; }
-
-.preparing-card.preparing-stale-5m {
-  border-color: rgba(244, 135, 113, 0.65);
-  background: rgba(244, 135, 113, 0.10);
-}
-.preparing-card.preparing-stale-5m .preparing-dot {
-  background: #f48771;
-  box-shadow: 0 0 0 4px rgba(244, 135, 113, 0.30);
-  animation: preparing-pulse 0.9s ease-in-out infinite;
-}
-.preparing-card.preparing-stale-5m .preparing-elapsed { color: #f48771; }
+/* ★ R442: the stale tier colours are gone. The 30s / 2m / 5m
+ * escalation lived in two places that never rendered -- the legacy
+ * top-level StaleWarning banner (deleted: the live Header's status
+ * pill owns the stale truth, with the 60s floor the user chose) and
+ * this card, whose PreparingCard renders null. The rules are
+ * removed rather than left for a component that does not exist. */
 
 .preparing-body {
   border-top: 1px solid var(--chat-divider);

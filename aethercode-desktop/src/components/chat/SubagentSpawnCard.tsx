@@ -31,6 +31,7 @@
 
 import { useState } from 'react';
 import type { SubagentEvent } from '../../rpc/events';
+import './SubagentSpawnCard.css';
 
 export interface SubagentSpawnCardProps {
   event: SubagentEvent;

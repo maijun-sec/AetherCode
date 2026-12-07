@@ -1,0 +1,112 @@
+/* ======================================================================
+ * SubagentSpawnCard.css -- the card's own styles.
+ *
+ * ★ R442: these rules used to live in `components/chat/chat.css` -- a
+ * stylesheet NOBODY imported (not one `import './chat.css'` in the
+ * whole tree, and no `@import` either) ⇒ the LIVE card rendered
+ * unstyled. The rules moved next to the component that uses them, and
+ * the component imports this file -- the repo's convention: every
+ * component imports its own CSS.
+ *
+ * Colors are read from the chat-scoped variables (--chat-*,
+ * --chat-surface, --chat-divider, ...) declared in App.css.
+ * ====================================================================== */
+
+/* ----------------------------------------------------------------------
+ * SubagentSpawnCard — T-4-15
+ * -------------------------------------------------------------------- */
+.subagent-spawn-card {
+  border: 1px solid var(--chat-divider);
+  border-radius: 10px;
+  background: var(--chat-surface);
+  margin: 6px 0;
+  font-size: 12.5px;
+  overflow: hidden;
+  box-shadow: 0 1px 2px rgba(15, 23, 42, 0.04);
+}
+.subagent-spawn-card.open { border-color: rgba(99, 102, 241, 0.45); }
+.subagent-spawn-header {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  width: 100%;
+  background: transparent;
+  border: none;
+  color: var(--chat-text);
+  font-family: inherit;
+  font-size: 12.5px;
+  padding: 8px 12px;
+  cursor: pointer;
+  text-align: left;
+  transition: background 100ms ease;
+}
+.subagent-spawn-header:hover { background: var(--chat-accent-soft); }
+.subagent-spawn-icon { font-size: 12px; color: var(--chat-accent); }
+.subagent-spawn-role {
+  font-weight: 600;
+  font-family: ui-monospace, monospace;
+  color: var(--chat-accent);
+}
+.subagent-spawn-id {
+  font-family: ui-monospace, monospace;
+  color: var(--chat-text-muted);
+  font-size: 11.5px;
+}
+.subagent-spawn-status {
+  margin-left: auto;
+  font-size: 10px;
+  padding: 2px 8px;
+  border-radius: 999px;
+  text-transform: uppercase;
+  letter-spacing: 0.4px;
+  font-weight: 600;
+  font-family: ui-monospace, monospace;
+}
+.subagent-spawn-status-spawned  { background: var(--chat-accent-soft); color: var(--chat-accent); border: 1px solid rgba(99, 102, 241, 0.30); }
+.subagent-spawn-status-running  { background: var(--chat-success-soft); color: var(--chat-success); border: 1px solid rgba(16, 185, 129, 0.30); }
+.subagent-spawn-status-done     { background: var(--chat-success-soft); color: var(--chat-success); border: 1px solid rgba(16, 185, 129, 0.30); }
+.subagent-spawn-status-failed   { background: var(--chat-error-soft); color: var(--chat-error); border: 1px solid rgba(239, 68, 68, 0.30); }
+.subagent-spawn-caret { color: var(--chat-text-muted); font-size: 11px; }
+/* The dismiss button is LIVE (MessageList passes onDismiss) and NO
+ * stylesheet in the tree ever defined it -- not even chat.css. It
+ * rendered as a raw browser button inside a styled card. */
+.subagent-spawn-dismiss {
+  margin-left: 8px;
+  padding: 2px 7px;
+  border: 1px solid transparent;
+  border-radius: 6px;
+  background: transparent;
+  color: var(--chat-text-muted);
+  font-family: inherit;
+  font-size: 13px;
+  line-height: 1.1;
+  cursor: pointer;
+}
+.subagent-spawn-dismiss:hover {
+  color: var(--chat-text);
+  border-color: var(--chat-divider);
+  background: var(--chat-surface);
+}
+
+.subagent-spawn-body {
+  padding: 10px 14px 12px 14px;
+  border-top: 1px solid var(--chat-divider);
+  background: var(--chat-surface-2);
+  color: var(--chat-text);
+  font-size: 12.5px;
+  line-height: 1.55;
+}
+.subagent-spawn-body p { margin: 0 0 8px 0; }
+.subagent-spawn-link {
+  background: var(--chat-accent);
+  color: white;
+  border: 1px solid var(--chat-accent);
+  border-radius: 6px;
+  padding: 4px 10px;
+  font-size: 11.5px;
+  cursor: pointer;
+  font-family: inherit;
+  font-weight: 500;
+  transition: background 100ms ease;
+}
+.subagent-spawn-link:hover { background: var(--chat-accent-hover, #4f46e5); }

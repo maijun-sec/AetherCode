@@ -251,11 +251,6 @@ export interface WorkflowSummary {
   stepCount: number;
 }
 
-export interface SummaryBlock {
-  text: string;
-  fallback: boolean;
-}
-
 /** Payload of a `todo_update` event. The daemon emits one
  * such event per assistant turn, carrying the full
  * current TODO list. The renderer's AgentTasksPanel
