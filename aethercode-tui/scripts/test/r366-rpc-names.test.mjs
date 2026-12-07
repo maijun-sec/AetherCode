@@ -587,10 +587,17 @@ test("REGRESSION: asRows can unwrap every envelope the daemon returns", () => {
   // and no error at all — the worst shape this codebase has. Three
   // panels were silently empty: `projects` and `workflows` (R366), then
   // `grants` (R367).
-  const line = codeOf(readFileSync(join(root, "src", "line.ts"), "utf-8"), "line.ts");
-  const start = line.indexOf("function asRows");
-  assert.ok(start > -1, "asRows not found (re-anchor this test)");
-  const body = line.slice(start, line.indexOf("\n}", start));
+  //
+  // R457: the reader moved to `src/rpcEnvelope.ts` (the Ink renderer uses
+  // it too), so this anchor follows it there. The file it left behind
+  // knew the envelope keys better than the code that actually read them.
+  const reader = codeOf(
+    readFileSync(join(root, "src", "rpcEnvelope.ts"), "utf-8"),
+    "rpcEnvelope.ts",
+  );
+  const start = reader.indexOf("export const GENERIC_ENVELOPE_KEYS");
+  assert.ok(start > -1, "the envelope key table not found (re-anchor this test)");
+  const body = reader.slice(start, reader.indexOf("];", start));
 
   for (const [rpc, key] of ENVELOPES) {
     assert.ok(

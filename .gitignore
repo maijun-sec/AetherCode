@@ -343,9 +343,15 @@ aethercode-desktop/src-tauri/resources/
 # that gets pasted into the round doc.
 #   .r750-e2e/     R747-R750 stream-json protocol verification
 #   tmp-r*-e2e/    TUI round e2e harnesses
+#
+# R457: the TUI's probe suites write their scratch into `.r388?-probe-*`
+# directories.  The suites' own comments said "the probe dir is git-ignored
+# by the .r388q-probe- prefix" -- but NO rule matched it, so `git add -A`
+# would have committed the leftovers.  => the rule is here now.
 # ------------------------------------------------------------
 .r*-e2e/
 **/tmp-r*-e2e/
+**/.r388?-probe-*/
 
 # Stray shell/Maven redirection at the repo or module root. A `>` in a
 # PowerShell command without an argument lands here; `aethercode/$out`

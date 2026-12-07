@@ -85,7 +85,11 @@ test("R37: setRecentTasks replaces and caps at 20", () => {
   const many = Array.from({ length: 50 }, (_, i) => ({
     id: "t" + i,
     name: "task-" + i,
-    status: "done",
+    // R457: the daemon's own word (`TaskStatus` is pending / running /
+    // completed / failed / killed, and `taskToMap` lowercases it).  The
+    // reader passes it through, so the sample must use it too -- a sample
+    // that teaches another vocabulary teaches the wrong one.
+    status: "completed",
     ts: 1000 + i,
   }));
   const s = reducer(INITIAL, { type: "setRecentTasks", tasks: many });
@@ -131,7 +135,16 @@ test("R37: tui.tsx renders Sidebar when state.sidebarVisible, with Ctrl+B toggle
 test("R37: tui.tsx fetches listTasks on sidebar open and on task_state", () => {
   const tui = readFileSync(join(root, "src", "tui.tsx"), "utf-8");
   assert.match(tui, /client\.request\("listTasks"/);
-  assert.match(tui, /dispatch\(\{ type: "setRecentTasks", tasks: list \}\)/);
+  // R457: the daemon answers `{ tasks: [...], count: N }` -- an ENVELOPE.
+  // The old assertion pinned the bare-array read (`tasks: list`), which is
+  // the very shape that could never show a row, so it held the defect in
+  // place instead of catching it.  The reader now unwraps the envelope,
+  // and BOTH call sites -- the task_state handler and the 30s poll -- go
+  // through it.
+  const reads = [
+    ...tui.matchAll(/const tasks = readTaskRows\(await client\.request\("listTasks"/g),
+  ];
+  assert.equal(reads.length, 2, "both listTasks call sites must unwrap the envelope");
 });
 
 // ----- 3. Build smoke test -------------------------------------------

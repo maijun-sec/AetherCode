@@ -431,15 +431,6 @@ export const COMPONENT_KEYS: readonly ComponentKeyTable[] = [
     keys: [{ id: "close", label: "Esc: close", tokens: ["esc"], via: "global" }],
   },
   {
-    component: "components/StaleWarning.tsx",
-    separator: " · ",
-    keys: [
-      { id: "reattach", label: "Enter/y: re-attach", tokens: ["return", "y"], via: "handler" },
-      { id: "cancel", label: "n/Esc: cancel", tokens: ["n", "esc"], via: "handler" },
-      { id: "swap", label: "Tab/←/→: swap", tokens: ["tab", "left", "right"], via: "handler" },
-    ],
-  },
-  {
     component: "components/StatusBar.tsx",
     separator: " ",
     // The stale-session banner's re-attach affordance.

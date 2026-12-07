@@ -28,7 +28,7 @@
 //   - `NotificationSettings` is imported by NotificationCenter — but
 //     only for its toggle REGISTRY (`WARNING_TOGGLES`). The COMPONENT
 //     is never rendered.
-//   - `NotificationDetail` is imported by nobody at all.
+//   - `NotificationDetail` was imported by nobody at all (R457: deleted).
 //
 // A component nobody can open cannot mislead anybody. Listing it as a
 // "reachable component with a hand-written hint" sent the next round

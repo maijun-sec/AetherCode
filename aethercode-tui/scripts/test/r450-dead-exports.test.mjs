@@ -120,18 +120,18 @@ const SRC = join(ROOT, "src");
  * <p>★ R381's `NOT_REACHABLE_BUT_IN_SCOPE` is a DIFFERENT list ★ -- it is
  * scoped to the components that carry a key hint or sit in the key
  * registry, so it is deliberately shorter (it misses
- * `PermissionModal.tsx` and `WelcomeBanner.tsx`, which carry neither).
- * Two lists, two scopes, no contradiction.  (R454 deleted `Pill.tsx`
- * and `ToolCard.tsx` outright; before that they were on this side of
- * the line too, because they carry no hint either.)
+ * `PermissionModal.tsx`, which carries neither).  Two lists, two scopes,
+ * no contradiction.
+ *
+ * <p>★ R457: this list is SHRINKING again ★ -- four of the eight were
+ * deleted with the round that found each one's LIVE counterpart
+ * (`TaskPanel` / `WelcomeBanner` / `StaleWarning` / `NotificationDetail`).
+ * What is left is the consent trio (B49's) and the model picker, which
+ * the daemon can back and the renderer simply does not draw yet.
  */
 const KNOWN_UNREACHABLE = [
   "components/ConsentPrompt.tsx",
-  "components/NotificationDetail.tsx",
   "components/PermissionModal.tsx",
-  "components/StaleWarning.tsx",
-  "components/TaskPanel.tsx",
-  "components/WelcomeBanner.tsx",
   "components/consent/ConsentModal.tsx",
   "components/models/ModelSelector.tsx",
 ];

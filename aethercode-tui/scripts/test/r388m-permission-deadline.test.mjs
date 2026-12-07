@@ -281,7 +281,6 @@ test("R388m: NO surface pads a user-controlled string with padEnd any more", () 
     "src/components/MemoryPanel.tsx",
     "src/components/UpdatePanel.tsx",
     "src/components/Welcome.tsx",
-    "src/components/WelcomeBanner.tsx",
     "src/components/session/SessionDetailsPanel.tsx",
   ];
   for (const rel of surfaces) {

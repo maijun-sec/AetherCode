@@ -364,7 +364,6 @@ test("every command a welcome tip names REALLY EXISTS", () => {
  *     CODE, and the next round should either wire the panel up or
  *     delete it.
  *   - a component that is in the key registry but is not reachable
- *     (`StaleWarning`: the host imports it and mounts it "in T-7").
  *     Removing its render would silently take it out of the reachable
  *     set, and this list is what makes that visible.
  *
@@ -375,9 +374,6 @@ test("every command a welcome tip names REALLY EXISTS", () => {
  */
 const NOT_REACHABLE_BUT_IN_SCOPE = [
   "components/ConsentPrompt.tsx",
-  "components/NotificationDetail.tsx",
-  "components/StaleWarning.tsx",
-  "components/TaskPanel.tsx",
   "components/consent/ConsentModal.tsx",
   "components/models/ModelSelector.tsx",
 ];

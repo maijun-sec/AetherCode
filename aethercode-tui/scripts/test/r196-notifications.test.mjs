@@ -23,7 +23,6 @@
 // We use `node --test` with a runtime compile of just the helper
 // files. The helpers are:
 //   - buildActionResult                                 (NotificationCenter.tsx)
-//   - buildDetailResult / formatDetailTitle             (NotificationDetail.tsx)
 //
 // R450: pendingCount, labelFor, flipToggle, defaultToggleState and
 // countEnabled are gone.  The standalone <NotificationSettings /> view is
@@ -33,6 +32,13 @@
 // R454: the standalone view is DELETED.  The toggle REGISTRY it carried
 // is alive (the notification hub reads it), so the registry moved to
 // `src/notificationWarnings.ts` and the view went with it.
+//
+// R457: `NotificationDetail.tsx` is DELETED too.  The live hub carries the
+// spec (it picks an action directly), and the detail modal's extra
+// affordance -- choosing among a row's actions -- had nothing to choose
+// between: every row carries exactly one action.  Its `actionId` was also
+// a different type from the hub's, so the hub's rows could not have fed
+// it.  => the two helpers it owned went with it.
 //
 // The tests are runtime assertions, not source-code grep.
 
@@ -71,7 +77,6 @@ mkdirSync(tmp, { recursive: true });
 const shimPath = join(tmp, "_r196_notif_helpers.ts");
 const shim = [
   `export { buildActionResult } from "../src/components/NotificationCenter.js";`,
-  `export { buildDetailResult, formatDetailTitle } from "../src/components/NotificationDetail.js";`,
   `export { WARNING_TOGGLES } from "../src/notificationWarnings.js";`,
   "",
 ].join("\n");
@@ -106,7 +111,7 @@ if (r.status !== 0) {
 const helpers = await import(
   "file:///" + join(tmp, "out", "tmp-r196-notif-tsc", "_r196_notif_helpers.js").replace(/\\/g, "/")
 );
-const { buildActionResult, buildDetailResult, formatDetailTitle, WARNING_TOGGLES } = helpers;
+const { buildActionResult, WARNING_TOGGLES } = helpers;
 
 // ----- 1. buildActionResult ----------------------------------------
 
@@ -143,26 +148,6 @@ test("R196: buildActionResult — picks action at index", () => {
 test("R196: buildActionResult — no actions → null", () => {
   const entry = { key: "n1", title: "x", actions: [] };
   assert.equal(buildActionResult(entry), null);
-});
-
-// ----- 3. buildDetailResult / formatDetailTitle --------------------
-
-test("R196: buildDetailResult — passthrough", () => {
-  assert.equal(buildDetailResult("install"), "install");
-  assert.equal(buildDetailResult(null), null);
-});
-
-test("R196: formatDetailTitle — without body", () => {
-  assert.equal(formatDetailTitle("Welcome"), "Welcome");
-});
-
-test("R196: formatDetailTitle — with body", () => {
-  const s = formatDetailTitle(
-    "Welcome",
-    "this is a long welcome body that should get truncated for display",
-  );
-  assert.match(s, /Welcome/);
-  assert.match(s, /…$/);
 });
 
 // R363: no unlinkSync here. The shim is inside `tmp/`, which is already

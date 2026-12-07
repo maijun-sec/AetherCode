@@ -32,9 +32,8 @@
 //   - 6 mock server checks
 //   - 5 reconnect checks
 //   - 5 subscriptions + events checks
-//   - 6 component checks (SessionDetailsPanel,
-//     SessionControl, TodoBoard, TodoItem, StaleWarning,
-//     TranscriptEnricher)
+//   - 5 component checks (SessionDetailsPanel,
+//     SessionControl, TodoBoard, TodoItem, TranscriptEnricher)
 //   - 4 shell checks (state, tui, StatusBar, right panel)
 //   - 4 tsc compile checks (one per major surface)
 //
@@ -183,11 +182,6 @@ test("T-7-10: components/todo/TodoItem.tsx exports TodoItem", () => {
   const src = read("src/components/todo/TodoItem.tsx");
   assert.match(src, /export\s+const\s+TodoItem\b/);
 });
-test("T-7-10: components/StaleWarning.tsx exports StaleWarning + STALE_THRESHOLD_MS", () => {
-  const src = read("src/components/StaleWarning.tsx");
-  assert.match(src, /export\s+const\s+StaleWarning\b/);
-  assert.match(src, /export\s+const\s+STALE_THRESHOLD_MS\s*=\s*30\s*\*\s*60\s*\*\s*1000/);
-});
 // R446 (B45 #2): the `components/chat/TranscriptEnricher.ts` case is GONE.
 // The enricher was the TUI half of an auto-summary convention that had no
 // producer anywhere in the live system; it was imported by nothing but its
@@ -268,7 +262,7 @@ test("T-7-10: tsc --strict compile of rpc/*.ts", () => {
   ]);
 });
 
-test("T-7-10: tsc --strict compile of session/* + todo/* + StaleWarning", () => {
+test("T-7-10: tsc --strict compile of session/* + todo/*", () => {
   tscCompile(
     "components",
     [
@@ -276,7 +270,6 @@ test("T-7-10: tsc --strict compile of session/* + todo/* + StaleWarning", () => 
       "components/session/SessionControl.tsx",
       "components/todo/TodoBoard.tsx",
       "components/todo/TodoItem.tsx",
-      "components/StaleWarning.tsx",
     ],
     { jsx: true },
   );

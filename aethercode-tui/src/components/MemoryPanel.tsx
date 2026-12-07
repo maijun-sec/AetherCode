@@ -218,7 +218,10 @@ export function MemoryPanel(props: MemoryPanelProps) {
   const [localTab, setLocalTab] = useState<MemoryScope>(activeTab ?? "project");
   const effectiveTab: MemoryScope = activeTab ?? localTab;
 
-  /* Local row focus (mirrors the TaskPanel pattern). */
+  /* Local row focus: the focused row is the one the user is on.
+     R457: this used to say "mirrors the TaskPanel pattern" --
+     TaskPanel is gone (B52 #3), and a comment that names a deleted
+     component is a promise nobody keeps. */
   const [focusId, setFocusId] = useState<string | null>(null);
 
   /* Pick the right state slice for the active tab. */

@@ -48,7 +48,7 @@
  *     sees the layout, even before the data loads.
  *   - The "stale" badge is rendered when
  *     `lastActiveAt` is older than 30 minutes
- *     (spec §2.1 / StaleWarning).
+ *     (spec §2.1).
  *   - The TODO summary is a small line — the full
  *     TodoBoard lives in the right column too
  *     (Phase 6.2 / T-6-07).
@@ -116,12 +116,18 @@ export function formatTimeAgo(ts: number, now: number = Date.now()): string {
   return `${formatRelative(now - ts, 0)} ago`;
 }
 
-/** True if `lastActiveAt` is older than 30 minutes. The
- *  panel surfaces a "stale" badge so the user knows the
- *  re-attach flow will pop up on click. */
+/** The staleness threshold. ONE number: the predicate below reads
+ *  this constant, and nothing else writes the value down. */
+export const STALE_THRESHOLD_MS = 30 * 60 * 1000;
+
+/** True if `lastActiveAt` is older than the threshold. The panel
+ *  surfaces a "stale" badge so the user can see the session went
+ *  quiet.  (R457: the old wording promised a "re-attach flow will
+ *  pop up on click" -- there is no such modal; the badge is what the
+ *  panel draws.) */
 export function isStale(lastActiveAt: number, now: number = Date.now()): boolean {
   if (!Number.isFinite(lastActiveAt) || lastActiveAt <= 0) return false;
-  return now - lastActiveAt > 30 * 60 * 1000;
+  return now - lastActiveAt > STALE_THRESHOLD_MS;
 }
 
 /** Compose the "stale" badge. Pure helper. */
@@ -140,8 +146,6 @@ export function todoSummaryLine(summary: TodoSummary | null | undefined): string
   if (summary.cancelled > 0) parts.push(`${summary.cancelled} cancelled`);
   return parts.join(" · ");
 }
-
-export const STALE_THRESHOLD_MS = 30 * 60 * 1000;
 
 export const SessionDetailsPanel: React.FC<SessionDetailsPanelProps> = ({
   details,

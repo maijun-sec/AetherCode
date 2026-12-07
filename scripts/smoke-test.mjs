@@ -203,11 +203,15 @@ check("MemoryMethods.java registered (T-500)", () => {
 check("CompactMethods.java registered (T-500)", () => {
   return fileExists(path.join(protocolMethods, "org", "aethercode", "protocol", "methods", "CompactMethods.java"));
 });
-check("ThemeMethods.java registered (T-500)", () => {
-  return fileExists(path.join(protocolMethods, "org", "aethercode", "protocol", "methods", "ThemeMethods.java"));
+// R437 (B19): `ThemeMethods` and `ContextMethods` are GONE.  The seven
+// names they served (`theme/*`, `context/info`) were withdrawn from the
+// published surface, and the classes went with them -- the daemon serves
+// no theme RPC and no context RPC any more.  => the pin follows the code.
+check("ThemeMethods.java is gone (R437 / B19)", () => {
+  return !fileExists(path.join(protocolMethods, "org", "aethercode", "protocol", "methods", "ThemeMethods.java"));
 });
-check("ContextMethods.java registered (T-500)", () => {
-  return fileExists(path.join(protocolMethods, "org", "aethercode", "protocol", "methods", "ContextMethods.java"));
+check("ContextMethods.java is gone (R437 / B19)", () => {
+  return !fileExists(path.join(protocolMethods, "org", "aethercode", "protocol", "methods", "ContextMethods.java"));
 });
 check("TaskMethods.java registered (T-500)", () => {
   return fileExists(path.join(protocolMethods, "org", "aethercode", "protocol", "methods", "TaskMethods.java"));
@@ -229,8 +233,12 @@ check("ThemePicker TUI component (T-432 / §5.3)", () => {
 check("MemoryPanel TUI component (T-432 / §5.3)", () => {
   return fileExists(path.join(tuiComponents, "MemoryPanel.tsx"));
 });
-check("TaskPanel TUI component (T-432 / §5.3)", () => {
-  return fileExists(path.join(tuiComponents, "TaskPanel.tsx"));
+// R457: `TaskPanel.tsx` is GONE.  It was a component no user could open
+// (its RPCs -- `task/list`, `task/attach` -- are not served by the
+// daemon), and the surface that carries the same spec is the sidebar's
+// "tasks" section.  => the pin follows the code.
+check("TaskPanel TUI component is gone (R457)", () => {
+  return !fileExists(path.join(tuiComponents, "TaskPanel.tsx"));
 });
 check("SubagentPanel TUI component (T-432 / §5.3)", () => {
   return fileExists(path.join(tuiComponents, "SubagentPanel.tsx"));
@@ -300,17 +308,21 @@ check("pnpm-workspace.yaml includes all 5 modules (T-502)", () => {
   return true;
 });
 
+// R457: this check used to look for five LITERAL patterns in .gitignore.
+// The rules were replaced by one blanket `.aethercode/` line, so the
+// check went red while the behaviour it guards was still intact -- and
+// the smoke test is not in the `check-*.py` gate set, so nobody noticed.
+// => ask GIT whether each artifact is ignored: a behaviour, not a spelling.
 check(".gitignore excludes session jsonl, sessions.db, grants.json (T-508)", () => {
-  const gi = readIfExists(path.join(ROOT, ".gitignore"));
-  if (!gi) return false;
-  for (const pat of [
-    ".aethercode/sessions/*.jsonl",
+  for (const rel of [
+    ".aethercode/sessions/session-1.jsonl",
     ".aethercode/sessions.db",
     ".aethercode/grants.json",
     ".aethercode/theme.json",
     ".aethercode/font.yaml",
   ]) {
-    if (!gi.includes(pat)) return false;
+    const r = spawnSync("git", ["check-ignore", "-q", "--", rel], { cwd: ROOT });
+    if (r.status !== 0) return false;
   }
   return true;
 });

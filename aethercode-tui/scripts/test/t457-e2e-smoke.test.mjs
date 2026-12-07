@@ -181,14 +181,16 @@ test("T-457: every §5.3 component file exists in src/components/", () => {
     "CwdSwitcher.tsx", // T-423
     "MemoryPanel.tsx", // T-424 / T-080
     "ContextMeter.tsx", // T-425 / T-180
-    "TaskPanel.tsx", // T-426 / T-370
     "McpViewer.tsx", // T-428
     "ThreadSelector.tsx", // T-429
     "NotificationCenter.tsx", // T-431
-    "NotificationDetail.tsx", // T-431
   ]) {
     assert.ok(existsSync(join(root, "src", "components", f)), `missing component: ${f}`);
   }
+  // R457: `TaskPanel.tsx` and `NotificationDetail.tsx` are GONE -- each had a
+  // LIVE counterpart (the sidebar's tasks section, the notification hub)
+  // and each named RPCs the daemon does not serve.  => the pin follows the
+  // code.
   // R454: `NotificationSettings.tsx` is GONE.  It was a standalone
   // settings view nobody could open; the warning-toggle REGISTRY it
   // carried is alive, so it moved to `src/notificationWarnings.ts` and

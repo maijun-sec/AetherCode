@@ -329,56 +329,6 @@ test("T-425: ContextMeter types compile via shim", () => {
 });
 
 // =====================================================================
-// T-426: TaskPanel.tsx
-// =====================================================================
-
-test("T-426: TaskPanel.tsx exports the row + props surface", () => {
-  const src = read("src/components/TaskPanel.tsx");
-  assert.match(src, /export interface TaskPanelChild/);
-  assert.match(src, /"QUEUED"/);
-  assert.match(src, /"RUNNING"/);
-  assert.match(src, /"PAUSED"/);
-  assert.match(src, /"COMPLETED"/);
-  assert.match(src, /"FAILED"/);
-  assert.match(src, /"KILLED"/);
-  assert.match(src, /export interface TaskPanelProps/);
-  assert.match(src, /export function TaskPanel/);
-});
-
-test("T-426: TaskPanel dispatches attach / kill / resume / retry + has humanDuration helper", () => {
-  const src = read("src/components/TaskPanel.tsx");
-  assert.match(src, /onAttach/);
-  assert.match(src, /onKill/);
-  assert.match(src, /onResume/);
-  assert.match(src, /onRetry/);
-  assert.match(src, /RUNNING:\s*0/);
-  assert.match(src, /function humanDuration/);
-  assert.match(src, /ms < 1000/);
-  assert.match(src, /ms < 60_000/);
-  assert.match(src, /ms < 3_600_000/);
-});
-
-test("T-426: humanDuration pure helper returns the expected strings", () => {
-  function humanDuration(ms) {
-    if (ms < 1000) return `${ms}ms`;
-    if (ms < 60_000) return `${(ms / 1000).toFixed(1)}s`;
-    if (ms < 3_600_000) return `${Math.floor(ms / 60_000)}m${Math.floor((ms % 60_000) / 1000)}s`;
-    return `${Math.floor(ms / 3_600_000)}h${Math.floor((ms % 3_600_000) / 60_000)}m`;
-  }
-  assert.equal(humanDuration(500), "500ms");
-  assert.equal(humanDuration(1_500), "1.5s");
-  assert.equal(humanDuration(75_000), "1m15s");
-  assert.equal(humanDuration(3_750_000), "1h2m");
-});
-
-test("T-426: TaskPanel types compile via shim", () => {
-  tscShim(
-    "task",
-    [`export type { TaskPanelChild, TaskPanelProps } from "./TaskPanel.js";`, ``].join("\n"),
-  );
-});
-
-// =====================================================================
 // T-427: GrantsManager surface
 // =====================================================================
 
@@ -479,15 +429,6 @@ test("T-431: NotificationCenter.tsx exports the hub surface", () => {
   assert.match(src, /export const NotificationCenter/);
 });
 
-test("T-431: NotificationDetail.tsx exports the detail surface", () => {
-  const src = read("src/components/NotificationDetail.tsx");
-  assert.match(src, /export interface NotificationDetailProps/);
-  assert.match(src, /export const NotificationDetail/);
-  // Pure helpers.
-  assert.match(src, /export function buildDetailResult|buildDetail/);
-  assert.match(src, /export function formatDetailTitle|formatDetail/);
-});
-
 test("T-431: the warning-toggles registry lives in src/notificationWarnings.ts", () => {
   // R454: the registry used to live inside `components/NotificationSettings.tsx`,
   // next to a standalone settings view that no user can open -- so the
@@ -508,7 +449,7 @@ test("T-431: the warning-toggles registry lives in src/notificationWarnings.ts",
   );
 });
 
-test("T-431: NotificationCenter / Detail / the registry all compile via shim", () => {
+test("T-431: NotificationCenter and the registry compile via shim", () => {
   tscShim(
     "notif",
     [
@@ -516,8 +457,6 @@ test("T-431: NotificationCenter / Detail / the registry all compile via shim", (
       `  ActionId, NotificationAction, PendingNotification,`,
       `  ActionResult, NotificationCenterProps,`,
       `} from "./NotificationCenter.js";`,
-      `export type { NotificationDetailProps } from "./NotificationDetail.js";`,
-      `export { buildDetailResult, formatDetailTitle } from "./NotificationDetail.js";`,
       `export type { Toggle } from "../notificationWarnings.js";`,
       `export { WARNING_TOGGLES } from "../notificationWarnings.js";`,
       ``,

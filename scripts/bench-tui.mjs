@@ -24,8 +24,8 @@
  *
  * Pins the design.md §5 + §7.3 target: every TUI frame
  * must render in < 16 ms (60 fps). We run a synthetic
- * workload (mount the StatusBar + MemoryPanel + TaskPanel
- * with a small dataset) and measure the render time
+ * workload (a synthetic StatusBar + MemoryPanel + task dataset)
+ * and measure the render time
  * over 200 ticks.
  *
  * Output: p50 / p95 / p99 / max in ms. The benchmark

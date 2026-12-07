@@ -1005,10 +1005,10 @@ coupling it was meant to remove. Slug uniqueness is checkable from the
 register; "this slug still points at the thing we registered" is checkable
 only by the human who chose it.
 
-**Why it is its own round:** 136 item-level rows carry an identity today
-  (§2.3 8 + §三 17 + §四 6 + §五 1 + §7.2 104). Each needs a slug **chosen on
+**Why it is its own round:** 137 item-level rows carry an identity today
+  (§2.3 8 + §三 17 + §四 6 + §五 1 + §7.2 105). Each needs a slug **chosen on
 purpose**, and a bulk-generated set would be derived from the current text --
-i.e. the failure, spelled differently. One round, 136 decisions, plus the
+i.e. the failure, spelled differently. One round, 137 decisions, plus the
 uniqueness gate.
 
 ★ **R420x: the counts moved because §7.2 grew** (rows 67-74: the two
@@ -2786,6 +2786,58 @@ batch, and the two `activePreset` / "current badge" promises above are
 registered rather than faked.
 
 ---
+### B52 #3 · CLOSED (R457) -- FOUR dead components, and the LIVE surface that carries each one had to be repaired FIRST
+
+**Shape:** B52 #2 left five components on the exemption list.  Two of them
+are not this round's business -- `models/ModelSelector.tsx` has data on the
+wire and is a wiring job (next round), and the three consent dialogs belong
+to **B49**.  The other three turned out to be **the previous generation of a
+spec a LIVE surface already carries** -- and the live surface was broken.
+
+| deleted | the LIVE surface that carries it | what the dead one got wrong |
+|---|---|---|
+| `components/TaskPanel.tsx` | `components/Sidebar.tsx`'s "tasks" section | TaskPanel's own docstring says it enumerates with `task/list` and "mirrors `task/list` shape" -- and **`task/list` is in `public-surface.json`'s `rpc_method_names_not_served`**: the daemon serves `listTasks` (from `TaskRegistry`), not the supervisor's `task/*`.  Every action it offered (`task/attach` / `kill` / `resume` / `retry`) is in the same not-served list. |
+| `components/StaleWarning.tsx` | `components/session/SessionDetailsPanel.tsx`'s "stale" badge | the modal was the PREVIOUS generation of the same rule: `StaleWarning.shouldWarnStale` and `SessionDetailsPanel.isStale` were the same 30-minute predicate written twice. |
+| `components/WelcomeBanner.tsx` | `components/Welcome.tsx` | its docstring says "`App` (in tui.tsx) routes the new banner on `tutorialOpen`" -- **`tutorialOpen` routes the OLD `Welcome`** -- and the other half ("falls back to `Welcome` on `connected && turns.length === 0`") described a path R388h replaced with the one-line `EmptyState`.  The rows only the banner had (tracing / replica / thread / mcp) have **no producer**: the daemon serves no MCP RPC and `state.mcpServers` has no dispatch point. |
+| `components/NotificationDetail.tsx` | `components/NotificationCenter.tsx` | the hub is live (its rows come from the toast buffer) and picks an action directly; the detail modal's extra affordance -- CHOOSING among a row's actions -- has nothing to choose between, because every row carries exactly one action ("Dismiss").  Its `actionId` was also a **different type** from the hub's (`string` vs `ActionId`), so the hub's rows could not have fed it. |
+
+=> ★ **the criterion again**: not "does it look like a duplicate" but "does a
+LIVE surface already carry it".  Three of the four needed no product
+decision at all.
+
+★ **and the dead ones carried comments describing hosts that do not
+exist**: `StaleWarning` was imported by `tui.tsx` "so the host can mount it
+on demand" -- the host never did, and the import was the only thing keeping
+the component alive.  `TaskPanel`'s and `WelcomeBanner`'s docstrings named
+RPCs and render paths that do not exist.
+
+=> ★ **the promises they carried did NOT disappear with them**:
+
+* the re-attach action is `task/attach` -- a method the daemon does not
+  serve (the supervisor that would answer it is a separate process the
+  daemon never starts) => a **daemon-side** gap -- **B20** (the desktop's
+  fictional `rpc/` layer, whose twelve `task/*` names include `task/attach`);
+* the welcome banner's MCP rows need an MCP RPC the daemon does not have
+  -- **B52 #1** (the daemon serves no MCP RPC at all);
+* the notification detail needs a notification RPC the daemon does not
+  have -- **B52 #2** (registered in R454, for the hub's switches).
+
+=> **the four are gone; the three specs are registered, not faked.**
+
+=> ★ **and this section has to NAME them**: a "registered" promise that
+points at no entry is a promise a reader cannot follow -- and the reader of
+this section had no way to know that B20 / B52 #1 / B52 #2 are where those
+three specs went.  => **a registration that is not pointed at from the
+place the promise was made is only half a registration.**
+
+★ **and the live surface had to be repaired FIRST** -- see **B56**.
+
+**=> ORDERING:** B52's exemption list is now **four** (16 minus the five of
+R453, the three of R454 and the four of R457): `ConsentPrompt` /
+`PermissionModal` / `consent/ConsentModal` (B49's) and
+`models/ModelSelector.tsx` (a wiring job, next round).
+
+---
 ### B54 -- a TRACKED backup file, and it was the ONLY copy of that guard
 
 **Shape:** while deleting the five components above, the census turned up
@@ -4110,6 +4162,139 @@ lesson: the button was in the tree, not on the screen).
 ---
 
 
+### B56 · CLOSED (R457) -- the client read TWO daemon answers as bare arrays, and one of them was read wrong IN THE SAME FILE that knew the right shape
+
+**Shape:** while deleting the four components above, the census found that
+the surface that was supposed to carry TaskPanel's spec -- the sidebar's
+"tasks" section -- **could never show a row**.
+
+`AetherCodeMethods.listTasks` answers
+
+    { "tasks": [ ... ], "count": N }
+
+and the TUI read the ANSWER as if it were the row list:
+
+    const list = (await client.request("listTasks", { limit: 10 })) as Array<...>;
+    if (Array.isArray(list)) { dispatch({ type: "setRecentTasks", tasks: list }); }
+
+=> the guard was **always false** => `recentTasks` stayed `[]` => the section
+said "(none yet)" for the whole session.  => ★ **and no error anywhere**:
+the call SUCCEEDED, so "empty" was indistinguishable from "there are no
+tasks".
+
+**the same disease, twice, and the second one is worse:**
+`AetherCodeMethods.listProjects` answers `{ "projects": [ ... ], "current" }`
+and **BOTH renderers** read it as a bare array while reconciling the
+working directory.  => the daemon's cwd never replaced the launch directory.
+=> ★ **and `line.ts` already had the right reader for that very answer, in
+that very file** -- `asRows`, whose key table lists `projects` => => the
+file knew the shape on one path and guessed it on the other.  => ★ **the
+comment above the wrong read said "it returns `{cwd, name, active}`"** --
+that is the ROW's shape, not the answer's => **a reader that read wrong,
+and then wrote down what it read wrong.**
+
+**the rows were wrong too**, even after the envelope was unwrapped: the
+daemon's task row is `{ id, type, status, description, parentTaskId,
+createdAtMs, endedAtMs }` -- there is **no `name`** and **no `ts`** -- and
+its statuses are `pending / running / completed / failed / killed`, while
+the sidebar's glyph table knew `completed` but **not `killed`** => a killed
+task drew the fallback glyph.
+
+**What we did:**
+
+* **New leaf module `src/rpcEnvelope.ts`** -- the ONE reader:
+  `ENVELOPE_KEYS` (the envelope key per RPC), `TASK_WIRE_FIELDS` /
+  `PROJECT_WIRE_FIELDS` (the wire field names), `TASK_FIELDS_NOT_SHOWN` /
+  `PROJECT_FIELDS_NOT_SHOWN` (the fields the daemon publishes and we do
+  not show -- **a dropped field has to be named**), `readTaskRows` /
+  `readProjectRows` / `currentProjectRow`, and `asRows` (moved out of
+  `line.ts`, so the two renderers share it).
+  => ★ **the status PASSES THROUGH** -- the first cut translated it
+  (`completed` -> `done`, `killed` -> `cancelled`), and that was the wrong
+  way round: a translation is a **second vocabulary**, and it would have
+  HIDDEN the fact that the sidebar did not know `killed`.  => the sidebar's
+  display table learned the daemon's word instead.  **One vocabulary: the
+  daemon's.**
+* **The two renderers call it**: `tui.tsx`'s task poll and cwd
+  reconciliation, `line.ts`'s cwd reconciliation.
+* **The dead prop went with the dead claim**: `Scrollback`'s `showWelcome`
+  was destructured and never read (R388h replaced the welcome banner on the
+  empty scrollback with the one-line `EmptyState`) => removed, with the
+  computation that fed it.
+* **Gate `scripts/test/r457-rpc-envelope.test.mjs`** (in the TUI's own
+  suite, because it measures the TUI's reader): it compares the reader
+  against the **daemon's SOURCE** -- the envelope key the reader unwraps
+  must be the one key of the daemon's answer that carries an ARRAY; the
+  wire fields it consumes plus the ones it names as "not shown" must be
+  **exactly** the fields the daemon's row publishes; every status the
+  daemon can send must have a glyph and a colour in the sidebar; and
+  neither renderer may read either answer as a bare array any more.
+  => **five reverse checks**, each running the gate's OWN comparison
+  against a mutated copy of an input (a renamed envelope key, a new field
+  on the row, a status with no glyph, the old bare-array read, a reader
+  that invents a field).
+  => ★ **why the shape and not the call**: `r37-sidebar.test.mjs` asserts
+  that `client.request("listTasks"` appears in the source -- that
+  assertion was **GREEN while the section could never show a row**.  => a
+  gate that measures the call and not the shape **cannot fail**.
+
+=> ★ **the reusable lesson**: **a guard that is always false is worse than
+no guard**, because it turns a shape mismatch into an empty section with
+no error at all; and **the file that knew the right shape sat next to the
+code that guessed it** => => the reader has to be ONE module, and the
+client's vocabulary has to be the daemon's.
+
+**and the gate's first cut only checked ONE direction:** the sidebar's
+`STATUS_ICON` / `STATUS_COLOR` tables were held against the enum with
+"every status the daemon can send has a glyph" -- which is **GREEN for a
+table that names five states the daemon cannot produce**.  => a table that
+names a state the daemon has no way to send is **a promise the reader
+cannot keep**, and the fallback glyph would have hidden it.  => the tables
+are trimmed to exactly the daemon's five words, and the gate now holds them
+in **BOTH** directions (a daemon status with no glyph, AND a table entry
+the daemon cannot produce).  => ★ **a one-way vocabulary assertion is half
+a vow**: it can only catch a MISSING word, never an EXTRA one -- and an
+extra word is the one a reader would believe.
+
+**and a gate was holding the defect in place:** `r37-sidebar.test.mjs`
+asserted `dispatch({ type: "setRecentTasks", tasks: list })` -- i.e. it
+pinned the bare-array read, the very shape that could never show a row.
+=> ★ **an assertion can pin the DEFECT itself**: it stays green, it looks
+like coverage, and it actively resists the fix.  => it is re-aimed at the
+reader (`readTaskRows` at BOTH `listTasks` call sites -- the `task_state`
+handler and the 30s poll), and its sample row now uses the daemon's own
+status word instead of one the daemon never sends.
+
+**and two comments were corrected:** the new module's own docstring listed
+a status-translation table as one of its responsibilities -- a symbol that
+**does not exist**, because the first cut's translation was removed (the
+status passes through).  => ★ **a named-but-absent symbol is a promise
+about a mechanism that does not exist** -- the same shape as a gate that
+measures the call instead of the shape.  => the responsibility list now says
+what the module does (it maps wire field names), and `tui.tsx`'s comment
+about it no longer calls it a "translation", which would have contradicted
+the module's own statement that there is no translation table in it.
+
+**the same census found a third hole, in a script nobody gates:**
+`scripts/smoke-test.mjs` had three stale checks -- it asserted that
+`ThemeMethods.java` and `ContextMethods.java` exist (they were DELETED in
+R437 / B19, when the seven names they served were withdrawn from the
+published surface), and it looked for five LITERAL `.gitignore` patterns
+that were later replaced by one blanket `.aethercode/` line.  The script
+is not in the `check-*.py` gate set, so it had been red for a long time
+without anybody noticing.  => the two class checks now assert the classes
+are GONE, and the `.gitignore` check asks **git** whether each artifact
+is ignored (a BEHAVIOUR, not a spelling).  => **a script outside the gate
+set is a script nobody runs** -- it was a T-500-era script that outlived
+the round that wrote it.
+
+**and a fourth, in the commit surface:** the TUI's probe suites write their
+scratch into `.r388?-probe-*` directories, and their own comments say "the
+probe dir is git-ignored by the `.r388q-probe- prefix`" -- but **no rule
+matched it**, so `git add -A` would have committed the leftovers.  => the
+rule is in `.gitignore` now (`**/.r388?-probe-*/`).
+
+---
 ## C. Deliberately out of scope
 
 Recorded so they are not re-proposed every round:
@@ -4231,6 +4416,7 @@ starts from the truth):
 | 74 | **七个「让门禁失真」的行 re-export 被删掉，露出两个真死导出；而三个死组件里有两个装着活着的注册表** —— 波次 75 / R454 收 B52 第二批：★ **判据要问对对象** —— `aethercode-tui/src/components/**` 里**六个已跟踪的 `_t*_helpers.ts`**（外加 `src/` 里一个被 `.gitignore` 的 `src/**/_*.ts` 规则挡住、因而**从未入库**的）只是**一行 re-export**，它们唯一的作用是**让 R450 门禁的「有调用方」判据通过**（门禁把 `_` 前缀文件排除在「组件」之外，却**把它们留在「调用方」那张图里**）⇒ ⇒ **只删死组件不删 shim，豁免表看着仍然合理** ⇒ ★ **shim 一删，门禁立刻报出两个真的没有调用方的导出** —— `PresetSelector.tsx` 的 `formatPresetLine` 与 `isValidPreset` ⇒ ⇒ ★ **门禁失真的时候，它报出来的方向是任意的**（可能说「多了」也可能说「少了」）⇒ ⇒ **先量、再删、再处置**：两个导出**当场处置**（`isValidPreset` 删掉 —— **守护进程自己校验**（`GrantHandlers.setPreset` 遇未知 preset 直接抛），客户端只能从自己的表里造出 `PresetId` ⇒ 客户端那一份只是**真正算数的那一份的拷贝**；`formatPresetLine` 删掉 —— 紧凑栏只有 32 字宽，**合一行有 46 字**，而紧凑布局本来就分两行打印）⇒ ★ **三个「重复品」里有两个是另一种病：注册表的宿主死了，注册表还活着** —— `ToolCard.tsx` 的 `CATEGORY_ICON` / `CATEGORY_COLOR` 被活的 `ChatBlocks.tsx` 导入 ⇒ **注册表搬到新叶模块 `src/toolCategories.ts`**，「每类不同 spinner」那条承诺**接进活着的扁平行**（死组件里那个 `CATEGORY_SPINNER` 只有它自己在用 ⇒ 一起走）；`NotificationSettings.tsx` 的 `WARNING_TOGGLES` 被活的 `NotificationCenter.tsx` 导入 ⇒ 搬到 `src/notificationWarnings.ts`；`Pill.tsx` **零导入方**且活面自带本地副本 ⇒ 直接删 ⇒ ★ 顺手改**两句说谎的注释**（`NotificationCenter` 说自己拿到的是 `WARNING_TOGGLES` 注册表 —— 实际宿主给的是 `toggles={[]}`，因为守护进程**根本没有 notification RPC**，开关翻了不起作用；`GrantsManager` 说 `activePreset` 来自 `grants/list` 的 `activePreset` 字段 —— **那个字段不存在**，守护进程也不服务 `grants/getActivePreset` ⇒ 「(current)」徽章永远不会亮 ⇒ **登记成缺口，不编一个 wire**）⇒ ★ **三个同意组件（`ConsentPrompt` / `PermissionModal` / `consent/ConsentModal`）归 B49**，本波不动 —— **一个决定，不是三个** ⇒ ★ 顺带修好 D 表自己的一处事故（第 72 行与第 73 行之间**少了换行**，两行粘成了一行） | `aethercode-tui/src/toolCategories.ts` / `aethercode-tui/src/notificationWarnings.ts` / `aethercode-tui/src/components/ChatBlocks.tsx` / `aethercode-tui/src/components/NotificationCenter.tsx` / `aethercode-tui/src/components/permissions/PresetSelector.tsx` / `aethercode-tui/src/components/permissions/GrantsManager.tsx` | 75 | *this round* |
 | 75 | **技能那组实测数是从一个被上游自己污染过的样本数出来的；而那场「+4 个字符」的争论，结论是：样本没变、文章改过两轮、真正的原因是那条规则被抄成了第二种语言** —— 波次 76 / R455 收 B55：★ **对方第 32 封信说「是样本变了，不是文章变了」⇒ 回源核完，那条不成立** —— ① 文章**自己改过两轮**（第 36 轮 `4e9b6169` 改成 20,742 / 3,117，第 37 轮 `ba4805f9` 改回 20,738 / 3,113，`git log -S'20,742'` 逐个点名）⇒ 「文章没改」不成立；② **样本一个字节都没动** —— 22 个 `SKILL.md` 的 mtime **全部 ≤ 2026-11-06**，两轮重读之间没有任何一次写入 ⇒ 「样本变了」也不成立；③ 真正的成因是**对方自己读错了我们的实现** —— 第 36 轮写「`Frontmatter.parse` 不剥引号」，第 37 轮自己订正为「`parseHeader` 的末支会调 `stripQuotes`」⇒ ★ **「同一个规则写两遍，它迟早会不一样」**（抄成 Python 时**抄漏了一支** ⇒ 同一个样本被读出两个数）⇒ ⇒ **改法不是「再核一遍」，是「让那组数只有一份来源」** —— 新增 `SkillSampleMeasurement`（`aethercode-core` 测试作用域，**用 `SkillRegistry` 与 `Frontmatter` 的真实实现**，含 240 截断与 `escapeXml`，**故意用反射调实现自己那个私有方法**，因为**重写它就是出事的那一步**）+ `SkillSampleMeasurementTest`（把工具自己的算术钉在实现上，含 `41 + 59*N + 名字 + 描述` 的分解）；★ **顺带清掉残留**：样本 22 个里 **12 个是 R234 冒烟脚本用 `addSkill` 写进真实技能目录的测试残留**（脚本后来删了、**残留留下**）⇒ 仓内项目层 **10 个已清**（进回收站）、用户层 2 个（`r234-global-skill` / `user-skill`）**被运行时回收站策略挡住**（不收工作区外目标，永久删除不在允许手段里）⇒ **登记成精确豁免 + 过期自检**（豁免项若已不在活目录里 ⇒ 门禁报「豁免过期」）⇒ ★ **那两个是用户层唯一没有 `<name>.md` 孪生的技能目录**（十个真技能**两种形态都有**）⇒ ⇒ ★ **门禁** `scripts/check-skill-sample-clean.py`（**两节各自独立** ＋ 三态 ＋ 量具自检 ＋ 反向验）：**§1 复发路径**（仓内脚本不得驱动写技能的 RPC；Java 测试调 `addSkill` 必须用 `@TempDir` 且**不得解析出活目录** —— ⇒ ★ **只清残留不堵路径，等于每跑一轮测试就再脏一次**）、**§2 残留数**（活的技能目录里测试残留数必须为 0）；★ **清完之后那组数变了，但核心发现一个数没变** ⇒ **丢掉的那 17,625 个字符在三种状态下完全相同**（被删的技能描述都没到截断线）⇒ 「被截断的描述读不回来」**仍字面成立** ⇒ **仍判未修** | `aethercode/aethercode-core/src/test/java/org/aethercode/core/skill/SkillSampleMeasurement.java` / `aethercode/aethercode-core/src/test/java/org/aethercode/core/skill/SkillSampleMeasurementTest.java` / `scripts/check-skill-sample-clean.py` | 76 | *this round* |
 | 76 | **公开面清单的「通用承诺」与它自己声明的例外分处两个字段，而承诺不指向那个字段 ⇒ 一个认真的读者会把清单读成「这一类就是全部」** —— 波次 77 / R456 收 B14 #1：对方第 33 封一边请我方裁定、一边报出「`metrics_snapshot_keys` 只有 39 个，而 `snapshot()` 发布 41 个，差的正好是那两个保真探针键 ⇒ 按 `scope` 自己那句『闭集就要发布全部』，这一类不是闭集」⇒ ⇒ **回源核完：发现属实，但两个数都不对** —— `snapshot()` 实际发布 **50** 个键（35 个字面量 ＋ 15 个常量键），清单里 **48** 个 ⇒ 差的**确实正好是**那两个 ⇒ ★ **而那个排除早就是声明过的**：它是 **B14 自己那道裁定**（2026-12-07）做的 —— 那两个会话侧保真探针**被有意移出** `metrics_snapshot_keys`，另给一类 `metrics_fidelity_probe_keys`（改名照样抓得到），而 `scope_note_added_after_r420c` **逐字写着**这件事，两道门禁还**双向钉住**它 ⇒ ⇒ ★ **所以这条发现真正的形状是**：读者**无从知道那个 note 存在** —— 承诺在 `scope`，例外在 `scope_note_added_after_r420c`，而承诺**不指向**它 ⇒ ★ **一条认真的读者能读错的承诺，本身就是缺陷**（哪怕背后每个数都是对的）⇒ ⇒ **修法取对方的 ① 不取 ②**：`scope` 改成「闭集发布全部 —— **减去 `scope_note_added_after_r420c` 明确点名的例外**」（承诺把读者送到例外所在的地方）＋ note **点名键名**（`fidelityProbes` / `lastFidelityScore`，而不是只说「那两个会话侧探针」—— **散文里的概念名不是可机核的**，读者 diff 清单时必须能不读裁定就认出例外）＋ note **不再数它们**（数会漂，它自己已经漂过一次：「three categories」）＋ **新门禁** `theScopePointsAtTheNoteWhereTheExceptionsAreNamed`（承诺点名那个 note ＋ note 点名每个被排除的键）⇒ ⇒ ★ **② 不可选**：它与 2026-12-07 的裁定冲突、会让 `metrics_fidelity_probe_keys` 变成某子集的重复、而且**下游在读那个类别**（对方的 `tools/verify_online_claims.py` 与两篇文章按名字引用它）⇒ ⇒ ★ **类别本身一个字没改**（两个探针照样发布、照样另有一类、照样不在那个列表里）⇒ ⇒ ★ **顺带答掉对方挂了两轮的那四个问题**：传输数口径 = **2**（stdio ＋ HTTP/WS，共用同一份注册表）；`METHOD_TAGS` 的差集 = **空**（R437 起覆盖全部 166 个被服务的名字）；`theme/*` 那六个 ＋ `context/info` = **R437 已撤下**（不是「待核」）；`paperCompat.*` 那八个 = **R429 已拉平**到 HTTP+WS（不是「只在 stdio」）⇒ ⇒ ★ **另有一处对方自己的数对不上**：他们那本 §2.1 记 **23 / 11 / 100**，而**他们自己文章里**同批 134 条按同一口径合出来是 **34 / 11 / 89**（我方门禁逐篇逐条对过，exit 0）⇒ 差 11 条 ⇒ **差在他们那本笔记，不在文章** ⇒ 我方 §2.1 跟的是**文章** | `public-surface.json` / `aethercode/aethercode-core/src/test/java/org/aethercode/core/surface/PublicSurfaceManifestR420cTest.java` / `doc/tech-docs/gap-register-r419-backlog.md` | 77 | *this round* |
+| 77 | **四个「没人能打开」的组件删掉了，而它们各自承载的规格都有一个活着的对应物 —— 那个活着的对应物本轮先坏了** —— 波次 78 / R457 收 B52 第三批 + 登记 B56：★ **判据仍然是「活着的面上是不是已经有了」** —— `TaskPanel`（活面：`Sidebar` 的 tasks 段）**它自己的注释就写着「用 `task/list` 枚举」「形状照 `task/list`」，而 `task/list` 在 `public-surface.json` 的 `rpc_method_names_not_served` 里** —— 守护进程服务的是 `listTasks`（走 `TaskRegistry`），不是 supervisor 的 `task/*`；它给的四个动作（`task/attach` / `kill` / `resume` / `retry`）**全在同一个不被服务的名单里**；`StaleWarning`（活面：`SessionDetailsPanel` 的 stale 徽章）—— **同一个 30 分钟判据写了两遍**（`shouldWarnStale` 与 `isStale`）；`WelcomeBanner`（活面：`Welcome`）—— **它的注释说「`tutorialOpen` 走新 banner」，而 `tutorialOpen` 走的是旧的 `Welcome`**，另一半说「空滚动区回落到 `Welcome`」—— 那条路 R388h 已经换成了单行 `EmptyState`；它独有的那几行（tracing / replica / thread / mcp）**没有生产者**（守护进程没有 MCP RPC，`state.mcpServers` 没有任何 dispatch 点）；`NotificationDetail`（活面：`NotificationCenter`）—— 它多出来的那点能力是「在一行的动作里**挑一个**」，而每一行只有**一个**动作（`Dismiss`）⇒ **没得挑**；它的 `actionId` 还与 hub 的**不是同一个类型**（`string` vs `ActionId`）⇒ ⇒ ★ **删之前，活着的那个面必须先修好** —— 侧栏的 tasks 段**永远显示不了任何一行**（见下）⇒ ⇒ ★ **它们承载的承诺没有跟着消失**：re-attach 那个动作是 `task/attach`（守护进程不服务）⇒ 守护进程侧缺口；欢迎横幅的 MCP 那几行要守护进程有 MCP RPC；通知详情要守护进程有 notification RPC ⇒ **登记，不编 wire** | `aethercode-tui/src/rpcEnvelope.ts` / `aethercode-tui/scripts/test/r457-rpc-envelope.test.mjs` / `aethercode-tui/src/components/Sidebar.tsx` / `aethercode-tui/src/components/Welcome.tsx` / `aethercode-tui/scripts/test/r37-sidebar.test.mjs` / `scripts/smoke-test.mjs` | 78 | *this round* |
 
 ★ **the Wave cell is the wave that added the row** -- that is what it is
 for rows 1-40 and for rows 60+. **For rows 41-59 it duplicates the row

@@ -54,6 +54,11 @@ import { COUNTDOWN_METHOD, countdownLine, parseCountdown } from "./continuationC
 // the Ink renderer uses the same one, so the two surfaces cannot
 // disagree about what a todo row is.
 import { todoSnapshotFromNotification, type TodoItemData } from "./todoSnapshot.js";
+// R457: the envelope readers. The Ink renderer uses the same ones, so the
+// two cannot disagree about how a list-shaped answer unwraps -- and the
+// cwd reconciliation below reads the daemon's answer the same way the
+// panels above do.
+import { asRows, currentProjectRow } from "./rpcEnvelope.js";
 // R379 — one-line reports for the RPCs the TUI fires on the user's
 // behalf. Shared with the Ink renderer.
 import { formatRewind, formatSessionTokens } from "./rpcReports.js";
@@ -1958,55 +1963,21 @@ function fieldStr(o: unknown, names: string[], dflt: string = "\u2014"): string 
   return dflt;
 }
 
-/** Tolerant array unwrap: a bare array, or the usual envelope keys.
+/**
+ * R457: the tolerant array unwrap moved to `src/rpcEnvelope.ts`.
  *
- * R366: `projects` and `workflows` were missing from this list, so
- * `panelCwdPick` and `panelWorkflow` both got `[]` from a SUCCESSFUL
- * call and rendered an empty panel with no error anywhere. A picker
- * that lists nothing is indistinguishable from a picker that has
- * nothing to list.
+ * It used to live HERE, and this file knew the daemon's envelope keys
+ * better than the code that actually read them: the panels below went
+ * through `asRows` (whose key table lists `projects`), while the cwd
+ * reconciliation further down cast the answer to a bare array and asked
+ * `Array.isArray` -- so the same file unwrapped the same answer two ways
+ * and one of them always failed. The reader is now ONE module, shared
+ * with the Ink renderer.
  *
- * The keys are matched against what the daemon actually returns:
- *   listSessions  -> { sessions: [...] }
- *   listAgents    -> { ok, count, agents: [...] }
- *   listProjects  -> { projects: [...], current }
- *   listWorkflows -> { workflows: [...], count, dir }
- *   grants/list   -> { grants: [...] }        (R367)
- *
- * `grants/list` is the sharp one. R367 made `grants/*` reachable for
- * the first time, and `GrantHandlers.list` answers `{grants: [...]}`
- * — NOT a bare array. Without "grants" in this list, `/consents`
- * rendered an empty panel with "no stored grants" as its empty-state
- * message and no error anywhere, even with grants on disk. So the fix
- * that made the endpoint honest would have made the panel lie: before
- * it, the user got an honest "endpoint missing" banner; after it, a
- * confident empty list. Wiring is only half a feature.
- *
- * `r366-rpc-names.test.mjs` pins each of those five against this
- * list, so a new envelope key has to be added here deliberately. */
-function asRows(v: unknown): unknown[] {
-  if (Array.isArray(v)) return v;
-  if (v && typeof v === "object") {
-    const r = v as Record<string, unknown>;
-    for (const k of [
-      "items",
-      "entries",
-      "rows",
-      "results",
-      "sessions",
-      "agents",
-      "servers",
-      "todos",
-      "data",
-      "projects",
-      "workflows",
-      "grants",
-    ]) {
-      if (Array.isArray(r[k])) return r[k] as unknown[];
-    }
-  }
-  return [];
-}
+ * The keys it knows are pinned against what the daemon actually returns
+ * by `r366-rpc-names.test.mjs`, so a new envelope key has to be added
+ * there deliberately.
+ */
 
 // -------------------------------------------------------------------------
 //  Panel table primitives
@@ -4620,17 +4591,19 @@ export async function runLineMode(opts: LineOptions): Promise<number> {
   // binding). `getState` does NOT return a cwd, so before this every
   // cwd surface in line mode showed the launch directory forever.
   //
-  // `listProjects` is the read that carries the truth — it returns
-  // `{cwd, name, active}` with `active: true` on the current binding
-  // (`AetherCodeMethods.listProjects`), and `panelCwdPick` already
-  // depends on that exact shape.
+  // `listProjects` is the read that carries the truth -- it answers
+  // `{ projects: [{cwd, name, active}], current }`, with `active: true`
+  // on the current binding (`AetherCodeMethods.listProjects`), and
+  // `panelCwdPick` already depends on that shape.
+  //
+  // R457: this read used to cast the ANSWER to a bare array and ask
+  // `Array.isArray` -- but the answer is an envelope, so the guard was
+  // always false and the daemon's cwd never replaced the launch
+  // directory. The comment above used to say "it returns {cwd, name,
+  // active}", which is the ROW's shape, not the answer's.
   void (async () => {
     try {
-      const projects = (await client.request("listProjects")) as
-        Array<{ cwd?: string; active?: boolean }> | null | undefined;
-      const current = Array.isArray(projects)
-        ? (projects.find((p) => p?.active) ?? projects[0])
-        : undefined;
+      const current = currentProjectRow(await client.request("listProjects"));
       const daemonCwd = String(current?.cwd ?? "").trim();
       if (daemonCwd && daemonCwd !== displayState.cwd) displayState.cwd = daemonCwd;
     } catch {

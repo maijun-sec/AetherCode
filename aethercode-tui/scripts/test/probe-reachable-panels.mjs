@@ -35,11 +35,13 @@
 // Why this exists (R381):
 //
 //   R379 claimed "9 reachable components still hand-write a key hint"
-//   and listed them. The list was WRONG: `NotificationSettings` and
-//   `NotificationDetail` are exported but never rendered —
-//   NotificationCenter imports only the toggle REGISTRY (which R454
-//   moved to `src/notificationWarnings.ts`), and NotificationDetail is
-//   imported by nobody at all.
+//   and listed them. The list was WRONG: `NotificationSettings` was
+//   exported but never rendered — NotificationCenter imports only the
+//   toggle REGISTRY (which R454 moved to
+//   `src/notificationWarnings.ts`).
+//
+//   R457: `NotificationDetail` is GONE — it had a live counterpart (the
+//   hub) and it named RPCs the daemon does not serve.
 //
 //   An unreachable component's key hint is not user-visible drift; it is
 //   DEAD CODE. Fixing it would be work on a surface nobody can reach,

@@ -128,7 +128,6 @@ interface Props {
    */
   subTasks?: SubTaskView[];
   height: number;
-  showWelcome: boolean;
   welcomeCtx: { model: string; cwd: string; sessionId: string; mode?: string };
   /** when true, all turns render in their collapsed form. */
   collapseAll: boolean;
@@ -624,7 +623,6 @@ export const Scrollback: React.FC<Props> = ({
   turns,
   subTasks = [],
   height,
-  showWelcome,
   welcomeCtx,
   collapseAll,
   onToggleTurn,

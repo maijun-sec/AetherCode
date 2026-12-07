@@ -70,28 +70,29 @@ export interface SidebarProps {
   now?: number;
 }
 
+/**
+ * R457: the status words are the DAEMON's words -- `TaskStatus`'s five
+ * constants, spelled the way `AetherCodeMethods.taskToMap` spells them
+ * (lowercased).  There is deliberately no entry for a word the daemon
+ * cannot send: a glyph table that names a state the daemon has no way to
+ * produce is a promise the reader cannot keep, and the fallback glyph
+ * would have hidden it.  `scripts/test/r457-rpc-envelope.test.mjs` holds
+ * this table against the enum in BOTH directions.
+ */
 const STATUS_ICON: Record<string, string> = {
   pending: "○",
   running: "◐",
-  done: "✓",
-  ok: "✓",
   completed: "✓",
-  error: "✗",
   failed: "✗",
-  cancelled: "⊘",
-  paused: "‖",
+  killed: "⊘",
 };
 
 const STATUS_COLOR: Record<string, string> = {
   pending: t.dim,
   running: t.warn,
-  done: t.ok,
-  ok: t.ok,
   completed: t.ok,
-  error: t.err,
   failed: t.err,
-  cancelled: t.dim,
-  paused: t.dim,
+  killed: t.dim,
 };
 
 export const Sidebar: React.FC<SidebarProps> = ({

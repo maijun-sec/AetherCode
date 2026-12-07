@@ -79,6 +79,9 @@ import { COUNTDOWN_METHOD, countdownLine, parseCountdown } from "./continuationC
 // ★ R433: the todo snapshot arrives on `task_state` ★ and the shared
 // normaliser turns it into the board's rows.
 import { todoSnapshotFromNotification } from "./todoSnapshot.js";
+// R457: the envelope readers — the leaf module owns the wire key names and
+// the field mapping, so BOTH renderers spell the daemon's shapes once.
+import { currentProjectRow, readTaskRows } from "./rpcEnvelope.js";
 // R379 — one-line reports for the RPCs the TUI fires on the user's
 // behalf. Shared with the line renderer so the two cannot word the
 // same answer differently.
@@ -174,13 +177,12 @@ import { ToastStack } from "./components/Toast.js";
 // center = chat, right = details + todos + tokens).
 import { SessionDetailsPanel } from "./components/session/SessionDetailsPanel.js";
 import { TodoBoard, summaryOf } from "./components/todo/TodoBoard.js";
-// StaleWarning is rendered by the host when a session
-// goes stale (> 30 min inactive). The hook lives in
-// `useStaleSessionWarning` (Phase 6.3); for now we
-// import the component so the host can mount it
-// on demand. Re-enable in T-7 once the supervisor
-// fires the right events.
-import { StaleWarning } from "./components/StaleWarning.js";
+// R457: `StaleWarning` is GONE. It was imported here "so the host can
+// mount it on demand", and the host never did -- the import was the only
+// thing keeping the component alive, and the re-attach action it offered
+// was `task/attach`, a method the daemon does not serve. The spec it
+// carried (a stale badge and a re-attach prompt) is registered as a gap
+// in `doc/tech-docs/gap-register-r419-backlog.md` (B52 #3), not faked.
 import { ThemeProvider, useActiveTheme } from "./ThemeContext.js";
 import { ThemePicker, type PickerTheme } from "./components/ThemePicker.js";
 // R386: the theme registry IS the picker catalog. The TUI used to
@@ -1629,11 +1631,12 @@ const App: React.FC<{
           // if we already have it; otherwise we re-fetch.
           void (async () => {
             try {
-              const list = (await client.request("listTasks", { limit: 10 })) as
-                Array<{ id: string; name: string; status: string; ts: number }> | null | undefined;
-              if (Array.isArray(list)) {
-                dispatch({ type: "setRecentTasks", tasks: list });
-              }
+              // R457: the daemon answers `{ tasks: [...], count: N }`.
+              // The old read cast the ANSWER to an array and asked
+              // `Array.isArray`, so the guard was always false and the
+              // sidebar's "tasks" section never left "(none yet)".
+              const tasks = readTaskRows(await client.request("listTasks", { limit: 10 }));
+              dispatch({ type: "setRecentTasks", tasks });
             } catch {
               /* ignore — sidebar will refresh on the next tick */
             }
@@ -1929,17 +1932,21 @@ const App: React.FC<{
         // and the four `sdd.*` calls sent that wrong path to the
         // daemon.
         //
-        // `listProjects` is the read that already carries the truth —
-        // it returns `{cwd, name, active}` with `active: true` on the
-        // current binding (`AetherCodeMethods.listProjects`), and
-        // `panelCwdPick` already depends on that shape.
+        // `listProjects` is the read that already carries the truth --
+        // it answers `{ projects: [{cwd, name, active}], current }`,
+        // with `active: true` on the current binding
+        // (`AetherCodeMethods.listProjects`), and `panelCwdPick` already
+        // depends on that shape.
+        //
+        // R457: this read used to cast the ANSWER to an array and ask
+        // `Array.isArray` -- but the answer is an envelope, so the guard
+        // was always false and the daemon's cwd never replaced the
+        // launch directory.  The comment above used to say "it returns
+        // `{cwd, name, active}`", which is the ROW's shape, not the
+        // answer's.  ⇒ the reader lives in `rpcEnvelope.ts`.
         void (async () => {
           try {
-            const projects = (await client.request("listProjects")) as
-              Array<{ cwd?: string; active?: boolean }> | null | undefined;
-            const current = Array.isArray(projects)
-              ? (projects.find((p) => p?.active) ?? projects[0])
-              : undefined;
+            const current = currentProjectRow(await client.request("listProjects"));
             const daemonCwd = String(current?.cwd ?? "").trim();
             if (daemonCwd) dispatch({ type: "setCurrentCwd", cwd: daemonCwd });
           } catch {
@@ -2043,10 +2050,10 @@ const App: React.FC<{
     let cancelled = false;
     const fetchTasks = async () => {
       try {
-        const list = (await client.request("listTasks", { limit: 10 })) as
-          Array<{ id: string; name: string; status: string; ts: number }> | null | undefined;
-        if (!cancelled && Array.isArray(list)) {
-          dispatch({ type: "setRecentTasks", tasks: list });
+        // R457: see the other call site -- the answer is an envelope.
+        const tasks = readTaskRows(await client.request("listTasks", { limit: 10 }));
+        if (!cancelled) {
+          dispatch({ type: "setRecentTasks", tasks });
         }
       } catch {
         /* ignore — task list is best-effort */
@@ -4897,8 +4904,6 @@ const App: React.FC<{
     }
   };
 
-  const showWelcome = state.connected && state.turns.length === 0;
-
   // R362 — panel geometry + the shared close handler.
   //
   // R388o: the terminal's size comes from ONE source
@@ -6208,7 +6213,6 @@ const App: React.FC<{
                        terminal, and Ink then wiped and redrew the
                        whole screen on every frame. */
                     height={transcriptBudget}
-                    showWelcome={showWelcome}
                     welcomeCtx={{
                       model: state.model,
                       cwd: currentCwd,
