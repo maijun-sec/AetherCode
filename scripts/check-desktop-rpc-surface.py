@@ -15,7 +15,7 @@
   MOCK   = MockRpcServer `this.handle('X')` 的方法名
   UNION  = src/rpc/types.ts 的 `RpcMethod` union 成员（桌面的方法清单）
 
-★ 三条不变量 ★
+★ 九个小节：八条自动判定 + 一条人工判 ★
   ① CALLS ⊆ SERVED      桌面不许发明方法名
   ② MOCK  ⊆ SERVED      mock 不许替产品补出产品没有的那一面
   ③ UNION == CALLS      清单不许漂（两个方向都核）
@@ -27,6 +27,8 @@
      —— `RpcMethod` 这份清单必须被生产代码 **import**。一份没人
         引用的类型声明既会漂，又抓不到任何东西（R420n 实测：修完
         24 个真名字之后，它仍然全仓零 import）
+  ⑥ （模板拼接的调用点）—— **人工判**：拼出来的名字要靠调用点的
+     约定，门禁判不了 ⇒ 它**不算**一条会自动红的不变量
   ⑦ （R420w 追加）EVERY MUTATION HOOK HAS A RENDERED CONSUMER
      —— 「用户点得到吗」是可达性的第四层：前三层（有构造点 /
         构造点有调用方 / 从入口出发的可达闭包）都过，仍可能**按钮
@@ -41,8 +43,16 @@
   ⑧ （R420w 追加）THE SECOND RPC LAYER IS SERVED
      —— 桌面端有**两层** RPC 调用：`src/rpc/client.ts` 的
         `client.call('X')`（门禁一直在量这一层）与 `src/lib/
-        methods.ts` 的 `this.call('X')`（store 用的那一层，**94**
+        methods.ts` 的 `this.call('X')`（store 用的那一层，**95**
         个方法）⇒ 门禁此前一个字都没看到它。
+  ⑨ （R439 追加）THE MEASUREMENT ITSELF IS SOUND
+     —— 取 union 的那一步原来用的是**朴素的引号配对** ⇒ union 体里
+        一行注释就能把解析带偏（注释里的撇号让后面的成员全被吞进
+        垃圾串）⇒ 门禁报出来的方向是**任意的**（既可能是「多了」
+        也可能是「少了」）⇒ 量具自己坏掉时，没有人查得出来 ⇒ 改成
+        剥注释再取，并留一条**自检**：在 union 体里塞一行带撇号、
+        带分号的注释，解析结果必须一模一样。
+  ★ ★ ★ 这份清单是**小节号的第二份拷贝** ⇒ 改小节的时候两处都要改 ★ ★ ★
 
 ★ 失败模式分级 ★
   0  OK           全部成立
