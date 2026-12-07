@@ -33,6 +33,8 @@ import { WorktreePanel } from './WorktreePanel';
 import { SubagentPanel } from './SubagentPanel';
 import { AgentTasksPanel } from './AgentTasksPanel';
 import { EvalPanel } from './EvalPanel';
+import { SkillsPanel } from './SkillsPanel';
+import { RIGHT_PANEL_TAB_LABELS, type RightPanelTab } from '../state/rightPanelTabs';
 import './RightPanel.css';
 
 interface RightPanelProps {
@@ -57,7 +59,7 @@ interface RightPanelProps {
    * on"). Default 'telemetry' preserves the pre-R703
    * behaviour for tests that mount RightPanel in
    * isolation. */
-  initialTab?: 'telemetry' | 'plan' | 'kanban' | 'agents' | 'subagents' | 'worktrees' | 'eval';
+  initialTab?: RightPanelTab;
 }
 
 export function RightPanel({ onClose, initialTab = 'telemetry' }: RightPanelProps = {}) {
@@ -81,7 +83,7 @@ export function RightPanel({ onClose, initialTab = 'telemetry' }: RightPanelProp
   // on every change so a click on the Header while
   // the panel is already open jumps tabs immediately
   // (the user shouldn't have to close + reopen).
-  const [tab, setTab] = useState<'telemetry' | 'plan' | 'kanban' | 'agents' | 'subagents' | 'worktrees' | 'eval'>(initialTab);
+  const [tab, setTab] = useState<RightPanelTab>(initialTab);
   useEffect(() => { setTab(initialTab); }, [initialTab]);
   // badge on the Subagents tab so the user
   // notices a running job even when they're on
@@ -142,15 +144,15 @@ export function RightPanel({ onClose, initialTab = 'telemetry' }: RightPanelProp
         <button
           className={`right-tab ${tab === 'telemetry' ? 'active' : ''}`}
           onClick={() => setTab('telemetry')}
-        >Telemetry</button>
+        >{RIGHT_PANEL_TAB_LABELS.telemetry}</button>
         <button
           className={`right-tab ${tab === 'plan' ? 'active' : ''}`}
           onClick={() => setTab('plan')}
-        >Plan</button>
+        >{RIGHT_PANEL_TAB_LABELS.plan}</button>
         <button
           className={`right-tab ${tab === 'kanban' ? 'active' : ''}`}
           onClick={() => setTab('kanban')}
-        >Tasks</button>
+        >{RIGHT_PANEL_TAB_LABELS.kanban}</button>
         <button
           className={`right-tab ${tab === 'subagents' ? 'active' : ''}`}
           onClick={() => setTab('subagents')}
@@ -168,12 +170,12 @@ export function RightPanel({ onClose, initialTab = 'telemetry' }: RightPanelProp
         <button
           className={`right-tab ${tab === 'agents' ? 'active' : ''}`}
           onClick={() => setTab('agents')}
-        >Agents</button>
+        >{RIGHT_PANEL_TAB_LABELS.agents}</button>
         <button
           className={`right-tab ${tab === 'worktrees' ? 'active' : ''}`}
           onClick={() => setTab('worktrees')}
           data-testid="right-tab-worktrees"
-        >Worktrees</button>
+        >{RIGHT_PANEL_TAB_LABELS.worktrees}</button>
         {/* R419w: the eval report of THIS daemon. The panel used to
             be unreachable — it was defined but imported by nobody,
             and it read a hard-coded path on one developer's disk. */}
@@ -181,7 +183,17 @@ export function RightPanel({ onClose, initialTab = 'telemetry' }: RightPanelProp
           className={`right-tab ${tab === 'eval' ? 'active' : ''}`}
           onClick={() => setTab('eval')}
           data-testid="right-tab-eval"
-        >Eval</button>
+        >{RIGHT_PANEL_TAB_LABELS.eval}</button>
+        {/* R431: the skills the daemon's registry knows. The daemon
+            SERVES this surface and the method layer carried the
+            wrappers, but no panel existed — the Welcome screen's
+            "加载 skill" tile dispatched a custom event that nothing
+            listened for, so the click did nothing at all. */}
+        <button
+          className={`right-tab ${tab === 'skills' ? 'active' : ''}`}
+          onClick={() => setTab('skills')}
+          data-testid="right-tab-skills"
+        >{RIGHT_PANEL_TAB_LABELS.skills}</button>
         {onClose ? (
           <button
             className="right-tab right-tab-close"
@@ -234,6 +246,12 @@ export function RightPanel({ onClose, initialTab = 'telemetry' }: RightPanelProp
         // gate verdict both come from the daemon — the panel never
         // derives either (Lesson 1225).
         <section className="right-section right-eval"><EvalPanel /></section>
+      ) : tab === 'skills' ? (
+        // R431: the skills the daemon's registry knows. The list
+        // comes from `listSkills`; the "↻" button asks the daemon
+        // to re-scan its skill roots (the daemon owns the registry
+        // — the panel never scans the disk).
+        <section className="right-section right-skills"><SkillsPanel /></section>
       ) : (
         // agents tab. The AgentsPanel
         // handles the list + the AgentEditor

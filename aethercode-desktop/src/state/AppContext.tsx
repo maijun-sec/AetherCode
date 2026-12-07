@@ -26,10 +26,19 @@
 //   - theme              ('light' | 'dark' | 'solarized-light' | 'solarized-dark' | 'high-contrast')
 //   - permissionPreset   ('permissive' | 'cautious' | 'strict')
 //
-// We also carry a few derived helpers (`taskControl`, `selectedModelId`,
-// `rightPanelTab`) so the rest of the tree doesn't have to thread
-// props. The reducer is intentionally narrow — anything that needs
-// server state lives in TanStack Query, not here.
+// We also carry a few derived helpers (`taskControl`, `selectedModelId`)
+// so the rest of the tree doesn't have to thread props. The reducer is
+// intentionally narrow — anything that needs server state lives in
+// TanStack Query, not here.
+//
+// ★ R431: THE RIGHT PANEL'S TAB IS NOT HERE ★ this context used to
+// carry a `rightPanelTab` state and a `setRightPanelTab` setter — and
+// NOTHING ever read them (the panel's tab lives in `App.tsx`'s local
+// state). Worse, this copy's vocabulary named three tabs the panel
+// does not have (`todos`, `tokens`, `details`) and missed five it
+// does. ⇒ dead state with a wrong vocabulary is worse than no state:
+// it looks like the truth. The vocabulary now lives in ONE module,
+// `state/rightPanelTabs.ts`.
 
 import {
   createContext,
@@ -49,19 +58,11 @@ export type ThemeName =
   | 'solarized-dark'
   | 'high-contrast';
 
-export type RightPanelTab =
-  | 'telemetry'
-  | 'todos'
-  | 'tokens'
-  | 'details'
-  | 'subagents';
-
 export interface AppState {
   currentSessionId: string | null;
   theme: ThemeName;
   permissionPreset: PermissionPreset;
   selectedModelId: string | null;
-  rightPanelTab: RightPanelTab;
   /** Tristate: 'idle' when no model call is in flight; the rest mirror
    *  the ChatView's auto-scroll behaviour. */
   streaming: boolean;
@@ -81,7 +82,6 @@ export const INITIAL_STATE: AppState = {
   theme: 'light',
   permissionPreset: 'cautious',
   selectedModelId: null,
-  rightPanelTab: 'telemetry',
   streaming: false,
   autoScroll: true,
   consentRequestId: null,
@@ -94,7 +94,6 @@ export type AppAction =
   | { type: 'set-theme'; theme: ThemeName }
   | { type: 'set-permission-preset'; preset: PermissionPreset }
   | { type: 'set-selected-model'; id: string | null }
-  | { type: 'set-right-panel-tab'; tab: RightPanelTab }
   | { type: 'set-streaming'; streaming: boolean }
   | { type: 'set-auto-scroll'; on: boolean }
   | { type: 'set-consent-request'; id: string | null }
@@ -115,8 +114,6 @@ export function appReducer(state: AppState, action: AppAction): AppState {
       return { ...state, permissionPreset: action.preset };
     case 'set-selected-model':
       return { ...state, selectedModelId: action.id };
-    case 'set-right-panel-tab':
-      return { ...state, rightPanelTab: action.tab };
     case 'set-streaming':
       return { ...state, streaming: action.streaming };
     case 'set-auto-scroll':
@@ -139,7 +136,6 @@ export interface AppContextValue extends AppState {
   setTheme: (theme: ThemeName) => void;
   setPermissionPreset: (preset: PermissionPreset) => void;
   setSelectedModelId: (id: string | null) => void;
-  setRightPanelTab: (tab: RightPanelTab) => void;
   setStreaming: (streaming: boolean) => void;
   setAutoScroll: (on: boolean) => void;
   setConsentRequestId: (id: string | null) => void;
@@ -203,7 +199,6 @@ export function AppProvider({ children, initial, persistKey = 'aethercode.appSta
     setTheme: (theme) => dispatch({ type: 'set-theme', theme }),
     setPermissionPreset: (preset) => dispatch({ type: 'set-permission-preset', preset }),
     setSelectedModelId: (id) => dispatch({ type: 'set-selected-model', id }),
-    setRightPanelTab: (tab) => dispatch({ type: 'set-right-panel-tab', tab }),
     setStreaming: (s) => dispatch({ type: 'set-streaming', streaming: s }),
     setAutoScroll: (on) => dispatch({ type: 'set-auto-scroll', on }),
     setConsentRequestId: (id) => dispatch({ type: 'set-consent-request', id }),
@@ -244,7 +239,6 @@ export function useAppDispatch() {
       case 'set-theme': return ctx.setTheme(action.theme);
       case 'set-permission-preset': return ctx.setPermissionPreset(action.preset);
       case 'set-selected-model': return ctx.setSelectedModelId(action.id);
-      case 'set-right-panel-tab': return ctx.setRightPanelTab(action.tab);
       case 'set-streaming': return ctx.setStreaming(action.streaming);
       case 'set-auto-scroll': return ctx.setAutoScroll(action.on);
       case 'set-consent-request': return ctx.setConsentRequestId(action.id);

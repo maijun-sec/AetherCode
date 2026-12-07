@@ -26,6 +26,17 @@ interface WelcomeProps {
   error?: string;
   onRetry?: () => void;
   /**
+   * R431: open the Skills tab of the right panel.
+   *
+   * ★ WHY IT IS A PROP ★ the tile used to dispatch a custom event
+   * (`aethercode:open-skills-panel`) whose comment claimed "the
+   * SkillsPanel listens for" it — but no SkillsPanel existed and
+   * nothing in the tree listened for that event ⇒ the click did
+   * nothing at all, silently. The panel's tab lives in App's lifted
+   * state, so the honest wiring is a prop that opens that tab.
+   */
+  onOpenSkills?: () => void;
+  /**
    * when the Rust side reports NEEDS_CWD (no in-memory
    * override and no persisted last-project), the App shows this
    * variant instead of the regular 3-tile grid. The full-width
@@ -66,7 +77,7 @@ interface WelcomeProps {
  * (always non-null due to daemon auto-session), now `cwd`
  * from store (null until user picks a folder).
  */
-export function Welcome({ error, onRetry, awaitingCwd }: WelcomeProps) {
+export function Welcome({ error, onRetry, awaitingCwd, onOpenSkills }: WelcomeProps) {
   const {
     createNewSession,
     sessions,
@@ -188,9 +199,11 @@ export function Welcome({ error, onRetry, awaitingCwd }: WelcomeProps) {
     }
   };
   const handleOpenSkills = () => {
-    // Open the RightPanel's Skills section by dispatching
-    // a custom event the SkillsPanel listens for.
-    window.dispatchEvent(new CustomEvent('aethercode:open-skills-panel'));
+    // R431: open the Skills tab of the right panel. The daemon
+    // serves the skill list and the panel renders it; the tile
+    // used to fire a custom event nobody listened for, so the
+    // user's click was a no-op that LOOKED like a feature.
+    onOpenSkills?.();
   };
 
   return (

@@ -1005,10 +1005,10 @@ coupling it was meant to remove. Slug uniqueness is checkable from the
 register; "this slug still points at the thing we registered" is checkable
 only by the human who chose it.
 
-**Why it is its own round:** 114 item-level rows carry an identity today
-(§2.3 8 + §三 17 + §四 6 + §五 1 + §7.2 82). Each needs a slug **chosen on
+**Why it is its own round:** 115 item-level rows carry an identity today
+(§2.3 8 + §三 17 + §四 6 + §五 1 + §7.2 83). Each needs a slug **chosen on
 purpose**, and a bulk-generated set would be derived from the current text --
-i.e. the failure, spelled differently. One round, 114 decisions, plus the
+i.e. the failure, spelled differently. One round, 115 decisions, plus the
 uniqueness gate.
 
 ★ **R420x: the counts moved because §7.2 grew** (rows 67-74: the two
@@ -2140,6 +2140,67 @@ lifecycle).
 
 ---
 
+### B39 - CLOSED (R431) - The desktop's skill surface was a COMMENT and a DANGLING EVENT: the daemon served it, the method layer said a panel called it, and the Welcome tile fired an event nobody listened for
+
+**Shape:** the downstream's letter #25 named the dangling event. The
+same shape the register calls "mechanism in, data does not arrive" --
+except here the mechanism was real and the USER-FACING half was not:
+the daemon served four skill RPCs, the desktop's method layer carried
+the wrappers, and `lib/methods.ts` said in a comment that "the desktop's
+SkillsPanel (right panel) calls these" -- there was no SkillsPanel.
+
+**What was true here:** true, and true of the CODE:
+
+- the daemon serves `listSkills`, `getSkillBody`, `reloadSkills` and
+  `addSkill` (both transports);
+- the desktop's `lib/methods.ts` wraps all four -- and its comment
+  names a `SkillsPanel` that did not exist;
+- the Welcome screen's "加载 skill" tile dispatched
+  `aethercode:open-skills-panel`; **nothing in the whole tree
+  listened for that event**, so the user's click did nothing at all;
+- the right panel's tab vocabulary was written down **three times**
+  (`App.tsx` five tabs, `RightPanel.tsx` seven, `AppContext.tsx` five --
+  and the context's copy named three tabs the panel does not have
+  (`todos`, `tokens`, `details`) while missing five it does; that copy
+  was also **dead state** -- nothing ever read it).
+
+**The fix -- the surface exists, and the tile reaches it:**
+
+| | before | after |
+|---|---|---|
+| the skill list | a method-layer wrapper nobody called | a `SkillsPanel` that renders the daemon's `listSkills` metadata |
+| re-scan | `reloadSkills` had no caller | the panel's `↻` button calls it |
+| install | `/skill add` built its own copy of the recipe | ONE recipe (`lib/skillInstall.ts`), shared by the command and the panel |
+| the tile | dispatched an event with no listener | opens the Skills tab |
+| the tab vocabulary | three unions, one of them naming tabs that do not exist | one module (`state/rightPanelTabs.ts`); the dead context copy is gone |
+
+★ **the install targets must agree with the registry's two roots** --
+`~/.aethercode/skills/<name>` (user) and `<cwd>/.aethercode/skills/<name>`
+(project). A plan that installs into a directory the registry never
+reads produces a skill that is installed and invisible -- which is
+exactly what happened once (the command still pointed at the pre-R210
+`~/.minimax/skills/`).
+
+★ **the renderer does not clone** -- the plan is a copy-pasteable
+command, the same shape the product already used. The shell plugin is
+allowed in the Tauri capabilities but the renderer has never used it,
+and starting to shell out to user-supplied URLs is a decision this
+round does not make.
+
+**The behaviour test:** `SkillsPanelR431.test.tsx` (13 cases -- the
+install target agrees with the registry's roots; the panel lists what
+the daemon reported; the tile really calls the action; the negative
+scan reads CODE and not prose; the tab vocabulary is written down once).
+
+★ **and two stale pins were re-pointed**: `agentTasksPanelR228.test.ts`
+asserted the literal `>Plan</button>` and the literal `'telemetry' |
+'plan'` -- both broke when the label and the vocabulary moved to their
+one home. They now pin the RESPONSIBILITY and the BEHAVIOUR (the label
+comes from the shared map, the vocabulary comes from the shared
+module), never the old spelling.
+
+---
+
 ## C. Deliberately out of scope
 
 Recorded so they are not re-proposed every round:
@@ -2234,6 +2295,7 @@ starts from the truth):
 | 48 | **B37** (eight `paperCompat.*` methods were registered on the STDIO dispatcher only: the desktop, the TUI and every other HTTP client got `-32601 method not found` for a capability that existed in the product -- measured over the whole tree, the stdio dispatcher served 166 names and the HTTP switch 158, and the eight that only stdio answered were exactly these; the published surface could not see it, because it publishes the UNION of the two transports) | 48 | *this round* |
 
 | 49 | **B38** (the memory lifecycle was installed on ONE of the four ways the CLI builds an engine: the headless `--print` run, the headless `--stream-json` run and the engines the `createEngine` RPC materialises carried the engine's DEFAULT no-op lifecycle -- no recall injection, no audit trail, no periodic decay, no summary extraction -- and the HTTP daemon path built a SECOND store over the same `sessions.db`) | 49 | *this round* |
+| 50 | **B39** (the desktop's skill surface was on paper: the daemon served `listSkills` / `getSkillBody` / `reloadSkills` / `addSkill`, the method layer's comment said the desktop's SkillsPanel calls these -- but no SkillsPanel existed, and the Welcome screen's "加载 skill" tile dispatched a custom event with no listener anywhere in the tree, so the click did nothing) | 50 | *this round* |
 **⇒ The order for the next round:** A1 is DONE (R419u — and the
 claim itself was corrected on the way: the evaluation LOOP was always
 on the production classpath; what was off it is the benchmark
@@ -2818,3 +2880,22 @@ built in ONE place; the lifecycle is built in ONE place; the daemon builds neith
 the install is idempotent.  ⇒ behaviour test `MainMemoryLifecycleR430Test` (3 cases:
 every CLI-built engine carries a REAL lifecycle, two sessions share one store but not
 one lifecycle, installing twice keeps the same lifecycle).
+
+**★ R431 (wave 52) — the downstream's letter #25, item ④: the desktop's skill surface is a
+comment and a dangling event ★** the downstream measured the tile's event
+(`aethercode:open-skills-panel`) and found no listener — true, and the root cause is
+deeper: **there is no SkillsPanel component at all**, while the daemon serves four skill
+RPCs and the method layer's comment says "the desktop's SkillsPanel (right panel) calls
+these". ⇒ the whole surface was a promise with nobody on the other side.  ⇒ fixed by
+BUILDING it: a new `SkillsPanel` (the daemon's `listSkills` metadata + a `↻` that calls
+`reloadSkills` + an install box), a Skills tab on the right panel, the Welcome tile now
+opening that tab instead of firing a dead event, and the install recipe extracted into
+ONE module (`lib/skillInstall.ts`) shared by the `/skill add` command and the panel —
+whose targets must match the registry's two roots (`~/.aethercode/skills/<name>`,
+`<cwd>/.aethercode/skills/<name>`) or the skill is installed and invisible.  ★ **and the
+right panel's tab vocabulary was written down THREE times** (`App.tsx` five tabs,
+`RightPanel.tsx` seven, `AppContext.tsx` five — the last one naming three tabs the panel
+does not have and being dead state nobody read) ⇒ now one module,
+`state/rightPanelTabs.ts`.  ⇒ test `SkillsPanelR431.test.tsx` (13 cases)  ⇒ and two stale
+pins in `agentTasksPanelR228.test.ts` (the literal `>Plan</button>` and the literal
+`'telemetry' | 'plan'`) were re-pointed at the responsibility and the behaviour.

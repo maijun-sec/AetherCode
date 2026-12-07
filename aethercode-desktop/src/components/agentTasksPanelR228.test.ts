@@ -131,15 +131,30 @@ describe('R228: RightPanel "Plan" tab + AgentTasksPanel', () => {
   });
 
   it('RightPanel state union has a "plan" tab', () => {
-    // The tab discriminator must include 'plan' so the toggle
-    // type-checks. Drift here breaks the tab.
-    expect(rightPanelSrc).toMatch(/'telemetry'\s*\|\s*'plan'/);
+    // ★ R431: THE PIN MOVED WITH THE CODE ★ the tab vocabulary is no
+    // longer written inside RightPanel.tsx — it lives in ONE module
+    // (`state/rightPanelTabs.ts`) and the panel imports that type.
+    // The invariant is still "the tab discriminator includes 'plan'",
+    // so the pin reads the module that OWNS the vocabulary and
+    // checks that the panel really uses it. (A pin on the old
+    // spelling would break on a rename while the tab stayed fine.)
+    const tabsSrc = read('src/state/rightPanelTabs.ts');
+    expect(tabsSrc).toMatch(/'telemetry'/);
+    expect(tabsSrc).toMatch(/'plan'/);
+    expect(rightPanelSrc).toMatch(
+      /import\s*\{[^}]*type\s+RightPanelTab[^}]*\}\s*from\s+'\.\.\/state\/rightPanelTabs'/
+    );
   });
 
   it('RightPanel renders a "Plan" tab button', () => {
-    // The button text is `>Plan</button>` (no whitespace between
-    // `Plan` and the closing tag because there's no badge child).
-    expect(rightPanelSrc).toMatch(/>Plan<\/button>/);
+    // ★ R431: THE LABEL COMES FROM THE SHARED MAP ★ the button used to
+    // carry the literal text `Plan`; now it renders
+    // `RIGHT_PANEL_TAB_LABELS.plan` and the map owns the label. The
+    // invariant is "the Plan tab shows the word Plan" ⇒ the pin checks
+    // the map's VALUE and that the panel renders from it.
+    const tabsSrc = read('src/state/rightPanelTabs.ts');
+    expect(tabsSrc).toMatch(/plan:\s*'Plan'/);
+    expect(rightPanelSrc).toMatch(/RIGHT_PANEL_TAB_LABELS\.plan/);
   });
 
   it('RightPanel renders AgentTasksPanel when tab is "plan"', () => {

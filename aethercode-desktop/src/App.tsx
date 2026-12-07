@@ -64,6 +64,7 @@ import { SubagentToast } from './components/SubagentToast';
 // + optional action buttons.
 import { NotificationCenter } from './components/NotificationCenter';
 import { AppProvider, useApp } from './state/AppContext';
+import { type RightPanelTab } from './state/rightPanelTabs';
 import { QueryProvider, buildQueryClient } from './rpc/queryClient';
 import { RpcProvider } from './rpc/queries';
 import { defaultRpcClient } from './rpc/client';
@@ -105,7 +106,10 @@ function Shell() {
   // tab is the user looking at right now". The
   // initialTab value is `'telemetry'` to preserve the
   // pre-R703 behaviour.
-  type RightPanelTab = 'telemetry' | 'plan' | 'kanban' | 'subagents' | 'agents';
+  // R431: the tab vocabulary comes from ONE module
+  // (`state/rightPanelTabs.ts`) — it used to be written down three
+  // times, and the copies had already drifted (the context's copy
+  // named three tabs the panel does not have).
   const [rightPanelTab, setRightPanelTab] = useState<RightPanelTab>('telemetry');
   // open + jump to a specific tab. Used by the
   // 🗒 (Kanban) and 🤖 (Subagents) Header buttons so
@@ -371,11 +375,11 @@ interface MainLayoutProps {
    *  controlled by this prop instead of being a
    *  pure useState inside the panel — see
    *  RightPanel.tsx's `initialTab` prop. */
-  rightPanelTab: 'telemetry' | 'plan' | 'kanban' | 'subagents' | 'agents';
+  rightPanelTab: RightPanelTab;
   /** Open the right panel + jump to a specific tab.
    *  Used by the Header's 🗒 and 🤖 jump-to-tab
    *  buttons (R703). */
-  openRightPanelTab: (tab: 'telemetry' | 'plan' | 'kanban' | 'subagents' | 'agents') => void;
+  openRightPanelTab: (tab: RightPanelTab) => void;
   // Session details drawer toggle, flipped by the 📋 button in the Header or Ctrl+Shift+D.
   detailsDrawerOpen: boolean;
   awaitingCwd: boolean;
@@ -442,7 +446,10 @@ function MainLayout(p: MainLayoutProps) {
         ) : p.awaitingCwd ? (
           <Welcome awaitingCwd />
         ) : p.showWelcome ? (
-          <Welcome />
+          // R431: the "加载 skill" tile opens the Skills tab of the
+          // right panel. It used to dispatch a custom event that
+          // NOTHING listened for — the click did nothing at all.
+          <Welcome onOpenSkills={() => p.openRightPanelTab('skills')} />
         ) : (
           // ErrorBoundary fallback: if rendering crashes, keep the header and input area visible instead of showing a "blank" column.
           <ErrorBoundary label="Chat 列表">

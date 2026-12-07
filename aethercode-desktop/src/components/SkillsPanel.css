@@ -1,0 +1,166 @@
+/* skills panel — the list of skills the daemon's registry knows.
+   Compact: lives in the right panel under a tab, so a long skill
+   list scrolls within the panel. */
+.skills-panel {
+  display: flex;
+  flex-direction: column;
+  height: 100%;
+  overflow: hidden;
+}
+.skills-panel-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 8px 4px;
+  border-bottom: 1px solid var(--border);
+  font-size: 12px;
+  color: var(--text-secondary, #a0a0a8);
+  text-transform: uppercase;
+  letter-spacing: 0.4px;
+  font-weight: 600;
+  flex: 0 0 auto;
+}
+.skills-panel-reload {
+  background: transparent;
+  color: var(--text-secondary, #a0a0a8);
+  border: 1px solid var(--border, #2c2c32);
+  border-radius: 4px;
+  width: 24px;
+  height: 24px;
+  font-size: 13px;
+  cursor: pointer;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  line-height: 1;
+}
+.skills-panel-reload:hover { opacity: 0.85; }
+.skills-panel-reload:disabled { opacity: 0.5; cursor: default; }
+.skills-panel-empty {
+  padding: 20px 12px;
+  text-align: center;
+  color: var(--text-tertiary, #5a5a62);
+  font-size: 12px;
+  font-style: italic;
+}
+/* the install box — the tile on the Welcome screen promises it, so
+   the tab has to offer it. */
+.skills-panel-install {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  padding: 8px 10px;
+  border-bottom: 1px solid var(--border, #2c2c32);
+  flex: 0 0 auto;
+}
+.skills-panel-install-input {
+  width: 100%;
+  box-sizing: border-box;
+  background: var(--bg-secondary, #1a1a1d);
+  border: 1px solid var(--border, #2c2c32);
+  border-radius: 4px;
+  color: var(--text-primary, #e6e6e6);
+  font-size: 12px;
+  padding: 4px 6px;
+}
+.skills-panel-install-scope {
+  align-self: flex-start;
+  background: var(--bg-secondary, #1a1a1d);
+  border: 1px solid var(--border, #2c2c32);
+  border-radius: 4px;
+  color: var(--text-secondary, #a0a0a8);
+  font-size: 11px;
+  padding: 2px 4px;
+}
+.skills-panel-install-commands {
+  margin: 0;
+  padding: 6px;
+  background: var(--bg-secondary, #1a1a1d);
+  border: 1px solid var(--border, #2c2c32);
+  border-radius: 4px;
+  font-family: ui-monospace, monospace;
+  font-size: 11px;
+  color: var(--text-primary, #e6e6e6);
+  white-space: pre-wrap;
+  word-break: break-all;
+  max-height: 140px;
+  overflow-y: auto;
+}
+.skills-panel-install-copy {
+  align-self: flex-start;
+  background: transparent;
+  border: 1px solid var(--border, #2c2c32);
+  border-radius: 4px;
+  color: var(--text-secondary, #a0a0a8);
+  font-size: 11px;
+  padding: 2px 8px;
+  cursor: pointer;
+}
+.skills-panel-install-copy:hover { opacity: 0.85; }
+.skills-panel-list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  overflow-y: auto;
+  flex: 1;
+  min-height: 0;
+}
+.skills-panel-row {
+  padding: 8px 10px;
+  border-bottom: 1px solid var(--border, #2c2c32);
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  user-select: none;
+}
+.skills-panel-row:hover {
+  background: var(--bg-secondary, #1a1a1d);
+}
+.skills-panel-row-top {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+}
+.skills-panel-row-name {
+  font-size: 13px;
+  color: var(--text-primary, #e6e6e6);
+  font-weight: 500;
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.skills-panel-row-source {
+  flex-shrink: 0;
+  font-size: 10px;
+  font-family: ui-monospace, monospace;
+  color: var(--accent, #4a9eff);
+  background: rgba(74, 158, 255, 0.10);
+  border: 1px solid rgba(74, 158, 255, 0.30);
+  border-radius: 3px;
+  padding: 1px 6px;
+  text-transform: uppercase;
+}
+.skills-panel-row-meta {
+  display: flex;
+  gap: 8px;
+  align-items: baseline;
+  font-size: 11px;
+  color: var(--text-tertiary, #5a5a62);
+}
+.skills-panel-row-id {
+  font-family: ui-monospace, monospace;
+  color: var(--accent, #4a9eff);
+  opacity: 0.8;
+}
+.skills-panel-row-desc {
+  font-size: 11px;
+  color: var(--text-secondary, #a0a0a8);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  display: -webkit-box;
+  -webkit-line-clamp: 2;
+  -webkit-box-orient: vertical;
+}

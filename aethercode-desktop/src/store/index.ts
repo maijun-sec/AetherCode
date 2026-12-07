@@ -1505,6 +1505,15 @@ interface AppState {
   // 0 = never. Used by the AgentManager empty-state to
   // show how stale the cached list is.
   agentsRefreshedAt: number;
+  // R431: the skills the daemon's registry knows about.
+  // `listSkills` sends METADATA only (name / description /
+  // display name / source) — the body is fetched on demand
+  // with `getSkillBody`. The daemon's registry is the truth;
+  // the panel renders what it says and never derives a list.
+  skills: import('../lib/methods').SkillMeta[];
+  // wall-clock ms of the last successful refreshSkills().
+  // 0 = never.
+  skillsRefreshedAt: number;
   // rolling buffer of the most recent RPC
   // round-trips. The diagnostic panel reads this
   // array to render a per-call list (timestamp,
@@ -2431,6 +2440,16 @@ interface AppState {
    *  getAgentBody when the user opens an
    *  agent for editing. */
   refreshAgents: () => Promise<void>;
+  /** R431: read the skill list from the daemon's
+   *  `listSkills`. The Skills tab calls this when it
+   *  opens — the skill roots change while the app runs
+   *  (the user installs one). */
+  refreshSkills: () => Promise<void>;
+  /** R431: force a re-scan of the skill roots
+   *  (`reloadSkills`) and re-read the list, so a newly
+   *  dropped SKILL.md shows up without restarting the
+   *  daemon. */
+  reloadSkills: () => Promise<void>;
   /** CRUD pass-throughs. The Agents
    *  tab uses these; the editor (AgentEditor.tsx)
    *  also calls them directly. */
@@ -5050,6 +5069,13 @@ export const useStore = create<AppState>((set, get) => {
     // on demand via getAgentBody when the
     // user opens an agent in the editor.
     agents: [],
+    // R431: skill list cache. Filled by
+    // refreshSkills() (called by the Skills tab
+    // when it opens). Each entry is the daemon's
+    // own metadata: {name, description,
+    // displayName, source, lastModifiedMs}.
+    skills: [],
+    skillsRefreshedAt: 0,
     // R374: agentsRefreshedAt was removed from the
     // compact one-liner at the top of the return object
     // (it was a duplicate of the agents[] declaration
@@ -8712,6 +8738,33 @@ export const useStore = create<AppState>((set, get) => {
       } catch (e) {
         console.warn('refreshAgents failed:', e);
       }
+    },
+    // R431: read the skill list from the daemon. Best-effort, same
+    // defensive pattern as refreshAgents: a 404 / network blip leaves
+    // the previous list intact instead of blanking the panel.
+    refreshSkills: async () => {
+      try {
+        const resp = await rpc.listSkills().catch(() => null);
+        if (resp && Array.isArray((resp as { skills?: unknown[] }).skills)) {
+          set({
+            skills: (resp as { skills: import('../lib/methods').SkillMeta[] }).skills,
+            skillsRefreshedAt: Date.now(),
+          });
+        }
+      } catch (e) {
+        console.warn('refreshSkills failed:', e);
+      }
+    },
+    // R431: the "↻" button — force the daemon to re-scan the skill
+    // roots, then re-read the list. The re-scan is the daemon's job
+    // (it owns the registry); the panel never scans the disk.
+    reloadSkills: async () => {
+      try {
+        await rpc.reloadSkills().catch(() => null);
+      } catch (e) {
+        console.warn('reloadSkills failed:', e);
+      }
+      await get().refreshSkills();
     },
     // R362: read-only body fetch for the AgentManager
     // editor. Returns the raw agent.md content as a

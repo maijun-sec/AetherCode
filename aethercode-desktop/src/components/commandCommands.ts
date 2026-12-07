@@ -46,6 +46,7 @@
 
 import { useStore } from '../store';
 import { rpc } from '../lib/methods';
+import { planSkillInstall, renderSkillInstallPlan } from '../lib/skillInstall';
 
 export interface CommandRunResult {
   /** Clear the input box after the command runs (default true). */
@@ -372,27 +373,13 @@ export const SLASH_COMMANDS: SlashCommand[] = [
     },
   },
 
-  // The desktop can't directly `git clone` from the renderer
-  // (no shell exec permission) so /skill add shows a copy-
-  // pasteable command for the user to run in their terminal.
-  // For local paths the user can also drag a folder into
-  // ~/.aethercode/skills/ — we mention that as the "or"
-  // alternative. The actual install + lint + visibility check
-  // happens after the user pastes the command and restarts
-  // the app; the `aethercode:show-help` event surfaces the
-  // command in the input bar's status pill so the user can
-  // copy it without scrolling the conversation.
-  //
-  // the legacy path was `~/.minimax/skills/`. R210
-  // renamed the user-tier root to `~/.aethercode/skills/`
-  // (along with the daemon's `~/.aethercode/mcp.json`); the
-  // R210 work landed in the BACKEND (DaemonRunner.java uses
-  // `~/.aethercode/skills` correctly) but the DESKTOP's
-  // /skill add command was a missed spot — it was still
-  // hard-coding `~/.minimax/skills/`. The user pasted a
-  // command, ran it, and the new skill went to the old
-  // path; the daemon never saw it. R222 syncs the desktop
-  // to the backend's path.
+  // ★ R431: THE RECIPE LIVES IN ONE PLACE ★ the install plan (target
+  // path + the commands + the note) is built by `lib/skillInstall.ts`
+  // — the same builder the Skills tab uses. Two copies of a recipe
+  // drift, and the drift is invisible until a user follows the WRONG
+  // path and the skill never shows up (that is exactly what happened
+  // once: the command still pointed at the pre-R210
+  // `~/.minimax/skills/` while the daemon read `~/.aethercode/skills/`).
   {
     id: 'skill-add',
     label: '/skill add <url-or-path>',
@@ -404,37 +391,10 @@ export const SLASH_COMMANDS: SlashCommand[] = [
       if (!src) {
         return { status: '用法: /skill add <git-url> | <本地路径>' };
       }
-      // derive a default skill name from the source.
-      // Git URL: take the last path segment, strip ".git".
-      // Local path: take the basename.
-      const isUrl = /^(https?|git|ssh):\/\//.test(src) || src.endsWith('.git');
-      const seg = src.replace(/\.git$/, '').split(/[\\/]/).filter(Boolean).pop() ?? 'new-skill';
-      // path was `~/.minimax/skills/${seg}`; R210
-      // renamed the user-tier root to `~/.aethercode/skills/`.
-      // Must match the backend's DaemonRunner.java line 959
-      // (`Path.of(System.getProperty("user.home")).resolve(".aethercode").resolve("skills")`).
-      const target = `~/.aethercode/skills/${seg}`;
-      const cmd = isUrl
-        ? `git clone ${src} ${target}`
-        : // Local path: copy the directory (cp -r on bash,
-          // robocopy on PowerShell — we show both for
-          // user convenience).
-          [
-            '# 在 PowerShell:',
-            `Copy-Item -Path "${src}" -Destination "${target}" -Recurse -Force`,
-            '# 或在 Git Bash:',
-            `cp -r "${src}" "${target}"`,
-          ].join('\n');
-      const body = [
-        '把 skill 装到 user-global 目录:',
-        '',
-        cmd,
-        '',
-        '装完后重启 AetherCode app,新 skill 会在下一个 session 的 <available_skills> 里出现。',
-        '用 /skill-refiner 调优, 用 /skill-creator 写新 skill。',
-      ].join('\n');
+      const plan = planSkillInstall(src, 'user');
+      const body = renderSkillInstallPlan(plan);
       window.dispatchEvent(new CustomEvent('aethercode:show-help', { detail: { text: body } }));
-      return { status: `已把安装命令推送到消息流 (target: ${target})` };
+      return { status: `已把安装命令推送到消息流 (target: ${plan.target})` };
     },
   },
 ];
