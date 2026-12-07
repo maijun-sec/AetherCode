@@ -301,10 +301,3 @@ export const ContextMeter: React.FC<ContextMeterProps> = ({
     </Box>
   );
 };
-
-/** Default props merged — useful for tests + Storybook. */
-export const DEFAULT_CONTEXT_METER_PROPS: Partial<ContextMeterProps> = {
-  width: DEFAULT_BAR_WIDTH,
-  sampleIntervalMs: DEFAULT_SAMPLE_INTERVAL_MS,
-  showLabel: true,
-};

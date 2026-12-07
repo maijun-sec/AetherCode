@@ -55,12 +55,6 @@ export interface ServerInfo {
   tools: ReadonlyArray<ToolInfo>;
 }
 
-/** Dismissal value: a server name, a reconnect sentinel, or
- *  `null` for cancel. Mirrors the Java sealed interface. */
-export type DismissValue =
-  { kind: "server"; name: string } | { kind: "reconnect" } | { kind: "cancel" };
-
-export const RECONNECT_KEY = "ctrl+r";
 // R379: the label moved into the key registry, so the hint and the
 // handler's key table cannot disagree about what the reconnect chord is.
 export { RECONNECT_KEY_LABEL } from "../componentKeys.js";
@@ -213,19 +207,4 @@ export const McpViewer: React.FC<McpViewerProps> = ({
 function truncate(s: string, n: number): string {
   if (s.length <= n) return s;
   return s.slice(0, n - 1) + "…";
-}
-
-/** Pure helper: build the dismiss value for a server pick. */
-export function dismissServer(name: string): DismissValue {
-  return { kind: "server", name };
-}
-
-/** Pure helper: build the dismiss value for the reconnect key. */
-export function dismissReconnect(): DismissValue {
-  return { kind: "reconnect" };
-}
-
-/** Pure helper: build the dismiss value for a cancel. */
-export function dismissCancel(): DismissValue {
-  return { kind: "cancel" };
 }

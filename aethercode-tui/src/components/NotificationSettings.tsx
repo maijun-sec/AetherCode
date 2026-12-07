@@ -75,14 +75,6 @@ export const WARNING_TOGGLES: ReadonlyArray<Toggle> = [
   { warningKey: YOLO_WARNING_KEY, label: "Warn when YOLO mode is active (no approval review)" },
 ];
 
-/** Convenience: look up a toggle's label by warning key. */
-export function labelFor(key: string): string {
-  for (const t of WARNING_TOGGLES) {
-    if (t.warningKey === key) return t.label;
-  }
-  return key;
-}
-
 export interface NotificationSettingsProps {
   /** Current state. `true` means enabled, `false` means
    *  suppressed. Missing keys default to `true`. */
@@ -158,30 +150,3 @@ export const NotificationSettings: React.FC<NotificationSettingsProps> = ({
     </Box>
   );
 };
-
-/** Pure helper: produce the next state when toggling a key.
- *  Mirrors `NotificationSettings.flip` in deepagents-code. */
-export function flipToggle(state: Record<string, boolean>, key: string): Record<string, boolean> {
-  const next = !(state[key] ?? true);
-  return { ...state, [key]: next };
-}
-
-/** Pure helper: produce an "all enabled" initial state from
- *  the registry. */
-export function defaultToggleState(
-  toggles: ReadonlyArray<Toggle> = WARNING_TOGGLES,
-): Record<string, boolean> {
-  const m: Record<string, boolean> = {};
-  for (const t of toggles) m[t.warningKey] = true;
-  return m;
-}
-
-/** Pure helper: count the number of enabled toggles. */
-export function countEnabled(
-  state: Record<string, boolean>,
-  toggles: ReadonlyArray<Toggle> = WARNING_TOGGLES,
-): number {
-  let n = 0;
-  for (const t of toggles) if (state[t.warningKey] ?? true) n++;
-  return n;
-}

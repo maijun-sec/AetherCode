@@ -23,7 +23,11 @@
 // We use `node --test` with a runtime compile of just the helper
 // files. The helpers are:
 //   - chooseCwd       (ThreadSelector.tsx)
-//   - formatThreadRow (ThreadSelector.tsx)
+//
+// R450: formatThreadRow is gone.  The picker renders a row that carries
+// the id tail, the updated-at stamp and the size -- the helper still
+// formatted the row as it looked before those columns existed, so the
+// suite asserted a row the product never draws.
 //
 // The tests are runtime assertions, not source-code grep, so we
 // get real coverage of the cwd-switch decision + the row label.
@@ -52,10 +56,7 @@ mkdirSync(tmp, { recursive: true });
 // phase-7-t7-10.test.mjs race us (TS6053 in the write→unlink window);
 // see the identical note in r196-notifications.test.mjs.
 const shimPath = join(tmp, "_r196_threads_helpers.ts");
-const shim = [
-  `export { chooseCwd, formatThreadRow } from "../src/components/ThreadSelector.js";`,
-  "",
-].join("\n");
+const shim = [`export { chooseCwd } from "../src/components/ThreadSelector.js";`, ""].join("\n");
 writeFileSync(shimPath, shim, "utf-8");
 
 const tscArgs = [
@@ -88,7 +89,7 @@ const helpers = await import(
   "file:///" +
     join(tmp, "out", "tmp-r196-threads-tsc", "_r196_threads_helpers.js").replace(/\\/g, "/")
 );
-const { chooseCwd, formatThreadRow } = helpers;
+const { chooseCwd } = helpers;
 
 // ----- 1. chooseCwd ------------------------------------------------
 
@@ -130,50 +131,6 @@ test("R196/R370: chooseCwd folds case on Windows, compares literally elsewhere",
 test("R370: chooseCwd ignores a trailing separator", () => {
   assert.equal(chooseCwd("/work/proj/", "/work/proj"), "stay");
   assert.equal(chooseCwd("/work/proj", "/work/proj/"), "stay");
-});
-
-// ----- 2. formatThreadRow ------------------------------------------
-
-test("R196: formatThreadRow — basic row", () => {
-  const t = {
-    threadId: "t-1234",
-    agentName: "code-reviewer",
-    messages: 5,
-    createdAt: "2026-08-01",
-    updatedAt: "2026-08-02",
-    gitBranch: undefined,
-    prompt: "review this",
-    cwd: "/work/proj",
-  };
-  assert.equal(formatThreadRow(t, false), "  t-1234  code-reviewer  5 msgs");
-});
-
-test("R196: formatThreadRow — highlighted row", () => {
-  const t = {
-    threadId: "t-1234",
-    agentName: "code-reviewer",
-    messages: 5,
-    createdAt: "2026-08-01",
-    updatedAt: "2026-08-02",
-    gitBranch: undefined,
-    prompt: "review this",
-    cwd: "/work/proj",
-  };
-  assert.equal(formatThreadRow(t, true), "▶ t-1234  code-reviewer  5 msgs");
-});
-
-test("R196: formatThreadRow — with branch", () => {
-  const t = {
-    threadId: "t-1234",
-    agentName: "code-reviewer",
-    messages: 5,
-    createdAt: "2026-08-01",
-    updatedAt: "2026-08-02",
-    gitBranch: "feature/auth",
-    prompt: "review this",
-    cwd: "/work/proj",
-  };
-  assert.equal(formatThreadRow(t, true), "▶ t-1234  code-reviewer  5 msgs · feature/auth");
 });
 
 try {

@@ -42,14 +42,13 @@ const root = join(here, "..", "..");
 
 // ----- 1. Source existence + shape ---------------------------------
 
-test("R169: AgentSelector.tsx exists and exports the picker + formatAgentLabel", () => {
+test("R169: AgentSelector.tsx exists and exports the picker", () => {
   const path = join(root, "src", "components", "AgentSelector.tsx");
   assert.ok(existsSync(path), `expected ${path}`);
   const src = readFileSync(path, "utf-8");
   assert.match(src, /export interface AgentEntry/);
   assert.match(src, /export interface AgentSelectorProps/);
   assert.match(src, /export const AgentSelector/);
-  assert.match(src, /export function formatAgentLabel/);
   // 1:1 port of deepagents-code's AgentSelectorScreen.java — the
   // current + default markers must be present.
   assert.match(src, /\(current\)/);
@@ -60,14 +59,13 @@ test("R169: AgentSelector.tsx exists and exports the picker + formatAgentLabel",
   assert.match(src, /ctrl.*s|ctrl \+ s/);
 });
 
-test("R169: EffortPicker.tsx exists and exports the picker + formatEffortLabel", () => {
+test("R169: EffortPicker.tsx exists and exports the picker", () => {
   const path = join(root, "src", "components", "EffortPicker.tsx");
   assert.ok(existsSync(path));
   const src = readFileSync(path, "utf-8");
   assert.match(src, /export interface EffortEntry/);
   assert.match(src, /export interface EffortPickerProps/);
   assert.match(src, /export const EffortPicker/);
-  assert.match(src, /export function formatEffortLabel/);
   // 1:1 port of EffortSelectorScreen.java — current + default markers.
   assert.match(src, /\(current\)/);
   assert.match(src, /\(default\)/);
@@ -97,11 +95,15 @@ test("R169: CwdSwitcher.tsx exists and exports the picker + makeStatValidator", 
 
 // ----- 2. ThemePicker enhancements ---------------------------------
 
-test("R169: ThemePicker.tsx adds formatThemeLabel + filterThemes helpers", () => {
+// R450: formatThemeLabel and filterThemes are gone -- the picker never
+// filtered (it has no query prop) and it renders the origin tag itself,
+// as a styled node rather than as the flat string the helper produced.
+// The live question is the tag the user actually sees.
+test("R169: ThemePicker.tsx renders the origin tag", () => {
   const path = join(root, "src", "components", "ThemePicker.tsx");
   const src = readFileSync(path, "utf-8");
-  assert.match(src, /export function formatThemeLabel/);
-  assert.match(src, /export function filterThemes/);
+  assert.match(src, /t\.origin === "user" \? "\(user\)/);
+  assert.match(src, /"\(built-in\)"/);
   // Live preview hook stays — the (Round 2) onPreview prop.
   assert.match(src, /onPreview\?/);
   assert.match(src, /onPreview\(t\.name\)/);

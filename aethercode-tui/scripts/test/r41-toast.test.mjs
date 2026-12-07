@@ -120,7 +120,12 @@ test("R41: Toast.tsx exists + exports ToastStack", () => {
   const src = readFileSync(join(root, "src", "components", "Toast.tsx"), "utf-8");
   assert.match(src, /export const ToastStack/);
   assert.match(src, /export interface Toast/);
-  assert.match(src, /liveToasts/);
+  // R450: the TTL lives in the REDUCER, and it is NAMED there.  The
+  // component used to carry a second copy of the number behind a helper
+  // nobody called, so the two could drift apart unnoticed.
+  const state = readFileSync(join(root, "src", "state.ts"), "utf-8");
+  assert.match(state, /const TOAST_TTL_MS = \d+/);
+  assert.match(state, /createdAt < TOAST_TTL_MS/);
 });
 
 test("R41: state.ts has toasts field + pushToast + trimToasts actions", () => {

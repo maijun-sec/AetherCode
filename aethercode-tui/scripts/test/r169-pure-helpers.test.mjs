@@ -22,14 +22,16 @@
 //
 // We use `node --test` with a runtime compile of just the helper files
 // (no React/Ink deps needed for these pure functions). The helpers are:
-//   - formatAgentLabel   (AgentSelector.tsx)
-//   - formatEffortLabel  (EffortPicker.tsx)
 //   - makeStatValidator  (CwdSwitcher.tsx)
-//   - formatThemeLabel   (ThemePicker.tsx)
-//   - filterThemes       (ThemePicker.tsx)
+//
+// R450: the other four helpers (formatAgentLabel, formatEffortLabel,
+// formatThemeLabel, filterThemes) were deleted.  They produced ONE flat
+// string, while the components render the markers as separate styled
+// <Text> nodes -- so the suite was asserting a label grammar the product
+// never printed.
 //
 // The tests are runtime assertions, not source-code grep, so we get
-// real coverage of the label rules + the validator's edge cases.
+// real coverage of the validator's edge cases.
 
 import { test } from "node:test";
 import assert from "node:assert/strict";
@@ -49,13 +51,7 @@ const root = join(here, "..", "..");
 // and never restored it, so every run of this suite silently
 // stripped the licence header from it.
 const shimRel = ["components", "_r169_helpers.ts"];
-const shim = [
-  `export { formatAgentLabel } from "./AgentSelector.js";`,
-  `export { formatEffortLabel } from "./EffortPicker.js";`,
-  `export { makeStatValidator } from "./CwdSwitcher.js";`,
-  `export { formatThemeLabel, filterThemes } from "./ThemePicker.js";`,
-  "",
-].join("\n");
+const shim = [`export { makeStatValidator } from "./CwdSwitcher.js";`, ""].join("\n");
 const compiledShim = compileShim({
   root,
   tmp: join(root, "tmp-r169b-tsc"),
@@ -65,45 +61,9 @@ const compiledShim = compileShim({
 });
 const helpers = await importCompiled(compiledShim);
 
-const { formatAgentLabel, formatEffortLabel, makeStatValidator, formatThemeLabel, filterThemes } =
-  helpers;
+const { makeStatValidator } = helpers;
 
-// ----- 1. formatAgentLabel ----------------------------------------
-
-test("R169-b: formatAgentLabel — plain (no current / no default)", () => {
-  assert.equal(formatAgentLabel("code-reviewer", null, null), "code-reviewer");
-});
-
-test("R169-b: formatAgentLabel — current only", () => {
-  assert.equal(formatAgentLabel("code-reviewer", "code-reviewer", null), "code-reviewer (current)");
-});
-
-test("R169-b: formatAgentLabel — default only", () => {
-  assert.equal(formatAgentLabel("code-reviewer", null, "code-reviewer"), "code-reviewer (default)");
-});
-
-test("R169-b: formatAgentLabel — both current + default", () => {
-  assert.equal(
-    formatAgentLabel("default-agent", "default-agent", "default-agent"),
-    "default-agent (current, default)",
-  );
-});
-
-// ----- 2. formatEffortLabel ---------------------------------------
-
-test("R169-b: formatEffortLabel — plain", () => {
-  assert.equal(formatEffortLabel("low", null, null), "low");
-});
-
-test("R169-b: formatEffortLabel — current + default together", () => {
-  assert.equal(formatEffortLabel("high", "high", "high"), "high (current, default)");
-});
-
-test("R169-b: formatEffortLabel — default only", () => {
-  assert.equal(formatEffortLabel("medium", null, "medium"), "medium (default)");
-});
-
-// ----- 3. makeStatValidator ---------------------------------------
+// ----- 1. makeStatValidator ---------------------------------------
 
 test("R169-b: makeStatValidator — empty path", () => {
   const v = makeStatValidator(() => null);
@@ -151,71 +111,6 @@ test("R169-b: makeStatValidator — Windows relative path rejected", () => {
   const r = v("work\\proj");
   assert.equal(r.ok, false);
   assert.equal(r.kind, "not-absolute");
-});
-
-// ----- 4. formatThemeLabel ----------------------------------------
-
-test("R169-b: formatThemeLabel — active theme gets (current) tag", () => {
-  const s = formatThemeLabel("dark", "dark", true, "builtin");
-  assert.match(s, /\(current/);
-  assert.match(s, /dark/);
-});
-
-test("R169-b: formatThemeLabel — non-active gets no (current)", () => {
-  const s = formatThemeLabel("light", "dark", false, "builtin");
-  assert.ok(!s.includes("(current"));
-});
-
-test("R169-b: formatThemeLabel — user origin shows 'user'", () => {
-  const s = formatThemeLabel("my-theme", "my-theme", false, "user");
-  assert.match(s, /user/);
-});
-
-test("R169-b: formatThemeLabel — builtin origin shows 'built-in'", () => {
-  const s = formatThemeLabel("light", "light", false, "builtin");
-  assert.match(s, /built-in/);
-});
-
-// ----- 5. filterThemes --------------------------------------------
-
-test("R169-b: filterThemes — empty query returns all", () => {
-  const themes = [
-    { name: "light", isDark: false, origin: "builtin", colors: {} },
-    { name: "dark", isDark: true, origin: "builtin", colors: {} },
-  ];
-  assert.equal(filterThemes(themes, "").length, 2);
-  assert.equal(filterThemes(themes, "  ").length, 2);
-});
-
-test("R169-b: filterThemes — substring match on name", () => {
-  const themes = [
-    { name: "solarized-light", isDark: false, origin: "builtin", colors: {} },
-    { name: "solarized-dark", isDark: true, origin: "builtin", colors: {} },
-    { name: "light", isDark: false, origin: "builtin", colors: {} },
-  ];
-  const out = filterThemes(themes, "solarized");
-  assert.equal(out.length, 2);
-  assert.ok(out.every((t) => t.name.startsWith("solarized")));
-});
-
-test("R169-b: filterThemes — case-insensitive", () => {
-  const themes = [{ name: "Light", isDark: false, origin: "builtin", colors: {} }];
-  assert.equal(filterThemes(themes, "light").length, 1);
-  assert.equal(filterThemes(themes, "LIGHT").length, 1);
-});
-
-test("R169-b: filterThemes — origin match", () => {
-  const themes = [
-    { name: "light", isDark: false, origin: "builtin", colors: {} },
-    { name: "mine", isDark: false, origin: "user", colors: {} },
-  ];
-  assert.equal(filterThemes(themes, "user").length, 1);
-  assert.equal(filterThemes(themes, "user")[0].name, "mine");
-});
-
-test("R169-b: filterThemes — no match returns empty", () => {
-  const themes = [{ name: "light", isDark: false, origin: "builtin", colors: {} }];
-  assert.equal(filterThemes(themes, "no-match").length, 0);
 });
 
 // ----- Cleanup -----------------------------------------------

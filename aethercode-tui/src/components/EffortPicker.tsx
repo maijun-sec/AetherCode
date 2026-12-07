@@ -205,19 +205,3 @@ export const EffortPicker: React.FC<EffortPickerProps> = ({
     </PanelBody>
   );
 };
-
-/** Pure helper: format the row label for an effort. Mirrors
- *  `EffortSelectorScreen.renderOption` in deepagents-code. */
-export function formatEffortLabel(
-  effort: string,
-  current: string | null,
-  defaultEffort: string | null,
-): string {
-  const isCurrent = effort === current;
-  const isDefault = effort === defaultEffort;
-  const markers: string[] = [];
-  if (isCurrent) markers.push("current");
-  if (isDefault) markers.push("default");
-  if (markers.length === 0) return effort;
-  return `${effort} (${markers.join(", ")})`;
-}

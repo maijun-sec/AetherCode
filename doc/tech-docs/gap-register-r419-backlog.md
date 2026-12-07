@@ -1005,8 +1005,8 @@ coupling it was meant to remove. Slug uniqueness is checkable from the
 register; "this slug still points at the thing we registered" is checkable
 only by the human who chose it.
 
-**Why it is its own round:** 129 item-level rows carry an identity today
-  (§2.3 8 + §三 17 + §四 6 + §五 1 + §7.2 97). Each needs a slug **chosen on
+**Why it is its own round:** 130 item-level rows carry an identity today
+  (§2.3 8 + §三 17 + §四 6 + §五 1 + §7.2 98). Each needs a slug **chosen on
 purpose**, and a bulk-generated set would be derived from the current text --
 i.e. the failure, spelled differently. One round, 124 decisions, plus the
 uniqueness gate.
@@ -2445,6 +2445,146 @@ exception at all.)
 
 ---
 
+### B47 #3 · CLOSED (R450) -- the TUI's component layer carried the same TWENTY-TWO dead exports, and the suite was asserting a product that does not exist
+
+**Shape:** wave 68 cleaned the desktop's chat column and left a gate for the
+desktop's `src/components/**`.  The TUI was never censused by that gate --
+the gate's scope IS the desktop -- and it carried the same disease one level
+down: **twenty-two exported symbols that no product code called.**
+
+★ **and the TEST SUITE was keeping them alive -- and was also wrong about the
+product** ★
+
+| what | count |
+|---|---|
+| dead exports in the TUI's `src/components/**` | **22** (measured with the desktop gate's OWN measurement path, against the TUI tree) |
+| of those, the product had promised to call | **2** (`buildActionResult`, `summaryOf` -- the promise was written down; the wiring never happened) |
+| of those, the product had its OWN copy of the logic | **1** (`NotificationCenter` built the dismissal payload inline) |
+| of those, fossils of a UI that no longer exists | **19** |
+| of those, a second copy of a fact that lived elsewhere | **2** (`RECONNECT_KEY` vs the key registry's chord; `DEFAULT_CONTEXT_METER_PROPS` vs the two constants the meter already used) |
+| test cases deleted with them | **34** |
+| test cases that asserted a COPY of the code | **3** (`t6-todo-board`'s `summaryOf` / `sortTodos` / `clampFocus`) |
+| source pins deleted / repointed | **8** deleted, **5** repointed |
+
+★ **the suite was green about a product that does not exist** ★
+
+- `r169-pure-helpers.test.mjs` had **sixteen** runtime cases asserting the
+  exact strings of `formatAgentLabel` / `formatEffortLabel` /
+  `formatThemeLabel` / `filterThemes`.  Every one of those helpers produced
+  ONE flat string; the components render the same information as SEPARATE
+  styled `<Text>` nodes -- and in a different order
+  (`(default) (current)`, not `(current, default)`).  ⇒ **the suite was
+  green about a label grammar the user never saw.**
+- `r196-threads.test.mjs` asserted the row string
+  `"  t-1234  code-reviewer  5 msgs"`, while the picker renders a row
+  carrying the id tail, the updated-at stamp and the size -- the helper
+  still formatted the row as it looked before those columns existed.
+- `t6-todo-board.test.mjs` "tested" `summaryOf` / `sortTodos` / `clampFocus`
+  by **defining local copies of them inside the test file** ("Mirror the
+  implementation in TodoBoard.tsx") and asserting on its own copies.  ⇒ **a
+  test of a copy passes even when the product's function is broken** -- and
+  `summaryOf` was called by NO product code at all.
+
+⇒ **a test that only the test can see is a test of the test's own idea of the
+product.**
+
+**What this wave changed:**
+
+- **twenty of the twenty-two dead exports deleted** (the two that had a
+  promise behind them were WIRED instead);
+- ★ **`buildActionResult` wired**: `NotificationCenter` used to build the
+  dismissal payload inline (`{ key: e.key, actionId: e.actions[0].actionId }`)
+  while the helper that builds it sat next to it unused ⇒ now the component
+  calls the helper, so there is ONE way to build the payload;
+- ★ **`summaryOf` wired, and the promise it carried was explicit**: the
+  `SessionDetailsPanel`'s "todos" line always said `--`, because the host
+  handed the panel `todoSummary={null}` -- while the host HAS the todos and
+  `summaryOf` exists to summarise them.  ⇒ the panel now gets a real summary.
+  ★ and the panel declared its OWN `TodoSummary` interface, identical to
+  `TodoBoard`'s ⇒ **two copies of a truth**, and the panel could have
+  accepted a summary the board never produced ⇒ the type now lives in ONE
+  place (`TodoBoard`) and the panel imports it;
+- ★ **the toast TTL had two homes**: the reducer in `state.ts` carried a bare
+  `2000` and the `Toast` component carried `TOAST_TTL_MS = 2000` behind a
+  helper nobody called ⇒ the constant is now NAMED in the reducer, which is
+  its only home;
+- the **34 test cases** that exercised the fossils deleted, the **3 mirror
+  cases** rewritten to run the real functions (the suite now compiles the
+  module and imports it), and the **8 pins** deleted or repointed at the
+  live surface;
+- ★ **one vacuous pin fixed**: `t433-components.test.mjs` asserted
+  `/export function dismissWithAction|dismissReconnect|dismissClose/` -- an
+  **ALTERNATION**, so the two symbols that never existed were "asserted" by
+  the one that did.  ⇒ the pin now asks the live question (the chord the
+  McpViewer really binds).
+
+**The gate** `aethercode-tui/scripts/test/r450-dead-exports.test.mjs`:
+
+> every symbol exported from the TUI's `src/components/**` must have a
+> caller in `src/**`.
+
+- it lives in the TUI's OWN suite, because it reuses the TUI's OWN
+  reachability analysis (`scripts/test/reachability.mjs`) -- a second
+  implementation of reachability would be a second truth, and R379's list of
+  "nine reachable components" turned out to be seven plus two dead ones;
+- ★ **the exemption is a LIST, not a blanket**: the sixteen components no
+  user can open are exempt (see B52 below), and the gate checks the list
+  against the MEASUREMENT -- wire one of them up and the gate goes red and
+  says the exemption is stale.  ⇒ **a silently-forgotten exception is worse
+  than no exception at all**;
+- self-test (six hand-written cases) + a **reverse check that runs the
+  gate's own measurement path** against a mutated COPY of the tree (a dead
+  export must turn it RED; a symbol with a caller must NOT be reported);
+- three states: `0` OK / `1` BROKEN / `2` NOT MEASURED -- ★ `node --test`
+  **collapses a failing FILE's exit code to 1**, so the state is read from the
+  gate's OWN output line (`NOT MEASURED: ...`), never from the runner's code;
+  what matters either way is that **a tree that could not be read FAILS the
+  suite** -- it never comes back green.
+
+★ **the reverse check was run against the REAL tree too**: with the wave's
+source changes reverted, the gate reports **18** offenders by name -- the
+dead exports themselves.  ⇒ the gate is not a rubber stamp that happens to
+be green.
+
+★ **and the TUI's suite has a working-directory rule that is NOT obvious**:
+the gates that compile TypeScript resolve `@types/node` from the **current
+directory**, so they fail with `TS2580: Cannot find name 'process'` when the
+suite is started from the repository root ⇒ **run the TUI suite from the
+package directory** (which is what `npm --prefix aethercode-tui test` does).
+
+---
+
+### B52 -- SIXTEEN TUI components that no user can open
+
+**Shape:** measuring the TUI's dead exports forced a second measurement --
+which components can a user actually open?  The answer: **sixteen of the
+TUI's components cannot be opened at all.**
+
+| class | count | files |
+|---|---|---|
+| **nobody imports them** | **13** | `ConsentPrompt` / `McpLogin` / `McpReconnect` / `NotificationDetail` / `PermissionModal` / `Pill` / `TaskPanel` / `UpdateAvailable` / `UpdateConfirm` / `UpdateProgress` / `WelcomeBanner` / `consent/ConsentModal` / `models/ModelSelector` |
+| **imported, but the COMPONENT is never rendered** | **3** | `NotificationSettings` (the host imports only its `WARNING_TOGGLES` registry) / `StaleWarning` (the host imports it and "mounts it in T-7") / `ToolCard` |
+
+★ **R381's `NOT_REACHABLE_BUT_IN_SCOPE` list is a DIFFERENT list** -- it is
+scoped to the components that carry a hand-written key hint or sit in the
+key registry, so it holds **twelve** entries and deliberately misses
+`Pill.tsx`, `PermissionModal.tsx`, `WelcomeBanner.tsx` and `ToolCard.tsx`.
+Two lists, two scopes, no contradiction -- but **only one of them is the
+whole truth**, and it is the one this register now carries.
+
+⇒ **what this wave did**: the sixteen are **registered here**, and the new
+dead-export gate carries them as an explicit, checked exemption.  Their
+exports are NOT judged -- a component nobody can open cannot mislead
+anybody (R381's lesson) -- but they are not invisible either.
+
+⇒ **deciding them is a product decision, and it is NOT taken here**: each
+one is either **wired up** (the daemon has the data, the renderer does not
+draw it) or **deleted** (its spec is destroyed with it).  ⇒ the next waves
+take them one at a time, the same way B43 took the desktop's eighteen.
+★ `consent/ConsentModal` overlaps **B49** (the consent dialogs) -- one
+decision, not two.
+
+---
 ### B50 -- The Header's concurrency pills are styled and promised in THREE places, and rendered in none
 
 **Shape:** the Header's CSS carries a backpressure pill (red border, amber
@@ -3494,6 +3634,7 @@ starts from the truth):
 | 67 | **桌面端聊天列上十八个死导出与一百零六条死规则** —— 波次 68 / R447 收 B47：★ **它们不是被产品留住的，是被测试留住的** —— `MessageList.tsx` 里十七个导出（八个组件整个函数体就是 `return null`，九个辅助函数零调用点）注释里写得很直白：留着是为了「让 preparingCardR177 / preparingCardR182 的 source-pin 测试继续通过」⇒ ★ **一个正则匹配符号「文本」的 source pin，会在它服务的 UI 被换掉之后继续把那个符号钉住**（`tsc` 满意——符号确实导出了；可达性门禁满意——文件确实可达；测试也满意——它匹配到了文本）⇒ 连带 `MessageList.css` 里 **207 条死规则（114 个类，占整个文件 65%）** ⇒ ★ **R205 记下的字号承诺也跟着悄悄失效**：`.message-assistant .md-body`（16px/1.8）与 `.step-text`（15.5px/1.7）随卡片 UI 一起死了，而钉它们的 pin 还在匹配死名字 ⇒ 活的模型正文回落成 **13px** ⇒ ⇒ 承诺还给活面（`.agent-block-body` 16px/1.8、`.agent-block-think .agent-block-body` 15.5px/1.7）；★ **14 条 pin 改指活对象**（`buildBlocks` / `BlockView` / `agent-cursor` / `.agent-block*`）；★ **新门禁** `scripts/check-desktop-dead-exports.py`（`src/components/**` 的每个导出都得有调用方；按调用点计、剥注释、定义行不算；4 例自检 + 2 项反向验；三态 0/1/2）⇒ ★ **量具四次量错，都是自检抓到的**：① 死 CSS 普查靠**引号配对**取类名，被 JSX 里的撇号带偏，把**活的** `.agent-block-body` 判成死的 ⇒ 改成整词搜索；② 清理脚本第一版把「活规则」当成要删的部分去算 ⇒ 动画名是从**死规则**里收的 ⇒ 于是**四个活的 `@keyframes` 被删、唯一该留的死的一个留下** ⇒ ⇒ 现在工具自带两条自检（动画名必须还有 `@keyframes`；可达的类不许被删）；③ ★ **动态前缀不等于类名**：`id: `step-${n}`` 是步骤 ID，把 `step-` 当类前缀会让每条 `.step-*` 规则都「活着」⇒ ⇒ 前缀要**排除掉标识符属性后面的那个**；④ ★ ★ **「只从 `className=` 表达式里收前缀」也太窄** —— 波次 69 实测：`AgentTasksPanel.topStatusClass` 返回 `` `agent-task-status agent-task-status-${s}` ``、`Kbd.tsx` 用 `[ 'kbd-atom', `kbd-atom-${size}` ]` ⇒ **两个都活着的类族被门禁判成死的** ⇒ ⇒ 前缀要收「**被洞接着的那个词**」（模板片段与 `+` 拼接的末词），而不是「className 表达式里的东西」 | `aethercode-desktop/src/components/MessageList.tsx` / `aethercode-desktop/src/components/MessageList.css` / `scripts/check-desktop-dead-exports.py` | 68 | *this round* |
 | 68 | **桌面端其余样式表里的死规则，和一道「知道死规则有时是故意留的」门禁** —— 波次 69 / R448 收 B47 #2：十八条死规则（`TrashList` 族 R439 删了、输入框下拉族 R342 换了、SDD 质量行、抽屉的 `.details-effort`、旧的纵向任务列表）删掉，连同描述它们的注释；★ **量具自己有四个洞，每一个都被自检或树本身抓住**：① **注释里的花括号会把一条规则劈成两半** —— 解析器不知道注释，于是散文里提到的 `kbd {}` 结束了前奏，注释本身被当成一条规则，**后面那条真规则被吞掉了**（还凭空造出一个 `.tsx` 类）⇒ 改成在**抹掉注释**（保长度）的文本上解析；② **死祖先带死整条后代链** —— `.message-assistant .message-role` 里 `.message-role` 是活的（用户气泡的「you」标签）⇒ 规则被留下，而 `.message-assistant` **哪儿都没渲染** ⇒ 这条复合选择器**永远匹配不上** ⇒ ⇒ **选择器组里的每条备选分开判**，后代链里**任何一环死了整条链就死**；③ **「只从 `className=` 表达式里收前缀」太窄** —— `topStatusClass` 返回 `` `agent-task-status agent-task-status-${s}` ``、`Kbd.tsx` 用 `[ 'kbd-atom', `kbd-atom-${size}` ]` ⇒ **两个活着的类族被判成死的** ⇒ 前缀改成「**被洞接着的那个词**」；④ **模板套在另一个模板的洞里** ⇒ 洞现在**递归**扫；★ **还有一次矫枉过正，被树抓住**：「任何带连字符的词都是前缀」太粗 ⇒ 一个字面类名 `task-summary-row` 会把整个 `task-summary-*` 族保活 ⇒ ⇒ 前缀必须是**被洞接续的词**，而**洞在前面**的模板（`` `${kind}-badge` ``）贡献一个**形状**（它的名字枚举不出来）；★ **放行表 —— 死规则不总是垃圾**：三族是**故意留的**且文件里写明了（`.left-bottom`「槽位没了但规则留着」/ 旧纵向布局的 `.task-row` 等「留一个 release」/ Header 的两个并发药丸 ⇒ **B50**）⇒ 门禁带**过期自检**的放行表：每条要写明**标记短语**与放行的选择器 ⇒ 保留意见没了 ⇒ 条目**过期** ⇒ 门禁报出来；★ **顺手改对两句注释**（`store/index.ts` 的 `requestConcurrencyProfile` javadoc 与 `SettingsPanel.tsx` 都说「Header 的那个药丸」，而 Header 没有 ⇒ 真调用者是设置页的下拉框）；★ **门禁** `scripts/check-desktop-dead-css.py`（13 例自检 + **四项**反向验跑门禁自己的测量路径；三态 0/1/2）⇒ ★ **同一次测量开出一个新缺口**：**B50**（Header 的两个并发药丸：样式在、承诺在三处、渲染在一处也没有 ⇒ 补上是产品决定） | `aethercode-desktop/src/components/LeftPanel.css` / `aethercode-desktop/src/components/MessageInput.css` / `aethercode-desktop/src/components/MemoryPanel.css` / `aethercode-desktop/src/components/session/SessionDetailsDrawer.css` / `aethercode-desktop/src/components/TaskSummary.css` / `scripts/check-desktop-dead-css.py` | 69 | *this round* |
 | 69 | **公开面清单登记了 tau3 分层的符号与状态，却没登记它的常量，也没登记哪两个槽是空的** —— 波次 70 / R449 收 B51：对方第 27 封信要求清单带上 `TieringStatus`、三个状态取值、六个常量，并把「现在是 null」这件事登记进去 ⇒ ★ **按当前 HEAD 重核，信只有一部分成立** —— 三个状态与当前状态（`UNATTESTED`，**由 rollout run id 为 null 推导**）**R441 就登记了**；真缺的是三样：① `TieringStatus` 这个 record —— 它的两个兄弟（`Tier` / `TieringProvenance`）在 `eval_api` 里，**装着状态块的那个 record 不在** ⇒ *登记符号 ≠ 登记它所属的块*；② **六个常量** —— 清单登记的是分层的**线上字段名**（`eval_tiering_fields`），那是**另一个标识空间**（record 分量的 camelCase 访问器 `rolloutRunId` vs 类上的 SCREAMING_CASE 常量 `ROLLOUT_RUN_ID`，下游文档两种都可能逐字引用）⇒ 新类目 `eval_tiering_constants`；③ **哪两个槽是空的** —— 清单说了空槽**意味着什么**（UNATTESTED），却没说**是哪两个** ⇒ 而那正是真正的开口（B15：那次测量的身份从没被记录）⇒ 新类目 `eval_tiering_empty_slots`，**从源码推导**（初始化器是 null 的那些常量），不是写死的 ⇒ 哪天有人真把那次测量记下来，清单必须跟着动 ⇒ ★ **门禁抓到了作者自己**：清单里把 `ROLLOUT_RUN_ID` 排在 `ROLLOUTS_PER_TASK` 前面 —— 那是**人读起来的顺序**，不是 `Collections.sort` 的顺序（`_` 是 0x5F，`S` 是 0x53）⇒ 「看起来有序」的列表被排序门禁判红 ⇒ ⇒ **有序是按码点排，不是按名字读起来排** | `public-surface.json` / `PublicSurfaceManifestR420cTest.theTieringConstantsArePublishedAndTheEmptySlotsAreDerived` | 70 | *this round* |
+| 70 | **TUI 组件层同样是二十二个死导出，而那一组测试断言的是一个不存在的产品** —— 波次 71 / R450 收 B47 #3：★ **桌面端那把尺（TUI 从来没被它量过）量出同样的病** —— `aethercode-tui/src/components/**` 里 **22 个导出没有任何产品代码调用**，而它们是被**测试**留住的（测试编译一个 shim 把助手 re-export 出来再断言）⇒ ★ **更糟的是：那一组测试断言的产品并不存在** —— `r169-pure-helpers` 里 **16 个**运行期用例断言 `formatAgentLabel` / `formatEffortLabel` / `formatThemeLabel` / `filterThemes` 产出的扁平串，而这些助手产出的是**一个字符串**，组件渲染的却是**分开的、带样式的 `<Text>` 节点**，顺序还不同（`(default) (current)` 而不是 `(current, default)`）⇒ ⇒ **一套只给测试自己看的测试，测的是测试自己 imagined 的产品**；`r196-threads` 断言的行串还是**加 id 尾 / 更新时间 / 体积三列之前**的老行；★ `t6-todo-board` 的 `summaryOf` / `sortTodos` / `clampFocus` 三例**在测试文件里本地重写了一遍实现再断言自己那份** ⇒ **测副本的用例，产品函数坏了它照样绿** —— 而 `summaryOf` **一个产品调用点都没有**（宿主给面板的是 `todoSummary={null}`）⇒ ⇒ **22 个里 20 个删掉、2 个接线**（`buildActionResult`：组件原本自己内联拼载荷；`summaryOf`：面板的「todos」行因此永远显示「—」，而宿主有数据、助手就在那儿）⇒ ★ 顺手合并**两份 `TodoSummary` 接口**（面板那份与 `TodoBoard` 那份逐字相同 ⇒ 面板可能接受一个 board 根本产不出的摘要）⇒ ★ toast 的 TTL **有两处**（`state.ts` 里裸写的 `2000` 与 `Toast` 里没人调的助手背后的 `TOAST_TTL_MS`）⇒ 现在常量在 reducer 里**有名字**⇒ **34 个用例删掉、3 个用例改成跑真函数、8 条 pin 删掉、5 条 pin 改指活面**⇒ ★ **改掉一条空转的 pin**：`t433-components` 断言的是 `/export function dismissWithAction|dismissReconnect|dismissClose/` —— **一个「或」分支命中就算过** ⇒ 两个**从不存在**的符号被断言存在 ⇒ 现在问的是活问题（McpViewer 真正绑的那个和弦）⇒ ★ **门禁** `aethercode-tui/scripts/test/r450-dead-exports.test.mjs`（**放在 TUI 自己的套件里**，因为它复用 TUI **自己的**可达性分析 `reachability.mjs` —— 第二份可达性实现就是第二份真相，而 R379 那份「九个可达组件」实际是七个加两个死的）⇒ **放行是一份清单、不是一刀切**（十六个没人能打开的组件豁免 ⇒ **B52**），清单与**实测**对账：接线了一个 ⇒ 门禁报「豁免过期」⇒ 六例自检 + 一项**跑门禁自己测量路径**的反向验 + 三态 0/1/2⇒ ★ **反向验也跑了真树**：把本波改动回退后，门禁**逐名报出 18 个 offender** ⇒ 这道门禁不是恰好是绿的橡皮图章⇒ ★ 顺手记下一条环境规矩：TUI 里会**编译 TypeScript** 的门禁从**当前目录**解析 `@types/node` ⇒ 从仓根跑会红（`TS2580: Cannot find name 'process'`）⇒ **TUI 套件要在包目录里跑** | `aethercode-tui/src/components/AgentSelector.tsx` / `components/ContextMeter.tsx` / `components/EffortPicker.tsx` / `components/McpViewer.tsx` / `components/MemoryPanel.tsx` / `components/NotificationCenter.tsx` / `components/NotificationSettings.tsx` / `components/ThemePicker.tsx` / `components/ThreadSelector.tsx` / `components/Toast.tsx` / `components/WorkflowPicker.tsx` / `components/session/SessionControl.tsx` / `components/session/SessionDetailsPanel.tsx` / `src/state.ts` / `src/tui.tsx` / `scripts/test/r450-dead-exports.test.mjs` | 71 | *this round* |
 ★ **the Wave cell is the wave that added the row** -- that is what it is
 for rows 1-40 and for rows 60+. **For rows 41-59 it duplicates the row
 index instead** (those cells were filled in mechanically, and the rounds

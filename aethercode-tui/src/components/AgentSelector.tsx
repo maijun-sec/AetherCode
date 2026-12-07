@@ -211,20 +211,3 @@ export const AgentSelector: React.FC<AgentSelectorProps> = ({
     </PanelBody>
   );
 };
-
-/** Pure helper: format the row label for an agent — used by tests
- *  and any future call sites that need the same string in another
- *  surface. Mirrors `AgentSelectorScreen.formatLabel` in
- *  deepagents-code. */
-export function formatAgentLabel(
-  name: string,
-  current: string | null,
-  defaultAgent: string | null,
-): string {
-  const isCurrent = name === current;
-  const isDefault = name === defaultAgent;
-  if (isCurrent && isDefault) return `${name} (current, default)`;
-  if (isCurrent) return `${name} (current)`;
-  if (isDefault) return `${name} (default)`;
-  return name;
-}

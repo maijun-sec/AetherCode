@@ -28,6 +28,7 @@ import { existsSync, readFileSync } from "node:fs";
 import { spawnSync } from "node:child_process";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
+import { compileShim, importCompiled } from "./shim-compile.mjs";
 
 const here = dirname(fileURLToPath(import.meta.url));
 const root = join(here, "..", "..");
@@ -36,17 +37,25 @@ const read = (rel) => readFileSync(join(root, rel), "utf-8");
 
 // ----- 1. Pure-helper tests ------------------------------------
 
+// R450: these three used to be LOCAL COPIES of the implementation --
+// the test file defined `function sortTodos(...)` next to the assertion
+// and then asserted on its own copy ("Mirror the implementation in
+// TodoBoard.tsx").  A test of a copy passes even when the product's
+// function is broken, and `summaryOf` was not called by ANY product code
+// (the host handed the panel `todoSummary={null}`), so nothing checked
+// it at all.  They now run the REAL functions.
+const helpers = await importCompiled(
+  compileShim({
+    root,
+    tmp: join(root, "tmp-t6-todo-helpers-tsc"),
+    shimRel: "components/todo/_t6_todo_helpers.ts",
+    body: [`export { sortTodos, summaryOf, clampFocus } from "./TodoBoard.js";`, ""].join("\n"),
+    extraArgs: [],
+  }),
+);
+const { sortTodos, summaryOf, clampFocus } = helpers;
+
 test("T-6-07: sortTodos puts in_progress first, pending second, completed last", () => {
-  // Mirror the implementation in TodoBoard.tsx.
-  function sortTodos(items) {
-    const rank = { in_progress: 0, pending: 1, completed: 2, cancelled: 3 };
-    return items.slice().sort((a, b) => {
-      const ra = rank[a.status] ?? 99;
-      const rb = rank[b.status] ?? 99;
-      if (ra !== rb) return ra - rb;
-      return a.id < b.id ? -1 : a.id > b.id ? 1 : 0;
-    });
-  }
   const items = [
     { id: "1", title: "a", status: "completed" },
     { id: "2", title: "b", status: "pending" },
@@ -61,15 +70,6 @@ test("T-6-07: sortTodos puts in_progress first, pending second, completed last",
 });
 
 test("T-6-07: sortTodos is stable on ties (sort by id)", () => {
-  function sortTodos(items) {
-    const rank = { in_progress: 0, pending: 1, completed: 2, cancelled: 3 };
-    return items.slice().sort((a, b) => {
-      const ra = rank[a.status] ?? 99;
-      const rb = rank[b.status] ?? 99;
-      if (ra !== rb) return ra - rb;
-      return a.id < b.id ? -1 : a.id > b.id ? 1 : 0;
-    });
-  }
   const items = [
     { id: "z", title: "z", status: "pending" },
     { id: "a", title: "a", status: "pending" },
@@ -83,17 +83,6 @@ test("T-6-07: sortTodos is stable on ties (sort by id)", () => {
 });
 
 test("T-6-07: summaryOf counts each status", () => {
-  function summaryOf(items) {
-    const out = { total: 0, pending: 0, inProgress: 0, completed: 0, cancelled: 0 };
-    for (const it of items) {
-      out.total += 1;
-      if (it.status === "pending") out.pending += 1;
-      else if (it.status === "in_progress") out.inProgress += 1;
-      else if (it.status === "completed") out.completed += 1;
-      else if (it.status === "cancelled") out.cancelled += 1;
-    }
-    return out;
-  }
   const items = [
     { id: "1", status: "pending" },
     { id: "2", status: "pending" },
@@ -112,17 +101,6 @@ test("T-6-07: summaryOf counts each status", () => {
 });
 
 test("T-6-07: summaryOf returns all zeros for an empty list", () => {
-  function summaryOf(items) {
-    const out = { total: 0, pending: 0, inProgress: 0, completed: 0, cancelled: 0 };
-    for (const it of items) {
-      out.total += 1;
-      if (it.status === "pending") out.pending += 1;
-      else if (it.status === "in_progress") out.inProgress += 1;
-      else if (it.status === "completed") out.completed += 1;
-      else if (it.status === "cancelled") out.cancelled += 1;
-    }
-    return out;
-  }
   const s = summaryOf([]);
   assert.equal(s.total, 0);
   assert.equal(s.pending, 0);
@@ -132,12 +110,6 @@ test("T-6-07: summaryOf returns all zeros for an empty list", () => {
 });
 
 test("T-6-07: clampFocus keeps the index in [0, len-1]", () => {
-  function clampFocus(focus, len) {
-    if (len <= 0) return 0;
-    if (focus < 0) return 0;
-    if (focus >= len) return len - 1;
-    return focus;
-  }
   assert.equal(clampFocus(0, 5), 0);
   assert.equal(clampFocus(4, 5), 4);
   assert.equal(clampFocus(5, 5), 4);

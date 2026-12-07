@@ -443,15 +443,3 @@ function moveFocus(
   const target = entries[next];
   setFocus(target ? target.id : null);
 }
-
-/* ----------------------------- exports ------------------------------- */
-
-/** The default `width` for the panel. The App may
- *  override this when the right column is narrower
- *  (e.g. in a 3-column layout). */
-export const MEMORY_PANEL_DEFAULT_WIDTH = 60;
-
-/** Tab key set — used by the App's tab-completion
- *  logic in commands.ts so the new /memory command can
- *  benefit from the existing Tab infrastructure. */
-export const MEMORY_TAB_KEYS: ReadonlyArray<MemoryScope> = TAB_ORDER;

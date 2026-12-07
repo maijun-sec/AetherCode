@@ -1837,6 +1837,11 @@ function defaultCollapsed(role: Role): boolean {
   }
 }
 
+/** R450: the toast TTL, NAMED.  This reducer is its only home --
+ *  the Toast component used to carry a second copy of the number
+ *  behind a helper nobody called. */
+const TOAST_TTL_MS = 2000;
+
 export function reducer(state: State, action: Action): State {
   switch (action.type) {
     // R420u (B28): the polled decomposition gauges.
@@ -2608,7 +2613,7 @@ export function reducer(state: State, action: Action): State {
       // 200ms tick effect in tui.tsx.
       return {
         ...state,
-        toasts: state.toasts.filter((t2) => action.now - t2.createdAt < 2000),
+        toasts: state.toasts.filter((t2) => action.now - t2.createdAt < TOAST_TTL_MS),
       };
     case "setTheme":
       // switch the color palette. The reducer doesn't know

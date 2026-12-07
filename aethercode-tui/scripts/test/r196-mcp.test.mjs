@@ -27,7 +27,10 @@
 //   - reconnectChoice          (McpReconnect.tsx)
 //   - forceConfirmChoice       (McpReconnect.tsx)
 //   - statusGlyph / statusColor (McpViewer.tsx)
-//   - dismissServer / dismissReconnect / dismissCancel (McpViewer.tsx)
+//
+// R450: dismissServer / dismissReconnect / dismissCancel are gone --
+// the McpViewer's onClose takes no argument, so the panel never
+// produced a dismissal value for anybody to receive.
 //
 // The tests are runtime assertions, not source-code grep, so we
 // get real coverage of the rules + the edge cases.
@@ -53,7 +56,7 @@ const shimRel = ["components", "_r196_helpers.ts"];
 const shim = [
   `export { formatLoginState } from "./McpLogin.js";`,
   `export { reconnectChoice, forceConfirmChoice } from "./McpReconnect.js";`,
-  `export { statusGlyph, statusColor, dismissServer, dismissReconnect, dismissCancel } from "./McpViewer.js";`,
+  `export { statusGlyph, statusColor } from "./McpViewer.js";`,
   "",
 ].join("\n");
 const compiledShim = compileShim({
@@ -65,16 +68,7 @@ const compiledShim = compileShim({
 });
 const helpers = await importCompiled(compiledShim);
 
-const {
-  formatLoginState,
-  reconnectChoice,
-  forceConfirmChoice,
-  statusGlyph,
-  statusColor,
-  dismissServer,
-  dismissReconnect,
-  dismissCancel,
-} = helpers;
+const { formatLoginState, reconnectChoice, forceConfirmChoice, statusGlyph, statusColor } = helpers;
 
 // ----- 1. formatLoginState -----------------------------------------
 
@@ -165,25 +159,6 @@ test("R196: statusColor — disabled → gray", () => {
   assert.equal(statusColor("disabled"), "gray");
 });
 
-// ----- 6. dismiss helpers ------------------------------------------
-
-test("R196: dismissServer — builds server dismissal", () => {
-  const d = dismissServer("github");
-  assert.equal(d.kind, "server");
-  assert.equal(d.name, "github");
-});
-
-test("R196: dismissReconnect — builds reconnect dismissal", () => {
-  const d = dismissReconnect();
-  assert.equal(d.kind, "reconnect");
-});
-
-test("R196: dismissCancel — builds cancel dismissal", () => {
-  const d = dismissCancel();
-  assert.equal(d.kind, "cancel");
-});
-
-// ----- Cleanup -----------------------------------------------
 try {
   unlinkSync(shimPath);
 } catch {

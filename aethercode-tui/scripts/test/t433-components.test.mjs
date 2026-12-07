@@ -177,7 +177,6 @@ test("T-421: AgentSelector.tsx exists and exports the right surface", () => {
   assert.match(src, /export interface AgentSelectorProps/);
   // arrow-function form, not `export function`.
   assert.match(src, /export const AgentSelector/);
-  assert.match(src, /export function formatAgentLabel/);
 });
 
 test("T-421: AgentSelector is filter-driven + Ctrl+S to set default", () => {
@@ -191,11 +190,7 @@ test("T-421: AgentSelector is filter-driven + Ctrl+S to set default", () => {
 test("T-421: AgentSelector types compile via shim", () => {
   tscShim(
     "agent",
-    [
-      `export type { AgentEntry, AgentSelectorProps } from "./AgentSelector.js";`,
-      `export { formatAgentLabel } from "./AgentSelector.js";`,
-      ``,
-    ].join("\n"),
+    [`export type { AgentEntry, AgentSelectorProps } from "./AgentSelector.js";`, ``].join("\n"),
   );
 });
 
@@ -208,7 +203,6 @@ test("T-422: EffortPicker.tsx exists and exports the right surface", () => {
   assert.match(src, /export interface EffortEntry/);
   assert.match(src, /export interface EffortPickerProps/);
   assert.match(src, /export const EffortPicker/);
-  assert.match(src, /export function formatEffortLabel/);
 });
 
 test("T-422: EffortPicker shows current + default markers and dispatches effort/set on Enter", () => {
@@ -222,11 +216,7 @@ test("T-422: EffortPicker shows current + default markers and dispatches effort/
 test("T-422: EffortPicker types compile via shim", () => {
   tscShim(
     "effort",
-    [
-      `export type { EffortEntry, EffortPickerProps } from "./EffortPicker.js";`,
-      `export { formatEffortLabel } from "./EffortPicker.js";`,
-      ``,
-    ].join("\n"),
+    [`export type { EffortEntry, EffortPickerProps } from "./EffortPicker.js";`, ``].join("\n"),
   );
 });
 
@@ -438,8 +428,12 @@ test("T-428: McpViewer.tsx exports ServerStatus + ServerInfo surfaces", () => {
   assert.match(src, /export interface ToolInfo/);
   assert.match(src, /export interface McpViewerProps/);
   assert.match(src, /export const McpViewer/);
-  // Dismissal helpers.
-  assert.match(src, /export function dismissWithAction|dismissReconnect|dismissClose/);
+  // R450: the old pin was
+  //   /export function dismissWithAction|dismissReconnect|dismissClose/
+  // -- an ALTERNATION, so the two symbols that never existed were
+  // "asserted" by the one that did.  The live question is the chord the
+  // component really binds.
+  assert.match(src, /key\.ctrl && input === "r"/);
 });
 
 test("T-428: McpLogin / Reconnect / Viewer all compile via shim", () => {
@@ -566,11 +560,6 @@ test("T-431: NotificationSettings.tsx exports the warning-toggles registry", () 
   assert.match(src, /RIPGREP_WARNING_KEY/);
   assert.match(src, /TAVILY_WARNING_KEY/);
   assert.match(src, /YOLO_WARNING_KEY/);
-  // Pure helpers.
-  assert.match(src, /export function labelFor/);
-  assert.match(src, /export function flipToggle/);
-  assert.match(src, /export function defaultToggleState/);
-  assert.match(src, /export function countEnabled/);
   // Standalone settings component.
   assert.match(src, /export const NotificationSettings/);
 });
@@ -586,10 +575,7 @@ test("T-431: NotificationCenter / Detail / Settings all compile via shim", () =>
       `export type { NotificationDetailProps } from "./NotificationDetail.js";`,
       `export { buildDetailResult, formatDetailTitle } from "./NotificationDetail.js";`,
       `export type { Toggle, NotificationSettingsProps } from "./NotificationSettings.js";`,
-      `export {`,
-      `  WARNING_TOGGLES, labelFor, flipToggle,`,
-      `  defaultToggleState, countEnabled, NotificationSettings,`,
-      `} from "./NotificationSettings.js";`,
+      `export { WARNING_TOGGLES, NotificationSettings } from "./NotificationSettings.js";`,
       ``,
     ].join("\n"),
   );

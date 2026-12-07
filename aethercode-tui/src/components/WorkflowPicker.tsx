@@ -215,11 +215,3 @@ function truncate(s: string, n: number): string {
   if (s.length <= n) return s;
   return s.slice(0, n - 1) + "…";
 }
-
-/** Pure helper: format a workflow row for tests and for any caller
- *  that wants the same string the component renders. */
-export function formatWorkflowRow(w: WorkflowInfo, isHighlighted: boolean): string {
-  const prefix = isHighlighted ? "▶ " : "  ";
-  const id = w.id !== w.name ? ` (${w.id})` : "";
-  return `${prefix}${w.name}  ·  ${w.stepCount} steps${id}`;
-}

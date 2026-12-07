@@ -215,18 +215,4 @@ export const SessionControl: React.FC<SessionControlProps> = ({
   );
 };
 
-/** Build the props for an integration test. The shape is
- *  intentionally minimal so a test can pass a literal
- *  without depending on the rest of the type hierarchy. */
-export function makeSessionControlProps(
-  state: SessionState,
-  cb: {
-    onContinue?: () => void;
-    onPause?: () => void;
-    onStop?: () => void;
-  },
-): SessionControlProps {
-  return { state, ...cb };
-}
-
 export default SessionControl;

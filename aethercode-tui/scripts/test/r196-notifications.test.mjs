@@ -22,9 +22,13 @@
 //
 // We use `node --test` with a runtime compile of just the helper
 // files. The helpers are:
-//   - buildActionResult / pendingCount                  (NotificationCenter.tsx)
+//   - buildActionResult                                 (NotificationCenter.tsx)
 //   - buildDetailResult / formatDetailTitle             (NotificationDetail.tsx)
-//   - labelFor / flipToggle / defaultToggleState / countEnabled (NotificationSettings.tsx)
+//
+// R450: pendingCount, labelFor, flipToggle, defaultToggleState and
+// countEnabled are gone.  The standalone <NotificationSettings /> view is
+// never rendered (R381's known-unreachable list), and the toggle logic it
+// would have used is inline in the component that IS rendered.
 //
 // The tests are runtime assertions, not source-code grep.
 
@@ -62,9 +66,9 @@ mkdirSync(tmp, { recursive: true });
 // import `./src/components/...` by relative path.
 const shimPath = join(tmp, "_r196_notif_helpers.ts");
 const shim = [
-  `export { buildActionResult, pendingCount } from "../src/components/NotificationCenter.js";`,
+  `export { buildActionResult } from "../src/components/NotificationCenter.js";`,
   `export { buildDetailResult, formatDetailTitle } from "../src/components/NotificationDetail.js";`,
-  `export { labelFor, flipToggle, defaultToggleState, countEnabled, WARNING_TOGGLES } from "../src/components/NotificationSettings.js";`,
+  `export { WARNING_TOGGLES } from "../src/components/NotificationSettings.js";`,
   "",
 ].join("\n");
 writeFileSync(shimPath, shim, "utf-8");
@@ -98,17 +102,7 @@ if (r.status !== 0) {
 const helpers = await import(
   "file:///" + join(tmp, "out", "tmp-r196-notif-tsc", "_r196_notif_helpers.js").replace(/\\/g, "/")
 );
-const {
-  buildActionResult,
-  pendingCount,
-  buildDetailResult,
-  formatDetailTitle,
-  labelFor,
-  flipToggle,
-  defaultToggleState,
-  countEnabled,
-  WARNING_TOGGLES,
-} = helpers;
+const { buildActionResult, buildDetailResult, formatDetailTitle, WARNING_TOGGLES } = helpers;
 
 // ----- 1. buildActionResult ----------------------------------------
 
@@ -147,21 +141,6 @@ test("R196: buildActionResult — no actions → null", () => {
   assert.equal(buildActionResult(entry), null);
 });
 
-// ----- 2. pendingCount ---------------------------------------------
-
-test("R196: pendingCount — empty", () => {
-  assert.equal(pendingCount([]), 0);
-});
-
-test("R196: pendingCount — non-empty", () => {
-  const entries = [
-    { key: "a", title: "x", actions: [] },
-    { key: "b", title: "y", actions: [] },
-    { key: "c", title: "z", actions: [] },
-  ];
-  assert.equal(pendingCount(entries), 3);
-});
-
 // ----- 3. buildDetailResult / formatDetailTitle --------------------
 
 test("R196: buildDetailResult — passthrough", () => {
@@ -180,48 +159,6 @@ test("R196: formatDetailTitle — with body", () => {
   );
   assert.match(s, /Welcome/);
   assert.match(s, /…$/);
-});
-
-// ----- 4. labelFor / flipToggle / defaultToggleState / countEnabled
-
-test("R196: labelFor — known key returns label", () => {
-  assert.equal(labelFor("yolo_mode"), "Warn when YOLO mode is active (no approval review)");
-  assert.equal(labelFor("ripgrep"), "Warn when ripgrep is not installed");
-});
-
-test("R196: labelFor — unknown key returns key", () => {
-  assert.equal(labelFor("nonexistent"), "nonexistent");
-});
-
-test("R196: flipToggle — enable → disable", () => {
-  const r = flipToggle({ yolo_mode: true }, "yolo_mode");
-  assert.equal(r.yolo_mode, false);
-});
-
-test("R196: flipToggle — missing key → enable (default true)", () => {
-  const r = flipToggle({}, "yolo_mode");
-  assert.equal(r.yolo_mode, false); // flip default true → false
-});
-
-test("R196: defaultToggleState — all enabled by default", () => {
-  const s = defaultToggleState();
-  for (const t of WARNING_TOGGLES) {
-    assert.equal(s[t.warningKey], true);
-  }
-});
-
-test("R196: countEnabled — all enabled", () => {
-  const s = defaultToggleState();
-  assert.equal(countEnabled(s), WARNING_TOGGLES.length);
-});
-
-test("R196: countEnabled — one disabled", () => {
-  const s = { ...defaultToggleState(), yolo_mode: false };
-  assert.equal(countEnabled(s), WARNING_TOGGLES.length - 1);
-});
-
-test("R196: countEnabled — missing keys default to enabled", () => {
-  assert.equal(countEnabled({}), WARNING_TOGGLES.length);
 });
 
 // R363: no unlinkSync here. The shim is inside `tmp/`, which is already

@@ -628,13 +628,3 @@ export function chooseCwd(threadCwd: string, currentCwd: string): CwdSwitchChoic
   if (sameCwd(threadCwd, currentCwd)) return "stay";
   return "switch";
 }
-
-/** Pure helper: format a thread row for tests + a possible
- *  call site that wants the same string (e.g. a status-bar
- *  pill). Mirrors `ThreadSelectorScreen.formatRow` in
- *  deepagents-code. */
-export function formatThreadRow(t: ThreadInfo, isHighlighted: boolean): string {
-  const prefix = isHighlighted ? "▶ " : "  ";
-  const branch = t.gitBranch ? ` · ${t.gitBranch}` : "";
-  return `${prefix}${t.threadId}  ${t.agentName}  ${t.messages} msgs${branch}`;
-}

@@ -158,9 +158,10 @@ export const NotificationCenter: React.FC<NotificationCenterProps> = ({
     if (key.return) {
       if (selectedRow < entries.length) {
         const e = entries[selectedRow];
-        if (e.actions.length > 0) {
-          onSelect({ key: e.key, actionId: e.actions[0].actionId });
-        }
+        // R450: the payload is built by the exported helper, so the
+        // component and the helper cannot disagree about its shape.
+        const result = buildActionResult(e);
+        if (result) onSelect(result);
         return;
       }
       if (hasSettings && selectedRow === settingsHeaderIndex) {
@@ -250,9 +251,4 @@ export function buildActionResult(
   const a = entry.actions[Math.min(actionIndex, entry.actions.length - 1)];
   if (!a) return null;
   return { key: entry.key, actionId: a.actionId };
-}
-
-/** Pure helper: count the number of pending notifications. */
-export function pendingCount(entries: ReadonlyArray<PendingNotification>): number {
-  return entries.length;
 }

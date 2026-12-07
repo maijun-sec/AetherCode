@@ -98,6 +98,16 @@ memory at `C:\Users\maijun\.minimax\agents\mavis\memory\MEMORY.md`.
   already in `scripts/test/load-ts-module.mjs`). The full run takes 25–60 min — the
   mutation batteries (`r388o-geometry-mutation`) bundle and render the whole app once
   per case, ~2–5 min each, 8 cases. That is not a hang.
+- **★ TUI 的死导出门禁在 TUI 自己的套件里**（波次 71 / R450 新增）：
+  `aethercode-tui/scripts/test/r450-dead-exports.test.mjs` —— `src/components/**`
+  的每个导出都得有调用方；**放行表是十六个没人能打开的组件**（与实测对账，接线了一个 ⇒ 门禁报「豁免过期」）；
+  六例自检 + 一项**跑门禁自己测量路径**的反向验；三态 0/1/2
+  ⇒ ⇒ **它不在 `scripts/check-*.py` 那 23 道里**，跑 TUI 套件时才会执行。
+- **★ TUI 里会编译 TypeScript 的门禁从「当前目录」解析 `@types/node`**（波次 71 实测）：
+  从仓根跑 `node --test scripts/test/x.test.mjs` 会红在 `TS2580: Cannot find
+  name 'process'` —— **量的是环境，不是产品** ⇒ ⇒ **TUI 套件必须在包目录里跑**
+  （`npm --prefix aethercode-tui test` 会把 cwd 设成包目录）。
+
 - **★ 跑模块全量测试时，一条命令只放一个模块 ★**（2026-12-08 实测）：`mvn -pl aethercode-memory,aethercode-sdk -am test` 的输出会长到**工具只保留头尾**⇒ 中间那个模块的 `Tests run: N` 汇总行**整段消失** ⇒ **看着像「那个模块一条都没跑」**（本轮差点据此判「全限定 `-Dtest` 模式匹配不上」，而实测它是好的：`org.aethercode.memory.**.*Test` 跑了 **431** 例，比路径式 `**/memory/*Test` 的 395 例还多 36 —— 多的是 `memory.tools` 子包）。⇒ **「日志里没有那行」与「那件事没发生」在报告上一模一样** ⇒ **判据要看那个模块自己的 `Tests run: N` 是不是一个像样的数**，而不是看整条命令有没有报错 ⇒ ⇒ **一次一个模块**（`mvn -pl <module> -am test`），**逐个模块看汇总**。
 - **★ `-Dtest` 的两种写法都有效，别记成一种 ★**：`org.aethercode.memory.**.*Test`（全限定 + `**`）与 `**/memory/*Test`（路径式）都能跑，但**前者多含子包**（431 vs 395）⇒ **「模块全量」要用前者**，否则 `memory.tools` 那批测试根本没进这次验证。
 
@@ -8150,3 +8160,9 @@ Doc: `docs/R405-imperative-position.md`.
   - ⇒ ★ **「空槽意味着什么」与「哪两个槽是空的」是两件事** —— 清单已经登记了推导出来的状态（`UNATTESTED`），但真正的开口是**那两个从没被记录的槽** ⇒ 新类目 `eval_tiering_empty_slots` **从源码推导**（初始化器是 `null` 的那些常量），**不写死** ⇒ 哪天有人真把测量记下来，清单必须跟着动。
   - ⇒ ★ **「有序」是按码点排，不是按名字读起来排** —— 清单里 `ROLLOUT_RUN_ID` 排在 `ROLLOUTS_PER_TASK` 前面，**那是人读起来的顺序**；而 `Collections.sort` 按 UTF-16 码位排（`_` = 0x5F > `S` = 0x53）⇒ **「看起来有序」的列表被排序门禁判红** ⇒ ⇒ **门禁抓到了作者自己**，这正是门禁该干的事（排序门禁若按「人读的顺序」实现，就永远抓不到这种错）。
   - ⇒ ★ **跨仓一致性的真值应当是一份机器可读的登记表** —— 对方的门禁读**本仓提交的**那份清单 ⇒ 所以「补登记」是本仓该做的事，**不需要对方再问一次**。
+- **★（波次 71 / R450）测试文件里本地重写一遍实现再断言自己那份，等于没测产品**（跨项目通用）：
+  - TUI 的 `t6-todo-board.test.mjs` 里 `summaryOf` / `sortTodos` / `clampFocus` 三例**在测试文件里定义了一份实现**（注释写着「Mirror the implementation in TodoBoard.tsx」）然后断言自己那份 ⇒ **产品函数坏了它照样绿**；而 `summaryOf` **一个产品调用点都没有**（宿主给面板的是 `todoSummary={null}`）⇒ ⇒ **一份只给测试自己看的测试，测的是测试自己 imagined 的产品**；
+  - 同族：**助手产出扁平串、组件渲染分开的带样式节点** —— `formatAgentLabel` 那批助手产出 `「name (current, default)」`，组件渲染的是 `(default) (current)` 两个节点 ⇒ **十六个运行期用例断言的是用户从没见过的标签语法**；
+  - ★ **测试里的「或」分支断言是空转的 pin**：`/export function dismissWithAction|dismissReconnect|dismissClose/` 命中一支就算过 ⇒ 两个**从不存在**的符号被断言存在 ⇒ ⇒ **pin 要问活问题**：一个断言要么命中**确切的**活对象，要么它什么也没断言；
+  - ★ **门禁要放在它守的那一侧的套件里**：TUI 的死导出门禁在 `aethercode-tui/scripts/test/r450-dead-exports.test.mjs`，因为它要复用 TUI **自己的** `reachability.mjs` —— 第二份可达性实现就是第二份真相（R379 那份「九个可达组件」实际是七个加两个死的）；
+  - ★ **放行是一份清单、不是一刀切**：十六个没人能打开的组件豁免（登记为 **B52**），且清单与实测对账 ⇒ 接线了一个 ⇒ 门禁报「豁免过期」。

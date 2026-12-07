@@ -280,36 +280,3 @@ const Swatch: React.FC<{ colors: ThemeSwatches }> = ({ colors }) => {
 function normalizeHex(c: string): string {
   return c;
 }
-
-/** Pure helper: format a theme row label. Mirrors
- *  `AgentSelectorScreen.formatLabel` in deepagents-code so the
- *  two surfaces (TUI + desktop) print the same suffixes.
- *  Exposed for tests and any future call sites that need the
- *  same string. */
-export function formatThemeLabel(
-  name: string,
-  active: string,
-  isDark: boolean,
-  origin: "builtin" | "user",
-): string {
-  const tag = isDark ? "dark" : "light";
-  const originTag = origin === "user" ? "user" : "built-in";
-  if (name === active) return `${name} (current, ${tag}, ${originTag})`;
-  return `${name} (${tag}, ${originTag})`;
-}
-
-/** T-422 helper: filter the theme catalog by name. Pure
- *  function, exported for tests + reuse by the desktop picker. */
-export function filterThemes(
-  themes: ReadonlyArray<PickerTheme>,
-  query: string,
-): ReadonlyArray<PickerTheme> {
-  const q = query.trim().toLowerCase();
-  if (!q) return themes;
-  return themes.filter(
-    (t) =>
-      t.name.toLowerCase().includes(q) ||
-      (t.fontFamily ?? "").toLowerCase().includes(q) ||
-      t.origin.toLowerCase().includes(q),
-  );
-}

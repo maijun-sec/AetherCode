@@ -170,7 +170,7 @@ import { ToastStack } from "./components/Toast.js";
 // T-6-15..T-6-18: 3-column layout (left = session list,
 // center = chat, right = details + todos + tokens).
 import { SessionDetailsPanel } from "./components/session/SessionDetailsPanel.js";
-import { TodoBoard } from "./components/todo/TodoBoard.js";
+import { TodoBoard, summaryOf } from "./components/todo/TodoBoard.js";
 // StaleWarning is rendered by the host when a session
 // goes stale (> 30 min inactive). The hook lives in
 // `useStaleSessionWarning` (Phase 6.3); for now we
@@ -6437,7 +6437,7 @@ const App: React.FC<{
                           tokensOut: state.outputTokens ?? 0,
                           messageCount: state.turns.length,
                         }}
-                        todoSummary={null}
+                        todoSummary={summaryOf(state.todos)}
                       />
                       <Text dimColor>{"─".repeat(20)}</Text>
                       <TodoBoard

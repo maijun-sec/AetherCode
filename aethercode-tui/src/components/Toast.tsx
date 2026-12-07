@@ -71,7 +71,6 @@ const KIND_COLOR: Record<Toast["kind"], string> = {
   rpc: t.dim,
 };
 
-const TOAST_TTL_MS = 2000;
 const TOAST_MAX = 4;
 
 export const ToastStack: React.FC<{ toasts: Toast[] }> = ({ toasts }) => {
@@ -95,8 +94,3 @@ export const ToastStack: React.FC<{ toasts: Toast[] }> = ({ toasts }) => {
     </Box>
   );
 };
-
-/** Filter toasts that are still alive (not older than TTL). */
-export function liveToasts(toasts: Toast[], now: number = Date.now()): Toast[] {
-  return toasts.filter((t2) => now - t2.createdAt < TOAST_TTL_MS);
-}

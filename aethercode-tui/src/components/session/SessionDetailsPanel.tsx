@@ -60,17 +60,16 @@ import { t, formatRelative, formatTokens, formatCost } from "../../theme.js";
 // R388m: ONE width rule — column padding is done in terminal CELLS,
 // not characters. A CJK glyph is twice as wide as its length.
 import { cellWidth, padCells } from "../../cellWidth.js";
+import type { TodoSummary } from "../todo/TodoBoard.js";
 
 /** A single TODO summary (counts per status). The full
  *  TODO list is rendered by `TodoBoard`; this is just
- *  the at-a-glance counter. */
-export interface TodoSummary {
-  total: number;
-  pending: number;
-  inProgress: number;
-  completed: number;
-  cancelled: number;
-}
+ *  the at-a-glance counter.
+ *
+ *  R450: the TYPE now comes from TodoBoard, where `summaryOf`
+ *  produces it.  Two identical interfaces were two copies of a
+ *  truth, and the panel could have accepted a summary the board
+ *  never produced. */
 
 /** The data shape the panel needs. Mirrors
  *  `useSessionDetail`'s return type but with a stricter

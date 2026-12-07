@@ -128,9 +128,13 @@ test("T-6-06: SessionState type is exported", () => {
   assert.match(src, /export\s+type\s+SessionState\b/);
 });
 
-test("T-6-06: makeSessionControlProps helper is exported", () => {
+// R450: `makeSessionControlProps` is gone -- its own comment said it
+// was "build the props for an integration test", i.e. test scaffolding
+// shipped in the product's source.  The live surface is the props type
+// the component actually takes.
+test("T-6-06: SessionControlProps is exported", () => {
   const src = read("src/components/session/SessionControl.tsx");
-  assert.match(src, /export\s+function\s+makeSessionControlProps/);
+  assert.match(src, /export\s+interface\s+SessionControlProps\b/);
 });
 
 // ----- 3. tsc --strict compile of the .tsx -------------------
