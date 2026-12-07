@@ -93,8 +93,14 @@ public final class McpManager {
     /** Live handle for one MCP server. The {@code name} is the
      *  JSON key in {@code mcpServers}; {@code client} is the
      *  connected transport (stdio Process, socket conn, etc.);
-     *  {@code tools} is the snapshot taken at start time. */
-    public record LiveServer(String name, String type, McpClientHandle client, List<Tool> tools) {}
+     *  {@code tools} is the snapshot taken at start time;
+     *  {@code cfgJson} is the canonical JSON of the config
+     *  entry this server was started from — it is the cached
+     *  side of the reload identity check (see
+     *  {@link #configEquals}). R422 added it: before that the
+     *  comparison had no config to compare against. */
+    public record LiveServer(String name, String type, McpClientHandle client,
+                             List<Tool> tools, String cfgJson) {}
 
     /** tag interface for the four MCP transport
      *  clients. Each has a {@code close()} method but
@@ -170,12 +176,14 @@ public final class McpManager {
      *  tools" snapshot; the engine swaps it into the
      *  tool pool atomically.
      *
-     *  <p>Identity check: a server is "changed" when its
-     *  JSON config (the value of the {@code mcpServers.<name>}
-     *  entry) is byte-different from the previous one.
-     *  We don't do a deep semantic diff — the user can
-     *  always set a unique {@code name} to force a separate
-     *  lifecycle. */
+     *  <p>Identity check: a server is "changed" when the
+     *  canonical JSON of its config entry (the value of
+     *  {@code mcpServers.<name>}) differs from the one it
+     *  was started from. The comparison is text-level, so a
+     *  re-ordered key counts as a change while formatting
+     *  inside the file does not. We don't do a deep semantic
+     *  diff — the user can always set a unique {@code name}
+     *  to force a separate lifecycle. */
     public ReloadResult reload(Path file) {
         lock.lock();
         try {
@@ -267,7 +275,7 @@ public final class McpManager {
             Map<String, Object> cfg = e.getValue();
             String type = str(cfg.getOrDefault("type", "stdio"));
             LiveServer old = prev.get(name);
-            if (old != null && Objects.equals(old.type, type) && configEquals(old.tools, cfg)) {
+            if (old != null && Objects.equals(old.type, type) && configEquals(old, cfg)) {
                 // Unchanged: keep the live client + tools.
                 updated.put(name, old);
                 unchanged++;
@@ -287,7 +295,8 @@ public final class McpManager {
             }
             try {
                 List<Tool> tools = startServer(name, type, cfg);
-                updated.put(name, new LiveServer(name, type, lastClientRef[0], tools));
+                updated.put(name, new LiveServer(name, type, lastClientRef[0], tools,
+                        canonicalJson(cfg)));
                 LOG.info("MCP server '{}' (type={}) started ({} tools)",
                         name, type, tools.size());
             } catch (Exception ex) {
@@ -323,51 +332,58 @@ public final class McpManager {
         };
     }
 
-    /** {@code configEquals} compares the on-disk config
-     *  (Map&lt;String, Object&gt;) to the in-memory
-     *  config we used last time. We store the cfg in the
-     *  LiveServer so the next reload can do a string
-     *  compare. The {@code tools} field here is a placeholder
-     *  for the comparison; the actual equality check uses
-     *  the cfg stored alongside. To keep the LiveServer
-     *  record small, we just compare the JSON string of
-     *  the new cfg against the JSON string of the cached
-     *  cfg. */
-    private boolean configEquals(List<Tool> placeholder, Map<String, Object> newCfg) {
-        // Quick path: same config map equals the cached one.
-        // We re-serialize both to canonical JSON and compare
-        // strings — a Map.equals check would miss a key
-        // reorder, which IS a real config change for some
-        // users (e.g. they add a new env var).
-        try {
-            String newJson = MAPPER.writeValueAsString(newCfg);
-            // The cached cfg lives on the LiveServer.client's
-            // metadata (we attach it via a side channel — see
-            // attachConfig / cachedConfig). For simplicity
-            // we re-read it from the client when the LiveServer
-            // is rebuilt; here we accept that any "changed"
-            // detection is a false-positive-safe identity check.
-            // (We never tear down a server whose cfg is
-            // byte-identical to what it was; we DO tear down
-            // when the cfg differs even slightly. That's the
-            // safe direction.)
-            return Objects.equals(placeholder, null) ? false
-                    : Objects.equals(attachConfig(placeholder), newJson);
-        } catch (Exception e) {
-            return false;
-        }
+    /** {@code configEquals} compares the config we are about to
+     *  use (Map&lt;String, Object&gt;, straight off disk) with
+     *  the config the live server was last started from. The
+     *  cached side is the canonical JSON stored on the
+     *  {@link LiveServer} ({@code cfgJson}); the new side is
+     *  the canonical JSON of the new config. Both sides are
+     *  the same kind of thing, so the comparison means
+     *  something.
+     *
+     *  <p>R422: the cached side used to be faked —
+     *  {@code attachConfig} returned the first tool's
+     *  description, which is a piece of prose and can never
+     *  equal a JSON object. The method therefore always
+     *  answered "changed", the "unchanged" branch was
+     *  unreachable, and every reload closed and restarted
+     *  every MCP server — even when the config file was
+     *  byte-identical.
+     *
+     *  <p>The comparison is text-level on purpose (that is the
+     *  contract of {@link #reload}): a re-ordered key counts
+     *  as a change, while formatting inside the file does
+     *  not. When the two sides cannot be compared at all
+     *  (unserializable config, no cache) we answer
+     *  "changed" — the safe direction: a needless restart
+     *  rather than a stale server still running the old
+     *  config.
+     *
+     *  <p>Package-private (R422): the identity check is the
+     *  thing that was broken, so it is pinned directly by
+     *  the tests instead of only through a live reload. */
+    boolean configEquals(LiveServer old, Map<String, Object> newCfg) {
+        String cached = old == null ? null : old.cfgJson();
+        if (cached == null) return false;
+        String fresh = canonicalJson(newCfg);
+        if (fresh == null) return false;
+        return cached.equals(fresh);
     }
 
-    // We side-channel the cfg onto the LiveServer via a
-    // package-private "client+" wrapper. The "tools" list
-    // carries the cfg as a side-channel attribute.
-    private static String attachConfig(List<Tool> tools) {
-        if (tools == null || tools.isEmpty()) return null;
-        // The first tool carries the cfg; we use the Tool
-        // description as a side-channel. In practice we
-        // always rebuild the LiveServer with a fresh cfg
-        // record, so this is a "best effort" cache.
-        return tools.get(0).description();
+    /** The canonical JSON of one config entry. Both sides of
+     *  the reload identity check go through here, so they are
+     *  produced by the same serializer and are directly
+     *  comparable. Returns {@code null} when the config
+     *  cannot be serialized — the caller then treats the
+     *  server as changed. */
+    private static String canonicalJson(Map<String, Object> cfg) {
+        if (cfg == null) return null;
+        try {
+            return MAPPER.writeValueAsString(cfg);
+        } catch (Exception e) {
+            LOG.warn("MCP config is not serializable: {}", e.getMessage());
+            return null;
+        }
     }
 
     private List<Tool> startStdio(Map<String, Object> cfg) throws Exception {

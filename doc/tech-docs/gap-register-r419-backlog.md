@@ -940,10 +940,10 @@ coupling it was meant to remove. Slug uniqueness is checkable from the
 register; "this slug still points at the thing we registered" is checkable
 only by the human who chose it.
 
-**Why it is its own round:** 106 item-level rows carry an identity today
-(§2.3 8 + §三 17 + §四 6 + §五 1 + §7.2 74). Each needs a slug **chosen on
+**Why it is its own round:** 107 item-level rows carry an identity today
+(§2.3 8 + §三 17 + §四 6 + §五 1 + §7.2 75). Each needs a slug **chosen on
 purpose**, and a bulk-generated set would be derived from the current text --
-i.e. the failure, spelled differently. One round, 106 decisions, plus the
+i.e. the failure, spelled differently. One round, 107 decisions, plus the
 uniqueness gate.
 
 ★ **R420x: the counts moved because §7.2 grew** (rows 67-74: the two
@@ -1642,6 +1642,54 @@ documented product gap) is still open.
 
 ---
 
+### B32 - CLOSED (R422) - The MCP diff reload had no diff: the comparison was between a tool's description and a config
+
+**Shape:** the reload's identity check compared two things that are not the
+same kind of thing. `McpManager.configEquals` serialized the NEW config
+entry to JSON and compared it with `attachConfig(placeholder)` -- and
+`attachConfig` returned `tools.get(0).description()`, i.e. the first MCP
+tool's **description** (a piece of prose). A JSON object never equals a
+sentence, so the check always answered "changed": the "unchanged" branch was
+unreachable, `ReloadResult.unchanged` was structurally pinned at 0, and
+**every reload closed and restarted every MCP server** -- losing each
+server's runtime state -- even when the config file was byte-identical.
+
+The javadoc claimed the opposite, in four sentences ("We store the cfg in
+the LiveServer so the next reload can do a string compare", "the actual
+equality check uses the cfg stored alongside", "we just compare the JSON
+string of the new cfg against the JSON string of the cached cfg", "We never
+tear down a server whose cfg is byte-identical to what it was") -- describing
+a cache that did not exist: `LiveServer` had four components and none of
+them was the config. **A comment that describes a mechanism the code does
+not have is worse than no comment**: it tells the next reader that the path
+is fine.
+
+**The fix** is the one the downstream's own article names ("what is missing
+here is not a more accurate comparison -- it is that both sides are the
+SAME thing"): `LiveServer` now carries `cfgJson`, the canonical JSON of the
+entry the server was started from, and `configEquals` compares it with the
+canonical JSON of the new entry. Both sides come from the same serializer,
+so the comparison means something, and the `attachConfig` side channel is
+gone.
+
+**The contract, stated exactly:** the comparison is TEXT-level (that is what
+`reload` has always documented -- "a server is changed when its JSON config
+is byte-different from the previous one"), so a re-ordered key counts as a
+change while re-formatting the file does not. When the two sides cannot be
+compared at all (unserializable config, no cache) the answer is "changed" --
+the safe direction: a needless restart rather than a stale server still
+running the old config.
+
+**The gate:** `McpManagerReloadIdentityR422Test` (6 cases) drives a fake MCP
+server over a local TCP socket and counts the CONNECTIONS it accepts. The
+count is the point: the bug was never in the counters, it was in the process
+being restarted. It pins the identity check directly (a cached config that
+matches; a decoy tool description that must NOT be what is compared; a
+missing cache), the unchanged reload (no second connection), the changed
+reload (a second connection), and both halves of the text-level contract.
+
+---
+
 ## C. Deliberately out of scope
 
 Recorded so they are not re-proposed every round:
@@ -1727,6 +1775,7 @@ starts from the truth):
 | 39 | **the TUI suite's seventeen long-red cases were three different diseases** (a Java path pin that missed a directory level; span pins that named a local variable instead of a responsibility; and TWO REAL capability gaps — the cost budget bar and the cost-history sparkline, both deleted from the status line by the R350 refactor while their producers stayed, plus one replacement character that had been committed into the sparkline's level table) | 39 | `e3766624` |
 | 40 | **thirteen gate scripts carried no licence header** (the auditor only looks at files changed against HEAD, so a script that never had a header stayed quiet until someone edited it — and then the wave's own self-check went red over a defect older than the wave; the header text comes from the single source the inserter uses) | 40 | `0f07bdc3` |
 | 41 | **the census of 「written but never read」 was re-measured with the compiler, and the old count was wrong** (the regex probe counted the keys of NESTED objects -- a turn's `role` / `text` / `ts`, a toast's `kind` -- as state fields, so the written-field count came out at 140 instead of 118, and it mistook 「read only by the reducer」 for 「read by nobody」: `defaultEffort` IS read, by `EffortPicker`) => **the defensible number is 15 fields with no consumer at all** (11 never read + 4 read only by their own write expression), **plus 2 that are internally consistent but externally inert** -- `viewHistory` / `viewingSubagentId`: the `Ctrl+Shift+B` binding pops the stack and hands the popped entry to nobody, so the key does nothing the user can see.  ★ And the downstream's own article moved: the interop post's §4.8 item 15 now says 「（已修）」 (it followed our wave 38), so the two axes close on that item => §2.1 28 / 11 / 95 and §2.4 36 / 11 / 109.  ★ And the NEXT downstream round was a DISAMBIGUATION that cost no label but cost us two sentences of our own: the upstream has TWO types called `AgentRuntime` in `src/main` (`orchestration/runtime`'s class and `aethercode-talon`'s interface, and talon is inside the closure) => 「AgentRuntime is not wired」 is only a claim once you say WHICH one => our own register named it bare in two places and now names the package | 41 | *this round* |
+| 42 | **B32** (the MCP diff reload had no diff -- the identity check compared the first tool's DESCRIPTION with the new config's JSON, two things that can never be equal, so "unchanged" was unreachable and every reload closed and restarted every MCP server even when the config was byte-identical; the javadoc claimed the config was cached) | 42 | *this round* |
 
 **⇒ The order for the next round:** A1 is DONE (R419u — and the
 claim itself was corrected on the way: the evaluation LOOP was always
@@ -2058,3 +2107,37 @@ deleted fields** (r165 / r169 / r50 / r78 / r79 / r91d) and were
 rewritten to pin the DUTY instead of the old spelling -- a pin that
 names a field the product does not have is a gate that either fails or
 passes for the wrong reason.
+
+**★ R422 (wave 43) closed B32 ★** the peer's letter 21 pointed at a place
+where the CODE said one thing and the COMMENT said another -- and the
+comment was the one that lied.  `McpManager.configEquals` compared the new
+config's JSON with `attachConfig(placeholder)`, and `attachConfig` returned
+`tools.get(0).description()` -- the first MCP tool's **description**, a piece
+of prose.  A sentence never equals a JSON object, so the check always
+answered "changed": the "unchanged" branch was unreachable,
+`ReloadResult.unchanged` was pinned at 0, and every reload closed and
+restarted every MCP server even when the config file was byte-identical.
+The javadoc claimed the opposite in four sentences ("We store the cfg in the
+LiveServer so the next reload can do a string compare", "the actual
+equality check uses the cfg stored alongside", "we just compare the JSON
+string of the new cfg against the JSON string of the cached cfg", "We never
+tear down a server whose cfg is byte-identical to what it was") -- describing
+a cache that did not exist (`LiveServer` had four components and none of
+them was the config).  ⇒ the fix is the one the downstream's own article
+names: **make both sides the SAME thing** -- `LiveServer` now carries
+`cfgJson` (the canonical JSON of the entry the server was started from) and
+`configEquals` compares it with the canonical JSON of the new entry; the
+`attachConfig` side channel is gone.  ★ **the contract, stated exactly**:
+the comparison is TEXT-level (that is what `reload` has always
+documented), so a re-ordered key counts as a change while re-formatting the
+file does not; when the two sides cannot be compared at all the answer is
+"changed" -- the safe direction is a needless restart, not a stale server
+running the old config.  ⇒ gate: `McpManagerReloadIdentityR422Test` (6
+cases) drives a fake MCP server over a local TCP socket and counts the
+**connections** it accepts -- the count is the point, because the bug was
+never in the counters, it was in the process being restarted.  ★ And the
+peer list that arrived with the same letter was **re-measured here rather
+than taken on trust**: one of its ten "still true" items is **stale** --
+`CommandAllowlist` is NOT without callers any more (`BashTool.buildDenylist`
+builds it, `checkDenylist` evaluates it, R420s), and the downstream's own
+sandbox article already says so.
