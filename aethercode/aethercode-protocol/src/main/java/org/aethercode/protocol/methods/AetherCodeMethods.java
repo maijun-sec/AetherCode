@@ -312,8 +312,12 @@ public class AetherCodeMethods {
         m.put("deleteWorkflow",                        new String[]{TAG_WRITE, TAG_WORKFLOW});
         m.put("listCwdFiles",                          new String[]{TAG_READ, TAG_WORKFLOW});
         // Memory
-        m.put("listMemory",                            new String[]{TAG_READ, TAG_MEMORY});
-        m.put("deleteMemory",                          new String[]{TAG_WRITE, TAG_MEMORY});
+        // R435: `listMemory` / `deleteMemory` are ALSO put above (in
+        // the 3-layer memory surface block) -- the second copy won,
+        // because a LinkedHashMap's `put` on an existing key replaces
+        // the value but keeps the ORIGINAL position. The earlier copy
+        // is the dead one; it is kept (not deleted) because it fixes
+        // where the name sits in /api/methods' output.
         // R420m: the FILE-based memory surface is readMemoryFile /
         // writeMemoryFile / deleteMemoryFile / listMemoryFiles. The
         // map used to advertise readMemory / writeMemory — names no
@@ -345,7 +349,10 @@ public class AetherCodeMethods {
         m.put("reloadAgents",                          new String[]{TAG_WRITE, TAG_AGENT});
         // Projects
         m.put("listProjects",                          new String[]{TAG_READ, TAG_PROJECT});
-        m.put("switchProject",                         new String[]{TAG_WRITE, TAG_PROJECT});
+        // R435: `switchProject` is ALSO put above (in the engine
+        // config block) -- same story as listMemory / deleteMemory:
+        // the second copy won, the first one is the dead copy, and it
+        // is kept because it fixes the name's position in the output.
         // Misc read
         m.put("getTranscript",                         new String[]{TAG_READ});
         m.put("listProviders",                         new String[]{TAG_READ});

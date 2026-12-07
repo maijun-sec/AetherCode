@@ -2474,6 +2474,7 @@ starts from the truth):
 | 52 | **B42** (the desktop has NO session-rename entry point: the daemon serves `session/rename`, the CLI and the TUI call it, and the desktop's rename hook had zero consumers -- so the layer LOOKED able to rename a session and could not) | 52 | *this round* |
 | 53 | **B41** (the TUI's todo board had no producer -- and the root cause was not "no event": the Ink renderer WAS receiving the daemon's `task_state` notification but treated every one of them as a task transition, so each plan update toasted "task ? → ?" and the snapshot was dropped) | 53 | *this round* |
 | 54 | **B42** (the desktop had NO session-rename entry point: the daemon served `session/rename` on both transports, the CLI and the TUI called it, and the desktop had no wrapper, no store action and no button -- its `useRenameSession` hook had ZERO consumers, so the layer LOOKED able to rename a session and could not) | 54 | *this round* |
+| 55 | **the tag map had three keys put twice** (`listMemory` / `deleteMemory` / `switchProject` -- 114 put calls, 111 distinct keys; a `LinkedHashMap`'s `put` on an existing key keeps the position but replaces the value, so the LATER copy was the live one and the earlier one was dead: editing it changed nothing at runtime) + **the public-surface manifest could not say that its three metrics-key categories must not be added** (48 published + 15 constant-names-of-a-subset + 2 disjoint probes -- the naive sum is 65, a number that does not exist; the honest union is 50) | 55 | *this round* |
 **⇒ The order for the next round:** A1 is DONE (R419u — and the
 claim itself was corrected on the way: the evaluation LOOP was always
 on the production classpath; what was off it is the benchmark
@@ -3156,3 +3157,29 @@ every desktop call site names a method the daemon serves; and the rename entry i
 measured as "imported under the name it renders", not "imported" (an import is not a render) and
 not "the file exists" (R420w's lesson: the button was in the tree, not on the screen).
 
+**★ R435 (wave 56) — the tag map had three keys put twice, and the manifest could not say that its
+three metrics-key categories must not be added ★** ① `AetherCodeMethods.METHOD_TAGS` put
+`listMemory` / `deleteMemory` / `switchProject` **twice** (114 put calls, 111 distinct keys).  Both
+copies carried the SAME tag array, so the map's content was right — but a `LinkedHashMap`'s `put` on
+an existing key **keeps the original insertion position and replaces the value** ⇒ ★ **the LATER copy
+was the live one and the earlier one was dead**: an editing trap, because changing the first copy
+changes nothing at runtime.  ⇒ the later copies are gone; the map's content AND its iteration order
+are byte-identical to before (the earlier put already fixed the position), so `/api/methods` does
+not change by one byte.  ⇒ gate `scripts/check-rpc-tag-map.py` (**2 invariants + 2 reverse checks**,
+all biting): no key is put twice; and every tagged name is one the daemon serves — ★ **the seven
+names nobody serves (`theme/*` × 6 + `context/info`) are reported but do NOT turn the gate red**:
+that is B19, already registered, and a gate that flips on a known gap is a gate that flips forever.
+② the public-surface manifest now says what the downstream's letter #26 pointed at: the three
+metrics-key categories **MUST NOT be ADDED** — `metrics_snapshot_key_symbols` is the **constant
+names of a SUBSET** of `metrics_snapshot_keys` (the same keys spelled a second way), and
+`metrics_fidelity_probe_keys` is **disjoint** from the published set ⇒ the honest total is the
+**union** (48 + 2 = 50), and the naive sum (48 + 15 + 2 = 65) is **a number that does not exist**.
+★ AND the same total has more than one decomposition (the downstream splits the published keys as
+raw counters + money/uptime + derived; ours splits them as "the keys `snapshot()` publishes") ⇒ a
+downstream document quoting a count must say WHICH split it quotes.  ⇒ gate
+`scripts/check-public-surface-metrics-keys.py` (**6 invariants + 3 reverse checks**, all biting)
+recomputes all three sets from the manifest **and from the source** and asserts the subset /
+disjoint / union relations — so the note cannot drift away from the lists it describes.  ★ the two
+session-side fidelity gauges ARE published by the snapshot; what the 2026-12-07 ruling moved is
+their **CATEGORY**, not their publication ⇒ the source-side extraction subtracts them, exactly like
+`PublicSurfaceManifestR420cTest` does.
