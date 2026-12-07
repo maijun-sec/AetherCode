@@ -30,6 +30,10 @@
 // never rendered (R381's known-unreachable list), and the toggle logic it
 // would have used is inline in the component that IS rendered.
 //
+// R454: the standalone view is DELETED.  The toggle REGISTRY it carried
+// is alive (the notification hub reads it), so the registry moved to
+// `src/notificationWarnings.ts` and the view went with it.
+//
 // The tests are runtime assertions, not source-code grep.
 
 import { test } from "node:test";
@@ -68,7 +72,7 @@ const shimPath = join(tmp, "_r196_notif_helpers.ts");
 const shim = [
   `export { buildActionResult } from "../src/components/NotificationCenter.js";`,
   `export { buildDetailResult, formatDetailTitle } from "../src/components/NotificationDetail.js";`,
-  `export { WARNING_TOGGLES } from "../src/components/NotificationSettings.js";`,
+  `export { WARNING_TOGGLES } from "../src/notificationWarnings.js";`,
   "",
 ].join("\n");
 writeFileSync(shimPath, shim, "utf-8");

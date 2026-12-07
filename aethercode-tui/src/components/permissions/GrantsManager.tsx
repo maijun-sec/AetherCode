@@ -79,9 +79,13 @@ export interface Grant {
 
 export interface GrantsManagerProps {
   grants: Grant[];
-  /** Currently active preset (driven by the host — usually
-   *  the result of `grants/list`'s `activePreset` field, or
-   *  a separately fetched `grants/getActivePreset`). */
+  /** Currently active preset. R454: there is NO wire for it --
+   *  `grants/list` returns only `{ grants: [...] }` and the
+   *  daemon serves no `grants/getActivePreset`, so the host has
+   *  nothing to pass and the "(current)" badge never lights up.
+   *  Registered as a gap rather than invented: a badge the
+   *  daemon cannot back would be a claim the product cannot
+   *  keep. */
   activePreset?: PresetId | null;
   /** Fired when the user presses `r` on a focused row. */
   onRevoke?: (grantId: string) => void;

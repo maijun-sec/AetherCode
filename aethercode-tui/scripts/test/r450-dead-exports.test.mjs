@@ -119,19 +119,18 @@ const SRC = join(ROOT, "src");
  *
  * <p>★ R381's `NOT_REACHABLE_BUT_IN_SCOPE` is a DIFFERENT list ★ -- it is
  * scoped to the components that carry a key hint or sit in the key
- * registry, so it is deliberately shorter (it misses `Pill.tsx`,
- * `PermissionModal.tsx`, `WelcomeBanner.tsx` and `ToolCard.tsx`, which
- * carry neither).  Two lists, two scopes, no contradiction.
+ * registry, so it is deliberately shorter (it misses
+ * `PermissionModal.tsx` and `WelcomeBanner.tsx`, which carry neither).
+ * Two lists, two scopes, no contradiction.  (R454 deleted `Pill.tsx`
+ * and `ToolCard.tsx` outright; before that they were on this side of
+ * the line too, because they carry no hint either.)
  */
 const KNOWN_UNREACHABLE = [
   "components/ConsentPrompt.tsx",
   "components/NotificationDetail.tsx",
-  "components/NotificationSettings.tsx",
   "components/PermissionModal.tsx",
-  "components/Pill.tsx",
   "components/StaleWarning.tsx",
   "components/TaskPanel.tsx",
-  "components/ToolCard.tsx",
   "components/WelcomeBanner.tsx",
   "components/consent/ConsentModal.tsx",
   "components/models/ModelSelector.tsx",

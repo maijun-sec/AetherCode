@@ -8213,3 +8213,21 @@ Doc: `docs/R405-imperative-position.md`.
   - ⇒ ★ **判据必须是「结尾」不是「含有」** —— `WorkspaceBackup.java` 是**产品代码**（工作区备份），`patch_r85_store_mojibake.py` 只是**含 bak 三个字母** ⇒ 两条都进了自检的「不许误报」清单 ⇒ ⇒ **放行表按精确形状写，不按文件写**；
   - ⇒ ★ **反向验要跑门禁自己的测量路径**：用 `git add -N -f` 把一个探针塞进**索引**（提交面），再断言门禁报出了它、**且别的什么都没变**（拿暂存前的基线对账）⇒ ⇒ 探针必须 `-f`，因为 `.gitignore` 现在也忽略 `-bak` 了 —— **反向验要能穿过规则，才证明规则之外还有一道**；
   - ⇒ **Lesson 1798 — 备份件不在源码目录里，在提交面里；量它要读 `git ls-files`，判据要是「后缀」不是「含有」。**
+- **★（波次 75 / R454）门禁失真的时候，它报出来的方向是任意的**（跨项目通用）：
+  - `aethercode-tui/src/components/**` 里**六个已跟踪的 `_t*_helpers.ts`** 只是**一行 re-export**，它们唯一的作用是**让 R450 门禁的「有调用方」判据通过**（门禁把 `_` 前缀文件排除在「组件」之外，却**把它们留在「调用方」那张图里**）⇒ ⇒ **只删死组件不删 shim，豁免表看着仍然合理**；
+  - ⇒ ★ **shim 一删，门禁立刻报出两个真的没有调用方的导出**（`PresetSelector.tsx` 的 `formatPresetLine` 与 `isValidPreset`）⇒ ⇒ **先量、再删、再处置**；
+  - ⇒ ★ **门禁量错了对象时，它可以报「多了」也可以报「少了」** ⇒ 只看红/绿会把量具的错读成产品的问题 ⇒ **判据要问对对象**；
+  - ⇒ **Lesson 1799 —— 门禁失真时它报出来的方向是任意的；先量、再删、再处置。**
+- **★（波次 75 / R454）死文件里可能装着活着的注册表**（跨项目通用）：
+  - `components/ToolCard.tsx` 的 `CATEGORY_ICON` / `CATEGORY_COLOR` 被**活的** `ChatBlocks.tsx` 导入，`components/NotificationSettings.tsx` 的 `WARNING_TOGGLES` 被**活的** `NotificationCenter.tsx` 导入 ⇒ ⇒ **文件是死的，数据是活的**；
+  - ⇒ ★ **这样的文件不是「重复品」，是「放错位置的依赖」** ⇒ 直接删会把活面一起带走 ⇒ ⇒ **注册表搬进活着的叶模块**（`src/toolCategories.ts` / `src/notificationWarnings.ts`），**死组件才删**；
+  - ⇒ ★ **承诺跟着数据走**：「每类不同 spinner」原本只有死组件在用 ⇒ 搬到叶模块后**接进活着的扁平行**（`ChatBlocks.tsx`），而不是跟着死组件一起消失；
+  - ⇒ **Lesson 1800 —— 死文件里装着活注册表时，它是放错位置的依赖，不是重复品；先搬数据，再删文件。**
+- **★（波次 75 / R454）「客户端校验」常常只是「服务端校验」的拷贝**（跨项目通用）：
+  - `PresetSelector.tsx` 的 `isValidPreset` 声称是「`grants/setPreset` 参数的校验器」，而**守护进程自己校验**（`GrantHandlers.setPreset` 遇未知 preset 直接抛）⇒ 客户端那一份只能从自己的表里造出 `PresetId` ⇒ **它守的是一个客户端从不发的参数**；
+  - ⇒ ★ **判据是「谁在真正守着这个值」** —— 守着的那一份是真的，另一份是拷贝；**拷贝不是保险，是漂移源**；
+  - ⇒ **Lesson 1801 —— 客户端校验若与服务端校验重复，它是漂移源；先问「谁在真正守着这个值」。**
+- **★（波次 75 / R454）注释里点名的「宿主提供的字段」要对着 wire 核**（跨项目通用）：
+  - `GrantsManager.tsx` 说 `activePreset` 来自「`grants/list` 的 `activePreset` 字段」或「`grants/getActivePreset`」—— ⇒ **两者都不存在**（`grants/list` 只回 `{ grants: [...] }`；守护进程不服务 `grants/getActivePreset`）⇒ 「(current)」徽章**永远不会亮**；
+  - ⇒ ★ **注释里写一个字段名，等于承诺「这个字段存在」** ⇒ **对着 wire 核，而不是对着注释核** ⇒ ★ **没有 wire 支撑的能力，登记成缺口，不编一个 wire**；
+  - ⇒ **Lesson 1802 —— 注释里点名的字段与 RPC，要对着 wire 核；没有 wire 的能力登记成缺口，不编一个。**

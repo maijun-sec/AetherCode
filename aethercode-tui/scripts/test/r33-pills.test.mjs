@@ -40,32 +40,41 @@ const here = dirname(fileURLToPath(import.meta.url));
 const root = join(here, "..", "..");
 
 // ----- 1. Source code assertions ---------------------------------------
+//
+// R454: the `Pill` COMPONENT is gone (nothing imported it -- the header
+// and the welcome screen each draw their own), so the suite no longer
+// pins the component.  What it pins is the PILLS: the header's own
+// inline pills, which are what the user actually sees.
 
-test("R33: Pill.tsx exists and exports Pill + PillSep", () => {
-  assert.ok(existsSync(join(root, "src", "components", "Pill.tsx")), "Pill.tsx missing");
-  const pill = readFileSync(join(root, "src", "components", "Pill.tsx"), "utf-8");
-  assert.match(pill, /export const Pill/);
-  assert.match(pill, /export const PillSep/);
-  assert.match(pill, /export interface PillProps/);
-});
-
-test("R33: Header.tsx draws pills (its own — the Pill component is dead)", () => {
+test("R33: Header.tsx draws pills (its own — the Pill component is deleted)", () => {
   const header = readFileSync(join(root, "src", "components", "Header.tsx"), "utf-8");
-  // ★ R381: THE `Pill` COMPONENT IS DEAD ★ the header used to import it
+  // R381: the `Pill` COMPONENT was dead -- the header used to import it
   // and call it 4-6 times; the reachability pass found that nothing
   // renders that component, and the header draws its own pills inline.
   // ⇒ the pin follows the PILLS, not the component that used to draw
-  // them — and it also refuses the dead import coming back.
+  // them -- and it also refuses the dead import coming back.
+  // R454: the component is DELETED now, so the pin is a second line of
+  // defence against it being re-added.
   assert.doesNotMatch(
     header,
     /from\s+"\.\/Pill\.js"/,
-    "the header imports the dead Pill component again",
+    "the header imports the deleted Pill component again",
   );
   // The pills are still there: the connection pill and the mode pill.
   assert.match(header, /const connPill =/);
   assert.match(header, /permissionModeEntry/);
   // The old flat "model · mode" text should be gone.
   assert.doesNotMatch(header, /state\.model\}\s*<\/Text>\s*<Text dimColor>\s*  ·  mode/);
+});
+
+test("R33: no component imports the deleted Pill component", () => {
+  // R454: the file is gone, so the only way it can come back is as a
+  // NEW file -- and then nothing would import it either.  Pin the
+  // absence of the file, so a re-add cannot pass silently.
+  assert.ok(
+    !existsSync(join(root, "src", "components", "Pill.tsx")),
+    "components/Pill.tsx is back -- the header and the welcome screen each draw their own pills",
+  );
 });
 
 test("R33: theme.ts has pill icons (model, mode, path, id, live, dead)", () => {
@@ -89,7 +98,7 @@ test("R33: tui.tsx passes cwd to Header", () => {
   assert.match(tui, /<Header\s+state=\{state\}\s+cwd=\{currentCwd\}/);
 });
 
-test("R33: dist/ac-tui.js is fresh (was rebuilt after Pill.tsx was added)", () => {
+test("R33: dist/ac-tui.js is fresh (the header's own pills are in the bundle)", () => {
   const dist = join(root, "dist", "ac-tui.js");
   assert.ok(existsSync(dist), "dist/ac-tui.js missing");
   // The bundle should contain references to the new pill icons.
@@ -227,7 +236,6 @@ test("R33: TypeScript compile of the TUI source is clean", () => {
     join(root, "src"),
   ];
   const sources = [
-    "Pill.tsx",
     "Header.tsx",
     "StatusBar.tsx",
     "InputBox.tsx",
@@ -236,7 +244,6 @@ test("R33: TypeScript compile of the TUI source is clean", () => {
     "PermissionModal.tsx",
     "Markdown.tsx",
     "PlanList.tsx",
-    "ToolCard.tsx",
     "Welcome.tsx",
   ].map((f) => '"' + join(root, "src", "components", f) + '"');
   const r = spawnSync(`"${tscBin}"`, [...tscArgs, ...sources], {

@@ -42,12 +42,17 @@
  *   <li>{@link PRESETS} — the catalog of presets (so the
  *       GrantsManager can render the same data without
  *       duplicating it).</li>
- *   <li>{@link formatPresetLine} — single-line summary
- *       (used by the GrantsManager's right column when in
- *       compact mode).</li>
- *   <li>{@link isValidPreset} — validator for the
- *       `grants/setPreset` parameter.</li>
  * </ul>
+ *
+ * <p>R454: two helpers that used to be listed here are gone.
+ * `formatPresetLine` (a joined "name -- summary" line) and
+ * `isValidPreset` (a validator for the `grants/setPreset`
+ * parameter) had no caller at all.  Neither promise was kept:
+ * the compact column is 32 cells wide and the compact layout
+ * already prints the summary UNDER the name, and the DAEMON
+ * validates the preset name itself (`GrantHandlers.setPreset`
+ * throws on an unknown preset) -- a second validator on the
+ * client side can only be a copy of the one that matters.
  */
 
 import React from "react";
@@ -67,7 +72,9 @@ export interface PresetDefinition {
   description: string;
   /** Short list of tool categories the preset covers. */
   toolCategories: string[];
-  /** Single-line description used by {@link formatPresetLine}. */
+  /** Single-line description. The compact layout renders it
+   *  under the name; the wide card renders it as its second
+   *  line. */
   summary: string;
 }
 
@@ -95,16 +102,6 @@ export const PRESETS: ReadonlyArray<PresetDefinition> = [
     summary: "deny bash + write_file by default",
   },
 ];
-
-/** Validator: returns true if the input is a known preset id. */
-export function isValidPreset(value: string): value is PresetId {
-  return value === "permissive" || value === "cautious" || value === "strict";
-}
-
-/** Single-line summary used in compact layouts. */
-export function formatPresetLine(p: PresetDefinition): string {
-  return `${p.name} — ${p.summary}`;
-}
 
 // --------------------------------------------------------------------
 //  Component

@@ -47,6 +47,7 @@
 
 import React from "react";
 import { Box, Text } from "ink";
+import Spinner from "ink-spinner";
 import type { Turn } from "../state.js";
 import { formatDuration } from "../state.js";
 import { t, icon } from "../theme.js";
@@ -62,7 +63,7 @@ import {
   type ChatBlock,
   type DiffSegment,
 } from "../chat/blocks.js";
-import { CATEGORY_COLOR, CATEGORY_ICON } from "./ToolCard.js";
+import { CATEGORY_COLOR, CATEGORY_ICON, CATEGORY_SPINNER } from "../toolCategories.js";
 import { FileChangesCard } from "./FileChangesCard.js";
 import { fileChangeOfTurnParts, summarizeFileChanges } from "../fileChanges.js";
 
@@ -313,14 +314,20 @@ const ToolBlock: React.FC<{ turn: Turn; open: boolean; width: number }> = ({
     turn.toolStartedAt == null
       ? ""
       : formatDuration((turn.toolEndedAt ?? Date.now()) - turn.toolStartedAt);
-  const statusMark = status === "running" ? icon.running : status === "error" ? icon.err : icon.ok;
+  const statusMark = status === "error" ? icon.err : icon.ok;
   const statusColor = status === "running" ? catColor : status === "error" ? t.err : t.ok;
 
   return (
     <Box flexDirection="column">
       <Box>
         <Text color={t.dim}>{open ? "▾ " : "▸ "}</Text>
-        <Text color={statusColor}>{statusMark} </Text>
+        {status === "running" ? (
+          <Text color={catColor}>
+            <Spinner type={CATEGORY_SPINNER[cat]} />{" "}
+          </Text>
+        ) : (
+          <Text color={statusColor}>{statusMark} </Text>
+        )}
         <Text color={catColor}>{catIcon} </Text>
         <Text bold>{name}</Text>
         {preview ? <Text dimColor> {preview}</Text> : null}

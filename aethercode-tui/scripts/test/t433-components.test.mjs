@@ -488,8 +488,12 @@ test("T-431: NotificationDetail.tsx exports the detail surface", () => {
   assert.match(src, /export function formatDetailTitle|formatDetail/);
 });
 
-test("T-431: NotificationSettings.tsx exports the warning-toggles registry", () => {
-  const src = read("src/components/NotificationSettings.tsx");
+test("T-431: the warning-toggles registry lives in src/notificationWarnings.ts", () => {
+  // R454: the registry used to live inside `components/NotificationSettings.tsx`,
+  // next to a standalone settings view that no user can open -- so the
+  // product's only copy of the registry sat in a dead component.  The
+  // registry moved to a leaf module; the view was deleted.
+  const src = read("src/notificationWarnings.ts");
   assert.match(src, /export interface Toggle/);
   assert.match(src, /export const WARNING_TOGGLES/);
   // The four canonical warning keys.
@@ -497,11 +501,14 @@ test("T-431: NotificationSettings.tsx exports the warning-toggles registry", () 
   assert.match(src, /RIPGREP_WARNING_KEY/);
   assert.match(src, /TAVILY_WARNING_KEY/);
   assert.match(src, /YOLO_WARNING_KEY/);
-  // Standalone settings component.
-  assert.match(src, /export const NotificationSettings/);
+  // The standalone settings component is gone -- and it must STAY gone.
+  assert.ok(
+    !existsSync(join(root, "src", "components", "NotificationSettings.tsx")),
+    "components/NotificationSettings.tsx is back -- it is a component no user can open",
+  );
 });
 
-test("T-431: NotificationCenter / Detail / Settings all compile via shim", () => {
+test("T-431: NotificationCenter / Detail / the registry all compile via shim", () => {
   tscShim(
     "notif",
     [
@@ -511,8 +518,8 @@ test("T-431: NotificationCenter / Detail / Settings all compile via shim", () =>
       `} from "./NotificationCenter.js";`,
       `export type { NotificationDetailProps } from "./NotificationDetail.js";`,
       `export { buildDetailResult, formatDetailTitle } from "./NotificationDetail.js";`,
-      `export type { Toggle, NotificationSettingsProps } from "./NotificationSettings.js";`,
-      `export { WARNING_TOGGLES, NotificationSettings } from "./NotificationSettings.js";`,
+      `export type { Toggle } from "../notificationWarnings.js";`,
+      `export { WARNING_TOGGLES } from "../notificationWarnings.js";`,
       ``,
     ].join("\n"),
   );

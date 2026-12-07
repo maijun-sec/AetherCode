@@ -39,8 +39,11 @@ const root = join(here, "..", "..");
 
 // ----- 1-4. Source code assertions -----------------------------------
 
-test("R35: ToolCard.tsx has CATEGORY_SPINNER with all 6 categories", () => {
-  const tc = readFileSync(join(root, "src", "components", "ToolCard.tsx"), "utf-8");
+test("R35: src/toolCategories.ts has CATEGORY_SPINNER with all 6 categories", () => {
+  // R454: the map used to live in the boxed tool card -- a component no
+  // user can open -- and the flat row that replaced it could only reach
+  // the map THROUGH that dead file.  The map has a home of its own now.
+  const tc = readFileSync(join(root, "src", "toolCategories.ts"), "utf-8");
   // The type comes from cli-spinners' SpinnerName, not the Spinner component.
   assert.match(tc, /const CATEGORY_SPINNER: Record<ToolCategory, SpinnerName>/);
   assert.match(tc, /import type \{ SpinnerName \} from "cli-spinners"/);
@@ -49,10 +52,13 @@ test("R35: ToolCard.tsx has CATEGORY_SPINNER with all 6 categories", () => {
   }
 });
 
-test("R35: ToolCard uses Spinner with CATEGORY_SPINNER[cat] in 3 places", () => {
-  const tc = readFileSync(join(root, "src", "components", "ToolCard.tsx"), "utf-8");
-  const matches = tc.match(/<Spinner type=\{CATEGORY_SPINNER\[cat\]\} \/>/g) || [];
-  assert.ok(matches.length >= 3, `expected >=3 Spinner usages, got ${matches.length}`);
+test("R35: the flat tool row draws the per-category spinner while it runs", () => {
+  // R454: the boxed card is gone, so the ONE place that draws a running
+  // tool call is the flat row in ChatBlocks.tsx.  A per-category spinner
+  // that only the dead card drew would be a promise nobody keeps.
+  const blocks = readFileSync(join(root, "src", "components", "ChatBlocks.tsx"), "utf-8");
+  const matches = blocks.match(/<Spinner type=\{CATEGORY_SPINNER\[cat\]\} \/>/g) || [];
+  assert.ok(matches.length >= 1, `expected >=1 Spinner usages, got ${matches.length}`);
 });
 
 test("R35: line.ts has categorizeLine + CAT_ICON + CAT_COLOR", () => {
@@ -151,7 +157,6 @@ test("R35: TypeScript compile of the TUI source is clean", () => {
     join(root, "src"),
   ];
   const sources = [
-    "Pill.tsx",
     "Header.tsx",
     "StatusBar.tsx",
     "InputBox.tsx",
@@ -160,9 +165,11 @@ test("R35: TypeScript compile of the TUI source is clean", () => {
     "PermissionModal.tsx",
     "Markdown.tsx",
     "PlanList.tsx",
-    "ToolCard.tsx",
     "Welcome.tsx",
   ].map((f) => '"' + join(root, "src", "components", f) + '"');
+  // R454: the per-category look moved out of the (now deleted) boxed tool
+  // card into a leaf module -- compile it too, so the map cannot rot.
+  sources.push('"' + join(root, "src", "toolCategories.ts") + '"');
   const r = spawnSync(`"${tscBin}"`, [...tscArgs, ...sources], {
     encoding: "utf-8",
     shell: true,

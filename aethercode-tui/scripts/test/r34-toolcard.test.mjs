@@ -26,7 +26,8 @@
 //   3. Reducer: streamToolStart sets toolStartedAt + toolCategory
 //   4. Reducer: streamToolEnd sets toolEndedAt
 //   5. Reducer: toggleToolExpand flips the toolExpanded flag
-//   6. Source: ToolCard.tsx imports formatDuration + uses cat icon/color
+//   6. Source: the category look lives in src/toolCategories.ts and the
+//      flat row draws it (R454 -- the boxed card is gone)
 //   7. Source: tui.tsx has a tick effect + 'd' handler
 //   8. Compile: TypeScript compile of the new code is clean
 
@@ -223,14 +224,26 @@ test("R34: toggleToolExpand is no-op on non-tool turns", () => {
 
 // ----- 6-7. Source code assertions -----------------------------------
 
-test("R34: ToolCard.tsx imports formatDuration and uses cat icon / color", () => {
-  const tc = readFileSync(join(root, "src", "components", "ToolCard.tsx"), "utf-8");
-  assert.match(tc, /import\s+\{[^}]*formatDuration[^}]*\}\s+from\s+"\.\.\/state\.js"/);
-  assert.match(tc, /CATEGORY_ICON/);
-  assert.match(tc, /CATEGORY_COLOR/);
-  assert.match(tc, /toolExpanded/);
-  assert.match(tc, /toolStartedAt/);
-  assert.match(tc, /toolEndedAt/);
+test("R34: the category look lives in src/toolCategories.ts and the flat row uses it", () => {
+  // R454: the boxed tool card is gone.  Its category icon / colour maps
+  // were the product's only copy of that look, and the flat row had to
+  // import them FROM THE DEAD FILE to draw the same thing.  The maps
+  // moved to `src/toolCategories.ts`; the row imports them from there.
+  const cat = readFileSync(join(root, "src", "toolCategories.ts"), "utf-8");
+  assert.match(cat, /export const CATEGORY_ICON/);
+  assert.match(cat, /export const CATEGORY_COLOR/);
+  assert.match(cat, /export const CATEGORY_SPINNER/);
+
+  const blocks = readFileSync(join(root, "src", "components", "ChatBlocks.tsx"), "utf-8");
+  assert.match(
+    blocks,
+    /import\s+\{[^}]*CATEGORY_ICON[^}]*\}\s+from\s+"\.\.\/toolCategories\.js"/,
+    "the flat row must take the category look from src/toolCategories.ts",
+  );
+  assert.match(blocks, /import\s+\{[^}]*formatDuration[^}]*\}\s+from\s+"\.\.\/state\.js"/);
+  assert.match(blocks, /toolExpanded/);
+  assert.match(blocks, /toolStartedAt/);
+  assert.match(blocks, /toolEndedAt/);
 });
 
 test("R34: tui.tsx has a tick effect for live duration + 'd' key for expand", () => {

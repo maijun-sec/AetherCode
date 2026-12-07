@@ -31,15 +31,22 @@
  * `NotificationCenter` alongside the other R4 components.
  *
  * The component is prop-driven. The host fetches the
- * notification list and supplies it as `entries`. The host
- * also supplies the `WARNING_TOGGLES` registry (via
- * `./NotificationSettings.js`).
+ * notification list and supplies it as `entries`.  The toggle
+ * registry is this module's own default (`../notificationWarnings.js`);
+ * the host may override it with `toggles`.
+ *
+ * ★ R454: the host overrides it with an EMPTY list on purpose ★
+ * The daemon exposes no notification RPC, so nothing can deliver a
+ * warning and a switch the user flips would change nothing -- the
+ * TUI hands the hub `toggles={[]}` and says so.  The registry is
+ * still the default, because it is the catalogue of what the
+ * warnings WOULD be.
  */
 
 import { hintFor } from "../componentKeys.js";
 import React, { useEffect, useMemo, useState } from "react";
 import { Box, Text, useInput } from "ink";
-import { WARNING_TOGGLES, type Toggle } from "./NotificationSettings.js";
+import { WARNING_TOGGLES, type Toggle } from "../notificationWarnings.js";
 
 /** Identifier of a `NotificationAction`. The host injects
  *  the concrete value type from the daemon. */

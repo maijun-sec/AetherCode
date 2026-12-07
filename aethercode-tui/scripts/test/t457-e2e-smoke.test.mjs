@@ -186,10 +186,21 @@ test("T-457: every §5.3 component file exists in src/components/", () => {
     "ThreadSelector.tsx", // T-429
     "NotificationCenter.tsx", // T-431
     "NotificationDetail.tsx", // T-431
-    "NotificationSettings.tsx", // T-431
   ]) {
     assert.ok(existsSync(join(root, "src", "components", f)), `missing component: ${f}`);
   }
+  // R454: `NotificationSettings.tsx` is GONE.  It was a standalone
+  // settings view nobody could open; the warning-toggle REGISTRY it
+  // carried is alive, so it moved to `src/notificationWarnings.ts` and
+  // the dead view went with it.  ⇒ the pin follows the code.
+  assert.ok(
+    !existsSync(join(root, "src", "components", "NotificationSettings.tsx")),
+    "NotificationSettings.tsx is back -- it is a component no user can open",
+  );
+  assert.ok(
+    existsSync(join(root, "src", "notificationWarnings.ts")),
+    "the warning-toggle registry must live in src/notificationWarnings.ts",
+  );
 });
 
 test("T-457: every §5.5 desktop component file exists in aethercode-desktop/src/components/", () => {

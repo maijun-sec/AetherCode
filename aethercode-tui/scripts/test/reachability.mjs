@@ -48,8 +48,9 @@
 //
 // The second condition has a subtlety that a tag-name match gets
 // wrong: `Welcome.tsx` renders a `<Pill>` but defines its OWN local
-// `Pill`, so `components/Pill.tsx` is dead even though a `<Pill>` tag
-// appears in a reachable file. The tag is therefore resolved through
+// `Pill`, so `components/Pill.tsx` was dead even though a `<Pill>` tag
+// appears in a reachable file (R454 deleted it; the lesson stands).
+// The tag is therefore resolved through
 // the importing file's bindings — the same rule the compiler applies.
 //
 // ## The entry points

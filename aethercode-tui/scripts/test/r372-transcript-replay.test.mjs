@@ -36,7 +36,8 @@
 // ## The three things the converter must not invent
 //
 //   1. **Durations.** A replayed tool call has no start and no end.
-//      `toolStartedAt` stays undefined and ToolCard renders "—". A
+//      `toolStartedAt` stays undefined and the flat tool row renders
+//      no duration at all. A
 //      made-up duration is a fabricated measurement, which is exactly
 //      what R371's "no usage reported yet" refused to be.
 //   2. **Results for calls that have none.** A `tool_use` with no
@@ -320,7 +321,7 @@ test("a tool_use with NO result is labelled as interrupted, not as a success", (
 });
 
 test("no replayed tool call invents a duration", () => {
-  // `ToolCard.computeDuration` returns "—" when toolStartedAt is
+  // The flat tool row prints NO duration when `toolStartedAt` is
   // null, so leaving it undefined is the honest rendering. Setting it
   // would draw a made-up number.
   const r = replayTranscript(

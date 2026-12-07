@@ -23,7 +23,7 @@
 // 4 tests:
 //   1. file exists + exports the public API
 //   2. pure: PRESETS catalog has permissive/cautious/strict
-//   3. pure: isValidPreset accepts only the 3 known IDs
+//   3. R454: the two helpers that had NO caller are gone
 //   4. source: PresetSelector renders 3 cards + onApply + Enter/1/2/3
 //   5. tsc: PresetSelector.tsx compiles cleanly
 
@@ -40,16 +40,14 @@ const root = join(here, "..", "..");
 
 // ----- 1. File exists + public API -------------------------------------
 
-test("T-6-11: PresetSelector.tsx exists and exports the picker + PRESETS + isValidPreset", () => {
+test("T-6-11: PresetSelector.tsx exists and exports the picker + PRESETS", () => {
   const path = join(root, "src", "components", "permissions", "PresetSelector.tsx");
   assert.ok(existsSync(path), `expected ${path}`);
   const src = readFileSync(path, "utf-8");
   assert.match(src, /export const PresetSelector/);
   assert.match(src, /export default PresetSelector/);
-  // Catalog + validator.
+  // The catalog is the one export that has a caller.
   assert.match(src, /export const PRESETS/);
-  assert.match(src, /export function isValidPreset/);
-  assert.match(src, /export function formatPresetLine/);
   assert.match(src, /export type PresetId/);
 });
 
@@ -62,10 +60,7 @@ test("T-6-11: PresetSelector.tsx exists and exports the picker + PRESETS + isVal
 // stripped the licence header from it.
 const tmp = join(root, "tmp-t6-11-tsc");
 const shimRel = ["components", "permissions", "_t6_11_helpers.ts"];
-const shim = [
-  `export { PRESETS, isValidPreset, formatPresetLine } from "./PresetSelector.js";`,
-  "",
-].join("\n");
+const shim = [`export { PRESETS } from "./PresetSelector.js";`, ""].join("\n");
 const compiledShim = compileShim({
   root,
   tmp: join(root, "tmp-t6-11-tsc"),
@@ -97,7 +92,7 @@ const tscArgs = [
   join(root, "src"),
 ];
 
-const { PRESETS, isValidPreset, formatPresetLine } = helpers;
+const { PRESETS } = helpers;
 
 test("T-6-11: PRESETS catalog has permissive/cautious/strict with tool categories", () => {
   const ids = PRESETS.map((p) => p.id);
@@ -113,16 +108,22 @@ test("T-6-11: PRESETS catalog has permissive/cautious/strict with tool categorie
   assert.ok(PRESETS[2].toolCategories.some((c) => c.includes("write")));
 });
 
-// ----- 3. Pure: isValidPreset + formatPresetLine -----------------------
+// ----- 3. R454: the two helpers that had NO caller are gone ------------
 
-test("T-6-11: isValidPreset accepts only the 3 known IDs", () => {
-  assert.equal(isValidPreset("permissive"), true);
-  assert.equal(isValidPreset("cautious"), true);
-  assert.equal(isValidPreset("strict"), true);
-  assert.equal(isValidPreset(""), false);
-  assert.equal(isValidPreset("nope"), false);
-  assert.equal(isValidPreset("PERMISSIVE"), false);
-  assert.equal(formatPresetLine(PRESETS[0]), "permissive — allow read-only, prompt for the rest");
+test("T-6-11: the preset selector exports no helper without a caller", () => {
+  // R454: `isValidPreset` and `formatPresetLine` were exported and
+  // called by NOTHING -- their only "caller" was a checked-in shim
+  // that re-exported them.  The DAEMON validates the preset name
+  // itself (`GrantHandlers.setPreset` throws on an unknown preset),
+  // and the compact column already prints the summary under the name,
+  // so both promises were kept somewhere else and the helpers were the
+  // vestigial copies.
+  const src = readFileSync(
+    join(root, "src", "components", "permissions", "PresetSelector.tsx"),
+    "utf-8",
+  );
+  assert.doesNotMatch(src, /export function isValidPreset/);
+  assert.doesNotMatch(src, /export function formatPresetLine/);
 });
 
 // ----- 4. Source: PresetSelector wiring -------------------------------
