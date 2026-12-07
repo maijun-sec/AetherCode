@@ -119,6 +119,23 @@ export function TokenUsage({ sessionId }: TokenUsageProps = {}) {
   const skipped = metrics?.subTasksSkipped;
   const measured = metrics?.subTasksMeasured;
 
+  // ★ R452 (B53): THE COMPRESSION COUNTERS ★
+  //
+  // "How much was compressed" (L1-L5) and "was it any good"
+  // (the fidelity score) are two halves of the same question, and the
+  // daemon publishes both.  Before R452 nothing read either: the
+  // operator could not see whether the transcript was being compressed
+  // at all.
+  //
+  // ★ "NOT PUBLISHED" IS NOT "ZERO" ★ a daemon that does not publish
+  // `l5Compacts` does not publish the compression counters at all, and a
+  // panel that drew "0" there would be drawing a confident "nothing was
+  // compressed" for a daemon that never measured anything.  So each
+  // group has its own anchor key, and a missing anchor means "—".
+  const l5 = metrics?.l5Compacts;
+  const memCompactions = metrics?.memoryCompressions;
+  const probes = metrics?.fidelityProbes;
+
   return (
     <div className="token-usage">
       <div className="section-header">
@@ -149,6 +166,34 @@ export function TokenUsage({ sessionId }: TokenUsageProps = {}) {
         <div className="token-cell"><div className="token-label">Steps avg</div><div className="token-value">{fmtAvg(metrics?.subTaskStepsAvg, measured)}</div></div>
         <div className="token-cell"><div className="token-label">Steps max</div><div className="token-value">{fmtNum(metrics?.subTaskStepsMax)}</div></div>
         <div className="token-cell"><div className="token-label">Replan max</div><div className="token-value">{fmtNum(metrics?.subTaskReplansMax)}</div></div>
+      </div>
+      {/* R452 (B53): the compression counters. ★ ITS OWN SECTION ★ the
+          numbers below are not tokens and not money — they say whether
+          the transcript was compressed and whether the compression kept
+          what mattered, and putting them under a header that says
+          "Tokens" would make them look like another token counter. */}
+      <div className="section-header">
+        <span>Compression</span>
+        <span className="section-meta">engine</span>
+      </div>
+      <div className="token-grid">
+        <div className="token-cell"><div className="token-label">L1 offloads</div><div className="token-value">{l5 === undefined ? '—' : fmtNum(metrics?.l1Offloads)}</div></div>
+        <div className="token-cell"><div className="token-label">L1 saved</div><div className="token-value">{l5 === undefined ? '—' : fmtNum(metrics?.l1CharsSaved)}</div></div>
+        <div className="token-cell"><div className="token-label">L2 microcompact</div><div className="token-value">{l5 === undefined ? '—' : fmtNum(metrics?.l2Microcompacted)}</div></div>
+        <div className="token-cell"><div className="token-label">L2 saved</div><div className="token-value">{l5 === undefined ? '—' : fmtNum(metrics?.l2CharsSaved)}</div></div>
+        <div className="token-cell"><div className="token-label">L3 calls</div><div className="token-value">{l5 === undefined ? '—' : fmtNum(metrics?.l3DedupHits)}</div></div>
+        <div className="token-cell"><div className="token-label">L3 results</div><div className="token-value">{l5 === undefined ? '—' : fmtNum(metrics?.l3TranscriptDedupHits)}</div></div>
+        <div className="token-cell"><div className="token-label">L4 strips</div><div className="token-value">{l5 === undefined ? '—' : fmtNum(metrics?.l4Strips)}</div></div>
+        <div className="token-cell"><div className="token-label">L4 dropped</div><div className="token-value">{l5 === undefined ? '—' : fmtNum(metrics?.l4Dropped)}</div></div>
+        <div className="token-cell"><div className="token-label">Summaries</div><div className="token-value">{l5 === undefined ? '—' : fmtNum(l5)}</div></div>
+        <div className="token-cell"><div className="token-label">L5 tokens</div><div className="token-value">{l5 === undefined ? '—' : fmtNum(metrics?.lastCompactionTokens)}</div></div>
+        <div className="token-cell"><div className="token-label">Failures</div><div className="token-value">{l5 === undefined ? '—' : fmtNum(metrics?.compactFailures)}</div></div>
+        <div className="token-cell"><div className="token-label">Anchors</div><div className="token-value">{l5 === undefined ? '—' : fmtNum(metrics?.anchorInjections)}</div></div>
+        <div className="token-cell"><div className="token-label">Mem compacts</div><div className="token-value">{memCompactions === undefined ? '—' : fmtNum(memCompactions)}</div></div>
+        <div className="token-cell"><div className="token-label">Mem summaries</div><div className="token-value">{memCompactions === undefined ? '—' : fmtNum(metrics?.memoryModelSummaries)}</div></div>
+        <div className="token-cell"><div className="token-label">Mem tag-only</div><div className="token-value">{memCompactions === undefined ? '—' : fmtNum(metrics?.memoryTagOnlyFallbacks)}</div></div>
+        <div className="token-cell"><div className="token-label">Probes</div><div className="token-value">{probes === undefined || probes <= 0 ? '—' : fmtNum(probes)}</div></div>
+        <div className="token-cell"><div className="token-label">Fidelity</div><div className="token-value">{probes === undefined || probes <= 0 ? '—' : (metrics?.lastFidelityScore ?? 0).toFixed(2)}</div></div>
       </div>
     </div>
   );

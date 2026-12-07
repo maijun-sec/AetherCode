@@ -484,6 +484,55 @@ export interface MetricsSnapshot {
   subTaskFailureRate?: number;
   /** steps per measured sub-task — computed by the daemon. */
   subTaskStepsAvg?: number;
+
+  /* ★ R452 (B53): THE COMPRESSION COUNTERS ★
+   *
+   * The daemon has published these since R718 and NOTHING read them:
+   * the panel could not show whether the transcript was compressed at
+   * all, let alone whether the compression kept what mattered.  The
+   * daemon's own comment promised a "transcript compression events" log
+   * — these are the keys it would have read.
+   *
+   * ★ THE GROUPING IS THE COLLECTOR'S ★ L1 offload / L2 microcompact /
+   * L3 dedup / L4 strip / L5 summarise are the transcript pipeline;
+   * `memoryCompressions` and friends are the MEMORY side's own (R420r);
+   * `fidelityProbes` / `lastFidelityScore` are the second-level gauge
+   * (R419q) — "how much" AND "whether it was any good".
+   */
+  /** tool results offloaded to disk. */
+  l1Offloads?: number;
+  /** characters saved by the L1 offload. */
+  l1CharsSaved?: number;
+  /** messages microcompacted. */
+  l2Microcompacted?: number;
+  /** characters saved by the L2 microcompact. */
+  l2CharsSaved?: number;
+  /** repeated tool CALLS deduped at the executor. */
+  l3DedupHits?: number;
+  /** duplicate tool RESULTS collapsed inside the transcript. */
+  l3TranscriptDedupHits?: number;
+  /** strip-oldest rescues. */
+  l4Strips?: number;
+  /** messages dropped by L4. */
+  l4Dropped?: number;
+  /** LLM-driven summarisations that actually ran. */
+  l5Compacts?: number;
+  /** input tokens the last summarisation consumed. */
+  lastCompactionTokens?: number;
+  /** consecutive summarisation failures (the circuit breaker). */
+  compactFailures?: number;
+  /** session-anchor messages the engine injected. */
+  anchorInjections?: number;
+  /** how many times the MEMORY side compressed. */
+  memoryCompressions?: number;
+  /** of those, how many produced a MODEL summary. */
+  memoryModelSummaries?: number;
+  /** of those, how many fell back to the tag-only placeholder line. */
+  memoryTagOnlyFallbacks?: number;
+  /** how many fidelity probes ran — the count of MEASUREMENTS. */
+  fidelityProbes?: number;
+  /** the last probe's score, 0..1; 0.0 when no probe ran. */
+  lastFidelityScore?: number;
 }
 
 export interface TraceSummary {

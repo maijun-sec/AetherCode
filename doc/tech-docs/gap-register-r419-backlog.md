@@ -1005,8 +1005,8 @@ coupling it was meant to remove. Slug uniqueness is checkable from the
 register; "this slug still points at the thing we registered" is checkable
 only by the human who chose it.
 
-**Why it is its own round:** 131 item-level rows carry an identity today
-  (§2.3 8 + §三 17 + §四 6 + §五 1 + §7.2 99). Each needs a slug **chosen on
+**Why it is its own round:** 132 item-level rows carry an identity today
+  (§2.3 8 + §三 17 + §四 6 + §五 1 + §7.2 100). Each needs a slug **chosen on
 purpose**, and a bulk-generated set would be derived from the current text --
 i.e. the failure, spelled differently. One round, 124 decisions, plus the
 uniqueness gate.
@@ -2716,7 +2716,7 @@ never used at all (the peer letter counted four duplicate imports in
 
 ---
 
-### B53 -- SEVENTEEN compression counters, and not ONE of them had a reader
+### B53 · CLOSED (R452) -- SEVENTEEN compression counters, and not ONE of them had a reader
 
 **Shape:** the peer session's 40th letter asked us to register a gap: "the
 memory side's compression has no counter of its own". **Re-read against THIS
@@ -2761,15 +2761,53 @@ second-level gauge from R419q/B6, also unread).
 
 ⇒ **the family, DERIVED from the source (not hand-written)**: seventeen
 published keys whose `MetricsCollector` field declarations carry the
-compression round markers (`R718` / `R719` / `R419q` / `R420r`) -- twelve
-transcript-side, two fidelity, three memory-side.
+compression round markers (`R718` / `R719` / `R419q` / `R420r`) -- twelve under
+the R718/R719 markers, two fidelity, three memory-side.  ★ **and the two
+counts in this section are not the same scope** ★ the **twelve** are the
+fields the markers name -- and one of them (`l3DedupHits`) belongs to the
+TOOL EXECUTOR, so the transcript pipeline's OWN count is **eleven** (that
+is the number the javadoc above uses).
 
-⇒ **the fix** (wave 73): a TUI leaf module that reads the seventeen and a
-readable `/metrics` block, the desktop's `MetricsSnapshot` type + a
-`TokenUsage` section, and a gate that asks the only question that matters --
-*is every published compression counter read by a renderer?*
+⇒ **the fix (R452)**: ★ **the family is not a hand-written list** -- two
+**independent** derivations must produce the SAME set: **(A)** the fields
+whose declaration javadoc carries a compression round marker, and **(B)** the
+fields bumped by the `incL1` / `incL2` / `incL3` / `incL4` / `incL5` /
+`incCompact` / `incAnchor` / `incMemory` / `incFidelity` methods ⇒ ⇒ **no
+list in the gate can drift**, and if one derivation breaks the other one
+notices at once.
+
+  * **TUI**: a new leaf module `aethercode-tui/src/compressionMetrics.ts` --
+  ★ **in `src/`, not in a `.tsx`** ⇒ a Node gate can import the one that
+  really ships instead of re-implementing it.  It reads the seventeen and
+  splits them into three groups, each with its OWN **anchor key**: the
+  transcript group is anchored on `l5Compacts`, the memory group on
+  `memoryCompressions`, the fidelity gauge on `fidelityProbes` ⇒ ★ **a
+  missing anchor means that group is `null`, NOT a row of zeros** ("not
+  measured" is not "measured zero").  `/metrics` now prints a readable
+  block next to the decomposition gauges.
+  * **Desktop**: `MetricsSnapshot` declares the seventeen, and the panel
+  gained a **Compression** section that draws **all seventeen** -- ★ **not
+  a chosen handful**: the ones nobody drew are exactly the same defect one
+  level down (a key declared and never read).
+  * **The gate**: `scripts/check-compression-metric-readers.py` -- seven
+  invariants: ① the two derivations agree ② the family is a subset of the
+  published keys ③ the public-surface manifest registers every member
+  ④ **the TUI reads every member** ⑤ **the TUI reads nothing outside the
+  family** ⑥ **the desktop declares every member AND the panel draws
+  every member** ⑦ tri-state 0/1/2 -- plus **three reverse checks** (drop a
+  key from the TUI / give the TUI a foreign key / pull a round marker out
+  of a field's javadoc).
+
+★ **and the gate caught two real things on its first run**: ① its `inc*`
+method bodies were found with a regex ⇒ **a one-line method swallowed the
+next one** (`incToolRetry() { ...; }` ran on into the following method ⇒
+`idleTurnsDetected` was reported as a compression counter) ⇒ ⇒ **brace
+matching**, not a regex; ② the desktop panel **drew eight of the
+seventeen** it declared ⇒ "declared and never read" is the same defect as
+"published and never read" ⇒ ⇒ **all seventeen are drawn**.
 
 ---
+
 ### B48 -- TWO risk classifiers, and the rule table is the MORE LENIENT one
 
 **Shape:** the daemon classifies a tool call's risk TWICE, by two
@@ -3749,6 +3787,7 @@ starts from the truth):
 | 69 | **公开面清单登记了 tau3 分层的符号与状态，却没登记它的常量，也没登记哪两个槽是空的** —— 波次 70 / R449 收 B51：对方第 27 封信要求清单带上 `TieringStatus`、三个状态取值、六个常量，并把「现在是 null」这件事登记进去 ⇒ ★ **按当前 HEAD 重核，信只有一部分成立** —— 三个状态与当前状态（`UNATTESTED`，**由 rollout run id 为 null 推导**）**R441 就登记了**；真缺的是三样：① `TieringStatus` 这个 record —— 它的两个兄弟（`Tier` / `TieringProvenance`）在 `eval_api` 里，**装着状态块的那个 record 不在** ⇒ *登记符号 ≠ 登记它所属的块*；② **六个常量** —— 清单登记的是分层的**线上字段名**（`eval_tiering_fields`），那是**另一个标识空间**（record 分量的 camelCase 访问器 `rolloutRunId` vs 类上的 SCREAMING_CASE 常量 `ROLLOUT_RUN_ID`，下游文档两种都可能逐字引用）⇒ 新类目 `eval_tiering_constants`；③ **哪两个槽是空的** —— 清单说了空槽**意味着什么**（UNATTESTED），却没说**是哪两个** ⇒ 而那正是真正的开口（B15：那次测量的身份从没被记录）⇒ 新类目 `eval_tiering_empty_slots`，**从源码推导**（初始化器是 null 的那些常量），不是写死的 ⇒ 哪天有人真把那次测量记下来，清单必须跟着动 ⇒ ★ **门禁抓到了作者自己**：清单里把 `ROLLOUT_RUN_ID` 排在 `ROLLOUTS_PER_TASK` 前面 —— 那是**人读起来的顺序**，不是 `Collections.sort` 的顺序（`_` 是 0x5F，`S` 是 0x53）⇒ 「看起来有序」的列表被排序门禁判红 ⇒ ⇒ **有序是按码点排，不是按名字读起来排** | `public-surface.json` / `PublicSurfaceManifestR420cTest.theTieringConstantsArePublishedAndTheEmptySlotsAreDerived` | 70 | *this round* |
 | 70 | **TUI 组件层同样是二十二个死导出，而那一组测试断言的是一个不存在的产品** —— 波次 71 / R450 收 B47 #3：★ **桌面端那把尺（TUI 从来没被它量过）量出同样的病** —— `aethercode-tui/src/components/**` 里 **22 个导出没有任何产品代码调用**，而它们是被**测试**留住的（测试编译一个 shim 把助手 re-export 出来再断言）⇒ ★ **更糟的是：那一组测试断言的产品并不存在** —— `r169-pure-helpers` 里 **16 个**运行期用例断言 `formatAgentLabel` / `formatEffortLabel` / `formatThemeLabel` / `filterThemes` 产出的扁平串，而这些助手产出的是**一个字符串**，组件渲染的却是**分开的、带样式的 `<Text>` 节点**，顺序还不同（`(default) (current)` 而不是 `(current, default)`）⇒ ⇒ **一套只给测试自己看的测试，测的是测试自己 imagined 的产品**；`r196-threads` 断言的行串还是**加 id 尾 / 更新时间 / 体积三列之前**的老行；★ `t6-todo-board` 的 `summaryOf` / `sortTodos` / `clampFocus` 三例**在测试文件里本地重写了一遍实现再断言自己那份** ⇒ **测副本的用例，产品函数坏了它照样绿** —— 而 `summaryOf` **一个产品调用点都没有**（宿主给面板的是 `todoSummary={null}`）⇒ ⇒ **22 个里 20 个删掉、2 个接线**（`buildActionResult`：组件原本自己内联拼载荷；`summaryOf`：面板的「todos」行因此永远显示「—」，而宿主有数据、助手就在那儿）⇒ ★ 顺手合并**两份 `TodoSummary` 接口**（面板那份与 `TodoBoard` 那份逐字相同 ⇒ 面板可能接受一个 board 根本产不出的摘要）⇒ ★ toast 的 TTL **有两处**（`state.ts` 里裸写的 `2000` 与 `Toast` 里没人调的助手背后的 `TOAST_TTL_MS`）⇒ 现在常量在 reducer 里**有名字**⇒ **34 个用例删掉、3 个用例改成跑真函数、8 条 pin 删掉、5 条 pin 改指活面**⇒ ★ **改掉一条空转的 pin**：`t433-components` 断言的是 `/export function dismissWithAction|dismissReconnect|dismissClose/` —— **一个「或」分支命中就算过** ⇒ 两个**从不存在**的符号被断言存在 ⇒ 现在问的是活问题（McpViewer 真正绑的那个和弦）⇒ ★ **门禁** `aethercode-tui/scripts/test/r450-dead-exports.test.mjs`（**放在 TUI 自己的套件里**，因为它复用 TUI **自己的**可达性分析 `reachability.mjs` —— 第二份可达性实现就是第二份真相，而 R379 那份「九个可达组件」实际是七个加两个死的）⇒ **放行是一份清单、不是一刀切**（十六个没人能打开的组件豁免 ⇒ **B52**），清单与**实测**对账：接线了一个 ⇒ 门禁报「豁免过期」⇒ 六例自检 + 一项**跑门禁自己测量路径**的反向验 + 三态 0/1/2⇒ ★ **反向验也跑了真树**：把本波改动回退后，门禁**逐名报出 18 个 offender** ⇒ 这道门禁不是恰好是绿的橡皮图章⇒ ★ 顺手记下一条环境规矩：TUI 里会**编译 TypeScript** 的门禁从**当前目录**解析 `@types/node` ⇒ 从仓根跑会红（`TS2580: Cannot find name 'process'`）⇒ **TUI 套件要在包目录里跑** | `aethercode-tui/src/components/AgentSelector.tsx` / `components/ContextMeter.tsx` / `components/EffortPicker.tsx` / `components/McpViewer.tsx` / `components/MemoryPanel.tsx` / `components/NotificationCenter.tsx` / `components/NotificationSettings.tsx` / `components/ThemePicker.tsx` / `components/ThreadSelector.tsx` / `components/Toast.tsx` / `components/WorkflowPicker.tsx` / `components/session/SessionControl.tsx` / `components/session/SessionDetailsPanel.tsx` / `src/state.ts` / `src/tui.tsx` / `scripts/test/r450-dead-exports.test.mjs` | 71 | *this round* |
 | 71 | **Java 侧的召回路径整条是死的，而留下它的正是那些测试** —— 波次 72 / R451 收 B47 #4：对方第 40 封信点到 `MemoryRecall` 的两个实例 `recall(...)` 重载 ⇒ 回源核实**属实，且死得比信里写的多**（`render(List<RecalledFile>)` **连测试都没人调**、`RecalledFile` / `load` / `MAX_FILE_CHARS` 一并是死的）⇒ 那条路**自己排了一次序、自己把文件读进提示词** —— 而引擎早就走「`candidates` ＋ 结构化条目混池 → `MemoryRanker.rank` → 侧查询提升 → `MemoryRanker.render`」⇒ **同一条规则有两份拷贝，能各说各话**；★ **类注释描述的正是那条死路** ⇒ 连注释都指着没人跑的实现 ⇒ 五个成员连同那条死路一起删、类注释改成「现在做什么 / 不做什么」；★ **测试不删、搬家** —— 它们钉的行为（词法首位 / 空目录 / 已注入排除 / 项目记忆文件排除 / 侧查询）值得钉，但要钉在引擎真走的路上 ⇒ 五处调用点改走 `candidates` → `rank` → `pickFiles` → `promote`；★ **其中一条断言得改口径**：旧的 `hits.size() <= MAX_RECALL` 钉的是**池**的上限，而统一路径从来没有那个上限（引擎限的是**选出来的**那批）⇒ 搬到生产路径上它就是一条**假断言** ⇒ ★ 顺带收掉**同一个数的两份拷贝**（`MAX_RECALL` 是 5，而侧查询的提示词里硬写着「Pick the **5** most relevant memory files」—— **模型读的是提示词** ⇒ 提示词改成读 `MAX_RECALL`）与**一条没人用的 import**（`ContentBlock`）；★ **同一次测量还开出一个新缺口**：**十七个压缩计数器一个读者也没有** ⇒ **B53** | `aethercode-memory/.../MemoryRecall.java` / `aethercode-memory/.../MemoryRecallTest.java` / `aethercode-memory/.../MemoryFileLayoutR419hTest.java` / `aethercode-tools/.../StandardTools.java` / `aethercode-core/.../QueryEngine.java` / `aethercode-sdk/.../AetherCodeEngine.java` | 72 | *this round* |
+| 72 | **十七个压缩计数器一个读者也没有** —— 波次 73 / R452 收 B53：★ **这是第 40 封信那条「记忆侧没有计数器」真正挖到的东西**（只是它在上一层）—— 压缩计数器（R718 起）**一个渲染端都没读**：TUI 的 `/metrics` 只把快照原样倒出来，桌面端的 `MetricsSnapshot` 一个都没声明，而 `MetricsCollector` 自己的注释承诺了一个**不存在的 UI** ⇒ ⇒ **TUI 新增叶模块**（★ **放在 `src/` 而不是 `.tsx`** ⇒ Node 门禁能 import 真正上线的那一份），三组各带一个**锚点键** ⇒ ★ **锚点不在，那一组是 `null` 而不是一排 0**（「没量到」≠「量到是 0」）；⇒ **桌面端** `MetricsSnapshot` 补上十七个键、面板多一段 Compression 且**十七个全画**；⇒ ★ **门禁** `scripts/check-compression-metric-readers.py` —— ★ **家族不用手抄**：两条**互相独立**的推导必须给出同一个集合（**A** 字段 javadoc 的轮次标记；**B** 被 `incL1`…`incFidelity` 累加的字段）⇒ ⇒ **门禁里没有一份会漂的清单**，而其中一条推导坏了另一条立刻发现它；⇒ ★ **门禁第一版就抓到两个真东西**：① `inc*` 方法体用正则找 ⇒ **被一个单行方法带偏** ⇒ 改成**括号配对**；② 桌面端**只画了 8 个、声明了 17 个** ⇒ 「声明了没人读」与「键没人读」是同一条病 ⇒ **十七个全画** | `aethercode-tui/src/compressionMetrics.ts` / `aethercode-tui/scripts/test/r452-compression-metrics.test.mjs` / `aethercode-desktop/src/lib/methods.ts` / `aethercode-desktop/src/components/TokenUsage.tsx` / `aethercode-desktop/src/components/__tests__/TokenUsageCompressionR452.test.tsx` / `scripts/check-compression-metric-readers.py` | 73 | *this round* |
 ★ **the Wave cell is the wave that added the row** -- that is what it is
 for rows 1-40 and for rows 60+. **For rows 41-59 it duplicates the row
 index instead** (those cells were filled in mechanically, and the rounds

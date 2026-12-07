@@ -151,6 +151,9 @@ import { maxCells, padCells } from "./cellWidth.js";
 // R420u (B28): the decomposition gauges — the leaf module owns the wire
 // key names and the reader, so this renderer spells them once.
 import { readDecompositionGauges, formatDecompositionBlock } from "./decompositionGauges.js";
+// R452 (B53): the compression counters — the leaf module owns the wire
+// key names and the reader, so this renderer spells them once too.
+import { readCompressionMetrics, formatCompressionBlock } from "./compressionMetrics.js";
 import { Header } from "./components/Header.js";
 import { StatusBar } from "./components/StatusBar.js";
 import { SddMode } from "./components/SddMode.js";
@@ -3432,6 +3435,11 @@ const App: React.FC<{
           // reader came for — "was the plan any good?" — and it does not
           // depend on the terminal being wide enough for a chip.
           lines.push(...formatDecompositionBlock(readDecompositionGauges(m)));
+          // ★ R452 (B53): THE COMPRESSION COUNTERS ★ the daemon has
+          // published them for a long time and NOTHING read them — the
+          // raw key dump below shows "l5Compacts  0", a number with no
+          // meaning attached. This block is the readable form.
+          lines.push(...formatCompressionBlock(readCompressionMetrics(m)));
           for (const k of Object.keys(m)) {
             const v = m[k];
             if (typeof v === "number" && (k === "errorRate" || k === "cacheHitRate")) {
