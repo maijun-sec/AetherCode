@@ -1005,10 +1005,10 @@ coupling it was meant to remove. Slug uniqueness is checkable from the
 register; "this slug still points at the thing we registered" is checkable
 only by the human who chose it.
 
-**Why it is its own round:** 119 item-level rows carry an identity today
-(§2.3 8 + §三 17 + §四 6 + §五 1 + §7.2 87). Each needs a slug **chosen on
+**Why it is its own round:** 121 item-level rows carry an identity today
+(§2.3 8 + §三 17 + §四 6 + §五 1 + §7.2 89). Each needs a slug **chosen on
 purpose**, and a bulk-generated set would be derived from the current text --
-i.e. the failure, spelled differently. One round, 119 decisions, plus the
+i.e. the failure, spelled differently. One round, 121 decisions, plus the
 uniqueness gate.
 
 ★ **R420x: the counts moved because §7.2 grew** (rows 67-74: the two
@@ -1927,6 +1927,59 @@ documented product gap) is still open.
 
 ---
 
+### B44 · CLOSED (R441) -- the public surface manifest registered the tau3 tiering's SYMBOLS but not its STATUS
+
+**Shape:** the peer session's 28th letter (its 39th round) pointed at
+`eval_api` and said the tiering's status was missing from the manifest.
+Re-read against HEAD, the claim is **true -- and narrower than the letter's
+wording**: `eval_api` is a **curated** list of API symbols, and the tiering's
+status is not a symbol at all -- it is a **value set**, a **set of wire field
+names** and a **current value**.  The manifest carried `eval_tiering_fields`
+(the row's seven field names) and `Tau3Subset#tieringStatus` (the symbol),
+and nothing else.
+
+⇒ the letter pointed at the right PLACE with the wrong CATEGORY: the status
+was never going to appear in `eval_api`, because it is not an API symbol.
+★ **registering a symbol is not registering the block it belongs to** -- a
+block has field names, values and option names too, and a downstream document
+that diffs the manifest can only see what the manifest carries.
+
+**What the manifest now carries** (three categories, all checked BOTH ways):
+
+| category | what it is |
+|---|---|
+| `eval_tiering_status_states` | the enum's own spelling of each state, MAPPED to the LOWERCASE label the CLI prints for it (`ATTESTED` -> `attested`) -- a map, because the two spellings are the same states, and a downstream reading `list tau3 --json` sees the label while a downstream reading the source sees the constant |
+| `eval_tiering_status_fields` | the keys `Cli.emitTau3` writes **for the status itself** (`status` and `reason`); the rows' own key (`tasks`) is NOT one of them -- the rows' field names are their own category |
+| `eval_tiering_current_status` | the status the recorded provenance IMPLIES: the rollout run id was never recorded, so the tiering reads `UNATTESTED` -- and the day somebody records that measurement the manifest's value has to move with it, so the gate asks for it instead of letting it rot |
+
+**The gate:** `PublicSurfaceManifestR420cTest.theTieringStatusIsPublishedAndItIsTheOneTheProvenanceImplies`
+in `aethercode-core`.  Three checks, each with a "the gate must see
+something" guard: the state map (both ways), the status's wire fields (both
+ways), and the current status (one value, and `UNATTESTED` iff the rollout
+run id is still `null`).
+
+★ **the derivation is the point**: the current status is not asserted, it is
+**derived from the provenance** -- the same discipline the tiering itself
+uses (`Tau3Subset.tieringStatus`).
+
+**Reverse verification -- eleven mutations, each of them bites exactly one
+assertion.**  Source side: the CLI stops writing `reason`; the CLI writes one
+more status field; the enum's label changes value; the enum's constant is
+renamed; the rollout run id gets recorded.  Manifest side: the map loses a
+state; the map gains a state the enum does not declare; the map's label value
+changes; the wire fields lose one; the wire fields gain one the CLI does not
+write; the current status changes.  Every one of them turns
+`theTieringStatusIsPublishedAndItIsTheOneTheProvenanceImplies` red and
+**nothing else** -- a mutation caught by a second assertion would mean that
+assertion was idling.
+
+**Also fixed while registering it:** the wave-61 entry had been appended to
+the register's §九 table under the number **77**, which is **§7.2's** row 77
+(a different item) -- a duplicated id in the wrong table.  It now sits in §7.2
+as row 88, and this round's entry is row 89.
+
+---
+
 ### B32 - CLOSED (R422) - The MCP diff reload had no diff: the comparison was between a tool's description and a config
 
 **Shape:** the reload's identity check compared two things that are not the
@@ -2695,6 +2748,7 @@ starts from the truth):
 | 58 | **仓里有一道「门禁」永远不会绿，而且它查的是错的词** —— `scripts/check-bundle.py` 不是门禁，是一次改名时的一次性诊断：它硬编码了一个**构建产物的哈希**（`index-By-FySOd.js`）和一条**绝对路径**，只打印计数、**从不返回非零退出码** ⇒ 谁跑它谁看到一条 `FileNotFoundError` ⇒ 「18 道门禁里 1 道红」成了**常驻假警报**，而真正的缺陷被淹没在那条异常里。★ **而且它查的词也错了**：它找 `minimax` 这个**词** —— 可 MiniMax 是本产品**支持的模型厂商**（`minmax/MiniMax-M3`、`api.minimaxi.com`），那个词出现在桌面端源码里是**正常的**；真正会伤人的是**退休的数据目录** `~/.minimax/`（产品把家目录改名成了 `~/.aethercode/`，一个仍然写着它的发布产物会把用户的设置指向错误的地方）⇒ **改写成真门禁**：源码（**剥注释、保留字符串字面量** —— 注释里提一句历史是文档，代码里用它才是缺陷）与构建产物各查一次退休路径，配两项反向验（注入退休路径**必红** / 注释里提一句历史**不该红**），退出码 0 / 1 / 2 | 58 | *this round* |
 | 59 | **桌面端三个控制面板组件在生产里没有任何渲染点** —— `PresetSelector` / `TrashList` / `WorkflowPicker` 三个组件写好了、**零生产 import**，而**同一件事的第二份拷贝就挂在生产界面上**（`pages/SettingsPage.tsx` 有自己的预设 UI / `pages/TrashPage.tsx` 有自己的回收站列表 / 工作流列表由设置页自己 `useWorkflowList()` 读）⇒ ★ **这是「同一件事的第二份拷贝」，不是「能力缺失」**⇒ **先量过第二实现真的在跑，再删**（`/settings/permissions` 与 `/trash` 两条路由都渲染着它）⇒ 三个组件连同它们的测试一起删掉；★ 那个 `WorkflowPicker.test.tsx` 里其实有**两个** describe（一个钉 `WorkflowEditorModal`，**App.tsx 渲染它**；一个钉那个死掉的 picker）⇒ 只有后一半该删，前一半搬到 `components/__tests__/WorkflowEditorModal.test.tsx`（★ **测试文件的名字必须说清它钉的是哪一个东西**）⇒ 新门禁 `scripts/check-desktop-reachability.py`：`src/components/**` 里每个文件都必须**从入口可达**（★ 判据是**可达**不是「被导入」：**要传递**，且 **import ≠ 使用** —— `LeftPanel.tsx` 的 `import { ProjectList as _ProjectListUnused }` 是一个**假装被用**的导入）⇒ 同一把尺量出**还有十八个**同类文件 ⇒ 登记为 **B43** | 59 | *this round* |
 | 60 | **桌面端十八个「零渲染点」组件：七个是重复品（删），十一个是能力缺失或局部缺失（留）** —— 波次 61 / R440 用可达性门禁把 B43 分成三堆：★ **重复品**（`ActivityIndicator` → `StreamingIndicator`、`ChatView` → `MessageList` + `MessageInput`、`ProjectList` → `ProjectGroupList`、`TaskList` → `KanbanPanel`、`chat/FileDiffCard` → `MessageList` 里的 diff 片段、`chat/PlanCard` → `AgentTasksPanel`、`modelDropdownValue` → R342 换成的两级弹层）⇒ **七个连同样式表与测试一起删掉**；★ **最刺眼的一处**：`LeftPanel.tsx` 里那两行 `as _Unused` 假导入**存在的唯一理由**是让一条源码 pin 测试继续匹配到名字 ⇒ **一个为了留住测试而存在的导入不是接线** ⇒ 假导入删掉，pin 改成「钉在跑的那一份」+「那一份不在了」；★ **`permissions/GrantsList` 不能盲删**：授权**过滤器**只在那里面被用（`filter.scope` / `filter.decision` / `filter.category` / `filter.query`），而活着的设置页授权列表**一个过滤都没有** ⇒ 删它是丢能力 ⇒ 它与 `chat/SummaryFooter` / `chat/SummaryFallbackBadge` / `ThemeSettings` / `TokenChart`（桌面端**根本没有第二份**）、以及 `ConfirmDialog`（风险解释，且 `matchedRules` 在 wire 上无来源）/ `StaleWarning`（30s / 2m / 5m 三档，活着的 `Header` 只有单一 60s 阈值）/ `TaskWindow`（任务详情面板）/ `SessionListRow`（`lastAgentEvent` 行，daemon 有真数据而活列表就是不渲染）一起**留在门禁名单上**（18 → 11）⇒ 下一波逐条裁定那十一个 | 桌面端 `components/ActivityIndicator.tsx` / `components/ChatView.tsx` / `components/ProjectList.tsx` / `components/TaskList.tsx` / `components/chat/FileDiffCard.tsx` / `components/chat/PlanCard.tsx` / `components/modelDropdownValue.ts` / `components/LeftPanel.tsx` |
+| 61 | **the public surface manifest registered the tau3 tiering's SYMBOLS but not its STATUS** —— 对方第 28 封说 `eval_api` 漏登 `UNATTESTED` ⇒ 回源核实**属实**，而且比信里写的**更窄**：状态根本不是 API 符号，它是一个**取值集合** + 一组**wire 字段名** + 一个**当前值** ⇒ ★ **「登记了一个符号」不等于「登记了那一块」**（那一块还有字段名、值、选项名）⇒ 清单新增三类：`eval_tiering_status_states`（枚举常量名**映射到** CLI 打印的小写标签）、`eval_tiering_status_fields`（`Cli.emitTau3` 为状态本身写的那两个键）、`eval_tiering_current_status`（出处推出来的当前状态 —— rollout run id 从没被记过 ⇒ `UNATTESTED`，门禁会问它 ⇒ 这个值不会烂掉）⇒ 门禁 `PublicSurfaceManifestR420cTest.theTieringStatusIsPublishedAndItIsTheOneTheProvenanceImplies`（三道检查，每道都带「门禁必须看得见东西」的守卫）+ **十一项反向验，每项精确只咬一条断言**；★ **顺带修掉上一波的登记错位**：R440 那条被追加进了 §九 的表，编号 **77** —— 而 **77 是 §7.2 的行号**（另一件事）⇒ 同一个 id 出现在两张表里 ⇒ 挪回 §7.2 作第 88 行，本轮这条是第 89 行 | 62 | *this round* |
 **⇒ The order for the next round:** A1 is DONE (R419u — and the
 claim itself was corrected on the way: the evaluation LOOP was always
 on the production classpath; what was off it is the benchmark

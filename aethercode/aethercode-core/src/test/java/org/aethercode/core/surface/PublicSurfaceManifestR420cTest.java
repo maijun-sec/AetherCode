@@ -165,7 +165,8 @@ class PublicSurfaceManifestR420cTest {
                 "intent_profile_names", "intent_kind_names",
                 "rpc_method_names", "rpc_method_names_not_served",
                 "metrics_snapshot_key_symbols", "metrics_fidelity_probe_keys",
-                "metrics_extras_container_keys")) {
+                "metrics_extras_container_keys", "eval_tiering_status_fields",
+                "eval_tiering_status_states", "eval_tiering_current_status")) {
             JsonNode node = categories.path(name);
             assertThat(node.isMissingNode() || node.isNull())
                     .as("★ THE CATEGORY MUST EXIST ★ the manifest is missing '%s'", name)
@@ -915,6 +916,105 @@ class PublicSurfaceManifestR420cTest {
                 .isEqualTo(expected);
     }
 
+    /**
+     * R441: THE TIERING'S STATUS IS PUBLISHED — ITS NAMES, ITS FIELDS, AND
+     * WHAT IT CURRENTLY IS.
+     *
+     * <p>★ WHY THIS EXISTS ★ the downstream quotes the status verbatim (the
+     * evaluation article spells {@code ATTESTED} / {@code UNATTESTED} /
+     * {@code STALE} and says the current state reads {@code UNATTESTED}),
+     * and until now the manifest registered only the tiering's SYMBOLS ⇒
+     * <b>registering a symbol is not registering the block it belongs to</b>:
+     * the block also has field names, values and option names. ⇒ a
+     * downstream document diffing the manifest could not see the status at
+     * all, and a renamed state would be invisible.
+     *
+     * <p>★ AND THE TWO SPELLINGS ARE BOTH REGISTERED ★ the CLI prints the
+     * state's LOWERCASE label while the enum spells the same state in
+     * UPPERCASE. A downstream reading the JSON sees one and a downstream
+     * reading the source sees the other ⇒ registering only one of them
+     * would leave the other a fact nobody was told about ⇒ the category is
+     * a MAP: the enum spelling, and the label the CLI prints for it.
+     *
+     * <p>★ AND THE CURRENT VALUE IS DERIVED, NOT ASSUMED ★ the status is
+     * computed from the recorded provenance ({@code tieringStatus(now)}), so
+     * the manifest's value follows the provenance: while the rollout run id
+     * was never recorded the tiering reads {@code UNATTESTED}, and the day
+     * somebody records that measurement the manifest has to move with it ⇒
+     * the gate asks for it instead of letting it rot.
+     */
+    @Test
+    void theTieringStatusIsPublishedAndItIsTheOneTheProvenanceImplies() {
+        // ① the states -- the enum's own spelling AND the label the CLI prints
+        // for it, both ways
+        Map<String, String> states = new TreeMap<>();
+        Matcher m = Pattern.compile("^\\s+([A-Z_]+)\\(\"([^\"]*)\"\\)[,;]",
+                Pattern.MULTILINE).matcher(enumBody(codeOf(TAU3), "enum State"));
+        while (m.find()) states.put(m.group(1), m.group(2));
+
+        assertThat(states)
+                .as("★ THE GATE MUST SEE SOMETHING ★ if the enum's shape changed, this "
+                        + "comparison would be vacuously true")
+                .isNotEmpty();
+
+        assertThat(declaredMap("eval_tiering_status_states"))
+                .as("★ A STATE NAME IS A CONTRACT ★ the downstream spells these states out "
+                        + "loud; a state the map does not name is a state nobody was told "
+                        + "about, and a state the map names but the enum does not declare "
+                        + "is a promise the code does not keep")
+                .isEqualTo(states);
+
+        // ② the status block's own wire fields -- the keys the CLI writes for
+        // the status itself, both ways. The selection is "the put whose value
+        // comes from the status": the rows' key (tasks) is a DIFFERENT block,
+        // and the rows' field names are their own category.
+        Set<String> fields = new TreeSet<>();
+        String body = methodBody(codeOf(CLI), "emitTau3(Parsed args, PrintStream out)");
+        Matcher puts = Pattern.compile("payload\\.put\\(\"([^\"]+)\",[^;]*status\\.")
+                .matcher(body);
+        while (puts.find()) fields.add(puts.group(1));
+
+        assertThat(fields)
+                .as("★ THE GATE MUST FIND ITS INPUT ★ the CLI must still write the "
+                        + "tiering's status under its own keys")
+                .isNotEmpty();
+
+        assertThat(declared("eval_tiering_status_fields"))
+                .as("★ A FIELD NAME IS A CONTRACT ★ the downstream reads the status off "
+                        + "the wire; a key the CLI stopped writing is a key a quoted "
+                        + "document would keep describing")
+                .isEqualTo(new ArrayList<>(fields));
+
+        // ③ the current status -- the one the recorded provenance implies
+        boolean neverRecorded = Pattern.compile("ROLLOUT_RUN_ID\\s*=\\s*null")
+                .matcher(codeOf(TAU3)).find();
+        List<String> current = declared("eval_tiering_current_status");
+
+        assertThat(current)
+                .as("★ THE CURRENT STATUS IS ONE VALUE ★ a list of possible statuses "
+                        + "would say nothing about which one is in force")
+                .hasSize(1);
+
+        assertThat(states)
+                .as("★ THE CURRENT STATUS MUST BE A STATE THE ENUM DECLARES ★ a status "
+                        + "the enum does not have is a spelling nobody can read")
+                .containsKey(current.get(0));
+
+        if (neverRecorded) {
+            assertThat(current.get(0))
+                    .as("★ UNATTESTED IS STRONGER THAN STALE ★ the rollout run id was "
+                            + "never recorded, so the tiering's status is UNATTESTED "
+                            + "whatever the clock says -- and the manifest has to say so")
+                    .isEqualTo("UNATTESTED");
+        } else {
+            assertThat(current.get(0))
+                    .as("★ THE MEASUREMENT WAS RECORDED ★ the provenance carries a run "
+                            + "id, so the tiering can no longer read UNATTESTED -- the "
+                            + "manifest's value has to move with it")
+                    .isNotEqualTo("UNATTESTED");
+        }
+    }
+
     // ------------------------------------------------------------------
     // the curated categories: every declared symbol still exists
     // ------------------------------------------------------------------
@@ -980,6 +1080,7 @@ class PublicSurfaceManifestR420cTest {
                 "eval_cli_options", "eval_rpc_aliases", "eval_tool_names",
                 "eval_run_meta_keys", "eval_check_kinds", "eval_error_prefixes",
                 "eval_tiering_fields", "intent_profile_names", "intent_kind_names",
+                "eval_tiering_status_fields", "eval_tiering_current_status",
                 "rpc_method_names", "rpc_method_names_not_served",
                 "metrics_snapshot_keys", "metrics_fidelity_probe_keys")) {
             List<String> declared = declared(name);
@@ -1026,6 +1127,18 @@ class PublicSurfaceManifestR420cTest {
     // ------------------------------------------------------------------
     // R420m: the extraction helpers the three new categories share
     // ------------------------------------------------------------------
+
+    /**
+     * A MAP-shaped category: the field names are the keys and the values are
+     * the text. (A list-shaped category is read by {@link #declared(String)} —
+     * reading a map with it would silently yield the VALUES.)
+     */
+    private static Map<String, String> declaredMap(String category) {
+        Map<String, String> out = new TreeMap<>();
+        manifest().path("categories").path(category)
+                .fields().forEachRemaining(e -> out.put(e.getKey(), e.getValue().asText()));
+        return out;
+    }
 
     /**
      * The body of one enum declaration — so a gate can read the enum's
