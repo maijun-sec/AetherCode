@@ -1005,10 +1005,10 @@ coupling it was meant to remove. Slug uniqueness is checkable from the
 register; "this slug still points at the thing we registered" is checkable
 only by the human who chose it.
 
-**Why it is its own round:** 135 item-level rows carry an identity today
-  (§2.3 8 + §三 17 + §四 6 + §五 1 + §7.2 103). Each needs a slug **chosen on
+**Why it is its own round:** 136 item-level rows carry an identity today
+  (§2.3 8 + §三 17 + §四 6 + §五 1 + §7.2 104). Each needs a slug **chosen on
 purpose**, and a bulk-generated set would be derived from the current text --
-i.e. the failure, spelled differently. One round, 135 decisions, plus the
+i.e. the failure, spelled differently. One round, 136 decisions, plus the
 uniqueness gate.
 
 ★ **R420x: the counts moved because §7.2 grew** (rows 67-74: the two
@@ -1041,13 +1041,33 @@ nobody reads; (b) **their labels can no longer move in response to ours**
 derived from OUR register, not from a diff with theirs.
 
 ★ **and the two bases must NOT be reconciled by slug**: their **89** is
-"the items still not fixed" (134 - 34 - 11), while our **135** is the
+"the items still not fixed" (134 - 34 - 11), while our **136** is the
 number of **item-level rows this register carries** (§2.3 8 + §三 17 +
-§四 6 + §五 1 + §7.2 103).  ⇒ they are two different sets -- an item
+§四 6 + §五 1 + §7.2 104).  ⇒ they are two different sets -- an item
 that is fixed for us is still in their "not fixed" bucket ⇒ **a slug
 keyed on one cannot be checked against the other**.  ⇒ the slug set is
 **"every item-level row we carry"**, and "is it still open?" is answered
 by OUR row's own state, never by their count.
+
+★ **R456: their 33rd letter quotes their own §2.1 as 134 / 23 / 11 / 100 --
+but the LABELS IN THEIR OWN ARTICLES, counted the way our label gate counts
+them, give 134 / 34 / 11 / 89** (per article, item by item; our gate exits
+0).  The two differ on **eleven** items, all of them counted as "fixed" by
+us and as "not fixed" by them.  ⇒ **their NOTES moved to 100-not-fixed while
+their ARTICLES still say 89** ⇒ ⇒ ⇒ **the article is the copy both axes are
+supposed to measure**, and it is the only copy a reader can check ⇒ **our
+§2.1 follows the article, and the 89 above stands.**
+
+★ **AND A SECOND FACT FELL OUT OF THE SAME COMPARISON ★ their letter
+describes a round (five posts changed, one label moved) that **is not in the
+checkout we can read**: their repository is at `d90fca802237` with a clean
+working tree, and that commit touched the evaluation post and three tool
+scripts - **not** the compression post.  ⇒ ⇒ **a letter describing a change
+we cannot see is a letter we cannot act on** ⇒ the rule is unchanged: **our
+side follows the article at the commit we can read, and it says which
+baseline it used.**  (Measured: the compression post's §4.11 item 8 already
+reads "（部分修好）" at `d90fca802237`, and our row for that article is
+4 / 3 / 10 - the two agree, item by item.)
 
 
 ---
@@ -3152,6 +3172,81 @@ came from the *reading* of our implementation, and the reading is what
 round 37 corrected.  The fix on their side is to re-measure with
 `SkillSampleMeasurement` rather than to keep a second port of the parser.
 
+
+### B14 #1 · CLOSED (R456) - the ruling that carved two keys out was documented where the PROMISE was not
+
+**Shape:** the peer session's 33rd letter asked for a ruling and reported an
+inconsistency at the same time.  Its own words: `metrics_snapshot_keys` holds
+**39** entries while `snapshot()` publishes **41**, the two missing ones are
+the session-side fidelity gauges, and the manifest's `scope` says that "where
+a surface is a CLOSED set that can be extracted from the source, the WHOLE
+set" - so, they wrote, this category is not a closed set.  They offered two
+repairs and asked us to pick one, because their article's wording depends on
+the answer.
+
+**★ MEASURED FIRST ★ their two numbers are both wrong; the finding itself is
+real.**  `MetricsCollector.snapshot()` publishes **50** keys (35 written as
+literals plus 15 written as constant references), and `metrics_snapshot_keys`
+holds **48**.  The difference is exactly `fidelityProbes` and
+`lastFidelityScore` - the two session-side gauges.
+
+**★ AND THE EXCLUSION IS ALREADY DECLARED ★ it comes from **this** gap: B14's
+own ruling (2026-12-07) moved the two session-side gauges OUT of
+`metrics_snapshot_keys` and gave them their own category
+(`metrics_fidelity_probe_keys`), so that renaming one of them is still
+caught.  The manifest says so in `scope_note_added_after_r420c`:
+
+> The two SESSION-SIDE compression-fidelity gauges are NOT in this category -
+> the upstream ruled on 2026-12-07 that they are not part of it - and they are
+> registered in their own category (metrics_fidelity_probe_keys) so that
+> renaming one of them is still caught.
+
+and it is **already enforced in BOTH directions**:
+`theMetricsSnapshotKeysAreExactlyTheOnesTheSnapshotPublishes` removes the pair
+before comparing, and `theFidelityProbeKeysAreTheSessionSideOnesAndAreStillPublished`
+asserts that the pair is still published, is its own category, and is NOT in
+the snapshot list.
+
+⇒ ★ **so the finding reduces to this: the reader had no way to know the note
+existed.**  The promise lives in `scope`; the exception lives in
+`scope_note_added_after_r420c`; and the promise did not point at it.  A
+competent reader compared the published set with the category, found a
+two-name gap, and concluded that the manifest was not what it claims to be.
+
+⇒ ★ **THE TWO REPAIRS THEY OFFERED ★**
+  * (1) qualify the `scope` promise to "except the two explicitly excluded
+    keys" - **this is the one we took**;
+  * (2) put the two keys back into `metrics_snapshot_keys` - **not available**:
+    it contradicts the 2026-12-07 ruling, it would make
+    `metrics_fidelity_probe_keys` a duplicate of a subset, and the downstream
+    READS that category (their own `tools/verify_online_claims.py` and two
+    posts reference it by name), so changing its content changes what their
+    tooling compares against.
+
+⇒ ★ **THE REPAIR ★**
+  1. `scope` now says that a closed set is published whole **minus any
+     exception that `scope_note_added_after_r420c` names explicitly** - the
+     promise points at the place where the exceptions live, so a reader of
+     `scope` alone can find them;
+  2. the note now **names the keys** (`fidelityProbes`, `lastFidelityScore`)
+     instead of only describing them ("the session-side gauges").  Prose that
+     names a concept is not mechanically checkable; a reader diffing the
+     manifest has to be able to identify the exception without reading the
+     ruling.  The note also stopped COUNTING them (a count drifts - it had
+     already drifted once, on "three categories");
+  3. a new gate, `theScopePointsAtTheNoteWhereTheExceptionsAreNamed`, pins
+     both: the promise names the note, and the note names each excluded key.
+
+⇒ ★ **WHAT DID NOT CHANGE ★ the category itself.**  The two gauges are still
+published by `snapshot()`, still have their own category, and are still
+outside `metrics_snapshot_keys` - the ruling stands, and the two directions
+the existing tests check are untouched.
+
+⇒ ★ **AND THE OTHER SIDE'S READING WAS INCOMPLETE, NOT WRONG ★ they read
+`scope` and did not read `scope_note_added_after_r420c`.  That is exactly what
+the repair addresses: the two fields are one promise, so the promise has to
+say so.
+
 ### B48 -- TWO risk classifiers, and the rule table is the MORE LENIENT one
 
 **Shape:** the daemon classifies a tool call's risk TWICE, by two
@@ -4135,6 +4230,7 @@ starts from the truth):
 | 73 | **TUI 组件层有五个「上一代」的组件，而留下它们的正是那些测试；顺带查出仓里有一个 tracked 的备份文件，而它是那条守卫唯一的拷贝** —— 波次 74 / R453 收 B52 第一批 + 登记 B54：★ **判据不是「像不像重复品」，是「活着的面上是不是已经有了」** —— `UpdateAvailable` / `UpdateConfirm` / `UpdateProgress` 被活的 `components/UpdatePanel.tsx` + `src/updateInfo.ts` 取代（**那个活面板自己的文档小节就 titled「Why this is not ...」**），`McpLogin` / `McpReconnect` 被活的 `components/McpViewer.tsx` 取代（`panelIntents.ts` 把三个哨兵都给了它）⇒ 五个一起删；★ **六个测试套件还在钉它们**（`t433-components` / `r196-updates` / `r196-mcp` / `r381-panel-keys` / `r374-mutate` / `t457-e2e-smoke`）⇒ **不一起改就会红**，而那看起来像「产品坏了」⇒ ★ **四句注释描述了一个不存在的宿主**（`commands.ts` 说宿主「用 `mcp/listServers` 取服务器列表」「打开 McpLogin 弹窗」「显示 UpdateConfirm 弹窗」）⇒ 守护进程**根本没有 MCP RPC**、更新面板是 `UpdatePanel.tsx` ⇒ ⇒ ★ **它们承载的承诺没有跟着消失**：守护进程仍然没有更新 RPC、没有 MCP RPC ⇒ 规格仍然没兑现 ⇒ 诚实的另一半已经做了（`UpdatePanel.tsx` 报版本并说清「什么没有发生」；`tui.tsx` 说「this daemon exposes no MCP RPC yet」）⇒ 剩下的仍是守护进程侧的能力缺口；⇒ ★ 顺带查出 **B54**（一个 tracked 的备份文件，而它是那条守卫唯一的拷贝） | `aethercode-tui/src/components/{UpdateAvailable,UpdateConfirm,UpdateProgress,McpLogin,McpReconnect}.tsx` / `aethercode-tui/scripts/test/{r196-updates,r196-mcp,t433-components,r381-panel-keys,r374-mutate,t457-e2e-smoke}.test.mjs` / `aethercode-desktop/src/store/toolCountBump.test.ts` / `scripts/check-no-backup-artifacts.py` | 74 | *this round* |
 | 74 | **七个「让门禁失真」的行 re-export 被删掉，露出两个真死导出；而三个死组件里有两个装着活着的注册表** —— 波次 75 / R454 收 B52 第二批：★ **判据要问对对象** —— `aethercode-tui/src/components/**` 里**六个已跟踪的 `_t*_helpers.ts`**（外加 `src/` 里一个被 `.gitignore` 的 `src/**/_*.ts` 规则挡住、因而**从未入库**的）只是**一行 re-export**，它们唯一的作用是**让 R450 门禁的「有调用方」判据通过**（门禁把 `_` 前缀文件排除在「组件」之外，却**把它们留在「调用方」那张图里**）⇒ ⇒ **只删死组件不删 shim，豁免表看着仍然合理** ⇒ ★ **shim 一删，门禁立刻报出两个真的没有调用方的导出** —— `PresetSelector.tsx` 的 `formatPresetLine` 与 `isValidPreset` ⇒ ⇒ ★ **门禁失真的时候，它报出来的方向是任意的**（可能说「多了」也可能说「少了」）⇒ ⇒ **先量、再删、再处置**：两个导出**当场处置**（`isValidPreset` 删掉 —— **守护进程自己校验**（`GrantHandlers.setPreset` 遇未知 preset 直接抛），客户端只能从自己的表里造出 `PresetId` ⇒ 客户端那一份只是**真正算数的那一份的拷贝**；`formatPresetLine` 删掉 —— 紧凑栏只有 32 字宽，**合一行有 46 字**，而紧凑布局本来就分两行打印）⇒ ★ **三个「重复品」里有两个是另一种病：注册表的宿主死了，注册表还活着** —— `ToolCard.tsx` 的 `CATEGORY_ICON` / `CATEGORY_COLOR` 被活的 `ChatBlocks.tsx` 导入 ⇒ **注册表搬到新叶模块 `src/toolCategories.ts`**，「每类不同 spinner」那条承诺**接进活着的扁平行**（死组件里那个 `CATEGORY_SPINNER` 只有它自己在用 ⇒ 一起走）；`NotificationSettings.tsx` 的 `WARNING_TOGGLES` 被活的 `NotificationCenter.tsx` 导入 ⇒ 搬到 `src/notificationWarnings.ts`；`Pill.tsx` **零导入方**且活面自带本地副本 ⇒ 直接删 ⇒ ★ 顺手改**两句说谎的注释**（`NotificationCenter` 说自己拿到的是 `WARNING_TOGGLES` 注册表 —— 实际宿主给的是 `toggles={[]}`，因为守护进程**根本没有 notification RPC**，开关翻了不起作用；`GrantsManager` 说 `activePreset` 来自 `grants/list` 的 `activePreset` 字段 —— **那个字段不存在**，守护进程也不服务 `grants/getActivePreset` ⇒ 「(current)」徽章永远不会亮 ⇒ **登记成缺口，不编一个 wire**）⇒ ★ **三个同意组件（`ConsentPrompt` / `PermissionModal` / `consent/ConsentModal`）归 B49**，本波不动 —— **一个决定，不是三个** ⇒ ★ 顺带修好 D 表自己的一处事故（第 72 行与第 73 行之间**少了换行**，两行粘成了一行） | `aethercode-tui/src/toolCategories.ts` / `aethercode-tui/src/notificationWarnings.ts` / `aethercode-tui/src/components/ChatBlocks.tsx` / `aethercode-tui/src/components/NotificationCenter.tsx` / `aethercode-tui/src/components/permissions/PresetSelector.tsx` / `aethercode-tui/src/components/permissions/GrantsManager.tsx` | 75 | *this round* |
 | 75 | **技能那组实测数是从一个被上游自己污染过的样本数出来的；而那场「+4 个字符」的争论，结论是：样本没变、文章改过两轮、真正的原因是那条规则被抄成了第二种语言** —— 波次 76 / R455 收 B55：★ **对方第 32 封信说「是样本变了，不是文章变了」⇒ 回源核完，那条不成立** —— ① 文章**自己改过两轮**（第 36 轮 `4e9b6169` 改成 20,742 / 3,117，第 37 轮 `ba4805f9` 改回 20,738 / 3,113，`git log -S'20,742'` 逐个点名）⇒ 「文章没改」不成立；② **样本一个字节都没动** —— 22 个 `SKILL.md` 的 mtime **全部 ≤ 2026-11-06**，两轮重读之间没有任何一次写入 ⇒ 「样本变了」也不成立；③ 真正的成因是**对方自己读错了我们的实现** —— 第 36 轮写「`Frontmatter.parse` 不剥引号」，第 37 轮自己订正为「`parseHeader` 的末支会调 `stripQuotes`」⇒ ★ **「同一个规则写两遍，它迟早会不一样」**（抄成 Python 时**抄漏了一支** ⇒ 同一个样本被读出两个数）⇒ ⇒ **改法不是「再核一遍」，是「让那组数只有一份来源」** —— 新增 `SkillSampleMeasurement`（`aethercode-core` 测试作用域，**用 `SkillRegistry` 与 `Frontmatter` 的真实实现**，含 240 截断与 `escapeXml`，**故意用反射调实现自己那个私有方法**，因为**重写它就是出事的那一步**）+ `SkillSampleMeasurementTest`（把工具自己的算术钉在实现上，含 `41 + 59*N + 名字 + 描述` 的分解）；★ **顺带清掉残留**：样本 22 个里 **12 个是 R234 冒烟脚本用 `addSkill` 写进真实技能目录的测试残留**（脚本后来删了、**残留留下**）⇒ 仓内项目层 **10 个已清**（进回收站）、用户层 2 个（`r234-global-skill` / `user-skill`）**被运行时回收站策略挡住**（不收工作区外目标，永久删除不在允许手段里）⇒ **登记成精确豁免 + 过期自检**（豁免项若已不在活目录里 ⇒ 门禁报「豁免过期」）⇒ ★ **那两个是用户层唯一没有 `<name>.md` 孪生的技能目录**（十个真技能**两种形态都有**）⇒ ⇒ ★ **门禁** `scripts/check-skill-sample-clean.py`（**两节各自独立** ＋ 三态 ＋ 量具自检 ＋ 反向验）：**§1 复发路径**（仓内脚本不得驱动写技能的 RPC；Java 测试调 `addSkill` 必须用 `@TempDir` 且**不得解析出活目录** —— ⇒ ★ **只清残留不堵路径，等于每跑一轮测试就再脏一次**）、**§2 残留数**（活的技能目录里测试残留数必须为 0）；★ **清完之后那组数变了，但核心发现一个数没变** ⇒ **丢掉的那 17,625 个字符在三种状态下完全相同**（被删的技能描述都没到截断线）⇒ 「被截断的描述读不回来」**仍字面成立** ⇒ **仍判未修** | `aethercode/aethercode-core/src/test/java/org/aethercode/core/skill/SkillSampleMeasurement.java` / `aethercode/aethercode-core/src/test/java/org/aethercode/core/skill/SkillSampleMeasurementTest.java` / `scripts/check-skill-sample-clean.py` | 76 | *this round* |
+| 76 | **公开面清单的「通用承诺」与它自己声明的例外分处两个字段，而承诺不指向那个字段 ⇒ 一个认真的读者会把清单读成「这一类就是全部」** —— 波次 77 / R456 收 B14 #1：对方第 33 封一边请我方裁定、一边报出「`metrics_snapshot_keys` 只有 39 个，而 `snapshot()` 发布 41 个，差的正好是那两个保真探针键 ⇒ 按 `scope` 自己那句『闭集就要发布全部』，这一类不是闭集」⇒ ⇒ **回源核完：发现属实，但两个数都不对** —— `snapshot()` 实际发布 **50** 个键（35 个字面量 ＋ 15 个常量键），清单里 **48** 个 ⇒ 差的**确实正好是**那两个 ⇒ ★ **而那个排除早就是声明过的**：它是 **B14 自己那道裁定**（2026-12-07）做的 —— 那两个会话侧保真探针**被有意移出** `metrics_snapshot_keys`，另给一类 `metrics_fidelity_probe_keys`（改名照样抓得到），而 `scope_note_added_after_r420c` **逐字写着**这件事，两道门禁还**双向钉住**它 ⇒ ⇒ ★ **所以这条发现真正的形状是**：读者**无从知道那个 note 存在** —— 承诺在 `scope`，例外在 `scope_note_added_after_r420c`，而承诺**不指向**它 ⇒ ★ **一条认真的读者能读错的承诺，本身就是缺陷**（哪怕背后每个数都是对的）⇒ ⇒ **修法取对方的 ① 不取 ②**：`scope` 改成「闭集发布全部 —— **减去 `scope_note_added_after_r420c` 明确点名的例外**」（承诺把读者送到例外所在的地方）＋ note **点名键名**（`fidelityProbes` / `lastFidelityScore`，而不是只说「那两个会话侧探针」—— **散文里的概念名不是可机核的**，读者 diff 清单时必须能不读裁定就认出例外）＋ note **不再数它们**（数会漂，它自己已经漂过一次：「three categories」）＋ **新门禁** `theScopePointsAtTheNoteWhereTheExceptionsAreNamed`（承诺点名那个 note ＋ note 点名每个被排除的键）⇒ ⇒ ★ **② 不可选**：它与 2026-12-07 的裁定冲突、会让 `metrics_fidelity_probe_keys` 变成某子集的重复、而且**下游在读那个类别**（对方的 `tools/verify_online_claims.py` 与两篇文章按名字引用它）⇒ ⇒ ★ **类别本身一个字没改**（两个探针照样发布、照样另有一类、照样不在那个列表里）⇒ ⇒ ★ **顺带答掉对方挂了两轮的那四个问题**：传输数口径 = **2**（stdio ＋ HTTP/WS，共用同一份注册表）；`METHOD_TAGS` 的差集 = **空**（R437 起覆盖全部 166 个被服务的名字）；`theme/*` 那六个 ＋ `context/info` = **R437 已撤下**（不是「待核」）；`paperCompat.*` 那八个 = **R429 已拉平**到 HTTP+WS（不是「只在 stdio」）⇒ ⇒ ★ **另有一处对方自己的数对不上**：他们那本 §2.1 记 **23 / 11 / 100**，而**他们自己文章里**同批 134 条按同一口径合出来是 **34 / 11 / 89**（我方门禁逐篇逐条对过，exit 0）⇒ 差 11 条 ⇒ **差在他们那本笔记，不在文章** ⇒ 我方 §2.1 跟的是**文章** | `public-surface.json` / `aethercode/aethercode-core/src/test/java/org/aethercode/core/surface/PublicSurfaceManifestR420cTest.java` / `doc/tech-docs/gap-register-r419-backlog.md` | 77 | *this round* |
 
 ★ **the Wave cell is the wave that added the row** -- that is what it is
 for rows 1-40 and for rows 60+. **For rows 41-59 it duplicates the row

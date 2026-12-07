@@ -536,6 +536,59 @@ class PublicSurfaceManifestR420cTest {
                 .doesNotContainAnyElementsOf(SESSION_SIDE_FIDELITY_KEYS);
     }
 
+    /**
+     * R456: the general promise and the exceptions lived in DIFFERENT fields,
+     * and the promise did not point at them.
+     *
+     * <p>★ WHAT HAPPENED ★ the peer session read {@code scope} — the promise
+     * that "where a surface is a CLOSED set that can be extracted from the
+     * source, the WHOLE set" — compared it with the published snapshot keys,
+     * found that {@code metrics_snapshot_keys} is two names short, and
+     * concluded that the category is not a closed set, i.e. that the
+     * manifest's own wording said it should have been the whole set.
+     *
+     * <p>★ THE DATA WAS RIGHT ★ the exclusion is real and deliberate (the
+     * upstream ruled on 2026-12-07), it IS declared — in
+     * {@code scope_note_added_after_r420c} — and it is already enforced in
+     * BOTH directions by the two tests above.  The reader simply had no way
+     * to know that field existed, because the promise did not point at it.
+     *
+     * <p>⇒ ★ A promise a competent reader can misread is a defect even when
+     * everything behind it is right.  So:
+     * <ol>
+     *   <li>the promise must POINT at the note;</li>
+     *   <li>the note must name the excluded NAMES — prose that says "the
+     *       session-side gauges" is not mechanically checkable, and a reader
+     *       diffing this file has to be able to identify the exception
+     *       without reading the ruling;</li>
+     *   <li>and it must not COUNT them (a count drifts — the note already
+     *       had a "three categories" that drifted once).</li>
+     * </ol>
+     */
+    @Test
+    void theScopePointsAtTheNoteWhereTheExceptionsAreNamed() {
+        String scope = manifest().path("scope").asText();
+        String note = manifest().path("scope_note_added_after_r420c").asText();
+
+        assertThat(scope)
+                .as("★ THE PROMISE MUST POINT AT THE EXCEPTIONS ★ a reader of "
+                        + "`scope` alone must be able to find where a category "
+                        + "deliberately excludes a name — otherwise the promise "
+                        + "reads as 'this category is the whole published set' "
+                        + "and the reader reaches a wrong conclusion about the "
+                        + "manifest's honesty")
+                .contains("scope_note_added_after_r420c");
+
+        for (String key : SESSION_SIDE_FIDELITY_KEYS) {
+            assertThat(note)
+                    .as("★ THE EXCEPTION MUST NAME THE KEY ★ the note says which "
+                            + "gauges are excluded; it must also say which KEYS "
+                            + "they are, or the exception cannot be identified "
+                            + "mechanically from this file")
+                    .contains(key);
+        }
+    }
+
     @Test
     void theExtrasContainerKeyIsNotASnapshotKey() {
         Map<String, String> constants = stringConstants(codeOf(METRICS));
