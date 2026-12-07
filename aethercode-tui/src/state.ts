@@ -49,6 +49,10 @@ export type { UpdateVerb, UpdateFacts } from "./updateInfo.js";
 // uses), so the "esc to cancel" the countdown line promises is
 // backed by a real call.
 import type { ContinuationCountdown } from "./continuationCountdown.js";
+// ★ R433: the todo row shape comes from ONE module ★ it used to be
+// spelled out twice in this file (the field and the action) and in two
+// other files besides.
+import type { TodoItemData } from "./todoSnapshot.js";
 // R383: the stop-reason taxonomy lives in `src/stopKind.ts` — the ONE
 // place that knows how a finished run is classified. The VERDICT comes
 // from the daemon (`isError` on the wire, R750d) and the canonical kind
@@ -1063,27 +1067,16 @@ export interface State {
   /**
    * live TODO items for the current session.
    *
-   * ★ R432: NO PRODUCER ★ this array is initialised empty and
-   * NOTHING dispatches `setTodos` ⇒ it stays empty, and the
-   * right-column TodoBoard (Ctrl+D) can never show a row. The
-   * host was supposed to subscribe to `todo_update`
-   * notifications on mount; the hook that would have done it
-   * (`useRpcSubscription`) had ZERO importers and is gone, so
-   * the gap is now VISIBLE instead of hidden behind a module
-   * that looked like it was doing the job. Registered as B40.
+   * ★ R433: THERE IS A PRODUCER ★ the daemon publishes the model's
+   * plan as a snapshot (`task_state` / `kind=todo_update`), the Ink
+   * renderer normalises it (`src/todoSnapshot.ts`) and dispatches
+   * `setTodos` with it. Before this round the array was initialised
+   * empty and NOTHING dispatched `setTodos` ⇒ the right-column
+   * TodoBoard (Ctrl+D) could never show a row (B41).
    *
-   * Empty when the agent hasn't started planning yet — and,
-   * today, always.
+   * Empty when the agent hasn't started planning yet.
    */
-  todos: Array<{
-    id: string;
-    title: string;
-    status: "pending" | "in_progress" | "completed" | "cancelled";
-    owner?: string | null;
-    startedAt?: number | null;
-    completedAt?: number | null;
-    detail?: string | null;
-  }>;
+  todos: TodoItemData[];
   /**
    * which TODO the engine is currently working on
    * (status=in_progress, first in the snapshot). The
@@ -1430,16 +1423,8 @@ export type Action =
   | { type: "setPermissionModeSuggestion"; suggestion: { mode: string; reasons: string[] } | null } // R109: cached permission-mode suggestion from getState / getPermissionModeSuggestion
   | {
       type: "setTodos";
-      todos: Array<{
-        id: string;
-        title: string;
-        status: "pending" | "in_progress" | "completed" | "cancelled";
-        owner?: string | null;
-        startedAt?: number | null;
-        completedAt?: number | null;
-        detail?: string | null;
-      }>;
-    } // R214: `todo_update` notification snapshot
+      todos: TodoItemData[];
+    } // R433: the `todo_update` notification snapshot (the shape comes from todoSnapshot.ts)
   | { type: "viewSubagent"; jobId: string } // R214: switch the active transcript to a subagent (triggers loadSession in the host)
   | { type: "viewPrimary" } // R214: switch back to the primary agent (Ctrl+1)
   | { type: "viewHistoryPop" } // R214: pop one entry from viewHistory (the "back" affordance)

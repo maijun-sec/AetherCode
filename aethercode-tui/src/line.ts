@@ -50,6 +50,10 @@ import { EFFORT_METHOD, unsupportedReason, unsupportedMessage } from "./rpcCapab
 // R379 — the daemon's auto-continuation countdown. Shared with the
 // Ink renderer so the two word the same warning the same way.
 import { COUNTDOWN_METHOD, countdownLine, parseCountdown } from "./continuationCountdown.js";
+// ★ R433: the todo snapshot is normalised by ONE implementation ★
+// the Ink renderer uses the same one, so the two surfaces cannot
+// disagree about what a todo row is.
+import { todoSnapshotFromNotification, type TodoItemData } from "./todoSnapshot.js";
 // R379 — one-line reports for the RPCs the TUI fires on the user's
 // behalf. Shared with the Ink renderer.
 import { formatRewind, formatSessionTokens } from "./rpcReports.js";
@@ -2399,13 +2403,10 @@ function repaint(ctx: PanelCtx): void {
 
 type LineTurn = { id: number; role: "user" | "assistant"; text: string; ts: number };
 
-interface LineTodo {
-  id: string;
-  title: string;
-  status: string;
-  owner?: string;
-  detail?: string;
-}
+// ★ R433: THE SAME ROW SHAPE AS THE INK BOARD ★ it used to be a
+// second, looser declaration of the same fact (`status: string`, no
+// timestamps) ⇒ the two renderers could have drifted.
+type LineTodo = TodoItemData;
 
 interface LineNotice {
   ts: number;
@@ -4955,17 +4956,12 @@ export async function runLineMode(opts: LineOptions): Promise<number> {
         params?: { todos?: unknown };
       };
       if (p.kind === "todo_update") {
-        const incoming = asRows(p.params?.todos);
+        // ★ R433: the normaliser is SHARED with the Ink renderer ★
+        // this loop was line mode's own copy of the same derivation.
+        const snapshot = todoSnapshotFromNotification("task_state", params);
+        if (!snapshot) return;
         todos.length = 0;
-        for (const t of incoming) {
-          todos.push({
-            id: fieldStr(t, ["id"], String(todos.length + 1)),
-            title: fieldStr(t, ["title", "content", "text"]),
-            status: fieldStr(t, ["status"], "pending"),
-            owner: fieldStr(t, ["owner"], "") || undefined,
-            detail: fieldStr(t, ["detail"], "") || undefined,
-          });
-        }
+        for (const t of snapshot) todos.push(t);
         return;
       }
       const line = `${p.taskId ?? "?"} \u2192 ${p.status ?? "?"}`;

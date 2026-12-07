@@ -43,24 +43,15 @@
 import React from "react";
 import { Box, Text } from "ink";
 import { t, formatRelative } from "../../theme.js";
+import type { TodoItemData, TodoStatus } from "../../todoSnapshot.js";
 
-export type TodoStatus = "pending" | "in_progress" | "completed" | "cancelled";
-
-export interface TodoItemData {
-  id: string;
-  title: string;
-  status: TodoStatus;
-  /** Who is working on it: "parent" (the main session)
-   *  or "subagent:<id>" (a delegated worker). */
-  owner?: string | null;
-  startedAt?: number | null;
-  completedAt?: number | null;
-  /** A short description / detail. The board shows the
-   *  first line; the full detail is shown on expand
-   *  (in this round the board doesn't yet have an
-   *  expand mode — that's T-7's scope). */
-  detail?: string | null;
-}
+// ★ R433: THE ROW SHAPE LIVES IN ONE PLACE ★ it used to be declared
+// here, twice in `state.ts` (the field and the action) and, in a
+// looser spelling, in `line.ts` — four copies of one fact, and they
+// had already started to differ. ⇒ the shape now lives in
+// `src/todoSnapshot.ts`; this module re-exports it so every existing
+// import keeps working.
+export type { TodoItemData, TodoStatus };
 
 export interface TodoItemProps {
   item: TodoItemData;

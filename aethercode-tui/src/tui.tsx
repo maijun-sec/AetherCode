@@ -76,6 +76,9 @@ import { EFFORT_METHOD, unsupportedMessage, unsupportedReason } from "./rpcCapab
 // case for the notification, so the user saw a turn start on its own
 // with no warning and no way to call it off.
 import { COUNTDOWN_METHOD, countdownLine, parseCountdown } from "./continuationCountdown.js";
+// ★ R433: the todo snapshot arrives on `task_state` ★ and the shared
+// normaliser turns it into the board's rows.
+import { todoSnapshotFromNotification } from "./todoSnapshot.js";
 // R379 — one-line reports for the RPCs the TUI fires on the user's
 // behalf. Shared with the line renderer so the two cannot word the
 // same answer differently.
@@ -1577,6 +1580,20 @@ const App: React.FC<{
           break;
         }
         case "task_state": {
+          // ★ R433: THE TODO SNAPSHOT IS STATE, NOT A TASK EVENT ★
+          // the daemon multiplexes TWO things onto `task_state`:
+          // ordinary task transitions (`taskId` + `status`), and the
+          // FULL plan the model wrote (`kind=todo_update`). The
+          // snapshot is a STATE snapshot — the model re-sends the
+          // whole list on every change — so it must NOT fall into
+          // the task-transition branch below: that branch toasted
+          // "task ? → ?" on every plan update and left the
+          // TodoBoard empty (B41).
+          const snapshot = todoSnapshotFromNotification("task_state", params);
+          if (snapshot) {
+            dispatch({ type: "setTodos", todos: snapshot });
+            break;
+          }
           // a task update notification. Show as a side note
           // AND schedule a listTasks re-fetch so the sidebar
           // reflects the new state within ~100ms.

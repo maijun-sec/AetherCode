@@ -84,7 +84,11 @@ test("T-6-03: nothing in rpc/ takes over the client's onNotification", () => {
         walk(full);
       } else if (/\.tsx?$/.test(entry.name)) {
         const rel = full.slice(root.length + 1).replace(/\\/g, "/");
-        if (rel === "src/rpc/events.ts" || rel === "src/rpc/client.ts" || rel === "src/rpc/MockRpcServer.ts") {
+        if (
+          rel === "src/rpc/events.ts" ||
+          rel === "src/rpc/client.ts" ||
+          rel === "src/rpc/MockRpcServer.ts"
+        ) {
           continue;
         }
         if (/onNotification\s*=/.test(readFileSync(full, "utf-8"))) offenders.push(rel);
@@ -142,12 +146,7 @@ function build() {
     "--rootDir",
     join(root, "src"),
   ];
-  for (const f of [
-    "rpc/types.ts",
-    "rpc/client.ts",
-    "rpc/MockRpcServer.ts",
-    "rpc/events.ts",
-  ]) {
+  for (const f of ["rpc/types.ts", "rpc/client.ts", "rpc/MockRpcServer.ts", "rpc/events.ts"]) {
     args.push(join(root, "src", f));
   }
   const r = spawnSync(`"${tscBin}"`, args, { encoding: "utf-8", shell: true });

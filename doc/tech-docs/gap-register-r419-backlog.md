@@ -1005,10 +1005,10 @@ coupling it was meant to remove. Slug uniqueness is checkable from the
 register; "this slug still points at the thing we registered" is checkable
 only by the human who chose it.
 
-**Why it is its own round:** 117 item-level rows carry an identity today
-(§2.3 8 + §三 17 + §四 6 + §五 1 + §7.2 85). Each needs a slug **chosen on
+**Why it is its own round:** 118 item-level rows carry an identity today
+(§2.3 8 + §三 17 + §四 6 + §五 1 + §7.2 86). Each needs a slug **chosen on
 purpose**, and a bulk-generated set would be derived from the current text --
-i.e. the failure, spelled differently. One round, 117 decisions, plus the
+i.e. the failure, spelled differently. One round, 118 decisions, plus the
 uniqueness gate.
 
 ★ **R420x: the counts moved because §7.2 grew** (rows 67-74: the two
@@ -2254,7 +2254,7 @@ explanation as the defect.
 
 ---
 
-### B41 · The TUI's `todos` state has NO producer -- the Todo board can never show a row
+### B41 - CLOSED (R433) - The TUI's todo board had no producer -- and the root cause was not "no event"
 
 **Shape:** the downstream's letter #25 named the TUI's dead event
 hook; deleting it (R432) made the gap VISIBLE rather than hidden
@@ -2275,19 +2275,39 @@ behind a module that looked like it was doing the job.
   maintains its own todos, so the feature is real in one renderer and
   absent in the other.
 
-**Why it matters:** this is the "mechanism in, data does not arrive"
-shape the register keeps meeting: the state, the action, the reducer,
-the component and the keybinding all exist, and the one thing missing
-is the event that carries the snapshot.
+**★ WHAT R433 FOUND WHEN IT FIXED IT (the root cause was NOT "no
+event") ★** the Ink renderer was ALREADY receiving the daemon's
+notification -- `tui.tsx` installs `client.setNotificationHandler`
+and its `case "task_state"` handles the method. The bug was that
+**every** `task_state` was treated as a task transition: the daemon
+multiplexes TWO things onto that one method (`AetherCodeMethods.
+NOTIFY_TASK_STATE`), namely the task transitions (`taskId` + `status`)
+and the model's FULL plan (`kind=todo_update`). ⇒ each plan update
+toasted "task ? → ?" and the snapshot was dropped on the floor.
 
-**The fix:** dispatch `setTodos` from the event stream the TUI ALREADY
-receives (the query response carries the model's `todo_write` tool
-calls) -- the same thing the desktop's store does today -- so both
-renderers read the same truth. It must be ONE implementation of
-"what are the todos", not a second derivation.
+⇒ ★ **the missing half was a DISTINCTION, not a subscription** — and
+the sibling path had already learned it: line mode (R362) checks
+`kind=todo_update` first and treats the snapshot as STATE (the model
+re-sends the whole list on every change), so `/todos` renders there
+and never rendered in the Ink path.
+
+**The fix:**
+
+| | before | after |
+|---|---|---|
+| the normaliser | line mode's private copy; the Ink path had none | ONE module (`src/todoSnapshot.ts`) used by both |
+| the row shape | declared four times (`TodoItem.tsx`, `state.ts` twice, `line.ts` in a looser spelling) | declared once; the others import it |
+| the Ink `task_state` case | every notification became a task transition | the snapshot is recognised first and dispatched as `setTodos` |
+| the noise | one "task ? → ?" toast per plan update | gone |
+
+⇒ gate `aethercode-tui/scripts/test/r433-todo-producer.test.mjs`
+(**11 cases + 5 reverse checks**): the snapshot is not a task
+transition; the row shape is declared exactly once; both renderers use
+the same normaliser; and ★ **the snapshot branch must come BEFORE the
+task-transition branch** -- the ORDER is the behaviour.
 
 **=> ORDERING:** with B40 -- B40 removed the dead hook that was
-covering this gap.
+covering this gap; R433 closed it.
 
 ---
 
@@ -2424,6 +2444,7 @@ starts from the truth):
 | 50 | **B39** (the desktop's skill surface was on paper: the daemon served `listSkills` / `getSkillBody` / `reloadSkills` / `addSkill`, the method layer's comment said the desktop's SkillsPanel calls these -- but no SkillsPanel existed, and the Welcome screen's "加载 skill" tile dispatched a custom event with no listener anywhere in the tree, so the click did nothing) | 50 | *this round* |
 | 51 | **B40** (the desktop had three more dangling custom events -- `focus-panel` / `open-events` / `open-file-diffs`, all dispatched with no listener in the tree -- plus two dead code paths (the desktop's `useTaskList`, the TUI's `useRpcSubscription`) and a tab vocabulary written down in three files, one of them naming tabs that do not exist) | 51 | *this round* |
 | 52 | **B42** (the desktop has NO session-rename entry point: the daemon serves `session/rename`, the CLI and the TUI call it, and the desktop's rename hook had zero consumers -- so the layer LOOKED able to rename a session and could not) | 52 | *this round* |
+| 53 | **B41** (the TUI's todo board had no producer -- and the root cause was not "no event": the Ink renderer WAS receiving the daemon's `task_state` notification but treated every one of them as a task transition, so each plan update toasted "task ? → ?" and the snapshot was dropped) | 53 | *this round* |
 **⇒ The order for the next round:** A1 is DONE (R419u — and the
 claim itself was corrected on the way: the evaluation LOOP was always
 on the production classpath; what was off it is the benchmark
@@ -3065,3 +3086,22 @@ declared a `note` field the daemon never sends and dropped `worktree` / `active`
 onto the live copy.  ⇒ `RpcMethod` shrinks 23 → 19 (the list is the PRODUCTION call sites'
 names; the desktop's own e2e casts its `createSession` call and says why, the way the `ping`
 case already did).
+
+**★ R433 (wave 54) — B41: the TUI's todo board had no producer, and the root cause was NOT
+"no event" ★** the Ink renderer was already receiving the daemon's notification (`tui.tsx`
+installs `client.setNotificationHandler` and handles `task_state`) — but the daemon multiplexes
+TWO things onto that one method (`AetherCodeMethods.NOTIFY_TASK_STATE`): the task transitions
+(`taskId` + `status`) and the model's FULL plan (`kind=todo_update`) ⇒ every plan update was
+treated as a task transition ⇒ a "task ? → ?" toast per update and the snapshot dropped on the
+floor.  ⇒ the missing half was a **DISTINCTION**, not a subscription — and line mode (R362) had
+already learned it, which is why `/todos` rendered there and never rendered in the Ink path.
+⇒ **new module `src/todoSnapshot.ts`**: ONE normaliser (the daemon's rows are the ENGINE's shape
+`{ content, status, active_form }`; the board's rows are `{ id, title, status, ... }`) and ONE row
+shape (★ the same shape was declared four times before: `components/todo/TodoItem.tsx`, `state.ts`'s
+field, `state.ts`'s action, and `line.ts`'s looser spelling) ⇒ `tui.tsx` recognises the snapshot
+FIRST and dispatches `setTodos` (and no longer toasts "task ? → ?" per plan update), `line.ts` uses
+the same normaliser, and `components/todo/TodoItem.tsx` re-exports the shape.
+⇒ gate `aethercode-tui/scripts/test/r433-todo-producer.test.mjs` (**11 cases + 5 reverse checks**,
+all biting) — including ★ **the snapshot branch must come BEFORE the task-transition branch**: the
+ORDER is the behaviour.
+
