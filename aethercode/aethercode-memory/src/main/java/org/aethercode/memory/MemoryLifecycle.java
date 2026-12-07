@@ -163,6 +163,21 @@ public final class MemoryLifecycle {
 
     // ---------- per-engine state ----------
     private final String sessionId;
+    /** The session whose work is being written RIGHT NOW. The
+     *  constructor's {@code sessionId} is the LIFECYCLE's own
+     *  identity -- in the daemon it is a daemon-scoped singleton,
+     *  so it is a random id -- while this one is the ENGINE's
+     *  current session id, pushed per query.
+     *
+     *  <p>R423: the project-memory session-change entry is filtered
+     *  out of the next prompt by exactly one id -- the reader
+     *  excludes {@code appState.sessionId()}. So the writer has to
+     *  record THAT id. They were in two different id spaces (the
+     *  daemon's random lifecycle id vs. the engine's session id),
+     *  which made "exclude this session's own entries" structurally
+     *  unreachable: the session's own summary was injected back at
+     *  the top of its next prompt. */
+    private volatile String activeSessionId;
     private final String agentType;
     private final AtomicLong queriesStarted = new AtomicLong();
     private final AtomicLong queriesCompleted = new AtomicLong();
@@ -264,6 +279,24 @@ public final class MemoryLifecycle {
     /** Optional: bind the project cwd so project-scope experience + decay are routed correctly. */
     public void setProjectCwd(String cwd) {
         this.currentProjectCwd = cwd;
+    }
+
+    /** Optional: bind the session id whose work is being written now
+     *  -- the ENGINE's session id, not the lifecycle's own. R423:
+     *  this is what makes the project-memory entries filterable,
+     *  because the reader excludes {@code appState.sessionId()} and
+     *  the writer has to record the same value. */
+    public void setActiveSessionId(String sessionId) {
+        this.activeSessionId = (sessionId == null || sessionId.isBlank()) ? null : sessionId;
+    }
+
+    /** The id the project-memory entries are recorded under: the
+     *  engine's current session id when one was pushed, else the
+     *  lifecycle's own id (the direct-lifecycle paths, which have no
+     *  engine session to speak of). */
+    public String activeSessionId() {
+        String s = activeSessionId;
+        return (s == null || s.isBlank()) ? sessionId : s;
     }
 
     public Optional<WorkingMemoryBuffer> currentBuffer() {
@@ -501,11 +534,15 @@ public final class MemoryLifecycle {
             try {
                 String summary = R280DeriveSessionSummary.fromTranscript(transcript);
                 if (summary != null && !summary.isBlank()) {
-                    store.appendSessionChange(currentProjectCwd, sessionId, summary);
+                    // R423: under the ACTIVE session id -- the reader
+                    // excludes appState.sessionId(), so the writer must
+                    // record that one (the lifecycle's own id is a
+                    // daemon-scoped random id, and the two never matched).
+                    store.appendSessionChange(currentProjectCwd, activeSessionId(), summary);
                     if (audit != null) {
                         audit.record(null, MemoryAudit.Action.WRITE,
                                 MemoryScope.PROJECT, "session-change", "session-change",
-                                sessionId, MemoryAudit.Decision.ALLOW,
+                                activeSessionId(), MemoryAudit.Decision.ALLOW,
                                 java.util.Map.of("cwd", currentProjectCwd,
                                         "summaryLen", Integer.toString(summary.length())));
                     }

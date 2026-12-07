@@ -940,8 +940,8 @@ coupling it was meant to remove. Slug uniqueness is checkable from the
 register; "this slug still points at the thing we registered" is checkable
 only by the human who chose it.
 
-**Why it is its own round:** 107 item-level rows carry an identity today
-(§2.3 8 + §三 17 + §四 6 + §五 1 + §7.2 75). Each needs a slug **chosen on
+**Why it is its own round:** 108 item-level rows carry an identity today
+(§2.3 8 + §三 17 + §四 6 + §五 1 + §7.2 76). Each needs a slug **chosen on
 purpose**, and a bulk-generated set would be derived from the current text --
 i.e. the failure, spelled differently. One round, 107 decisions, plus the
 uniqueness gate.
@@ -1688,6 +1688,58 @@ matches; a decoy tool description that must NOT be what is compared; a
 missing cache), the unchanged reload (no second connection), the changed
 reload (a second connection), and both halves of the text-level contract.
 
+### B33 - CLOSED (R423) - The project-memory filter excluded one id space while the writer recorded another
+
+**Shape:** the project memory's "exclude this session's own entries" was
+wired on BOTH sides, and the two sides spoke different id languages.
+The reader (`AetherCodeEngine.buildProjectMemorySection`) passes
+`appState.sessionId()` to `LayeredMemoryStore.readProjectMemoryExcluding`,
+which drops every entry whose `[<sessionId> ...]` header matches. The
+writer (`MemoryLifecycle.onQueryEnd`) called
+`store.appendSessionChange(currentProjectCwd, sessionId, summary)` with
+the LIFECYCLE's own id -- and in the daemon that id is
+`"daemon-" + UUID.randomUUID()` (`DaemonRunner.wireMemoryLifecycle`).
+⇒ **the two ids could never match** ⇒ the filter could not fire ⇒ **the
+session's own summary was injected back at the top of its next prompt**,
+which is exactly the self-write loop the memory article calls out.
+
+**Why the ids differ is the point, not an accident.** The lifecycle is a
+daemon-scoped singleton -- one per daemon, serving every session -- while
+the engine's `AppState` is the thing that knows which session is running
+(`AppState.sessionId` is mutable: `AetherCodeEngine.loadSession` rewrites
+it). The filter was written against the engine's id and the write against
+the daemon's: an interface that looked complete from both ends and could
+never match.
+
+**The fix:** make both sides read the SAME value. `MemoryLifecycle` gains
+`setActiveSessionId(String)` / `activeSessionId()`; the engine pushes
+`appState.sessionId()` next to the cwd binding
+(`AetherCodeEngine.queryInternal`), and `onQueryEnd` records under
+`activeSessionId()`. When nothing was pushed -- the direct-lifecycle paths
+(tests, callers with no engine session) -- the lifecycle's own id stays the
+fallback, so those paths keep working.
+
+★ **the two bindings are separate guards.** The cwd binding used to sit in
+the same `if` as the session-id binding, so a project without a cwd would
+have kept the daemon-scoped id and the filter would have stayed dead.
+
+**The gate:** `MemoryLifecycleSessionIdR423Test` (4 cases) drives the real
+lifecycle over a real store and asserts the PAIR, not the two halves
+separately: the entry is recorded under the pushed id; the reader that
+excludes THAT id loses the entry while a reader excluding another id keeps
+it; the fallback holds when nothing is pushed; a blank push does not blank
+the record. `AetherCodeEngineSessionIdR423Test` (3 cases) pins the wiring
+itself: the engine pushes `appState.sessionId()`, the cwd binding and the
+session-id binding each appear exactly once, and the reader still excludes
+`appState.sessionId()`.
+
+★ **WHAT THIS DOES NOT CLOSE.** The blog's separate row "记忆内容没有数据 /
+指令标记" stays open: entries still cross into OTHER sessions' prompts --
+that is what project memory is for. What is gone is the round trip: a
+session's own summary no longer comes back to the session that wrote it.
+
+---
+
 ---
 
 ## C. Deliberately out of scope
@@ -1776,6 +1828,7 @@ starts from the truth):
 | 40 | **thirteen gate scripts carried no licence header** (the auditor only looks at files changed against HEAD, so a script that never had a header stayed quiet until someone edited it — and then the wave's own self-check went red over a defect older than the wave; the header text comes from the single source the inserter uses) | 40 | `0f07bdc3` |
 | 41 | **the census of 「written but never read」 was re-measured with the compiler, and the old count was wrong** (the regex probe counted the keys of NESTED objects -- a turn's `role` / `text` / `ts`, a toast's `kind` -- as state fields, so the written-field count came out at 140 instead of 118, and it mistook 「read only by the reducer」 for 「read by nobody」: `defaultEffort` IS read, by `EffortPicker`) => **the defensible number is 15 fields with no consumer at all** (11 never read + 4 read only by their own write expression), **plus 2 that are internally consistent but externally inert** -- `viewHistory` / `viewingSubagentId`: the `Ctrl+Shift+B` binding pops the stack and hands the popped entry to nobody, so the key does nothing the user can see.  ★ And the downstream's own article moved: the interop post's §4.8 item 15 now says 「（已修）」 (it followed our wave 38), so the two axes close on that item => §2.1 28 / 11 / 95 and §2.4 36 / 11 / 109.  ★ And the NEXT downstream round was a DISAMBIGUATION that cost no label but cost us two sentences of our own: the upstream has TWO types called `AgentRuntime` in `src/main` (`orchestration/runtime`'s class and `aethercode-talon`'s interface, and talon is inside the closure) => 「AgentRuntime is not wired」 is only a claim once you say WHICH one => our own register named it bare in two places and now names the package | 41 | *this round* |
 | 42 | **B32** (the MCP diff reload had no diff -- the identity check compared the first tool's DESCRIPTION with the new config's JSON, two things that can never be equal, so "unchanged" was unreachable and every reload closed and restarted every MCP server even when the config was byte-identical; the javadoc claimed the config was cached) | 42 | *this round* |
+| 43 | **B33** (the project memory's "exclude this session's own entries" filter could never fire: the reader excluded the ENGINE's session id while the writer recorded the LIFECYCLE's daemon-scoped random id => the two sides were in different id spaces, so the session's own summary was injected back at the top of its next prompt) | 43 | *this round* |
 
 **⇒ The order for the next round:** A1 is DONE (R419u — and the
 claim itself was corrected on the way: the evaluation LOOP was always
@@ -2141,3 +2194,24 @@ than taken on trust**: one of its ten "still true" items is **stale** --
 `CommandAllowlist` is NOT without callers any more (`BashTool.buildDenylist`
 builds it, `checkDenylist` evaluates it, R420s), and the downstream's own
 sandbox article already says so.
+
+
+**★ R423 (wave 44) closed B33 ★** the project memory's self-exclusion filter
+was wired on both sides and the two sides spoke different id languages.  The
+reader excludes `appState.sessionId()`; the writer recorded the LIFECYCLE's
+own id, which in the daemon is `"daemon-" + UUID.randomUUID()`.  The two
+could never match, so the filter could not fire, and the session's own
+summary was injected back at the top of its next prompt -- the self-write
+loop the memory article names.  ⇒ the fix makes both sides read the SAME
+value: the engine pushes `appState.sessionId()` to the lifecycle next to
+the cwd binding, `onQueryEnd` records under `activeSessionId()`, and the
+lifecycle's own id stays the fallback for the direct-lifecycle paths.
+★ **the two bindings are separate guards** (a project without a cwd must
+not keep the daemon-scoped id).  ⇒ gate: `MemoryLifecycleSessionIdR423Test`
+(4 cases) asserts the PAIR over a real lifecycle and a real store -- the
+reader that excludes the id the writer recorded loses the entry, the
+reader that excludes another id keeps it; plus `AetherCodeEngineSessionIdR423Test`
+(3 cases) pinning the wiring.  ★ **what it does NOT close**: the blog's
+separate "no data / instruction marking" row -- entries still cross into
+other sessions on purpose; only the round trip back to their own writer is
+gone.

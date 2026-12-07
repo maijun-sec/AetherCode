@@ -4713,11 +4713,26 @@ public class AetherCodeEngine implements Subagent.SubagentEngine {
             // hook can append a session-change entry to PROJECT_MEMORY.md.
             // This is best-effort: a missing cwd just means no change entry.
             try {
-                if (appState != null && appState.cwd() != null) {
-                    memoryLifecycle.setProjectCwd(appState.cwd().toString());
+                if (appState != null) {
+                    if (appState.cwd() != null) {
+                        memoryLifecycle.setProjectCwd(appState.cwd().toString());
+                    }
+                    // R423: the project-memory reader excludes the session
+                    // that wrote the entries (appState.sessionId()), so the
+                    // writer has to record THAT id -- not the daemon-scoped
+                    // id the lifecycle was constructed with. Both values come
+                    // from the same appState, so the two sides of the filter
+                    // live in one id space.
+                    //
+                    // ★ THE TWO BINDINGS ARE SEPARATE GUARDS ★ the session
+                    // id is the one that makes the filter fire, so it must
+                    // not be conditional on the cwd being present: a
+                    // project without a cwd would keep the daemon-scoped id
+                    // and the filter would stay dead.
+                    memoryLifecycle.setActiveSessionId(appState.sessionId());
                 }
             } catch (Exception projCwdEx) {
-                LOG.debug("R280 setProjectCwd skipped: " + projCwdEx.getMessage());
+                LOG.debug("R280/R423 memory context binding skipped: " + projCwdEx.getMessage());
             }
         }
         String projectMemorySection = buildProjectMemorySection();
