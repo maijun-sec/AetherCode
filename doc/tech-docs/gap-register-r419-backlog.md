@@ -1861,10 +1861,45 @@ two packages, two implementations ⇒ every verdict above names the
 ⇒ **the gate**: `scripts/check-desktop-reachability.py`'s `KNOWN_UNREACHABLE`
 list IS these eighteen, and it is the **only copy** of the names (the
 register points at it) ⇒ a **new** unreachable file still turns the gate
-red.  ⇒ when the sweep lands, the list goes to empty.
+red.
 
-**=> ORDERING:** with B31 -- B31 closed three of them in R439; the rest is
-this round's job.
+### B43 · PARTIAL (R440) -- seven of the eighteen deleted, eleven still open
+
+★ **the sweep had to sort them into three buckets first** -- "delete it" and
+"wire it up" are different jobs, and mixing them is how a capability gets
+dropped by accident:
+
+| bucket | files | what happened |
+|---|---|---|
+| **duplicate** -- a live second implementation renders the same thing | `ActivityIndicator` (→ `StreamingIndicator`), `ChatView` (→ `MessageList` + `MessageInput`), `ProjectList` (→ `ProjectGroupList`), `TaskList` (→ `KanbanPanel`), `chat/FileDiffCard` (→ the diff snippet inside `MessageList`), `chat/PlanCard` (→ `AgentTasksPanel`), `modelDropdownValue` (the `<select>` it served was replaced by the two-level popover in R342) | **deleted** in R440, with their stylesheets and their tests |
+| **capability missing** -- there is NO second implementation, so deleting would DROP something | `chat/SummaryFooter`, `chat/SummaryFallbackBadge`, `ThemeSettings`, `TokenChart`, `permissions/GrantsFilter` | **kept**, still on the gate's list |
+| **partial** -- the body is a duplicate, but these bits exist nowhere else | `ConfirmDialog` (the "why is this risky" explanation -- and `matchedRules` has no source on the wire), `StaleWarning` (the 30s / 2m / 5m tiers; the live `Header` has a single 60s threshold), `TaskWindow` (the task detail panel), `SessionListRow` (the `lastAgentEvent` row -- the daemon has real data for it and the live list does not render it) | **kept**; each one needs a decision, not a deletion |
+
+★ **`permissions/GrantsList` is the one that must not be deleted blind**: the
+grants **filter** is only ever applied inside it (`filter.scope` /
+`filter.decision` / `filter.category` / `filter.query`), and the live
+`pages/SettingsPage.tsx` grants list has **no filter at all** ⇒ deleting it
+would drop a capability, not a duplicate ⇒ it stays on the "still open" list
+until the filter is wired into the settings page.
+
+★ **the two `_Unused` imports in `LeftPanel.tsx` are the sharpest kind of dead
+import**: they existed **only** so a source-pin test could regex-match their
+names ("TaskSummary + ProjectList + TaskList") ⇒ **an import that exists to
+keep a test alive is not a wiring** ⇒ the aliases are gone, the components
+(and their stylesheets) deleted, and the pin now asserts the live wiring
+(the project groups + the task summary) **and** that the two removed
+duplicates are not imported.
+
+★ **the stylesheets were checked before deleting them**: `TaskList.css` was
+**never loaded in production** (only the dead `TaskList.tsx` imported it) and
+the `task-status-*` classes it defines are also defined by `TaskSummary.css`
+/ `Header.css` ⇒ deleting it loses no styling; `chat.css` is shared with the
+live `ToolCallCard`, so only the two dead rule sections were removed from it
+(`file-diff-card-*`, `plan-card-*` -- both used by nothing else).
+
+⇒ **the gate's list is now eleven** (the seven deleted ones left it) ⇒ a
+**new** unreachable file still turns the gate red, and the eleven are named
+on every run.
 
 ---
 
@@ -2659,6 +2694,7 @@ starts from the truth):
 | 57 | **the published RPC surface hid a third of the real one, and it advertised seven capabilities that answered -32601 on every transport** (the tag map carried 111 names, of which seven were served by nobody ⇒ only 104 of the daemon's 166 served names were tagged ⇒ **62 served methods were invisible to every client**; the map's own javadoc called it "the canonical map" and nothing ever compared it with anything ⇒ **the map now carries all 166 served names, and the two classes behind the seven unserved names are deleted**) | 57 | *this round* |
 | 58 | **仓里有一道「门禁」永远不会绿，而且它查的是错的词** —— `scripts/check-bundle.py` 不是门禁，是一次改名时的一次性诊断：它硬编码了一个**构建产物的哈希**（`index-By-FySOd.js`）和一条**绝对路径**，只打印计数、**从不返回非零退出码** ⇒ 谁跑它谁看到一条 `FileNotFoundError` ⇒ 「18 道门禁里 1 道红」成了**常驻假警报**，而真正的缺陷被淹没在那条异常里。★ **而且它查的词也错了**：它找 `minimax` 这个**词** —— 可 MiniMax 是本产品**支持的模型厂商**（`minmax/MiniMax-M3`、`api.minimaxi.com`），那个词出现在桌面端源码里是**正常的**；真正会伤人的是**退休的数据目录** `~/.minimax/`（产品把家目录改名成了 `~/.aethercode/`，一个仍然写着它的发布产物会把用户的设置指向错误的地方）⇒ **改写成真门禁**：源码（**剥注释、保留字符串字面量** —— 注释里提一句历史是文档，代码里用它才是缺陷）与构建产物各查一次退休路径，配两项反向验（注入退休路径**必红** / 注释里提一句历史**不该红**），退出码 0 / 1 / 2 | 58 | *this round* |
 | 59 | **桌面端三个控制面板组件在生产里没有任何渲染点** —— `PresetSelector` / `TrashList` / `WorkflowPicker` 三个组件写好了、**零生产 import**，而**同一件事的第二份拷贝就挂在生产界面上**（`pages/SettingsPage.tsx` 有自己的预设 UI / `pages/TrashPage.tsx` 有自己的回收站列表 / 工作流列表由设置页自己 `useWorkflowList()` 读）⇒ ★ **这是「同一件事的第二份拷贝」，不是「能力缺失」**⇒ **先量过第二实现真的在跑，再删**（`/settings/permissions` 与 `/trash` 两条路由都渲染着它）⇒ 三个组件连同它们的测试一起删掉；★ 那个 `WorkflowPicker.test.tsx` 里其实有**两个** describe（一个钉 `WorkflowEditorModal`，**App.tsx 渲染它**；一个钉那个死掉的 picker）⇒ 只有后一半该删，前一半搬到 `components/__tests__/WorkflowEditorModal.test.tsx`（★ **测试文件的名字必须说清它钉的是哪一个东西**）⇒ 新门禁 `scripts/check-desktop-reachability.py`：`src/components/**` 里每个文件都必须**从入口可达**（★ 判据是**可达**不是「被导入」：**要传递**，且 **import ≠ 使用** —— `LeftPanel.tsx` 的 `import { ProjectList as _ProjectListUnused }` 是一个**假装被用**的导入）⇒ 同一把尺量出**还有十八个**同类文件 ⇒ 登记为 **B43** | 59 | *this round* |
+| 60 | **桌面端十八个「零渲染点」组件：七个是重复品（删），十一个是能力缺失或局部缺失（留）** —— 波次 61 / R440 用可达性门禁把 B43 分成三堆：★ **重复品**（`ActivityIndicator` → `StreamingIndicator`、`ChatView` → `MessageList` + `MessageInput`、`ProjectList` → `ProjectGroupList`、`TaskList` → `KanbanPanel`、`chat/FileDiffCard` → `MessageList` 里的 diff 片段、`chat/PlanCard` → `AgentTasksPanel`、`modelDropdownValue` → R342 换成的两级弹层）⇒ **七个连同样式表与测试一起删掉**；★ **最刺眼的一处**：`LeftPanel.tsx` 里那两行 `as _Unused` 假导入**存在的唯一理由**是让一条源码 pin 测试继续匹配到名字 ⇒ **一个为了留住测试而存在的导入不是接线** ⇒ 假导入删掉，pin 改成「钉在跑的那一份」+「那一份不在了」；★ **`permissions/GrantsList` 不能盲删**：授权**过滤器**只在那里面被用（`filter.scope` / `filter.decision` / `filter.category` / `filter.query`），而活着的设置页授权列表**一个过滤都没有** ⇒ 删它是丢能力 ⇒ 它与 `chat/SummaryFooter` / `chat/SummaryFallbackBadge` / `ThemeSettings` / `TokenChart`（桌面端**根本没有第二份**）、以及 `ConfirmDialog`（风险解释，且 `matchedRules` 在 wire 上无来源）/ `StaleWarning`（30s / 2m / 5m 三档，活着的 `Header` 只有单一 60s 阈值）/ `TaskWindow`（任务详情面板）/ `SessionListRow`（`lastAgentEvent` 行，daemon 有真数据而活列表就是不渲染）一起**留在门禁名单上**（18 → 11）⇒ 下一波逐条裁定那十一个 | 桌面端 `components/ActivityIndicator.tsx` / `components/ChatView.tsx` / `components/ProjectList.tsx` / `components/TaskList.tsx` / `components/chat/FileDiffCard.tsx` / `components/chat/PlanCard.tsx` / `components/modelDropdownValue.ts` / `components/LeftPanel.tsx` |
 **⇒ The order for the next round:** A1 is DONE (R419u — and the
 claim itself was corrected on the way: the evaluation LOOP was always
 on the production classpath; what was off it is the benchmark

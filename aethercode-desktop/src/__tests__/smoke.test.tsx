@@ -245,9 +245,16 @@ describe('Phase 7 / T-7-09: Desktop smoke (38 checks)', () => {
     expect(exists('src/components/chat/ToolCallCard.tsx')).toBe(true);
     expect(read('src/components/chat/ToolCallCard.tsx')).toMatch(/defaultExpanded\s*=\s*false/);
   });
-  it('check 36: FileDiffCard + PlanCard', () => {
-    expect(exists('src/components/chat/FileDiffCard.tsx')).toBe(true);
-    expect(exists('src/components/chat/PlanCard.tsx')).toBe(true);
+  it('check 36: the chat cards that lost their place are gone', () => {
+    // ★ R440: FileDiffCard + PlanCard were duplicates of what the
+    // chat area already renders (the diff snippet inside
+    // MessageList, and the tasks panel) ⇒ deleted. The pin follows
+    // the code: the dead copies must NOT come back, and the live
+    // ones must be there.
+    expect(exists('src/components/chat/FileDiffCard.tsx')).toBe(false);
+    expect(exists('src/components/chat/PlanCard.tsx')).toBe(false);
+    expect(exists('src/components/MessageList.tsx')).toBe(true);
+    expect(exists('src/components/AgentTasksPanel.tsx')).toBe(true);
   });
 
   // 13. Visual polish (2)

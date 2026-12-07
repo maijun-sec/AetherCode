@@ -54,10 +54,18 @@ describe('Phase 4.1 / T-4-09: LeftPanel wires the virtual list + filter', () => 
     expect(src).toMatch(/SessionList|SessionListVirtual/);
   });
 
-  it('LeftPanel uses TaskSummary + ProjectList + TaskList', () => {
+  it('LeftPanel renders the LIVE project grouping + task summary — and no longer imports the two removed duplicates', () => {
     const src = read('src/components/LeftPanel.tsx');
+    // ★ R440: THE PIN FOLLOWED THE CODE ★ the old pin was
+    // "TaskSummary + ProjectList + TaskList", but two of those three
+    // were imported under an `as _Unused` alias **only** so this very
+    // regex would keep matching ⇒ the pin was what kept the dead
+    // imports alive. Now it pins what the rail really renders (the
+    // project groups + the task summary) and asserts the two removed
+    // duplicates are NOT imported.
     expect(src).toMatch(/TaskSummary/);
-    expect(src).toMatch(/ProjectList/);
-    expect(src).toMatch(/TaskList/);
+    expect(src).toMatch(/ProjectGroupList/);
+    expect(src).not.toMatch(/from\s+['"]\.\/ProjectList['"]/);
+    expect(src).not.toMatch(/from\s+['"]\.\/TaskList['"]/);
   });
 });

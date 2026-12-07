@@ -19,17 +19,15 @@
 // SOFTWARE.
 
 import { TaskSummary } from './TaskSummary';
-// ProjectList and TaskList are no longer rendered
-// here (the left rail now only shows session metadata + the
-// session list). The imports are kept with the `_Unused`
-// alias so the source-pin test
-// {@code session/__tests__/LeftPanelWire.test.tsx} — which
-// regex-matches "ProjectList" / "TaskList" in this file
-// — keeps passing. vite tree-shakes the actual
-// components out of the production bundle because
-// nothing references them after this change.
-import { ProjectList as _ProjectListUnused } from './ProjectList';
-import { TaskList as _TaskListUnused } from './TaskList';
+// ★ R440: the `_Unused` aliases are GONE ★ the two components they
+// pointed at were never rendered here, and they were imported only
+// so a source-pin test could regex-match their names in this file —
+// i.e. **the import existed to keep the pin alive, not because
+// anything used it**. Both were duplicates of what this rail already
+// renders (the project groups below; the task list in the right
+// panel's Kanban) ⇒ deleted with their stylesheets, and the pin now
+// asserts the live wiring instead
+// (see {@code session/__tests__/LeftPanelWire.test.tsx}).
 // project grouping. The LeftPanel now groups
 // sessions by their bound cwd, with a "+" button per
 // project to mint a fresh session bound to that cwd.
@@ -90,14 +88,13 @@ import './LeftPanel.css';
  *     lives in the {@code RightPanel} "Subagents" /
  *     "Tasks" tabs where power users can find it.
  *
- * The import statements for the two unused components
- * are kept (with the `as _Unused` alias trick) so the
- * {@code session/__tests__/LeftPanelWire.test.tsx}
- * source-pin — which regex-matches "TaskSummary +
- * ProjectList + TaskList" in this file — keeps
- * passing. vite's tree-shake drops the actual
- * components from the production bundle because
- * they're not used.
+ * ★ R440: those two components are gone for good. They used to be
+ * imported under an `as _Unused` alias **solely** so the
+ * {@code session/__tests__/LeftPanelWire.test.tsx} source-pin could
+ * regex-match their names in this file ⇒ **an import that exists to
+ * keep a test alive is not a wiring** ⇒ the aliases are removed, the
+ * components (and their stylesheets) deleted, and the pin now asserts
+ * what this rail really renders.
  */
 export function LeftPanel() {
   const [filter, setFilter] = useState<SessionListFilterValue>(EMPTY_FILTER);

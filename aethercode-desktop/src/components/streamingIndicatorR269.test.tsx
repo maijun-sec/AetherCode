@@ -21,7 +21,7 @@
 // @vitest-environment jsdom
 import { describe, it, expect } from 'vitest';
 import { render, screen } from '@testing-library/react';
-import { readFileSync } from 'node:fs';
+import { readFileSync, existsSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { StreamingIndicator } from './StreamingIndicator';
@@ -189,6 +189,14 @@ describe('R269: behaviour', () => {
     expect(
       lines.some((l) => /^\s*<ActivityIndicator\s*\/?\>/.test(l)),
       'App.tsx must not render <ActivityIndicator /> in JSX',
+    ).toBe(false);
+    // ★ R440: the duplicate component itself is deleted now ★ it had
+    // no production importer at all (the desktop's reachability gate
+    // measured it as unreachable from the entry point) ⇒ the FILE
+    // must be gone, not merely unrendered.
+    expect(
+      existsSync(join(root, 'src', 'components', 'ActivityIndicator.tsx')),
+      'the duplicate ActivityIndicator component must be deleted'
     ).toBe(false);
   });
 });

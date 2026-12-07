@@ -12,12 +12,15 @@
 
 1. **要传递**：一个只被**另一个死文件**导入的文件，同样是死的。
    ⇒ 所以判据是**从入口出发的可达性**，不是「有没有人 import 它」。
-2. **import ≠ 使用**：桌面端的 `LeftPanel.tsx` 有一行
+2. **import ≠ 使用**：桌面端**曾经**在 `LeftPanel.tsx` 里有两行
    `import { ProjectList as _ProjectListUnused } from './ProjectList';` ——
    ★ **那是一个「假装被用」的导入**：名字带下划线前缀、正文里一次也没出现。
    按「被导入」判，它是活的；按「可达」判，它是死的。⇒ 一条边只有在**被
    导入的名字真的在代码里出现**时才算数（注释先剥掉 —— 注释里提到一个名字
    不构成使用）。
+   ★ **R440：这两行已经删掉了** —— 它们存在的理由是「让一条源码 pin 测试
+   继续匹配到名字」，而**一个为了留住测试而存在的导入不是接线** ⇒ 那一类
+   形状现在由本门禁本身兜住（新的假导入 ⇒ 门禁红）。
 
 ★ 已登记的缺口照实报出但不让门禁翻红 ★ `KNOWN_UNREACHABLE` 是**还开着
 的那一批**（B43）：它们被逐条量过、被登记在册。⇒ 一条**新的**不可达文件
@@ -69,22 +72,23 @@ ENTRY = "main.tsx"
 # ★ THE STILL-OPEN SET (B43) ★ each one was measured, not guessed: no
 # production file imports it, and nothing reachable reaches it either.
 # The register names the gap; this list is the ONE copy of the names.
+#
+# ★ R440: seven entries left this list — they were the unambiguous
+#   duplicates (a live second implementation renders the same thing),
+#   so they were deleted rather than kept as "still open". The ones
+#   that stay are the ones where deleting would DROP a capability:
+#   the grants filter is only wired in a dead component, the summary
+#   cards and the theme settings have no second implementation at
+#   all, and three of them carry behaviour the live UI does not have.
 KNOWN_UNREACHABLE = {
-    "components/ActivityIndicator.tsx",
-    "components/chat/FileDiffCard.tsx",
-    "components/chat/PlanCard.tsx",
     "components/chat/SummaryFallbackBadge.tsx",
     "components/chat/SummaryFooter.tsx",
     "components/chat/ToolCallCard.tsx",
-    "components/ChatView.tsx",
     "components/ConfirmDialog.tsx",
     "components/permissions/GrantsFilter.tsx",
     "components/permissions/GrantsList.tsx",
-    "components/modelDropdownValue.ts",
-    "components/ProjectList.tsx",
     "components/session/SessionListRow.tsx",
     "components/StaleWarning.tsx",
-    "components/TaskList.tsx",
     "components/TaskWindow.tsx",
     "components/ThemeSettings.tsx",
     "components/TokenChart.tsx",
