@@ -1032,17 +1032,26 @@ comparison has to be re-keyed by hand against wording that may have moved.
 
 ---
 
-### B18 · `/api/methods` publishes a third of the RPC surface -- and three names it publishes are not RPCs
+### B18 - CLOSED (R437) - `/api/methods` hid a third of the RPC surface: 62 served methods were invisible, and the map that called itself "canonical" was never compared with anything
 
 **Shape:** `AetherCodeMethods.METHOD_TAGS` is described in its own javadoc as
 the *canonical* method-to-tags map whose "keys are the exact RPC names the
 dispatcher understands". Measured against the daemon's two registration
 surfaces (the stdio dispatcher's `dispatcher.register(...)` calls and
-`HttpJsonRpcServer`'s hand-rolled switch), it carries **110** names while the
-daemon serves **165** -- **62 served names are absent**, and **7 of the 110 are
-names no transport answers to** (`theme/*` x6 and `context/info` -- see B19).
+`HttpJsonRpcServer`'s hand-rolled switch), it carried **111** names (R435's
+reading, after the three duplicate puts came out) while the daemon served
+**166** -- and of those 111, **seven were names no transport answered to**
+(`theme/*` x6 and `context/info` -- see B19) ⇒ only **104** of the 166 served
+names were tagged ⇒ **62 served names were absent**.
 
-★ **How to recompute those three numbers** (they are measurements, not
+★ **THE NAIVE SUBTRACTION IS A LIE ★** `166 - 111 = 55` reads like the debt
+and is not: it subtracts the seven **unserved** names from the **served**
+count, which mixes two sets. The debt is the set difference
+`served - (tagged AND served)` = `166 - 104` = **62**. ★ **the same total, two
+decompositions** -- the shape `scripts/check-public-surface-metrics-keys.py`
+already guards for the manifest's three key categories.
+
+★ **How to recompute those numbers** (they are measurements, not
 constants): the tag map's size is the number of distinct names in its static
 block; "served" is the union of the two registration surfaces **minus** the
 names declared by a class that production code never instantiates; "absent"
@@ -1057,68 +1066,129 @@ cwd change through the Rust `bindSessionCwd` command, which lands on
 (`listMemoryFiles` / `readMemoryFile` / `writeMemoryFile` / `deleteMemoryFile`).
 
 **Why it matters:** `/api/methods` is how a client *discovers* the surface.
-A client that trusts it will conclude that half the RPCs do not exist, and
-that three that are advertised cannot be called. The map is also the one
+A client that trusts it will conclude that a third of the RPCs do not exist,
+and that seven that are advertised cannot be called. The map is also the one
 place that was supposed to be the single source of truth -- its own javadoc
 says so -- so its incompleteness is invisible: nothing reads it and compares.
 
-**Observed (R420m; re-measured R425):** 165 names are now extracted
-mechanically from the two registration surfaces (and published in the manifest),
-and the three stale names were dropped from the tag map in favour of the four
-live file-based ones. **The remaining gap is the 62 names that are served but
-untagged.** ★ **R425 added one name to BOTH sides** (`memory/setSensitivity`:
-served on the stdio and the HTTP transports, and tagged in the map) ⇒ the
-served count went 164 → 165 and the map went 109 → 110, while the *debt* --
-"served but untagged" -- stayed at **62** ⇒ ★ **a new RPC that is served AND
-tagged does not make this gap bigger; one that is served and NOT tagged does.**
+**★ WHAT R437 DID ★** the map now carries **166** names -- **the served
+surface, name for name** -- and a new gate compares the two, **both ways**,
+on every run.
 
-**The fix:** give every served method a real read/write tag (the R124 test
-pins that a read method must not also carry WRITE, and that every entry has
-at least one tag), or -- better -- stop treating the hand-written map as the
-authority and derive `/api/methods` from the registration tables. Guessing
-55 tags is worse than leaving them out: a wrong tag files a method under
-the wrong filter, and the map is not an authorisation gate, so the error
-would be silent.
+| | before | after |
+|---|---|---|
+| the published surface | 111 names, of which seven nobody serves | 166 names, all served |
+| served but invisible | 62 | **0** |
+| the map's own claim | "the canonical map" -- compared with nothing | compared with the source, both ways |
 
-**=> ORDERING:** after the remaining register entries, article by article. It
-is recorded here because it is the remaining half of the surface the
-downstream now diffs.
+⇒ **62 names added, 7 withdrawn** (the seven are B19). The added ones are
+the families that were served all along and simply had no entry: the runtime
+knobs (`setAutoRestart` / `setContinuationStopped` / `setSkipConfirmation` /
+`setTurnBudget`), the permission + grants surface (R367's second transport),
+the per-session `summary`, the SDD surface, the sub-agent + ensemble
+surface, the git worktree surface, the model catalogue + `llm.complete` +
+`getContextInfo` + `viewAuditLog`, the flat `compact`, the evaluation surface
+(`eval/*` + `eval.*` + `evalRunTest` + `agent.run`), the paper-compat
+research surface, and the supervisor's parent/child plumbing.
+
+⇒ **every new entry carries a real read/write tag, and the rule was taken
+from the code, not from the name**: `permission/check` **asks** (the RPC
+passes `writeAudit=false`, the checker only recalls) ⇒ **read**; `summary`
+returns the `SessionStats` snapshot and the handler's own javadoc says
+"Read-only, no side effects" ⇒ **read** (★ the round had it as a write at
+first, because the SUMMARY is written -- the RPC does not write it);
+`eval/aggregate` **records** the report (`recordEvalReport`) ⇒ **write**,
+though it spends no model call; `llm.complete` / `eval/judge` / `evalRunTest`
+/ `agent.run` spend a model call ⇒ **write**; `paperCompat.byzantine.observe`
+/ `.reset` keep state ⇒ **write**; the rest of `paperCompat.*` are pure
+computations ⇒ **read**.
+
+⇒ gate `scripts/check-rpc-published-surface.py` (**3 invariants + 3 reverse
+checks**, all biting): ① the published surface **IS** the served surface,
+**both directions** (a served name you cannot see, and a visible name nobody
+answers to, are different failures and both are reported); ② every published
+name carries at least one tag; ③ no name is published twice. ★ the reverse
+checks mutate an **in-memory overlay** -- the tree on disk is never written
+to, so a half-finished reverse check cannot leave the repository dirty.
+
+⇒ ★ **and the sibling gate got STRICTER**: `scripts/check-rpc-tag-map.py`'s
+exemption list is **empty** now (B19 closed) ⇒ a tagged name that nobody
+serves is a real defect, not a known gap.
+
+⇒ ★ **and three comments that no longer described the code were corrected**
+(`HttpJsonRpcServer`): the class javadoc still said "each connection gets its
+own `JsonRpcDispatcher`" (the WebSocket path runs the hand-written dispatch
+switch); the `/api/methods` handler said "methods without an entry are
+emitted with an empty tags array" (they were never emitted at all); the
+`/api/method-names` handler said the tag map "occasionally has a duplicate
+entry" (R435 removed the last three).
+
+⇒ `CrossCuttingMethodsT500Test` now pins the two directions **separately**:
+the ten SERVED names of that round must be tagged, and the seven WITHDRAWN
+names must **not** be advertised -- the old single assertion pinned
+seventeen names, seven of which no transport serves.
+
+**=> ORDERING:** closed with B19 -- the two are the two ends of the same
+list, and the tag map is where they meet.
 
 ---
 
-### B19 · Seven RPC names have a class, a method and a tag -- and no production caller
+### B19 - CLOSED (R437) - Seven RPC names had a class, a method and a tag -- and no production caller: withdrawn from the published surface, and the two classes deleted
 
 **Shape:** `theme/list` / `theme/get` / `theme/set` / `theme/import` /
 `theme/export` / `theme/active` (`ThemeMethods`) and `context/info`
-(`ContextMethods`) each declare a `registerAll(JsonRpcDispatcher)` hook, but
-**production code never instantiates either class** -- there is no
+(`ContextMethods`) each declared a `registerAll(JsonRpcDispatcher)` hook, but
+**production code never instantiated either class** -- there was no
 `new ThemeMethods()` and no `new ContextMethods()` anywhere under `src/main`.
-So the names they register answer `-32601` on **every** transport, while
-`METHOD_TAGS` still advertises them.
+So the names they registered answered `-32601` on **every** transport, while
+`METHOD_TAGS` advertised them.
 
-**Why it matters:** this is the R371 shape verbatim. `CompactMethods` had the
+**Why it mattered:** this is the R371 shape verbatim. `CompactMethods` had the
 same shape until the round that wired it: its `registerAll` hook existed,
 the test that asserted the names called `new CompactMethods().registerAll(d)`
 *itself*, so the assertion was structurally incapable of failing, and the
 four compact RPCs answered `-32601` on every daemon. The test was not wrong;
 it was unable to see the thing it claimed to check.
 
-**Why it cannot simply be wired:** the theme registry is an empty in-memory
-one (the real store lives in the TypeScript `aethercode-themes` module), and
-`ContextMethods.reportInputTokens` / `setMaxTokens` have no production
-caller -- so wiring them yields an **empty catalogue** and a **confident
-zero** (`ok: true`, `band: green`, `inputTokens: 0`). A confident zero is
-worse than a 404: the 404 says "not there", the zero says "measured, and
-fine".
+**Why it could not simply be wired:** the theme registry was an empty
+in-memory one (the real store lives in the TypeScript `aethercode-themes`
+module), and `ContextMethods.reportInputTokens` / `setMaxTokens` had no
+production caller -- so wiring them yields an **empty catalogue** and a
+**confident zero** (`ok: true`, `band: green`, `inputTokens: 0`). A confident
+zero is worse than a 404: the 404 says "not there", the zero says "measured,
+and fine".
 
-**The fix:** one of two, and it must be one of them -- either feed them
-(themes through the TS bridge, context from the engine's real token counts)
-or withdraw them from the public surface (drop the seven names from the tag
-map and delete the two classes). "The capability is there, the wire is not"
-cannot stay suspended: the wire is what a downstream document quotes.
+**★ R437 TOOK THE SECOND BRANCH: WITHDRAW ★** the register's own wording was
+"one of two, and it must be one of them". **Withdrawal**: the seven names
+left the tag map, and `ThemeMethods` and `ContextMethods` were **deleted** --
+together with the six tests that instantiated them, because a test that
+builds the object under test and asserts its own registration **is** the R371
+shape; keeping it would have kept the lie alive in the test suite too.
 
-**=> ORDERING:** with B18 -- both are about the same surface, and the tag map
-is where they meet.
+★ **nothing depended on them** -- measured, not assumed:
+
+- no production code constructed either class (that was the shape);
+- **no client calls the names**: the desktop has no `theme/*` and no
+  `context/info` call site, and the TUI drives its theme picker from its
+  **own** registry (`aethercode-tui/src/themes.ts`) -- R386 moved it off the
+  `aethercode-themes` package precisely because that package's vocabulary was
+  a different set from the palettes the TUI actually paints;
+- the `aethercode-themes` TypeScript package keeps its own `theme/*`
+  handlers and the IDEA plugin has its own unrelated `themeChanged` -- three
+  vocabularies, and the JVM copy was the one with no producer.
+
+⇒ the published surface lost seven names that never worked, and the daemon
+lost two classes that never ran. ★ **the manifest follows**: the
+`rpc_method_names_not_served` category went **19 → 12** (the twelve `task/*`
+names remain -- they are B20's business, and they were never tagged, so they
+were never advertised).
+
+⇒ gate `scripts/check-rpc-published-surface.py` measures the published
+surface against the served surface in both directions, and
+`scripts/check-rpc-tag-map.py`'s exemption list is now empty.
+
+**=> ORDERING:** closed with B18 -- the two are the two ends of the same
+list, and the tag map is where they meet.
 
 ---
 
@@ -2476,6 +2546,7 @@ starts from the truth):
 | 54 | **B42** (the desktop had NO session-rename entry point: the daemon served `session/rename` on both transports, the CLI and the TUI called it, and the desktop had no wrapper, no store action and no button -- its `useRenameSession` hook had ZERO consumers, so the layer LOOKED able to rename a session and could not) | 54 | *this round* |
 | 55 | **the tag map had three keys put twice** (`listMemory` / `deleteMemory` / `switchProject` -- 114 put calls, 111 distinct keys; a `LinkedHashMap`'s `put` on an existing key keeps the position but replaces the value, so the LATER copy was the live one and the earlier one was dead: editing it changed nothing at runtime) + **the public-surface manifest could not say that its three metrics-key categories must not be added** (48 published + 15 constant-names-of-a-subset + 2 disjoint probes -- the naive sum is 65, a number that does not exist; the honest union is 50) | 55 | *this round* |
 | 56 | **the downstream followed on six agent-memory labels, so the register's counts moved and the blog baseline advanced** (the 34th re-read: the downstream's agent-memory table flipped six rows -- the hard-delete tier, the once-per-session gate, the decay throttle, the exclude-own-project-memory filter, the sensitivity label and the audit-action coverage -- to "(已修)"; the other eleven articles' numbered rows did not move by one label, and the two articles without a §2.1 row only lost prose) | 56 | *this round* |
+| 57 | **the published RPC surface hid a third of the real one, and it advertised seven capabilities that answered -32601 on every transport** (the tag map carried 111 names, of which seven were served by nobody ⇒ only 104 of the daemon's 166 served names were tagged ⇒ **62 served methods were invisible to every client**; the map's own javadoc called it "the canonical map" and nothing ever compared it with anything ⇒ **the map now carries all 166 served names, and the two classes behind the seven unserved names are deleted**) | 57 | *this round* |
 **⇒ The order for the next round:** A1 is DONE (R419u — and the
 claim itself was corrected on the way: the evaluation LOOP was always
 on the production classpath; what was off it is the benchmark
@@ -3207,3 +3278,43 @@ on only three of the engine paths") was closed upstream at R430 but the downstre
 ⇒ it still counts as partly fixed; row ⑫ ("recall is still lexical") is partly fixed on both axes.
 ⇒ the baseline moved to `323ceb01` in the same edit as the counts (they move together, and the gate checks
 that they do); `scripts/check-blog-gap-labels.py` now reports "the two axes AGREE, item by item".
+
+**★ R437 (wave 58) — the published RPC surface hid a third of the real one, and it advertised seven
+capabilities that answered -32601 on every transport ★**
+① `AetherCodeMethods.METHOD_TAGS` is what `/api/methods` publishes, and it carried **111** names
+(R435's reading) against a daemon that serves **166** -- of the 111, **seven were names no transport
+answers to** (`theme/*` × 6 + `context/info`, B19) ⇒ only **104** of the 166 served names were tagged
+⇒ **62 served methods were invisible**.  ★ the naive `166 - 111 = 55` is a different number: it
+subtracts the seven UNSERVED names from the SERVED count ⇒ the debt is the set difference
+`served - (tagged AND served)` = **62**.  ⇒ **62 names added** (the runtime knobs, the
+permission/grants surface, `summary`, the SDD surface, the sub-agent + ensemble surface, the
+worktree surface, the model catalogue + `llm.complete` + `getContextInfo` + `viewAuditLog`, the flat
+`compact`, the evaluation surface, the paper-compat surface, the supervisor's plumbing) and **7
+withdrawn** ⇒ the map is now **166 = the served surface, name for name**.  ⇒ every new entry carries a
+read/write tag taken **from the code**: `permission/check` asks (`writeAudit=false`) ⇒ read;
+`summary` returns the `SessionStats` snapshot ("Read-only, no side effects") ⇒ read (the round had it
+as a write at first, because the SUMMARY is written -- the RPC does not write it); `eval/aggregate`
+records the report ⇒ write, though it spends no model call; `llm.complete` / `eval/judge` /
+`evalRunTest` / `agent.run` spend a model call ⇒ write; `paperCompat.byzantine.*` keeps state ⇒ write.
+② **B19 took the withdrawal branch**: the seven names left the map and `ThemeMethods` +
+`ContextMethods` were **deleted**, together with the six tests that instantiated them (a test that
+builds the object under test and asserts its own registration IS the R371 shape).  ⇒ measured first:
+no client calls those names (the desktop has no `theme/*` / `context/info` call site; the TUI drives
+its picker from its own registry since R386; the `aethercode-themes` TypeScript package keeps its own
+handlers; the IDEA plugin has its own unrelated `themeChanged`) ⇒ nothing depended on them.  ⇒ the
+manifest's `rpc_method_names_not_served` went **19 → 12** (the twelve `task/*` remain -- B20's
+business, never tagged, never advertised).
+⇒ gate `scripts/check-rpc-published-surface.py` (**3 invariants + 3 reverse checks**, all biting): the
+published surface **IS** the served surface **both ways** (a served name you cannot see and a visible
+name nobody answers to are different failures); every published name carries a tag; no name is
+published twice.  ★ the reverse checks mutate an **in-memory overlay** -- the tree on disk is never
+written to.  ⇒ `scripts/check-rpc-tag-map.py`'s exemption list is **empty** now ⇒ a tagged name
+nobody serves is a real defect, not a known gap.
+⇒ three comments that no longer described the code were corrected (`HttpJsonRpcServer`): the class
+javadoc's "each connection gets its own `JsonRpcDispatcher`" (the WebSocket path runs the
+hand-written dispatch switch), the `/api/methods` handler's "methods without an entry are emitted
+with an empty tags array" (they were never emitted at all), and the `/api/method-names` handler's
+"the tag map occasionally has a duplicate entry" (R435 removed the last three).
+⇒ `CrossCuttingMethodsT500Test` now pins the two directions SEPARATELY: the ten SERVED names of
+that round must be tagged, and the seven WITHDRAWN names must **not** be advertised -- the old
+single assertion pinned seventeen names, seven of which no transport serves.

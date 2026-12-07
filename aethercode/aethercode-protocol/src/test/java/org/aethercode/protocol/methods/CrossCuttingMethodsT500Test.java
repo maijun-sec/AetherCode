@@ -43,18 +43,19 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
  *       are registered by {@link MemoryMethods#registerAll}.</li>
  *   <li>All four {@code compact/*} methods (T-190..T-193)
  *       are registered by {@link CompactMethods#registerAll}.</li>
- *   <li>All six {@code theme/*} methods (T-501) are
- *       registered by {@link ThemeMethods#registerAll}.</li>
- *   <li>The {@code context/info} method (T-500 / §2.8)
- *       is registered by {@link ContextMethods#registerAll}.</li>
- *   <li>Each method has a non-empty tag entry in
- *       {@link AetherCodeMethods#METHOD_TAGS} using a
- *       known tag string. (The R124 test already
+ *   <li>Each SERVED method has a non-empty tag entry
+ *       in {@link AetherCodeMethods#METHOD_TAGS} using
+ *       a known tag string. (The R124 test already
  *       enforces the tag-string allowlist; here we
  *       only assert non-empty + known-tag.)</li>
+ *   <li>A method the daemon does not serve is NOT in
+ *       {@link AetherCodeMethods#METHOD_TAGS}: R437
+ *       withdrew {@code theme/*} x6 and
+ *       {@code context/info} from the published
+ *       surface, and deleted the two classes that
+ *       used to declare them.</li>
  *   <li>The total registered count for the new surface
- *       is exactly 17 (6 memory + 4 compact + 6 theme
- *       + 1 context).</li>
+ *       is exactly 10 (6 memory + 4 compact).</li>
  * </ol>
  *
  * <p>The dispatcher test deliberately uses a real
@@ -178,144 +179,78 @@ class CrossCuttingMethodsT500Test {
     }
 
     @Test
-    void themeMethodsRegisterAllSix() {
-        JsonRpcDispatcher d = newDispatcher();
-        ThemeMethods t = new ThemeMethods();
-        t.registerAll(d);
-        for (String name : new String[]{
-                "theme/list", "theme/get", "theme/set",
-                "theme/import", "theme/export", "theme/active"}) {
-            assertTrue(d.hasMethod(name), "expected method " + name + " to be registered");
-        }
-    }
-
-    @Test
-    void themeMethodsDefaultCatalogCoversAllBuiltinNames() {
-        // T-501 / §5.1.2: the JVM-side fallback catalog
-        // covers all five built-in themes so a headless
-        // daemon (no real registry) still answers
-        // theme/list with a non-empty list.
-        ThemeMethods t = new ThemeMethods();
-        @SuppressWarnings("unchecked")
-        java.util.Map<String, Object> reply =
-                (java.util.Map<String, Object>) t.list(null);
-        assertEquals(true, reply.get("ok"));
-        @SuppressWarnings("unchecked")
-        java.util.List<java.util.Map<String, Object>> themes =
-                (java.util.List<java.util.Map<String, Object>>) reply.get("themes");
-        Set<String> names = new HashSet<>();
-        for (java.util.Map<String, Object> th : themes) names.add((String) th.get("name"));
-        assertTrue(names.contains("light"));
-        assertTrue(names.contains("dark"));
-        assertTrue(names.contains("solarized-light"));
-        assertTrue(names.contains("solarized-dark"));
-        assertTrue(names.contains("high-contrast"));
-    }
-
-    @Test
-    void themeMethodsSetRefusesUnknownName() {
-        // T-501: theme/set with an unknown name
-        // returns {ok: false, reason: "..."} rather
-        // than silently switching to nothing. The
-        // TUI shows a "theme not found" toast.
-        ThemeMethods t = new ThemeMethods();
-        @SuppressWarnings("unchecked")
-        java.util.Map<String, Object> reply =
-                (java.util.Map<String, Object>) t.set(java.util.Map.of("name", "not-a-real-theme"));
-        assertEquals(false, reply.get("ok"));
-        assertNotNull(reply.get("reason"));
-    }
-
-    @Test
-    void themeMethodsSetSwitchesActive() {
-        // T-501: theme/set with a known name updates
-        // the active theme; theme/active then
-        // returns the new name.
-        ThemeMethods t = new ThemeMethods();
-        @SuppressWarnings("unchecked")
-        java.util.Map<String, Object> reply =
-                (java.util.Map<String, Object>) t.set(java.util.Map.of("name", "dark"));
-        assertEquals(true, reply.get("ok"));
-        assertEquals("dark", reply.get("active"));
-        @SuppressWarnings("unchecked")
-        java.util.Map<String, Object> active =
-                (java.util.Map<String, Object>) t.active(null);
-        assertEquals("dark", active.get("active"));
-    }
-
-    @Test
-    void contextMethodsRegistersInfo() {
-        JsonRpcDispatcher d = newDispatcher();
-        ContextMethods c = new ContextMethods();
-        c.registerAll(d);
-        assertTrue(d.hasMethod("context/info"));
-    }
-
-    @Test
-    void contextMethodsInfoComputesBandFromTokens() {
-        // T-500 / §2.8: 3 colour bands.
-        ContextMethods c = new ContextMethods();
-        // < 50%  -> green
-        c.setMaxTokens("test-model", 100);
-        c.reportInputTokens("test-model", 30);
-        @SuppressWarnings("unchecked")
-        java.util.Map<String, Object> r1 =
-                (java.util.Map<String, Object>) c.info(null);
-        assertEquals("green", r1.get("band"));
-        // 50-80% -> amber
-        c.reportInputTokens("test-model", 65);
-        @SuppressWarnings("unchecked")
-        java.util.Map<String, Object> r2 =
-                (java.util.Map<String, Object>) c.info(null);
-        assertEquals("amber", r2.get("band"));
-        // > 80%  -> red
-        c.reportInputTokens("test-model", 90);
-        @SuppressWarnings("unchecked")
-        java.util.Map<String, Object> r3 =
-                (java.util.Map<String, Object>) c.info(null);
-        assertEquals("red", r3.get("band"));
-    }
-
-    @Test
-    void everyNewMethodHasNonEmptyTagEntry() {
-        // Pin that every method added in this round
-        // has at least one tag in METHOD_TAGS. The
-        // R124 test enforces known-tag, here we
-        // only assert presence + non-empty.
-        Set<String> newMethods = new HashSet<>();
-        newMethods.add("memory/get");
-        newMethods.add("memory/appendProjectChange");
-        newMethods.add("memory/appendSessionFact");
-        newMethods.add("memory/compact");
-        newMethods.add("memory/switchProject");
-        newMethods.add("memory/list");
-        newMethods.add("compact/run");
-        newMethods.add("compact/status");
-        newMethods.add("compact/reset");
-        newMethods.add("compact/history");
-        newMethods.add("theme/list");
-        newMethods.add("theme/get");
-        newMethods.add("theme/set");
-        newMethods.add("theme/import");
-        newMethods.add("theme/export");
-        newMethods.add("theme/active");
-        newMethods.add("context/info");
-        assertEquals(17, newMethods.size(), "test should cover exactly 17 new methods");
-        for (String name : newMethods) {
+    void everyServedNewMethodHasNonEmptyTagEntry() {
+        // Pin that every method added in this round that
+        // the daemon really serves has at least one tag
+        // in METHOD_TAGS. The R124 test enforces known-tag,
+        // here we only assert presence + non-empty.
+        //
+        // ★ R437: the split matters. The round used to
+        // assert seventeen names in ONE block -- six
+        // theme/* names and context/info among them --
+        // and those seven answer -32601 on every
+        // transport, so the assertion was pinning names
+        // that no transport serves.
+        Set<String> served = new HashSet<>();
+        served.add("memory/get");
+        served.add("memory/appendProjectChange");
+        served.add("memory/appendSessionFact");
+        served.add("memory/compact");
+        served.add("memory/switchProject");
+        served.add("memory/list");
+        served.add("compact/run");
+        served.add("compact/status");
+        served.add("compact/reset");
+        served.add("compact/history");
+        assertEquals(10, served.size(), "test should cover exactly 10 served methods");
+        for (String name : served) {
             assertTrue(AetherCodeMethods.METHOD_TAGS.containsKey(name),
-                    "method " + name + " missing from METHOD_TAGS");
+                    "served method " + name + " missing from METHOD_TAGS");
             assertFalse(AetherCodeMethods.METHOD_TAGS.get(name).length == 0,
                     "method " + name + " has empty tag array");
         }
     }
 
     @Test
+    void aMethodNobodyServesIsNotAdvertised() {
+        // ★ R437 (B19) ★ the two directions of the published
+        // surface fail DIFFERENTLY. A served method that is
+        // missing from the map is a capability you cannot
+        // see; a method that is in the map but served by
+        // nobody is a capability you can see and cannot
+        // use. The gate scripts/check-rpc-published-surface.py
+        // pins both against the source; this test pins the
+        // second one for the names that were withdrawn.
+        //
+        // The classes themselves are gone (R437 withdrew
+        // theme/* and context/info from the surface and
+        // deleted the two classes that declared them), so
+        // the assertion is that these names are NOT in the
+        // tag map.
+        Set<String> withdrawn = new HashSet<>();
+        withdrawn.add("theme/list");
+        withdrawn.add("theme/get");
+        withdrawn.add("theme/set");
+        withdrawn.add("theme/import");
+        withdrawn.add("theme/export");
+        withdrawn.add("theme/active");
+        withdrawn.add("context/info");
+        assertEquals(7, withdrawn.size(), "test should cover exactly 7 withdrawn methods");
+        for (String name : withdrawn) {
+            assertFalse(AetherCodeMethods.METHOD_TAGS.containsKey(name),
+                    "withdrawn method " + name + " is still advertised in METHOD_TAGS");
+        }
+    }
+
+    @Test
     void newMethodsAreAtLeast50Total() {
         // The R124 test asserts METHOD_TAGS.size() >= 50
-        // for the dispatchable surface. Pin that the
-        // +17 we add this round keeps us comfortably
-        // above that floor (the existing 50+ include
-        // the 17 we just added).
+        // for the dispatchable surface. R437 raised the
+        // published surface to the whole served surface
+        // (166 names), so the floor is now cleared by a
+        // wide margin -- but the floor still has to be
+        // asserted, because a broken extractor would
+        // otherwise make this test vacuous.
         assertTrue(AetherCodeMethods.METHOD_TAGS.size() >= 50);
     }
 

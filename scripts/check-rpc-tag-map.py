@@ -4,7 +4,8 @@
 
 ★ WHY THIS GATE EXISTS ★ B18 的形状是「同一个数写了两遍，它迟早会不一样」
 的另一种：`AetherCodeMethods.METHOD_TAGS` 的静态块把三个键 put 了**两次**
-（`listMemory` / `deleteMemory` / `switchProject`）⇒ 114 次 put、111 个键。
+（`listMemory` / `deleteMemory` / `switchProject`）⇒ 114 次 put、111 个键
+（R435 的读数；R437 之后表里是 166 个键 = 已服务面）。
 两处的标签集**完全相同**，所以表的内容是对的 —— 但 Java 的
 `LinkedHashMap.put` 对已存在的键**保留原插入位置、替换值** ⇒ ★ **后写的
 那份才生效，先写的那份是死的** ⇒ 一个编辑陷阱：改了先出现的那份，运行时
@@ -15,6 +16,9 @@
 
 ★ 与 B18 / B19 的关系 ★ 这道门禁量的是「**重复**」与「**不服务的名字**」，
   B18 量的是「**缺席**」（服务了但没进表）。两者互补：表的两头都得干净。
+  ★ R437（B19 关闭）⇒ 豁免名单**清空** ⇒ 表里的每个名字都必须真的
+  被服务；脚本 scripts/check-rpc-published-surface.py 量的是同一条
+  不变量的另一半（缺席），两个门禁互为反向。
 
 ★ 失败模式分级 ★
   0  OK           全部成立
@@ -167,28 +171,18 @@ def run_checks(root: Path):
         checked += 1
 
     # -- ② every tagged name is served ----------------------------------
-    # ★ 已登记的缺口不算「本门禁变红」 ★
-    #   `theme/*` 六个 + `context/info` 七个名字在标签表里、daemon 不服务 ——
-    #   那是 B19（已登记，OPEN）。门禁把它**报出来**（不藏），但不因为一个
-    #   已登记的缺口让整仓变绿变红来回翻。
-    #   ⇒ 一条**新**的未服务名字仍然会让门禁红（那是真回归）。
-    KNOWN_UNSERVED = {
-        "theme/active", "theme/export", "theme/get", "theme/import",
-        "theme/list", "theme/set", "context/info",
-    }
+    # ★ R437（B19 关闭）：**没有豁免名单了** ★
+    #   那七个名字（`theme/*` x6 + `context/info`）已经从发布面撤下，
+    #   声明它们的两个类也被删掉了 ⇒ 表里出现一个没人服务的名字，
+    #   现在是真缺陷，不是「已登记的缺口」。
     unserved = sorted(set(puts) - served)
-    new_unserved = [n for n in unserved if n not in KNOWN_UNSERVED]
-    known_unserved = [n for n in unserved if n in KNOWN_UNSERVED]
-    if new_unserved:
-        for n in new_unserved:
+    if unserved:
+        for n in unserved:
             problems.append("`%s` is in the tag map, so /api/methods publishes it, "
                             "but the daemon does not serve it -- the palette lists "
                             "a name that answers -32601" % n)
     else:
         checked += 1
-    if known_unserved:
-        print("  ! known gap B19: %d tagged name(s) are served by nobody -- %s"
-              % (len(known_unserved), ", ".join(known_unserved)))
 
     return checked, problems
 

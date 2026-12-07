@@ -61,11 +61,11 @@ import java.util.function.Consumer;
  *   <li>{@code GET /}        — health + engine info (JSON)</li>
  *   <li>{@code GET /api/methods} — list the registered JSON-RPC methods</li>
  *   <li>{@code GET /api/info}  — engine + version + uptime + metrics summary</li>
- *   <li>{@code WS  /ws}        — JSON-RPC 2.0 over WebSocket. Each
- *       connection gets its own {@link JsonRpcDispatcher} that shares
- *       the same {@link AetherCodeMethods} instance, so all clients
- *       see the same engine state. Notifications from the engine
- *       are broadcast to every connected client.</li>
+ *   <li>{@code WS  /ws}        — JSON-RPC 2.0 over WebSocket. Every
+ *       connection reaches the same {@link AetherCodeMethods}
+ *       instance through one hand-written dispatch switch, so all
+ *       clients see the same engine state. Notifications from the
+ *       engine are broadcast to every connected client.</li>
  * </ul>
  *
  * <p>Concurrency: each WebSocket context runs in its own thread
@@ -711,12 +711,16 @@ public final class HttpJsonRpcServer {
             // can add fields without breaking old clients.
             Map<String, Object> body = new LinkedHashMap<>();
             // Build the tagged list from METHOD_TAGS
-            // (the canonical source). Methods without
-            // an entry — e.g. setCwd which the Rust
-            // side adds — are emitted with an empty
-            // tags array so the renderer's filter
-            // treats them as "unclassified" rather
-            // than dropping them.
+            // (the canonical source). ★ R437: the map
+            // IS the published surface -- the gate
+            // scripts/check-rpc-published-surface.py
+            // pins it to the served surface in BOTH
+            // directions, so a served method that is
+            // missing from the map is a BUG, not an
+            // "unclassified" entry. (The comment that
+            // used to live here claimed unlisted
+            // methods were emitted with an empty tag
+            // array; they were never emitted at all.)
             java.util.List<Map<String, Object>> methods = new java.util.ArrayList<>();
             for (Map.Entry<String, String[]> e : org.aethercode.protocol.methods.AetherCodeMethods.METHOD_TAGS.entrySet()) {
                 Map<String, Object> m = new LinkedHashMap<>();
@@ -753,12 +757,11 @@ public final class HttpJsonRpcServer {
             // call /api/methods (the tagged
             // version).
             // LinkedHashSet dedupes (preserves
-            // insertion order) — the static
-            // METHOD_TAGS block occasionally
-            // has a duplicate entry from a
-            // copy-paste slip, and a flat
-            // list with duplicates is worse
-            // than a list with one entry.
+            // insertion order). R435 removed the
+            // three duplicate puts that used to
+            // live in the METHOD_TAGS block, so
+            // this is a belt-and-braces guard now,
+            // not a live necessity.
             java.util.LinkedHashSet<String> names = new java.util.LinkedHashSet<>(
                 org.aethercode.protocol.methods.AetherCodeMethods.METHOD_TAGS.keySet());
             Map<String, Object> body = new LinkedHashMap<>();

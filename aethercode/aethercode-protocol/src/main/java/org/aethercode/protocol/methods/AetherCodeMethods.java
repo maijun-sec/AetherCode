@@ -162,7 +162,7 @@ public class AetherCodeMethods {
     // pre-render the filter bar without waiting for the
     // daemon to respond.
     //
-    // The set is intentionally small (12 tags) so the
+    // The set is intentionally small (14 tags) so the
     // palette's chip row stays one line. Adding more would
     // push the user into a "which of these 30 chips do I
     // want" decision —diminishing returns.
@@ -183,18 +183,29 @@ public class AetherCodeMethods {
 
     /**
      * canonical method →tags map. Keys are the
-     * exact RPC names the dispatcher understands; values
-     * are the tag set surfaced via {@code /api/methods}.
+     * exact RPC names the daemon answers to; values are
+     * the tag set surfaced via {@code /api/methods}.
      * The map is static (built once at class init) so
      * {@code /api/methods} is O(1) and the renderer
      * doesn't pay a per-call allocation.
      *
+     * <p>★ R437 (B18 + B19): this map IS the published surface, so it
+     * has to be the served surface — name for name, in BOTH
+     * directions. It used to be neither: 62 served methods were
+     * missing from it (so {@code /api/methods} HID a third of what
+     * the daemon answers to) and 7 names nobody serves were in
+     * it (so it published capabilities that −32601 on every transport).
+     * The gate {@code scripts/check-rpc-published-surface.py} now
+     * recomputes the served surface from the source and compares it
+     * with this map, both ways.
+     *
      * <p>Maintenance rule: when a new RPC is added, add
-     * the same name here with the appropriate tag(s).
-     * The {@code AetherCodeMethodsR124Test} suite pins
-     * that every method in the dispatch switch is also
-     * present here —a refactor that adds a new RPC but
-     * forgets to tag it gets caught.
+     * the same name here with the appropriate tag(s). The
+     * {@code AetherCodeMethodsR124Test} suite pins that every tag
+     * string is one of the known ones and that read and write are
+     * mutually exclusive; {@code scripts/check-rpc-published-surface.py}
+     * pins that no served method is missing from here and that no
+     * unserved name is in here.
      */
     public static final Map<String, String[]> METHOD_TAGS;
     static {
@@ -228,6 +239,15 @@ public class AetherCodeMethods {
         m.put("setLoopDetectorThresholds",             new String[]{TAG_WRITE, TAG_ENGINE, TAG_LOOP});
         m.put("setAutoApproveLowRisk",                 new String[]{TAG_WRITE, TAG_ENGINE, TAG_PERMISSION});
         m.put("setAutoApproveMediumHigh",              new String[]{TAG_WRITE, TAG_ENGINE, TAG_PERMISSION});
+        // R437 (B18): the runtime knobs the daemon serves but the
+        // published surface did not name. Every served method must
+        // appear here -- the gate scripts/check-rpc-published-
+        // surface.py compares this map with the surface the daemon
+        // really answers to, in BOTH directions.
+        m.put("setAutoRestart",                       new String[]{TAG_WRITE, TAG_ENGINE});
+        m.put("setContinuationStopped",               new String[]{TAG_WRITE, TAG_ENGINE});
+        m.put("setSkipConfirmation",                  new String[]{TAG_WRITE, TAG_ENGINE});
+        m.put("setTurnBudget",                        new String[]{TAG_WRITE, TAG_ENGINE});
         // 3-layer memory surface. Read methods are
         // tagged "read" (no state change); write methods
         // are tagged "write" + "memory". A future R-round
@@ -263,6 +283,20 @@ public class AetherCodeMethods {
         m.put("getPermissionStatus",                   new String[]{TAG_READ, TAG_PERMISSION});
         m.put("loopAck",                               new String[]{TAG_WRITE, TAG_LOOP});
         m.put("getSkipStats",                          new String[]{TAG_READ, TAG_PERMISSION});
+        // R437 (B18): the permission/* + grants/* surface (R367's
+        // second transport). `permission/check` only ASKS -- it does
+        // not record a decision (the RPC passes writeAudit=false)
+        // => it is a read.
+        m.put("permission/check",                     new String[]{TAG_READ, TAG_PERMISSION});
+        m.put("permission/list",                      new String[]{TAG_READ, TAG_PERMISSION});
+        m.put("permission/prompt",                    new String[]{TAG_WRITE, TAG_PERMISSION});
+        m.put("permission/clear",                     new String[]{TAG_WRITE, TAG_PERMISSION});
+        m.put("permission/revoke",                    new String[]{TAG_WRITE, TAG_PERMISSION});
+        m.put("grants/list",                          new String[]{TAG_READ, TAG_PERMISSION});
+        m.put("grants/setPreset",                     new String[]{TAG_WRITE, TAG_PERMISSION});
+        m.put("grants/revoke",                        new String[]{TAG_WRITE, TAG_PERMISSION});
+        m.put("grants/clear",                         new String[]{TAG_WRITE, TAG_PERMISSION});
+        m.put("getPermissionModeSuggestion",          new String[]{TAG_READ, TAG_PERMISSION});
         // Session
         m.put("listSessions",                          new String[]{TAG_READ, TAG_SESSION});
         // R388n: rename a session (set its display title).
@@ -296,6 +330,12 @@ public class AetherCodeMethods {
         m.put("deleteEngine",                          new String[]{TAG_WRITE, TAG_SESSION});
         m.put("setActiveEngine",                       new String[]{TAG_WRITE, TAG_SESSION});
         m.put("getActiveEngine",                       new String[]{TAG_READ, TAG_SESSION});
+        // R437 (B18): the per-session task summary -- the user asked
+        // for a summary regardless of pass/fail. It is a READ: the
+        // handler's own javadoc says "Read-only, no side effects" --
+        // it returns the SessionStats snapshot and writes nothing.
+        // (The summary is WRITTEN, but the RPC does not write it.)
+        m.put("summary",                              new String[]{TAG_READ, TAG_SESSION});
         // Tools
         m.put("listTools",                             new String[]{TAG_READ, TAG_TOOLS});
         m.put("listToolActions",                       new String[]{TAG_READ, TAG_TOOLS});
@@ -311,6 +351,13 @@ public class AetherCodeMethods {
         m.put("writeWorkflow",                         new String[]{TAG_WRITE, TAG_WORKFLOW});
         m.put("deleteWorkflow",                        new String[]{TAG_WRITE, TAG_WORKFLOW});
         m.put("listCwdFiles",                          new String[]{TAG_READ, TAG_WORKFLOW});
+        // R437 (B18): the spec-driven-development surface. A run IS a
+        // workflow, so it files under the workflow tag.
+        m.put("sdd.status",                           new String[]{TAG_READ, TAG_WORKFLOW});
+        m.put("sdd.listRuns",                         new String[]{TAG_READ, TAG_WORKFLOW});
+        m.put("sdd.start",                            new String[]{TAG_WRITE, TAG_WORKFLOW});
+        m.put("sdd.advance",                          new String[]{TAG_WRITE, TAG_WORKFLOW});
+        m.put("sdd.abort",                            new String[]{TAG_WRITE, TAG_WORKFLOW});
         // Memory
         // R435: `listMemory` / `deleteMemory` are ALSO put above (in
         // the 3-layer memory surface block) -- the second copy won,
@@ -347,8 +394,24 @@ public class AetherCodeMethods {
         m.put("updateAgent",                           new String[]{TAG_WRITE, TAG_AGENT});
         m.put("deleteAgent",                           new String[]{TAG_WRITE, TAG_AGENT});
         m.put("reloadAgents",                          new String[]{TAG_WRITE, TAG_AGENT});
+        // R437 (B18): the sub-agent control surface (the dashboard
+        // reads, the rest act) + the multi-agent ensemble runner.
+        m.put("subagentDashboard",                    new String[]{TAG_READ, TAG_AGENT});
+        m.put("subagentCancel",                       new String[]{TAG_WRITE, TAG_AGENT});
+        m.put("subagentRetry",                        new String[]{TAG_WRITE, TAG_AGENT});
+        m.put("subagentResetCircuit",                 new String[]{TAG_WRITE, TAG_AGENT});
+        m.put("subagentResetAllCircuits",             new String[]{TAG_WRITE, TAG_AGENT});
+        m.put("subagentSetQuota",                     new String[]{TAG_WRITE, TAG_AGENT});
+        m.put("ensemble/run",                         new String[]{TAG_WRITE, TAG_AGENT});
         // Projects
         m.put("listProjects",                          new String[]{TAG_READ, TAG_PROJECT});
+        // R437 (B18): the git worktree surface. A worktree is a
+        // project-scoped checkout, so it files under the project tag.
+        m.put("listWorktrees",                        new String[]{TAG_READ, TAG_PROJECT});
+        m.put("worktreeStatus",                       new String[]{TAG_READ, TAG_PROJECT});
+        m.put("addWorktree",                          new String[]{TAG_WRITE, TAG_PROJECT});
+        m.put("mergeWorktree",                        new String[]{TAG_WRITE, TAG_PROJECT});
+        m.put("removeWorktree",                       new String[]{TAG_WRITE, TAG_PROJECT});
         // R435: `switchProject` is ALSO put above (in the engine
         // config block) -- same story as listMemory / deleteMemory:
         // the second copy won, the first one is the dead copy, and it
@@ -356,6 +419,13 @@ public class AetherCodeMethods {
         // Misc read
         m.put("getTranscript",                         new String[]{TAG_READ});
         m.put("listProviders",                         new String[]{TAG_READ});
+        // R437 (B18): the model catalog + the one-shot completion the
+        // evaluation harness drives. `llm.complete` spends a model
+        // call, so it is a WRITE -- the same rule compact/probe follows.
+        m.put("model/list",                           new String[]{TAG_READ, TAG_ENGINE});
+        m.put("llm.complete",                         new String[]{TAG_WRITE, TAG_ENGINE});
+        m.put("getContextInfo",                       new String[]{TAG_READ, TAG_DIAGNOSTIC});
+        m.put("viewAuditLog",                         new String[]{TAG_READ, TAG_DIAGNOSTIC});
         // R284: read-only access to the pre-compaction
         // snapshot store. The renderer uses these to show
         // "View original (N msgs)" on summary messages.
@@ -394,21 +464,47 @@ public class AetherCodeMethods {
         // It is a write because it spends a model call (the
         // reconstructor) — it is not a read-only inspection.
         m.put("compact/probe",                         new String[]{TAG_WRITE, TAG_ENGINE});
-        // T-500 / design.md §5.1 + §5.4: the theme/*
-        // surface. Reads (list / get / active) are
-        // tagged TAG_READ; writes (set / import /
-        // export) are tagged TAG_WRITE.
-        m.put("theme/list",                            new String[]{TAG_READ});
-        m.put("theme/get",                             new String[]{TAG_READ});
-        m.put("theme/set",                             new String[]{TAG_WRITE});
-        m.put("theme/import",                          new String[]{TAG_WRITE});
-        m.put("theme/export",                          new String[]{TAG_WRITE});
-        m.put("theme/active",                          new String[]{TAG_READ});
-        // T-500 / design.md §2.8: context meter
-        // backing. Single read; tagged diagnostic so
-        // a renderer's "engine state" filter includes
-        // it.
-        m.put("context/info",                          new String[]{TAG_READ, TAG_DIAGNOSTIC});
+        // R437 (B18): the flat manual-compaction RPC (the same
+        // capability as compact/run, routed through
+        // AetherCodeMethods.compactTranscript).
+        m.put("compact",                              new String[]{TAG_WRITE});
+        // R437 (B18): the evaluation surface. It is published under TWO
+        // spellings -- `eval.compare` and `eval/compare` are the same
+        // method -- and BOTH are served, so both are advertised.
+        // `eval/aggregate` and `eval/judge` spend a model call (the
+        // judge), so they are writes; the rest are reads.
+        m.put("eval/aggregate",                       new String[]{TAG_WRITE, TAG_DIAGNOSTIC});
+        m.put("eval/compare",                         new String[]{TAG_READ, TAG_DIAGNOSTIC});
+        m.put("eval/judge",                           new String[]{TAG_WRITE, TAG_DIAGNOSTIC});
+        m.put("eval/lastReport",                      new String[]{TAG_READ, TAG_DIAGNOSTIC});
+        m.put("eval/listCategories",                  new String[]{TAG_READ, TAG_DIAGNOSTIC});
+        m.put("eval.compare",                         new String[]{TAG_READ, TAG_DIAGNOSTIC});
+        m.put("eval.judge",                           new String[]{TAG_WRITE, TAG_DIAGNOSTIC});
+        m.put("eval.lastReport",                      new String[]{TAG_READ, TAG_DIAGNOSTIC});
+        m.put("eval.listCategories",                  new String[]{TAG_READ, TAG_DIAGNOSTIC});
+        m.put("evalRunTest",                          new String[]{TAG_WRITE, TAG_DIAGNOSTIC});
+        m.put("agent.run",                            new String[]{TAG_WRITE, TAG_DIAGNOSTIC});
+        // R437 (B18): the paper-compat research surface (T-500). The
+        // byzantine detector KEEPS state (observe records an action,
+        // reset clears it); the rest are pure computations.
+        m.put("paperCompat.architecture.recommend",   new String[]{TAG_READ, TAG_DIAGNOSTIC});
+        m.put("paperCompat.saturation.assess",        new String[]{TAG_READ, TAG_DIAGNOSTIC});
+        m.put("paperCompat.redflag.inspect",          new String[]{TAG_READ, TAG_DIAGNOSTIC});
+        m.put("paperCompat.byzantine.observe",        new String[]{TAG_WRITE, TAG_DIAGNOSTIC});
+        m.put("paperCompat.byzantine.flagged",         new String[]{TAG_READ, TAG_DIAGNOSTIC});
+        m.put("paperCompat.byzantine.reset",           new String[]{TAG_WRITE, TAG_DIAGNOSTIC});
+        m.put("paperCompat.voting.firstToAheadByK",    new String[]{TAG_READ, TAG_DIAGNOSTIC});
+        m.put("paperCompat.plan.executeSequence",      new String[]{TAG_WRITE, TAG_DIAGNOSTIC});
+        // R437 (B18): the supervisor's parent/child plumbing.
+        // Forwarding an RPC or a notification to a child IS a write
+        // (the child's state may change); listing and health-checking
+        // are reads.
+        m.put("registerChild",                        new String[]{TAG_WRITE, TAG_DIAGNOSTIC});
+        m.put("unregisterChild",                      new String[]{TAG_WRITE, TAG_DIAGNOSTIC});
+        m.put("listChildren",                         new String[]{TAG_READ, TAG_DIAGNOSTIC});
+        m.put("healthCheckChild",                     new String[]{TAG_READ, TAG_DIAGNOSTIC});
+        m.put("forwardRpc",                           new String[]{TAG_WRITE, TAG_DIAGNOSTIC});
+        m.put("proxyNotification",                    new String[]{TAG_WRITE, TAG_DIAGNOSTIC});
         // Read-only aliases (legacy-B) —kept for old clients
         // and tagged so a renderer's "show me all engine reads"
         // filter includes them. (No extra entries here —the
