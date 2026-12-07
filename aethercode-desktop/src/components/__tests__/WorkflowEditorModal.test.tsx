@@ -24,11 +24,18 @@ import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 /**
- * Phase 5 (T-5-12 + T-5-13): WorkflowEditorModal + WorkflowPicker (source-level).
+ * Phase 5 (T-5-12): WorkflowEditorModal (live preview).
+ *
+ * ★ R439: this file used to be `components/workflows/__tests__/WorkflowPicker.test.tsx`
+ * and carried TWO describes -- one for the editor modal (which App.tsx renders)
+ * and one for the workflow PICKER (which nothing renders). The picker half went
+ * away with the dead component; the editor half stayed, so it moved here --
+ * ★ **the test file's NAME must say which thing it pins**, or the next reader
+ * goes looking for a picker that no longer exists.
  */
 const root = (() => {
-  if (typeof __dirname !== 'undefined') return join(__dirname, '..', '..', '..', '..');
-  return join(dirname(fileURLToPath(import.meta.url)), '..', '..', '..', '..');
+  if (typeof __dirname !== 'undefined') return join(__dirname, '..', '..', '..');
+  return join(dirname(fileURLToPath(import.meta.url)), '..', '..', '..');
 })();
 function read(rel: string): string {
   return readFileSync(join(root, rel), 'utf-8');
@@ -63,42 +70,5 @@ describe('Phase 5 / T-5-12: WorkflowEditorModal (live preview)', () => {
   it('saves via workflow/upsert RPC', () => {
     const src = read('src/components/WorkflowEditorModal.tsx');
     expect(src).toMatch(/rpc\.writeWorkflow/);
-  });
-});
-
-describe('Phase 5 / T-5-13: WorkflowPicker', () => {
-  it('WorkflowPicker.tsx exists', () => {
-    expect(existsSync(join(root, 'src/components/workflows/WorkflowPicker.tsx'))).toBe(true);
-  });
-
-  it('exports WorkflowPicker component', () => {
-    const src = read('src/components/workflows/WorkflowPicker.tsx');
-    expect(src).toMatch(/export\s+function\s+WorkflowPicker\b/);
-  });
-
-  it('uses useWorkflowList for the source list', () => {
-    const src = read('src/components/workflows/WorkflowPicker.tsx');
-    expect(src).toMatch(/useWorkflowList/);
-  });
-
-  it('calls runWorkflow on Run button click', () => {
-    const src = read('src/components/workflows/WorkflowPicker.tsx');
-    expect(src).toMatch(/runWorkflow/);
-  });
-
-  it('renders a search box', () => {
-    const src = read('src/components/workflows/WorkflowPicker.tsx');
-    expect(src).toMatch(/workflow-picker-search/);
-  });
-
-  it('surfaces the inputs for the selected workflow', () => {
-    const src = read('src/components/workflows/WorkflowPicker.tsx');
-    expect(src).toMatch(/workflow-picker-inputs/);
-    expect(src).toMatch(/selected\.inputs/);
-  });
-
-  it('renders nothing when closed', () => {
-    const src = read('src/components/workflows/WorkflowPicker.tsx');
-    expect(src).toMatch(/if\s*\(\s*!open\s*\)\s*return\s*null/);
   });
 });

@@ -99,6 +99,85 @@ def fail(msg):
     print(f"  ✗ {msg}")
 
 
+def strip_ts_comments(src: str) -> str:
+    """去掉 TS/TSX 的注释（保留字符串内容）。
+
+    ★ 为什么正向扫描也要剥 ★ 一次反向验逮到的：注释里写着
+    `<RunControlBar />`，朴素的 JSX 扫描就把它当成了渲染点 ⇒
+    「按钮被摘掉了」这件事在门禁眼里根本没发生。
+    ★ 也不能把字符串里的 `//` 当成注释 ⇒ 走状态机。
+    """
+    out = []
+    i, n = 0, len(src)
+    state = "code"       # code | line | block | sq | dq | tpl
+    while i < n:
+        c = src[i]
+        nxt = src[i + 1] if i + 1 < n else ""
+        if state == "code":
+            if c == "/" and nxt == "/":
+                state = "line"
+                out.append("  ")
+                i += 2
+                continue
+            if c == "/" and nxt == "*":
+                state = "block"
+                out.append("  ")
+                i += 2
+                continue
+            if c == "'":
+                state = "sq"
+            elif c == '"':
+                state = "dq"
+            elif c == "`":
+                state = "tpl"
+            out.append(c)
+            i += 1
+            continue
+        if state == "line":
+            if c == "\n":
+                state = "code"
+                out.append(c)
+            else:
+                out.append(" ")
+            i += 1
+            continue
+        if state == "block":
+            if c == "*" and nxt == "/":
+                state = "code"
+                out.append("  ")
+                i += 2
+                continue
+            out.append("\n" if c == "\n" else " ")
+            i += 1
+            continue
+        # 字符串 / 模板串
+        out.append(c)
+        if c == "\\" and i + 1 < n:
+            out.append(src[i + 1])
+            i += 2
+            continue
+        if (state == "sq" and c == "'") or (state == "dq" and c == '"') \
+                or (state == "tpl" and c == "`"):
+            state = "code"
+        i += 1
+    return "".join(out)
+
+
+def union_methods(src: str) -> set:
+    """从 `src/rpc/types.ts` 的原文取 `RpcMethod` union 的成员名。
+
+    ★ 剥注释再取 ★ union 体里的一行注释能把朴素的引号配对带偏：
+    注释里的撇号（`ts's`）会让后面的成员全被吞进垃圾串 ⇒ 门禁报出来
+    的是「清单里没有这几个名字」而不是「清单里多了」—— 量具自己坏掉时，
+    报出来的方向是任意的。剥掉注释后 union 体只剩成员行。
+    """
+    body = strip_ts_comments(src)
+    m = re.search(r"export\s+type\s+RpcMethod\s*=(.*?);", body, re.S)
+    if not m:
+        return set()
+    return set(re.findall(r"['\"]([^'\"]+)['\"]", m.group(1)))
+
+
 def main() -> int:
     # ---------------------------------------------------------- daemon 的 SERVED
     main_java = [p for p in sorted(SRC.rglob("*.java"))
@@ -169,11 +248,10 @@ def main() -> int:
 
     union_path = DESK / "rpc" / "types.ts"
     union = set()
+    union_src = ""
     if union_path.exists():
-        s = union_path.read_text(encoding="utf-8", errors="replace")
-        m = re.search(r"export\s+type\s+RpcMethod\s*=(.*?);", s, re.S)
-        if m:
-            union = set(re.findall(r"['\"]([^'\"]+)['\"]", m.group(1)))
+        union_src = union_path.read_text(encoding="utf-8", errors="replace")
+        union = union_methods(union_src)
 
     # ---------------------------------------------------------- ④⑤ 可达性
     # 这一层的每个模块都得被生产代码引用；`RpcMethod` 这份清单也得
@@ -231,69 +309,6 @@ def main() -> int:
     #       store 用的就是这一层）⇒ 门禁一个字都没看到它。
     import_re = re.compile(r"""(?:^|\n)\s*import\s+(?!type\s)([^;]*?)\s*from\s+['"]([^'"]+)['"]""")
     jsx_tag_re = re.compile(r"<([A-Z][A-Za-z0-9_]*)")
-
-    def strip_ts_comments(src: str) -> str:
-        """去掉 TS/TSX 的注释（保留字符串内容）。
-
-        ★ 为什么正向扫描也要剥 ★ 一次反向验逮到的：注释里写着
-        `<RunControlBar />`，朴素的 JSX 扫描就把它当成了渲染点 ⇒
-        「按钮被摘掉了」这件事在门禁眼里根本没发生。
-        ★ 也不能把字符串里的 `//` 当成注释 ⇒ 走状态机。
-        """
-        out = []
-        i, n = 0, len(src)
-        state = "code"       # code | line | block | sq | dq | tpl
-        while i < n:
-            c = src[i]
-            nxt = src[i + 1] if i + 1 < n else ""
-            if state == "code":
-                if c == "/" and nxt == "/":
-                    state = "line"
-                    out.append("  ")
-                    i += 2
-                    continue
-                if c == "/" and nxt == "*":
-                    state = "block"
-                    out.append("  ")
-                    i += 2
-                    continue
-                if c == "'":
-                    state = "sq"
-                elif c == '"':
-                    state = "dq"
-                elif c == "`":
-                    state = "tpl"
-                out.append(c)
-                i += 1
-                continue
-            if state == "line":
-                if c == "\n":
-                    state = "code"
-                    out.append(c)
-                else:
-                    out.append(" ")
-                i += 1
-                continue
-            if state == "block":
-                if c == "*" and nxt == "/":
-                    state = "code"
-                    out.append("  ")
-                    i += 2
-                    continue
-                out.append("\n" if c == "\n" else " ")
-                i += 1
-                continue
-            # 字符串 / 模板串
-            out.append(c)
-            if c == "\\" and i + 1 < n:
-                out.append(src[i + 1])
-                i += 2
-                continue
-            if (state == "sq" and c == "'") or (state == "dq" and c == '"') \
-                    or (state == "tpl" and c == "`"):
-                state = "code"
-            i += 1
-        return "".join(out)
 
     def resolve_spec(base: Path, spec: str):
         """相对 import 的目标文件（补扩展名、归一化）。"""
@@ -510,6 +525,11 @@ def main() -> int:
         print()
         print("  NOT MEASURED: daemon 的服务面没抽到任何名字（抽取器坏了，不是没问题）")
         return 2
+    if not union:
+        print()
+        print("  NOT MEASURED: `RpcMethod` union 一个成员都没抽到"
+              "（读不到 src/rpc/types.ts，或抽取器坏了 —— 不是「桌面没调任何方法」）")
+        return 2
     if not prod_calls and not test_calls:
         print()
         print("  NOT MEASURED: 桌面一个 `client.call('X')` 都没抽到")
@@ -670,6 +690,30 @@ def main() -> int:
             fail(f"{n}  <- src/lib/methods.ts 声明了，daemon 不会答")
     else:
         print(f"  ✓ src/lib/methods.ts 的 {len(layer2_methods)} 个方法全部在 daemon 的服务面里")
+
+    # ---------------------------------------------------------- ⑨ 量具自检
+    print()
+    print("-" * 74)
+    print("⑨ 量具自检：union 里塞一行注释，解析结果会变吗？")
+    print("-" * 74)
+    # ★ 反向验 ★ 在 union 体里塞一行带撇号、带分号的注释（内存副本，
+    #   磁盘一个字节不落笔）⇒ 解析结果必须一模一样。
+    #   ⇒ 这条问的是「量具自己坏没坏」：union 体里本来是可以写注释的，
+    #   而朴素的引号配对会被注释里的撇号带偏 ⇒ 门禁报出来的方向是
+    #   任意的（既可能是「多了」也可能是「少了」）—— 那种坏法没人查得出来。
+    probe = union_src.replace(
+        "export type RpcMethod =",
+        "export type RpcMethod =\n"
+        "  // probe's comment; with an apostrophe (layer's) and a semicolon;",
+        1)
+    if probe == union_src:
+        broken = True
+        fail("没找到 `export type RpcMethod =` ⇒ 探针没插进去，这条自检等于没做")
+    elif union_methods(probe) != union:
+        broken = True
+        fail("union 里加一行注释就改变了解析结果 ⇒ 量具自己坏着")
+    else:
+        print(f"  ✓ union 体里塞注释后仍解析出 {len(union)} 个成员")
 
     # ---------------------------------------------------------- 结论
     print()

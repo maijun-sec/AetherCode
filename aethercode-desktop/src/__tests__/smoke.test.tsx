@@ -128,9 +128,15 @@ describe('Phase 7 / T-7-09: Desktop smoke (38 checks)', () => {
   it('check 13: useDeleteSession mutation', () => {
     expect(read('src/rpc/mutations.ts')).toMatch(/useDeleteSession/);
   });
-  it('check 14: TrashList + TrashRow + useEmptyTrash', () => {
-    expect(exists('src/components/session/TrashList.tsx')).toBe(true);
-    expect(exists('src/components/session/TrashRow.tsx')).toBe(true);
+  it('check 14: the trashed sessions live on the trash PAGE, and the empty-trash mutation is still there', () => {
+    // ★ R439: the trash capability was implemented TWICE --
+    // `components/session/TrashList.tsx` (+ `TrashRow`) and the shipped
+    // `pages/TrashPage.tsx` -- and only the PAGE was ever rendered. The
+    // duplicate is gone; the pin now names the one that ships, and says
+    // the other one stays gone.
+    expect(exists('src/pages/TrashPage.tsx')).toBe(true);
+    expect(exists('src/components/session/TrashList.tsx')).toBe(false);
+    expect(exists('src/components/session/TrashRow.tsx')).toBe(false);
     expect(read('src/rpc/mutations.ts')).toMatch(/useEmptyTrash/);
   });
 
@@ -221,8 +227,13 @@ describe('Phase 7 / T-7-09: Desktop smoke (38 checks)', () => {
     expect(exists('src/components/WorkflowEditorModal.tsx')).toBe(true);
     expect(read('src/components/WorkflowEditorModal.tsx')).toMatch(/workflow-editor-preview/);
   });
-  it('check 33: WorkflowPicker modal', () => {
-    expect(exists('src/components/workflows/WorkflowPicker.tsx')).toBe(true);
+  it('check 33: the workflow LIST is read by the settings page -- there is no second picker', () => {
+    // ★ R439: `components/workflows/WorkflowPicker.tsx` was a complete
+    // picker with ZERO production importers; the list it read
+    // (`useWorkflowList`) is read by the shipped `pages/SettingsPage.tsx`.
+    expect(exists('src/pages/SettingsPage.tsx')).toBe(true);
+    expect(read('src/pages/SettingsPage.tsx')).toMatch(/useWorkflowList/);
+    expect(exists('src/components/workflows/WorkflowPicker.tsx')).toBe(false);
   });
 
   // 12. Clear conversation rendering (3)

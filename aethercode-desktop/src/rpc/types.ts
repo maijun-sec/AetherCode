@@ -308,7 +308,17 @@ export type ConsentChoice =
  *  write the reason next to the cast (see the `ping` case in
  *  `rpc/__tests__/MockRpcServer.test.ts`): this list is the
  *  PRODUCTION list, not the daemon's, so a test that drives the
- *  client directly says so out loud instead of quietly widening it. */
+ *  client directly says so out loud instead of quietly widening it.
+ *
+ *  ★ R439: `runWorkflow` LEFT this list. It used to be here because the
+ *    (never-rendered) `components/workflows/WorkflowPicker.tsx` called it
+ *    through the `client.call` layer; that component was deleted as a
+ *    duplicate of the shipped picker in `components/MessageInput.tsx`.
+ *    ⇒ the capability is still alive -- the STORE calls it through
+ *    `lib/methods.ts` (`this.call`), which is a different layer and is
+ *    reconciled by the gate's section ⑧.
+ *    ★ this list is the `client.call` layer's production call points;
+ *    a name with no call site here is a promise nobody keeps. */
 export type RpcMethod =
   | 'listSessions'
   | 'session/tokens'
@@ -322,7 +332,6 @@ export type RpcMethod =
   | 'setModel'
   | 'deleteSession'
   | 'listWorkflows'
-  | 'runWorkflow'
   | 'cancel'
   | 'setContinuationStopped'
   | 'checkpoints/list'

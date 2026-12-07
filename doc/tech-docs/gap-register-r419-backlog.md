@@ -1758,7 +1758,117 @@ constant (`maxReconnectAttempts`, which IS read) / 501 read sites.**
 
 ---
 
-### B31 - Three desktop control panels have no render point, and `session/rename` has no UI at all
+### B31 - CLOSED (R439) - Three desktop control panels have no render point, and `session/rename` has no UI at all
+
+**Shape:** two product gaps the L4 gate surfaced while it was being built.
+
+`PresetSelector` (permission presets), `TrashList` (the trashed-session
+list) and `WorkflowPicker` (the workflow picker) are complete components
+with **zero production importers** -- and for each one there is a SECOND
+implementation of the same thing on the real screen (`SettingsPage` has its
+own preset UI, `TrashPage` has its own trashed list, `runWorkflow` is
+implemented by the store).  So this is **not** a missing capability; it is
+a duplicate of a capability that already ships.
+
+`session/rename` is the opposite shape: the daemon serves the method, the
+desktop declares `useRenameSession`, and **neither renderer has a rename
+UI** -- so the hook is dead code and the method is unreachable from a
+screen.
+
+**★ R439: the three duplicates are GONE; the `session/rename` half closed in R434 ★**
+
+| | before | after |
+|---|---|---|
+| `components/permissions/PresetSelector.tsx` (+ its test) | a complete picker nobody renders | **deleted** |
+| `components/session/TrashList.tsx` + `TrashRow.tsx` (+ their test) | a complete list nobody renders | **deleted** |
+| `components/workflows/WorkflowPicker.tsx` (+ its test) | a complete picker nobody renders | **deleted** |
+| `session/rename` | a dead hook and no UI | **closed in R434** (`components/session/SessionRenameButton.tsx`) |
+
+★ **WHAT WAS DELETED IS A DUPLICATE, NOT A CAPABILITY** ⇒ the second
+implementation was measured as ALIVE before anything was removed:
+`pages/SettingsPage.tsx` has its own preset UI (`permissive` / `cautious` /
+`strict`) and is rendered by the `/settings/permissions` route;
+`pages/TrashPage.tsx` is rendered by the `/trash` route; the workflow list
+is read by the settings page's own `useWorkflowList()`.  ⇒ the three
+components had **never been rendered**, so removing them costs no reachable
+capability.
+
+★ **the tests followed** -- the deleted `WorkflowPicker.test.tsx` carried
+**two** describes: one pinning `WorkflowEditorModal` (**App.tsx renders
+it**) and one pinning the dead picker.  ⇒ only the second half went; the
+first half moved to `components/__tests__/WorkflowEditorModal.test.tsx` (★
+**a test file's name must say which thing it pins**, or the next reader
+goes looking for a picker that no longer exists).
+
+⇒ **the smoke test's two pins moved with the code**: check 14 now names the
+one that ships (`pages/TrashPage.tsx` present, `TrashList.tsx` /
+`TrashRow.tsx` gone, `useEmptyTrash` still there); check 33 now pins "the
+workflow list is read by the settings page" plus "that picker is gone".
+
+⇒ ★ **the gate**: new `scripts/check-desktop-reachability.py` (**1
+invariant + 2 reverse checks**, all biting): every file under
+`src/components/**` must be **reachable from the entry point**
+(`main.tsx`).  ⇒ the judgement is REACHABILITY, not "is it imported", for
+two reasons: ① **it has to be transitive** -- a file only another dead file
+imports is dead too; ② **import ≠ use** -- `LeftPanel.tsx` carries
+`import { ProjectList as _ProjectListUnused } from './ProjectList';`, ★
+**an import that pretends to be a use** (underscore-prefixed, never
+mentioned in the body), so by "is it imported" it looks alive and by
+"is it reachable" it is dead ⇒ **an edge counts only when the imported
+name actually occurs in the importing file's code** (comments stripped
+first: a name mentioned in a comment is not a use).
+
+★ **and the same measurement found a bigger one, registered as B43**: reachability
+leaves **eighteen** more component files with no path to the screen ⇒ **B31
+was three of a class**, and the rest are B43.
+
+---
+
+### B43 · The desktop has eighteen component files that nothing reachable reaches
+
+**Shape:** measured with the new gate `scripts/check-desktop-reachability.py`
+-- the TUI has had this measurement since R381 (`aethercode-tui/scripts/test/
+reachability.mjs`); the desktop had no equivalent, which is why a class of
+"complete component, zero render point" survived.  Walking the import graph
+from `main.tsx` leaves **eighteen** files under `src/components/**` with no
+path to the screen:
+
+| file | what it is |
+|---|---|
+| `components/ActivityIndicator.tsx` (+ `.css`) | the old top-of-page activity chip; `StreamingIndicator` replaced it |
+| `components/ChatView.tsx` (+ `.css`) | the old chat screen; `MessageList` replaced it |
+| `components/ConfirmDialog.tsx` (+ `.css`) | a second consent dialog; `consent/ConsentModal.tsx` ships |
+| `components/ProjectList.tsx`, `components/TaskList.tsx` (+ css) | kept "alive" only by `LeftPanel`'s `_Unused` imports |
+| `components/StaleWarning.tsx` (+ `.css`) | the legacy banner; `MessageList` owns the tiers |
+| `components/TaskWindow.tsx` (+ `.css`), `components/ThemeSettings.tsx` (+ `.css`) | two Phase-5 screens that never got mounted |
+| `components/TokenChart.tsx` | the TUI has its own; the desktop's is a second copy |
+| `components/chat/{FileDiffCard,PlanCard,SummaryFallbackBadge,SummaryFooter,ToolCallCard}.tsx` | the five chat sub-components the CSS still names |
+| `components/modelDropdownValue.ts` | the tested helper -- the live dropdown has its own copy |
+| `components/permissions/{GrantsFilter,GrantsList}.tsx` | the grants list; the settings page has its own |
+| `components/session/SessionListRow.tsx` | the row component; `SessionList.tsx` renders its rows inline |
+
+★ **`modelDropdownValue.ts` is the sharpest one in the list**: it has **its
+own test**, and that test exercises a function that is **not on the
+production path at all** ⇒ this is the R371 shape verbatim (the test built
+the object under test, so its assertion was structurally incapable of
+failing) ⇒ the next round either wires it or deletes it **with** the test.
+
+★ **the TUI and the desktop share NAMES** (`PresetSelector`,
+`WorkflowPicker`, `TokenChart`, `StaleWarning`, `Kbd`, `ConsentModal`) --
+two packages, two implementations ⇒ every verdict above names the
+**desktop** path.
+
+⇒ **the gate**: `scripts/check-desktop-reachability.py`'s `KNOWN_UNREACHABLE`
+list IS these eighteen, and it is the **only copy** of the names (the
+register points at it) ⇒ a **new** unreachable file still turns the gate
+red.  ⇒ when the sweep lands, the list goes to empty.
+
+**=> ORDERING:** with B31 -- B31 closed three of them in R439; the rest is
+this round's job.
+
+---
+
+
 
 **Shape:** two product gaps the L4 gate surfaced while it was being built.
 
@@ -2548,6 +2658,7 @@ starts from the truth):
 | 56 | **the downstream followed on six agent-memory labels, so the register's counts moved and the blog baseline advanced** (the 34th re-read: the downstream's agent-memory table flipped six rows -- the hard-delete tier, the once-per-session gate, the decay throttle, the exclude-own-project-memory filter, the sensitivity label and the audit-action coverage -- to "(已修)"; the other eleven articles' numbered rows did not move by one label, and the two articles without a §2.1 row only lost prose) | 56 | *this round* |
 | 57 | **the published RPC surface hid a third of the real one, and it advertised seven capabilities that answered -32601 on every transport** (the tag map carried 111 names, of which seven were served by nobody ⇒ only 104 of the daemon's 166 served names were tagged ⇒ **62 served methods were invisible to every client**; the map's own javadoc called it "the canonical map" and nothing ever compared it with anything ⇒ **the map now carries all 166 served names, and the two classes behind the seven unserved names are deleted**) | 57 | *this round* |
 | 58 | **仓里有一道「门禁」永远不会绿，而且它查的是错的词** —— `scripts/check-bundle.py` 不是门禁，是一次改名时的一次性诊断：它硬编码了一个**构建产物的哈希**（`index-By-FySOd.js`）和一条**绝对路径**，只打印计数、**从不返回非零退出码** ⇒ 谁跑它谁看到一条 `FileNotFoundError` ⇒ 「18 道门禁里 1 道红」成了**常驻假警报**，而真正的缺陷被淹没在那条异常里。★ **而且它查的词也错了**：它找 `minimax` 这个**词** —— 可 MiniMax 是本产品**支持的模型厂商**（`minmax/MiniMax-M3`、`api.minimaxi.com`），那个词出现在桌面端源码里是**正常的**；真正会伤人的是**退休的数据目录** `~/.minimax/`（产品把家目录改名成了 `~/.aethercode/`，一个仍然写着它的发布产物会把用户的设置指向错误的地方）⇒ **改写成真门禁**：源码（**剥注释、保留字符串字面量** —— 注释里提一句历史是文档，代码里用它才是缺陷）与构建产物各查一次退休路径，配两项反向验（注入退休路径**必红** / 注释里提一句历史**不该红**），退出码 0 / 1 / 2 | 58 | *this round* |
+| 59 | **桌面端三个控制面板组件在生产里没有任何渲染点** —— `PresetSelector` / `TrashList` / `WorkflowPicker` 三个组件写好了、**零生产 import**，而**同一件事的第二份拷贝就挂在生产界面上**（`pages/SettingsPage.tsx` 有自己的预设 UI / `pages/TrashPage.tsx` 有自己的回收站列表 / 工作流列表由设置页自己 `useWorkflowList()` 读）⇒ ★ **这是「同一件事的第二份拷贝」，不是「能力缺失」**⇒ **先量过第二实现真的在跑，再删**（`/settings/permissions` 与 `/trash` 两条路由都渲染着它）⇒ 三个组件连同它们的测试一起删掉；★ 那个 `WorkflowPicker.test.tsx` 里其实有**两个** describe（一个钉 `WorkflowEditorModal`，**App.tsx 渲染它**；一个钉那个死掉的 picker）⇒ 只有后一半该删，前一半搬到 `components/__tests__/WorkflowEditorModal.test.tsx`（★ **测试文件的名字必须说清它钉的是哪一个东西**）⇒ 新门禁 `scripts/check-desktop-reachability.py`：`src/components/**` 里每个文件都必须**从入口可达**（★ 判据是**可达**不是「被导入」：**要传递**，且 **import ≠ 使用** —— `LeftPanel.tsx` 的 `import { ProjectList as _ProjectListUnused }` 是一个**假装被用**的导入）⇒ 同一把尺量出**还有十八个**同类文件 ⇒ 登记为 **B43** | 59 | *this round* |
 **⇒ The order for the next round:** A1 is DONE (R419u — and the
 claim itself was corrected on the way: the evaluation LOOP was always
 on the production classpath; what was off it is the benchmark
@@ -3331,3 +3442,27 @@ single assertion pinned seventeen names, seven of which no transport serves.
 ② **构建产物**（若已构建，因为依赖也可能把路径带进来）⇒ 两项反向验：往源码注入退休路径**必红**，而注释里提一句历史
 **不该红**（★ 这是「反向验要核对被捕获的原因」的反面：**不该红而红了**同样是一道坏门禁）。⇒ 退出码 0 / 1 / 2
 （读不到桌面端源码树 = **未量到**，不是绿）；★ 反向验的还原走**字节**，不把 CRLF 文件悄悄改成 LF。
+
+**★ R439 (wave 60) — 桌面端三个控制面板在生产里没有任何渲染点：删掉的是重复品，不是能力 ★**
+① `PresetSelector`（权限预设）/ `TrashList` + `TrashRow`（回收站列表）/ `WorkflowPicker`（工作流选择）
+三个组件**写好了、零生产 import**，而**同一件事的第二份拷贝就挂在生产界面上**：
+`pages/SettingsPage.tsx` 有自己的预设 UI（`permissive` / `cautious` / `strict`，由 `/settings/permissions`
+路由渲染）、`pages/TrashPage.tsx` 由 `/trash` 路由渲染、工作流列表由设置页自己 `useWorkflowList()` 读
+⇒ ★ **先量过第二实现真的在跑，才动手删** ⇒ 那三个组件**从来就没有被渲染过**，删掉不损失任何可达能力。
+② ★ **测试也跟着走**：那个 `WorkflowPicker.test.tsx` 里其实有**两个** describe —— 一个钉
+`WorkflowEditorModal`（**App.tsx 渲染它**）、一个钉那个死掉的 picker ⇒ 只有后一半该删，前一半搬到
+`components/__tests__/WorkflowEditorModal.test.tsx`（★ **测试文件的名字必须说清它钉的是哪一个东西**，
+否则下一个读者会去找一个已经不存在的 picker）⇒ smoke 测试的 check 14 / 33 跟着改成「钉在跑的那一份」
++「那一份不在了」。
+③ ⇒ **门禁** `scripts/check-desktop-reachability.py`（**1 条不变量 + 2 项反向验全咬**）：
+`src/components/**` 里每个文件都必须**从入口（`main.tsx`）可达**。★ 判据是**可达**而不是「被导入」，两条理由：
+① **要传递** —— 只被另一个死文件导入的文件同样是死的；② **import ≠ 使用** —— `LeftPanel.tsx` 有一行
+`import { ProjectList as _ProjectListUnused } from './ProjectList';`，★ **那是一个「假装被用」的导入**
+（名字带下划线前缀、正文里一次也没出现），按「被导入」判它是活的，按「可达」判它是死的 ⇒
+**一条边只有在被导入的名字真的在代码里出现时才算数**（注释先剥掉：注释里提到一个名字不构成使用）。
+④ ★ **同一把尺量出更大的一件事** ⇒ 桌面端还有 **18 个**组件文件同样不可达（`ActivityIndicator` /
+`ChatView` / `ConfirmDialog` / `ProjectList` + `TaskList` / `StaleWarning` / `TaskWindow` /
+`ThemeSettings` / `TokenChart` / `chat/` 下五个 / `modelDropdownValue` / `permissions/` 下两个 /
+`session/SessionListRow`）⇒ **B31 是这一类里的三个**，其余登记为 **B43**，下一轮做全量清扫
+⇒ 门禁的 `KNOWN_UNREACHABLE` 名单（在门禁里是**唯一一份拷贝**）随之清空。
+⇒ 桌面端 `tsc -b --noEmit` 绿；全量 **152 文件 / 1572 例**全绿（删了 3 个测试文件、加了 1 个）。
