@@ -1005,8 +1005,8 @@ coupling it was meant to remove. Slug uniqueness is checkable from the
 register; "this slug still points at the thing we registered" is checkable
 only by the human who chose it.
 
-**Why it is its own round:** 127 item-level rows carry an identity today
-  (§2.3 8 + §三 17 + §四 6 + §五 1 + §7.2 95). Each needs a slug **chosen on
+**Why it is its own round:** 128 item-level rows carry an identity today
+  (§2.3 8 + §三 17 + §四 6 + §五 1 + §7.2 96). Each needs a slug **chosen on
 purpose**, and a bulk-generated set would be derived from the current text --
 i.e. the failure, spelled differently. One round, 124 decisions, plus the
 uniqueness gate.
@@ -2389,6 +2389,91 @@ reachable), the tests were happy (they matched the text).
    file, and it is not regenerated when the tool is fixed).
 
 ---
+### B47 #2 · CLOSED (R448) -- the rest of the desktop's dead CSS, and a gate that knows when a dead rule is dead ON PURPOSE
+
+**Shape:** wave 68 cleaned the chat column.  Ten other stylesheets still
+carried rules for classes nothing renders: the `TrashList` family R439
+deleted, the input dropdown family R342 replaced, the SDD quality row, the
+session drawer's `.details-effort`, the old vertical task list.  They are
+invisible -- the CSS loads, the browser parses it, the styles never apply,
+and nothing anywhere says so.
+
+★ **building the measuring tool was the hard part** -- four holes, each
+found by a self-check or by the tree itself:
+
+| # | the hole | what it did |
+|---|---|---|
+| 1 | **a brace inside a COMMENT splits a rule** | the parser scanned for the next `{` without knowing about comments, so a prose comment that mentions `kbd {}` ENDED the prelude there -- the comment was parsed AS a rule and the REAL rule after it was swallowed into the comment's "body".  Two consequences: a phantom class (`.tsx` out of `atoms/Kbd.tsx`) and a rule the parser could not see.  ⇒ the parser now runs on COMMENT-MASKED text (blanked, length preserved) |
+| 2 | **a DEAD ANCESTOR kills the whole descendant chain** | `.message-assistant .message-role` keeps `.message-role` alive (the user bubble's "you" label) ⇒ the rule was KEPT while `.message-assistant` is rendered nowhere ⇒ the compound can never match ⇒ the rule was dead in effect.  ⇒ a rule's comma-separated alternatives are judged ONE AT A TIME, and a descendant chain dies as soon as ONE link in it is dead |
+| 3 | **"only from `className=` expressions" is too NARROW** | `AgentTasksPanel.topStatusClass` returns `` `agent-task-status agent-task-status-${s}` `` and `Kbd.tsx` builds `[ 'kbd-atom', `kbd-atom-${size}` ]` -- neither is textually inside a className expression ⇒ **two LIVE class families were reported dead** ⇒ a producer is now "the word a template's hole CONTINUES" (plus the `+` concatenation case) |
+| 4 | **a template nested inside another template's HOLE** | `` `workflow-editor-steplist-item ${s.type ? `workflow-editor-steplist-${s.type}` : ''}` `` -- the INNER template is the producer, and the scanner skipped the hole's contents ⇒ the holes are now scanned RECURSIVELY |
+
+★ **and one over-correction, caught by the tree**: "every hyphenated token
+is a producer" is too COARSE -- a literal class name such as
+`task-summary-row` would then keep the whole `task-summary-*` family alive,
+including the two classes that really are dead.  ⇒ a producer is a token
+that is CONTINUED by a hole; and a template that puts the hole first
+(`` `${kind}-badge` ``) contributes a SHAPE instead, because its names
+cannot be enumerated at all.
+
+★ **THE ALLOW-LIST -- a dead rule is not always garbage.**  Three families
+are dead BY DECISION and say so in the file: `.left-bottom` ("retained as a
+CSS rule even though the JSX slot is gone"), the legacy `.task-row` /
+`.task-label` / `.task-value*` names ("reserved for one release"), and the
+Header's `.header-backpressure` / `.header-throttle` pills (gap B50 below).
+⇒ the gate carries an **allow-list with an expiry self-check**: every entry
+names a MARKER that must still be in the file, plus the selectors it
+allows -- when the reservation comment is gone, the entry is STALE and the
+gate says so.  (★ a silently-forgotten exception is worse than no
+exception at all.)
+
+**What this wave changed:**
+
+- **18 dead rules cut** in five files (`LeftPanel.css` 9, `MessageInput.css`
+  5, `MemoryPanel.css` 1, `SessionDetailsDrawer.css` 1, `TaskSummary.css`
+  2) -- together with the comments that described them;
+- **two comments that named a pill that does not exist** corrected
+  (`store/index.ts`'s `requestConcurrencyProfile` javadoc said "the
+  Header's backpressure pill calls this" -- the Settings panel's dropdown
+  is the real caller -- and `SettingsPanel.tsx` said "the throttle /
+  backpressure pills in the StatusBar / Header");
+- **the new gate** `scripts/check-desktop-dead-css.py`: 13 self-test cases
+  + **four** reverse checks that run the gate's OWN measurement path; three
+  states (`0` OK / `1` BROKEN / `2` NOT MEASURED).
+
+★ **and one gap opened by the same measurement** -- see B50 below.
+
+---
+
+### B50 -- The Header's concurrency pills are styled and promised in THREE places, and rendered in none
+
+**Shape:** the Header's CSS carries a backpressure pill (red border, amber
+background, **clickable** -> `setConcurrencyProfile('low')`, so the user has
+a one-click "调低并发") and a throttle pill (amber border, no animation, no
+click).  Two more places promise them: the store's `requestConcurrencyProfile`
+javadoc says "the Header's backpressure pill calls this", and the
+SettingsPanel's profile comment says "the throttle / backpressure pills in
+the StatusBar / Header update within ~5s".
+
+⇒ **but the Header renders neither.**  The data is all there
+(`engineStats.throttled` / `.backpressured` / `.queriesInFlight` /
+`.maxConcurrentQueries`) and so is the action (`requestConcurrencyProfile`,
+called by the Settings panel's dropdown).
+
+★ **what this wave did**: the two comments were corrected to name the caller
+that exists, and the CSS was KEPT -- allow-listed against this gap, with
+the gap id in the entry's reason.  ⇒ **a promise is either built or
+registered**, and registering it is the honest half.
+
+⇒ **building the pills is a product decision**: the StatusBar ALREADY shows
+the same state as a memory badge (`status-mem-throttled` /
+`status-mem-backpressure`), so a Header pill would put that information on
+screen a SECOND time -- unless it is the one-click affordance the CSS
+describes (the StatusBar's badge only opens Settings).  ⇒ the next wave
+asks the user which of the two the Header should be.
+
+---
+
 ### B48 -- TWO risk classifiers, and the rule table is the MORE LENIENT one
 
 **Shape:** the daemon classifies a tool call's risk TWICE, by two
@@ -3363,7 +3448,8 @@ starts from the truth):
 | 64 | **许可提问现在说得出「为什么」** —— 波次 65 / R444 收 B45 #1：守护进程从 T-233/T-234 起就带着规则表（哪些规则命中、发出哪些类别），而 `permission_request` 的载荷里一个字也没有 ⇒ 用户只被告知「risk: high」，从不知道**哪条规则**让它变高 ⇒ ★ **wire 上新增两个字段**（`categories` / `matchedRules`，**空也发布**）：「已分类且命中规则」/「已分类但没命中规则」（`matchedRules: []` 本身就是答案）/「没分类」（字段**不存在**）—— **三种状态，不是两种** ⇒ 守护进程侧：`RiskExplanation`（新 record，**刻意不含风险等级** —— 渲染器看到的那个等级必须是**决定这次提问**的那个，规则表自己还有一个等级，两者都带上就没法说清是谁决定的；形状由**结构**钉住：record 恰好两个分量）＋ `JsonRpcPermissionPrompter` 查表 ＋ `AetherCodeMethods.askPermissionWithExplanation(...)`（**新包装层，不是新参数** —— `askPermission` 是每个测试桩都覆写的方法，改签名就是改它们实现的契约，而症状只会是一个超时；verdict 走一条**被读取并清空**的字段通道，和 deadline 已有的一套做法一样，所以它不会漏进下一次提问）⇒ ★ **渲染器接在活着的面上**：桌面端 `components/consent/ConsentModal.tsx` **是死的**（`consentRequestId` 只被设成 `null`，渲染条件永远不成立 ⇒ 它从不渲染）⇒ 桌面端活着的是聊天横幅（`PermissionPromptBanner`）与右栏列表（`PermissionList`）⇒ TUI 侧三个同意组件（`ConsentPrompt.tsx` / `PermissionModal.tsx` / `components/consent/ConsentModal.tsx`）**都不在入口的 import 图里** ⇒ TUI 活着的是 `Scrollback.tsx` 的 `PermissionCard` ⇒ ★ **每端的句子只写一份**：桌面端 `components/permissions/RiskWhy.tsx`（横幅与列表共用，只有**措辞**不同 —— 横幅说中文、右栏说英文）；TUI 端 `src/permissionWhy.ts`（纯模块 ⇒ Node 门禁能 import 真正上线的那一份，而不是重写一遍）⇒ 门禁三道：Java 8 例（载荷带规则 / 空是空 / 无是无 / 不带第二个等级 / 不漏进下一次）、桌面端 9 例、TUI 14 例 ⇒ ★ **顺手改对一条 pin**：`r388m-permission-deadline.test.mjs` 数的是 `askPermission*` 入口个数（2）并把 deadline 包装层**按名字**钉住 —— 两个都是**会动的真相的拷贝**（每多一样要随提问走的信息就多一层包装）⇒ 计数改 3，**并**改问真正的问题（「有且只有一个方法可以**发布**这次提问」）＋「每个包装层都要委派」 | 65 | *this round* |
 | 65 | **仓里有 28 个文件的中文被 GBK 解码器咬掉过** —— 波次 66 / R445 收 B46：PowerShell 5.1 的 `Get-Content` / `Set-Content`（不带 `-Encoding UTF8`）按系统 ANSI 代码页读写文件 —— 这台机器上是 cp936 ⇒ 一个 UTF-8 文件被按 GBK 解一遍、再按 GBK 写回去 ⇒ **中文被重新配对**（字还在，字节变了），而落在 ASCII 边界上的那两个字节被 .NET 的解码器**整段吃掉、只吐一个 ASCII `?`** ⇒ **那一处永久丢字**（不是「显示难看」，是**原文没了**）⇒ ★ **损坏是局部的**（cp936 往返对字节流**是恒等的**，只有非法跨度处才丢字节）⇒ **「整篇乱码」那个旧模型是错的** ⇒ 34 个命中文件里排除 3 个第三方数据集与 4 处**故意举例**后，**28 个第一方文件、124 个位点**受损 ⇒ ★ **还原不是猜的**（每个位点三重合议）：**干净祖先**（`AgentRegistry.java` 8 处 + `SettingsPage.css` 1 处，历史版本里原文就在）/**跨文件干净副本**（`GrantsCliTest` 8 处 ⇒ 主源码 `GrantsCli.java`；`docs/R377` 的 3 个 `U+FFFD` ⇒ `AGENTS.md` 同一句的干净版 ⇒ `变体`）/ **前向 oracle**（`T^g(候选) == 观测`，g=1..3：`鈫` + `?` ⇒ **唯一**候选 `→ `；`鈭` + `?` ⇒ **唯一** `∈ `；`鈮` + `?` ⇒ **唯一** `≥ `；用户可见串 `"[R89 重试子任务] "` 与 `"\n\n提示: "` ⇒ **逐字节 EXACT 命中**）⇒ 剩下的靠 **`U+FFFD` 的个数定字数**（1 汉字 ⇒ 2 个，2 汉字 ⇒ 3 个，已在两个已证例上验过）＋上下文 ⇒ ★ 另有一个文件**根本不是文本**：`docs/R361` 里有 **4583 字节的裸 cp936**（中文当年是按 GBK 写的）⇒ **连续解码零丢失**（`net_encode(net_decode(x)) == x`）⇒ 整段无损还原（那是用户原始 bug 报告与整段 R361 修复记录）⇒ ★ **门禁** `scripts/check-repo-encoding.py`（五道检查 + 量具自检 + **精确字符串**放行表（**不按文件放行**）+ **过期自检** ⇒ 放行表不会变成没人兑现的承诺清单）⇒ **六项反向验全咬**：注伤必红且点名文件、过期放行条目必红、干净树必绿、门禁自己没被跟踪 ⇒ 退出码 2（没量到） | 66 | *this round* |
 | 66 | **TUI 的「auto-summary pending」是一条没人兑现的承诺，且每轮都亮** —— 波次 67 / R446 收 B45 #2：★ **先量再判** —— 用 TUI **自己的** `splitAssistantMessage`（从签入源码编译，不重写一遍）跑守护进程真实录到的助手消息（`doc/round-notes/results.jsonl`）：**9 条真实助手消息，0 条含 `## Summary`，9 条都走了「没有摘要」那条分支** ⇒ 也就是说 TUI **每一条**助手消息后面都挂着那行「⚠ auto-summary pending」；对照组（真带 `## Summary` 的消息）解析正常 ⇒ **量具没坏，是真的没有摘要可找** ⇒ ★ **它等的那个 post-turn hook 根本不存在**：`aethercode-tasks` 的 `engine/summary` 整包 + `engine/core/SupervisorService` **在守护进程的可达路径上为零**（用新建的 `scripts/daemon-reachability.py` 量：守护进程路径上 357 个类 / 只在别的产品上 272 个 / 谁都到不了 759 个）⇒ **那条提示永远不会被兑现** ⇒ ⇒ **整条 `## Summary` 约定删掉**（TUI 的 `SummaryFooter.tsx` + 孤儿 `TranscriptEnricher.ts` + 三个钉住它的测试文件 + 两个被提交进 `src/` 的 R388d 旧式 shim 残留），`ChatBlocks.tsx` 改回把助手轮次**当 markdown 文档渲染**（桌面端一直就是那样）⇒ ★ **门禁** `scripts/check-tui-summary-contract.py`（一条不变量：**客户端只有在守护进程真的产出这个标记，才允许探测它** + 量具自检 + 两个反向验）⇒ ★ **门禁写的时候先抓到了它自己的洞**：客户端扫描函数里多了一个 `yield`，变成了生成器 ⇒ 门禁**什么都没扫**却报绿 ⇒ ⇒ **「量不到」必须说「没量到」，不能报绿**（缺树现在是 exit 2） | `aethercode-tui/src/components/chat/SummaryFooter.tsx` / `aethercode-tui/src/components/chat/TranscriptEnricher.ts` / `scripts/check-tui-summary-contract.py` / `scripts/daemon-reachability.py` | 67 | *this round* |
-| 67 | **桌面端聊天列上十八个死导出与一百零六条死规则** —— 波次 68 / R447 收 B47：★ **它们不是被产品留住的，是被测试留住的** —— `MessageList.tsx` 里十七个导出（八个组件整个函数体就是 `return null`，九个辅助函数零调用点）注释里写得很直白：留着是为了「让 preparingCardR177 / preparingCardR182 的 source-pin 测试继续通过」⇒ ★ **一个正则匹配符号「文本」的 source pin，会在它服务的 UI 被换掉之后继续把那个符号钉住**（`tsc` 满意——符号确实导出了；可达性门禁满意——文件确实可达；测试也满意——它匹配到了文本）⇒ 连带 `MessageList.css` 里 **106 条死规则（78 个类，占整个文件 65%）** ⇒ ★ **R205 记下的字号承诺也跟着悄悄失效**：`.message-assistant .md-body`（16px/1.8）与 `.step-text`（15.5px/1.7）随卡片 UI 一起死了，而钉它们的 pin 还在匹配死名字 ⇒ 活的模型正文回落成 **13px** ⇒ ⇒ 承诺还给活面（`.agent-block-body` 16px/1.8、`.agent-block-think .agent-block-body` 15.5px/1.7）；★ **14 条 pin 改指活对象**（`buildBlocks` / `BlockView` / `agent-cursor` / `.agent-block*`）；★ **新门禁** `scripts/check-desktop-dead-exports.py`（`src/components/**` 的每个导出都得有调用方；按调用点计、剥注释、定义行不算；4 例自检 + 2 项反向验；三态 0/1/2）⇒ ★ **量具两次量错，都是自检抓到的**：① 死 CSS 普查靠**引号配对**取类名，被 JSX 里的撇号带偏，把**活的** `.agent-block-body` 判成死的 ⇒ 改成整词搜索；② 清理脚本第一版把「活规则」当成要删的部分去算 ⇒ 动画名是从**死规则**里收的 ⇒ 于是**四个活的 `@keyframes` 被删、唯一该留的死的一个留下** ⇒ ⇒ 现在工具自带两条自检（动画名必须还有 `@keyframes`；可达的类不许被删）；③ ★ **动态前缀不等于类名**：`id: `step-${n}`` 是步骤 ID，把 `step-` 当类前缀会让每条 `.step-*` 规则都「活着」 ⇒ 前缀现在**只从 `className=` 表达式里**收 | `aethercode-desktop/src/components/MessageList.tsx` / `aethercode-desktop/src/components/MessageList.css` / `scripts/check-desktop-dead-exports.py` | 68 | *this round* |
+| 67 | **桌面端聊天列上十八个死导出与一百零六条死规则** —— 波次 68 / R447 收 B47：★ **它们不是被产品留住的，是被测试留住的** —— `MessageList.tsx` 里十七个导出（八个组件整个函数体就是 `return null`，九个辅助函数零调用点）注释里写得很直白：留着是为了「让 preparingCardR177 / preparingCardR182 的 source-pin 测试继续通过」⇒ ★ **一个正则匹配符号「文本」的 source pin，会在它服务的 UI 被换掉之后继续把那个符号钉住**（`tsc` 满意——符号确实导出了；可达性门禁满意——文件确实可达；测试也满意——它匹配到了文本）⇒ 连带 `MessageList.css` 里 **207 条死规则（114 个类，占整个文件 65%）** ⇒ ★ **R205 记下的字号承诺也跟着悄悄失效**：`.message-assistant .md-body`（16px/1.8）与 `.step-text`（15.5px/1.7）随卡片 UI 一起死了，而钉它们的 pin 还在匹配死名字 ⇒ 活的模型正文回落成 **13px** ⇒ ⇒ 承诺还给活面（`.agent-block-body` 16px/1.8、`.agent-block-think .agent-block-body` 15.5px/1.7）；★ **14 条 pin 改指活对象**（`buildBlocks` / `BlockView` / `agent-cursor` / `.agent-block*`）；★ **新门禁** `scripts/check-desktop-dead-exports.py`（`src/components/**` 的每个导出都得有调用方；按调用点计、剥注释、定义行不算；4 例自检 + 2 项反向验；三态 0/1/2）⇒ ★ **量具四次量错，都是自检抓到的**：① 死 CSS 普查靠**引号配对**取类名，被 JSX 里的撇号带偏，把**活的** `.agent-block-body` 判成死的 ⇒ 改成整词搜索；② 清理脚本第一版把「活规则」当成要删的部分去算 ⇒ 动画名是从**死规则**里收的 ⇒ 于是**四个活的 `@keyframes` 被删、唯一该留的死的一个留下** ⇒ ⇒ 现在工具自带两条自检（动画名必须还有 `@keyframes`；可达的类不许被删）；③ ★ **动态前缀不等于类名**：`id: `step-${n}`` 是步骤 ID，把 `step-` 当类前缀会让每条 `.step-*` 规则都「活着」⇒ ⇒ 前缀要**排除掉标识符属性后面的那个**；④ ★ ★ **「只从 `className=` 表达式里收前缀」也太窄** —— 波次 69 实测：`AgentTasksPanel.topStatusClass` 返回 `` `agent-task-status agent-task-status-${s}` ``、`Kbd.tsx` 用 `[ 'kbd-atom', `kbd-atom-${size}` ]` ⇒ **两个都活着的类族被门禁判成死的** ⇒ ⇒ 前缀要收「**被洞接着的那个词**」（模板片段与 `+` 拼接的末词），而不是「className 表达式里的东西」 | `aethercode-desktop/src/components/MessageList.tsx` / `aethercode-desktop/src/components/MessageList.css` / `scripts/check-desktop-dead-exports.py` | 68 | *this round* |
+| 68 | **桌面端其余样式表里的死规则，和一道「知道死规则有时是故意留的」门禁** —— 波次 69 / R448 收 B47 #2：十八条死规则（`TrashList` 族 R439 删了、输入框下拉族 R342 换了、SDD 质量行、抽屉的 `.details-effort`、旧的纵向任务列表）删掉，连同描述它们的注释；★ **量具自己有四个洞，每一个都被自检或树本身抓住**：① **注释里的花括号会把一条规则劈成两半** —— 解析器不知道注释，于是散文里提到的 `kbd {}` 结束了前奏，注释本身被当成一条规则，**后面那条真规则被吞掉了**（还凭空造出一个 `.tsx` 类）⇒ 改成在**抹掉注释**（保长度）的文本上解析；② **死祖先带死整条后代链** —— `.message-assistant .message-role` 里 `.message-role` 是活的（用户气泡的「you」标签）⇒ 规则被留下，而 `.message-assistant` **哪儿都没渲染** ⇒ 这条复合选择器**永远匹配不上** ⇒ ⇒ **选择器组里的每条备选分开判**，后代链里**任何一环死了整条链就死**；③ **「只从 `className=` 表达式里收前缀」太窄** —— `topStatusClass` 返回 `` `agent-task-status agent-task-status-${s}` ``、`Kbd.tsx` 用 `[ 'kbd-atom', `kbd-atom-${size}` ]` ⇒ **两个活着的类族被判成死的** ⇒ 前缀改成「**被洞接着的那个词**」；④ **模板套在另一个模板的洞里** ⇒ 洞现在**递归**扫；★ **还有一次矫枉过正，被树抓住**：「任何带连字符的词都是前缀」太粗 ⇒ 一个字面类名 `task-summary-row` 会把整个 `task-summary-*` 族保活 ⇒ ⇒ 前缀必须是**被洞接续的词**，而**洞在前面**的模板（`` `${kind}-badge` ``）贡献一个**形状**（它的名字枚举不出来）；★ **放行表 —— 死规则不总是垃圾**：三族是**故意留的**且文件里写明了（`.left-bottom`「槽位没了但规则留着」/ 旧纵向布局的 `.task-row` 等「留一个 release」/ Header 的两个并发药丸 ⇒ **B50**）⇒ 门禁带**过期自检**的放行表：每条要写明**标记短语**与放行的选择器 ⇒ 保留意见没了 ⇒ 条目**过期** ⇒ 门禁报出来；★ **顺手改对两句注释**（`store/index.ts` 的 `requestConcurrencyProfile` javadoc 与 `SettingsPanel.tsx` 都说「Header 的那个药丸」，而 Header 没有 ⇒ 真调用者是设置页的下拉框）；★ **门禁** `scripts/check-desktop-dead-css.py`（13 例自检 + **四项**反向验跑门禁自己的测量路径；三态 0/1/2）⇒ ★ **同一次测量开出一个新缺口**：**B50**（Header 的两个并发药丸：样式在、承诺在三处、渲染在一处也没有 ⇒ 补上是产品决定） | `aethercode-desktop/src/components/LeftPanel.css` / `aethercode-desktop/src/components/MessageInput.css` / `aethercode-desktop/src/components/MemoryPanel.css` / `aethercode-desktop/src/components/session/SessionDetailsDrawer.css` / `aethercode-desktop/src/components/TaskSummary.css` / `scripts/check-desktop-dead-css.py` | 69 | *this round* |
 ★ **the Wave cell is the wave that added the row** -- that is what it is
 for rows 1-40 and for rows 60+. **For rows 41-59 it duplicates the row
 index instead** (those cells were filled in mechanically, and the rounds

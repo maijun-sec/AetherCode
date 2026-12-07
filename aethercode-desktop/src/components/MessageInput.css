@@ -621,14 +621,6 @@
 .input-hint-cmd-info  { background: var(--chat-accent-soft); color: var(--chat-accent); }
 .input-hint-cmd-error { background: var(--chat-error-soft); color: var(--chat-error); }
 
-.input-disconnected {
-  text-align: center;
-  font-size: 11px;
-  color: var(--chat-error);
-  margin-top: 4px;
-  font-style: italic;
-}
-
 /* workflow picker. */
 .config-toggle-active {
   background: var(--chat-accent-soft);
@@ -936,67 +928,6 @@
 }
 .followup-pill-cancel:hover {
   opacity: 1;
-}
-
-/* R285: Quality preset pills row, lives just below the
-   model dropdown. Each pill represents a
-   temperature / maxTokens preset (low / medium /
-   high / xhigh) — clicking it calls switchVariant
-   on the daemon so the next chat-completion picks
-   up the new knobs without changing the provider
-   or model. The active row is highlighted so the
-   user can see which preset is in effect. */
-.message-input-quality-row {
-  display: flex;
-  align-items: center;
-  gap: 4px;
-  margin: 0 4px 0 0;
-  flex-wrap: nowrap;
-}
-
-/* R294/R295: SDD toggle and quality preset dropdown
- * grouped together so the input config bar stays
- * compact. Both are daemon-behaviour switches
- * (SDD toggles the spawn path, quality flips
- * temperature / maxTokens / extended thinking),
- * so visually pairing them reads as one
- * "tune the daemon before sending" cluster. The
- * hairline divider on the group's right edge
- * separates the cluster from the next config
- * group (Model) without taking horizontal
- * real-estate. */
-.config-group-sdd-quality {
-  gap: 6px;
-  padding-right: 6px;
-  margin-right: 2px;
-  border-right: 1px solid var(--chat-divider);
-}
-
-/* R295: SDD toggle carries a 📐 icon next to the
- * acronym. The icon reverts to R288's affordance —
- * visual recognition of "this opens the spec-driven
- * flow" — while the label stays uppercase `SDD` per
- * R294-followup. The icon sits in its own inline-flex
- * span so the gap between it and the label is
- * controlled centrally rather than relying on the
- * character cell. */
-.config-group-sdd-quality .config-toggle-sdd {
-  display: inline-flex;
-  align-items: center;
-  gap: 4px;
-  padding: 3px 10px;
-  font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
-  letter-spacing: 0.4px;
-}
-
-.config-group-sdd-quality .config-toggle-sdd-icon {
-  /* keep emoji baseline aligned with the
-   * label's text-baseline; some fonts add a
-   * glyph descender that drags the icon
-   * below the line. Sub-pixel nudge is
-   * enough. */
-  line-height: 1;
-  font-size: 13px;
 }
 
 /* R295: the quality preset selector is a

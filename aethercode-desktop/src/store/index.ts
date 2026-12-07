@@ -2532,10 +2532,13 @@ interface AppState {
    *  into {@code engineStats} which the StatusBar / Header
    *  / SettingsPanel read. */
   refreshEngineStats: () => Promise<void>;
-  /** one-click profile switch (the Header's
-   *  backpressure pill calls this). Writes the new
-   *  profile via the daemon's {@code setConcurrencyProfile}
-   *  RPC, then re-polls stats so the UI updates. */
+  /** one-click profile switch.  The Settings panel's
+   *  concurrency dropdown calls this; the Header's
+   *  backpressure pill -- which was styled for it and
+   *  never rendered -- is still missing (gap B50).
+   *  Writes the new profile via the daemon's
+   *  {@code setConcurrencyProfile} RPC, then re-polls
+   *  stats so the UI updates. */
   requestConcurrencyProfile: (name: 'low' | 'normal' | 'high') => Promise<void>;
   setModel: (model: string) => Promise<void>;
   setPermissionMode: (mode: string) => Promise<void>;

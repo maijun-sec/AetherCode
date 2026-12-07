@@ -332,10 +332,7 @@
   font-family: inherit;
   transition: all 120ms ease;
 }
-.memory-editor-cancel:hover {
-  background: var(--bg-input);
-  color: var(--text);
-}
+
 .memory-editor-save:not(:disabled):hover {
   background: var(--accent, #5da9ff);
   border-color: var(--accent, #5da9ff);

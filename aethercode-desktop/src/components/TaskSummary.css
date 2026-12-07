@@ -1,8 +1,7 @@
 .task-summary { padding: 10px 14px; overflow-y: auto; /* 12px → 14px. The task-summary panel sits at the top-left of the chat; the user opens the app and reads this within the first 5 seconds. The legacy 12px base was the same scale as the metadata chips (10-11px), so the whole panel looked like a wall of micro-text. 14px matches the new global button / input scale (prior round) and reads as one scale with the chat body. */ font-size: 14px; }
-.task-summary-empty { color: var(--text-dim); font-style: italic; padding: 8px 0; }
+
 .section-header { display: flex; align-items: center; justify-content: space-between; /* 10px → 12px. The "CURRENT SESSION" / section headers are visual labels — they should be SMALLER than the body, not the same size. legacy they were 10px, smaller than the body, which is the right rhythm. 12px keeps the "smaller than body" feel while staying readable. */ font-size: 12px; text-transform: uppercase; letter-spacing: 0.5px; color: var(--text-dim); padding: 8px 0 4px; font-weight: 600; }
 .section-header:not(:first-child) { border-top: 1px solid var(--border); margin-top: 4px; }
-.task-summary-body { display: flex; flex-direction: column; gap: 3px; }
 
 /* single-row chip layout. Replaces the vertical
  * label→value grid (which ate 24px per row × 7 fields = 168px

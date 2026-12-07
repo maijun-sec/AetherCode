@@ -129,7 +129,6 @@
   width: 100%;
 }
 
-
 /* T-4-06 / T-4-07: Trash list + row. */
 .trash-list {
   display: flex;
@@ -140,60 +139,7 @@
   background: var(--bg-panel, transparent);
   flex: 0 0 auto;
 }
-.trash-list-head {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  font-size: 10px;
-  text-transform: uppercase;
-  letter-spacing: 0.5px;
-  color: var(--text-dim);
-}
-.trash-list-title { flex: 0 0 auto; }
-.trash-list-count {
-  font-family: ui-monospace, monospace;
-  font-size: 9px;
-  padding: 1px 6px;
-  background: var(--bg-input);
-  border-radius: 8px;
-}
-.trash-list-empty {
-  margin-left: auto;
-  background: transparent;
-  border: 1px dashed var(--border);
-  border-radius: 4px;
-  color: var(--text-dim);
-  font-size: 10px;
-  padding: 2px 6px;
-  cursor: pointer;
-}
-.trash-list-empty:hover {
-  background: rgba(252, 129, 129, 0.1);
-  border-color: rgba(252, 129, 129, 0.55);
-  color: rgba(252, 165, 165, 1);
-  border-style: solid;
-}
-.trash-list-empty-confirm {
-  background: rgba(252, 129, 129, 0.2);
-  border-color: rgba(252, 129, 129, 0.8);
-  color: rgba(252, 165, 165, 1);
-  border-style: solid;
-}
-.trash-list-empty-state {
-  font-size: 10px;
-  color: var(--text-dim);
-  font-style: italic;
-  padding: 4px 0;
-}
-.trash-list-items {
-  list-style: none;
-  margin: 0;
-  padding: 0;
-  display: flex;
-  flex-direction: column;
-  gap: 4px;
-}
-.trash-list-item-wrap { width: 100%; }
+
 .trash-row {
   display: flex;
   align-items: center;

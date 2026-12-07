@@ -485,10 +485,11 @@ export function SettingsPanel({ onClose }: SettingsPanelProps) {
               effect on the next query (the engine
               rebuilds the Semaphores in
               setConcurrencyProfile). The throttle /
-              backpressure pills in the StatusBar /
-              Header update within ~5s because
+              backpressure pill in the StatusBar updates
+              within ~5s because
               refreshEngineStats is already on a 5s
-              timer. */}
+              timer. (The Header has no such pill of its
+              own -- gap B50.) */}
           <label className="settings-field">
             <span>Concurrency profile</span>
             <select
