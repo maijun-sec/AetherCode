@@ -1005,8 +1005,8 @@ coupling it was meant to remove. Slug uniqueness is checkable from the
 register; "this slug still points at the thing we registered" is checkable
 only by the human who chose it.
 
-**Why it is its own round:** 128 item-level rows carry an identity today
-  (§2.3 8 + §三 17 + §四 6 + §五 1 + §7.2 96). Each needs a slug **chosen on
+**Why it is its own round:** 129 item-level rows carry an identity today
+  (§2.3 8 + §三 17 + §四 6 + §五 1 + §7.2 97). Each needs a slug **chosen on
 purpose**, and a bulk-generated set would be derived from the current text --
 i.e. the failure, spelled differently. One round, 124 decisions, plus the
 uniqueness gate.
@@ -2474,6 +2474,49 @@ asks the user which of the two the Header should be.
 
 ---
 
+### B51 · CLOSED (R449) -- the manifest registered the tiering's SYMBOLS and its STATUS, but not its CONSTANTS nor WHICH SLOTS ARE EMPTY
+
+**Shape:** the peer session's 27th letter asked the manifest to carry the
+tau3 tiering's `TieringStatus` record, its three states, its six declared
+constants, and the fact that two of those constants are `null`.
+
+⇒ **re-read against THIS HEAD, the claim is true only in part** -- and the
+part that was already true is the part R441 (B44) did:
+
+| asked for | state at HEAD | why |
+|---|---|---|
+| the three states | **already registered** | `eval_tiering_status_states` maps each state's enum spelling to the label the CLI prints (R441) |
+| the current status | **already registered** | `eval_tiering_current_status` = `UNATTESTED`, DERIVED from the rollout run id being null (R441) |
+| `TieringStatus` | **missing** | its two siblings (`Tier`, `TieringProvenance`) are in `eval_api`; the record that HOLDS the status block was not ⇒ *registering a symbol is not registering the block it belongs to* |
+| the six constants | **missing** | the manifest names the tiering's WIRE FIELD names (`eval_tiering_fields`) -- a different identifier space: a record component's camelCase accessor (`rolloutRunId`) and a class's SCREAMING_CASE constant (`ROLLOUT_RUN_ID`) are two spellings of one fact, and a downstream document may quote either |
+| which slots are empty | **missing** | the manifest said what the empty slots IMPLY (UNATTESTED) but not WHICH two are empty -- and that is the actual open gap (B15: the measurement's identity was never recorded) |
+
+⇒ **what the manifest now carries** (two new categories, both extracted
+from the source and compared BOTH ways):
+
+| category | what it is |
+|---|---|
+| `eval_tiering_constants` | the six `public static final` fields `Tau3Subset` declares (`DATASET`, `REFERENCE_MODEL`, `ROLLOUTS_PER_TASK`, `ROLLOUT_RUN_ID`, `MEASURED_AT`, `REFRESH_CADENCE`) |
+| `eval_tiering_empty_slots` | **DERIVED**, not asserted: the constants whose initializer is `null` -- today `MEASURED_AT` and `ROLLOUT_RUN_ID` |
+
+⇒ plus `Tau3Subset#TieringStatus` in `eval_api`.
+
+**The gate**: `PublicSurfaceManifestR420cTest.theTieringConstantsArePublishedAndTheEmptySlotsAreDerived`
+in `aethercode-core` -- the constants both ways, and the empty slots both
+ways (derived from the source, so the day somebody records the measurement
+the manifest has to move with it).
+
+★ **the gate caught the author**: the first version of the manifest listed
+`ROLLOUT_RUN_ID` before `ROLLOUTS_PER_TASK` -- which is the order a human
+reads, and NOT the order `Collections.sort` produces (`_` is 0x5F, `S` is
+0x53) ⇒ the sortedness gate went red on a list that "looked sorted" ⇒
+⇒ **a sorted list is sorted by CODE POINT, not by how the names read.**
+
+★ **and the letter itself was checked against THIS HEAD**, because a letter
+is a claim about a version of the code, not about the code.
+
+---
+
 ### B48 -- TWO risk classifiers, and the rule table is the MORE LENIENT one
 
 **Shape:** the daemon classifies a tool call's risk TWICE, by two
@@ -3450,6 +3493,7 @@ starts from the truth):
 | 66 | **TUI 的「auto-summary pending」是一条没人兑现的承诺，且每轮都亮** —— 波次 67 / R446 收 B45 #2：★ **先量再判** —— 用 TUI **自己的** `splitAssistantMessage`（从签入源码编译，不重写一遍）跑守护进程真实录到的助手消息（`doc/round-notes/results.jsonl`）：**9 条真实助手消息，0 条含 `## Summary`，9 条都走了「没有摘要」那条分支** ⇒ 也就是说 TUI **每一条**助手消息后面都挂着那行「⚠ auto-summary pending」；对照组（真带 `## Summary` 的消息）解析正常 ⇒ **量具没坏，是真的没有摘要可找** ⇒ ★ **它等的那个 post-turn hook 根本不存在**：`aethercode-tasks` 的 `engine/summary` 整包 + `engine/core/SupervisorService` **在守护进程的可达路径上为零**（用新建的 `scripts/daemon-reachability.py` 量：守护进程路径上 357 个类 / 只在别的产品上 272 个 / 谁都到不了 759 个）⇒ **那条提示永远不会被兑现** ⇒ ⇒ **整条 `## Summary` 约定删掉**（TUI 的 `SummaryFooter.tsx` + 孤儿 `TranscriptEnricher.ts` + 三个钉住它的测试文件 + 两个被提交进 `src/` 的 R388d 旧式 shim 残留），`ChatBlocks.tsx` 改回把助手轮次**当 markdown 文档渲染**（桌面端一直就是那样）⇒ ★ **门禁** `scripts/check-tui-summary-contract.py`（一条不变量：**客户端只有在守护进程真的产出这个标记，才允许探测它** + 量具自检 + 两个反向验）⇒ ★ **门禁写的时候先抓到了它自己的洞**：客户端扫描函数里多了一个 `yield`，变成了生成器 ⇒ 门禁**什么都没扫**却报绿 ⇒ ⇒ **「量不到」必须说「没量到」，不能报绿**（缺树现在是 exit 2） | `aethercode-tui/src/components/chat/SummaryFooter.tsx` / `aethercode-tui/src/components/chat/TranscriptEnricher.ts` / `scripts/check-tui-summary-contract.py` / `scripts/daemon-reachability.py` | 67 | *this round* |
 | 67 | **桌面端聊天列上十八个死导出与一百零六条死规则** —— 波次 68 / R447 收 B47：★ **它们不是被产品留住的，是被测试留住的** —— `MessageList.tsx` 里十七个导出（八个组件整个函数体就是 `return null`，九个辅助函数零调用点）注释里写得很直白：留着是为了「让 preparingCardR177 / preparingCardR182 的 source-pin 测试继续通过」⇒ ★ **一个正则匹配符号「文本」的 source pin，会在它服务的 UI 被换掉之后继续把那个符号钉住**（`tsc` 满意——符号确实导出了；可达性门禁满意——文件确实可达；测试也满意——它匹配到了文本）⇒ 连带 `MessageList.css` 里 **207 条死规则（114 个类，占整个文件 65%）** ⇒ ★ **R205 记下的字号承诺也跟着悄悄失效**：`.message-assistant .md-body`（16px/1.8）与 `.step-text`（15.5px/1.7）随卡片 UI 一起死了，而钉它们的 pin 还在匹配死名字 ⇒ 活的模型正文回落成 **13px** ⇒ ⇒ 承诺还给活面（`.agent-block-body` 16px/1.8、`.agent-block-think .agent-block-body` 15.5px/1.7）；★ **14 条 pin 改指活对象**（`buildBlocks` / `BlockView` / `agent-cursor` / `.agent-block*`）；★ **新门禁** `scripts/check-desktop-dead-exports.py`（`src/components/**` 的每个导出都得有调用方；按调用点计、剥注释、定义行不算；4 例自检 + 2 项反向验；三态 0/1/2）⇒ ★ **量具四次量错，都是自检抓到的**：① 死 CSS 普查靠**引号配对**取类名，被 JSX 里的撇号带偏，把**活的** `.agent-block-body` 判成死的 ⇒ 改成整词搜索；② 清理脚本第一版把「活规则」当成要删的部分去算 ⇒ 动画名是从**死规则**里收的 ⇒ 于是**四个活的 `@keyframes` 被删、唯一该留的死的一个留下** ⇒ ⇒ 现在工具自带两条自检（动画名必须还有 `@keyframes`；可达的类不许被删）；③ ★ **动态前缀不等于类名**：`id: `step-${n}`` 是步骤 ID，把 `step-` 当类前缀会让每条 `.step-*` 规则都「活着」⇒ ⇒ 前缀要**排除掉标识符属性后面的那个**；④ ★ ★ **「只从 `className=` 表达式里收前缀」也太窄** —— 波次 69 实测：`AgentTasksPanel.topStatusClass` 返回 `` `agent-task-status agent-task-status-${s}` ``、`Kbd.tsx` 用 `[ 'kbd-atom', `kbd-atom-${size}` ]` ⇒ **两个都活着的类族被门禁判成死的** ⇒ ⇒ 前缀要收「**被洞接着的那个词**」（模板片段与 `+` 拼接的末词），而不是「className 表达式里的东西」 | `aethercode-desktop/src/components/MessageList.tsx` / `aethercode-desktop/src/components/MessageList.css` / `scripts/check-desktop-dead-exports.py` | 68 | *this round* |
 | 68 | **桌面端其余样式表里的死规则，和一道「知道死规则有时是故意留的」门禁** —— 波次 69 / R448 收 B47 #2：十八条死规则（`TrashList` 族 R439 删了、输入框下拉族 R342 换了、SDD 质量行、抽屉的 `.details-effort`、旧的纵向任务列表）删掉，连同描述它们的注释；★ **量具自己有四个洞，每一个都被自检或树本身抓住**：① **注释里的花括号会把一条规则劈成两半** —— 解析器不知道注释，于是散文里提到的 `kbd {}` 结束了前奏，注释本身被当成一条规则，**后面那条真规则被吞掉了**（还凭空造出一个 `.tsx` 类）⇒ 改成在**抹掉注释**（保长度）的文本上解析；② **死祖先带死整条后代链** —— `.message-assistant .message-role` 里 `.message-role` 是活的（用户气泡的「you」标签）⇒ 规则被留下，而 `.message-assistant` **哪儿都没渲染** ⇒ 这条复合选择器**永远匹配不上** ⇒ ⇒ **选择器组里的每条备选分开判**，后代链里**任何一环死了整条链就死**；③ **「只从 `className=` 表达式里收前缀」太窄** —— `topStatusClass` 返回 `` `agent-task-status agent-task-status-${s}` ``、`Kbd.tsx` 用 `[ 'kbd-atom', `kbd-atom-${size}` ]` ⇒ **两个活着的类族被判成死的** ⇒ 前缀改成「**被洞接着的那个词**」；④ **模板套在另一个模板的洞里** ⇒ 洞现在**递归**扫；★ **还有一次矫枉过正，被树抓住**：「任何带连字符的词都是前缀」太粗 ⇒ 一个字面类名 `task-summary-row` 会把整个 `task-summary-*` 族保活 ⇒ ⇒ 前缀必须是**被洞接续的词**，而**洞在前面**的模板（`` `${kind}-badge` ``）贡献一个**形状**（它的名字枚举不出来）；★ **放行表 —— 死规则不总是垃圾**：三族是**故意留的**且文件里写明了（`.left-bottom`「槽位没了但规则留着」/ 旧纵向布局的 `.task-row` 等「留一个 release」/ Header 的两个并发药丸 ⇒ **B50**）⇒ 门禁带**过期自检**的放行表：每条要写明**标记短语**与放行的选择器 ⇒ 保留意见没了 ⇒ 条目**过期** ⇒ 门禁报出来；★ **顺手改对两句注释**（`store/index.ts` 的 `requestConcurrencyProfile` javadoc 与 `SettingsPanel.tsx` 都说「Header 的那个药丸」，而 Header 没有 ⇒ 真调用者是设置页的下拉框）；★ **门禁** `scripts/check-desktop-dead-css.py`（13 例自检 + **四项**反向验跑门禁自己的测量路径；三态 0/1/2）⇒ ★ **同一次测量开出一个新缺口**：**B50**（Header 的两个并发药丸：样式在、承诺在三处、渲染在一处也没有 ⇒ 补上是产品决定） | `aethercode-desktop/src/components/LeftPanel.css` / `aethercode-desktop/src/components/MessageInput.css` / `aethercode-desktop/src/components/MemoryPanel.css` / `aethercode-desktop/src/components/session/SessionDetailsDrawer.css` / `aethercode-desktop/src/components/TaskSummary.css` / `scripts/check-desktop-dead-css.py` | 69 | *this round* |
+| 69 | **公开面清单登记了 tau3 分层的符号与状态，却没登记它的常量，也没登记哪两个槽是空的** —— 波次 70 / R449 收 B51：对方第 27 封信要求清单带上 `TieringStatus`、三个状态取值、六个常量，并把「现在是 null」这件事登记进去 ⇒ ★ **按当前 HEAD 重核，信只有一部分成立** —— 三个状态与当前状态（`UNATTESTED`，**由 rollout run id 为 null 推导**）**R441 就登记了**；真缺的是三样：① `TieringStatus` 这个 record —— 它的两个兄弟（`Tier` / `TieringProvenance`）在 `eval_api` 里，**装着状态块的那个 record 不在** ⇒ *登记符号 ≠ 登记它所属的块*；② **六个常量** —— 清单登记的是分层的**线上字段名**（`eval_tiering_fields`），那是**另一个标识空间**（record 分量的 camelCase 访问器 `rolloutRunId` vs 类上的 SCREAMING_CASE 常量 `ROLLOUT_RUN_ID`，下游文档两种都可能逐字引用）⇒ 新类目 `eval_tiering_constants`；③ **哪两个槽是空的** —— 清单说了空槽**意味着什么**（UNATTESTED），却没说**是哪两个** ⇒ 而那正是真正的开口（B15：那次测量的身份从没被记录）⇒ 新类目 `eval_tiering_empty_slots`，**从源码推导**（初始化器是 null 的那些常量），不是写死的 ⇒ 哪天有人真把那次测量记下来，清单必须跟着动 ⇒ ★ **门禁抓到了作者自己**：清单里把 `ROLLOUT_RUN_ID` 排在 `ROLLOUTS_PER_TASK` 前面 —— 那是**人读起来的顺序**，不是 `Collections.sort` 的顺序（`_` 是 0x5F，`S` 是 0x53）⇒ 「看起来有序」的列表被排序门禁判红 ⇒ ⇒ **有序是按码点排，不是按名字读起来排** | `public-surface.json` / `PublicSurfaceManifestR420cTest.theTieringConstantsArePublishedAndTheEmptySlotsAreDerived` | 70 | *this round* |
 ★ **the Wave cell is the wave that added the row** -- that is what it is
 for rows 1-40 and for rows 60+. **For rows 41-59 it duplicates the row
 index instead** (those cells were filled in mechanically, and the rounds

@@ -166,7 +166,8 @@ class PublicSurfaceManifestR420cTest {
                 "rpc_method_names", "rpc_method_names_not_served",
                 "metrics_snapshot_key_symbols", "metrics_fidelity_probe_keys",
                 "metrics_extras_container_keys", "eval_tiering_status_fields",
-                "eval_tiering_status_states", "eval_tiering_current_status")) {
+                "eval_tiering_status_states", "eval_tiering_current_status",
+                "eval_tiering_constants", "eval_tiering_empty_slots")) {
             JsonNode node = categories.path(name);
             assertThat(node.isMissingNode() || node.isNull())
                     .as("★ THE CATEGORY MUST EXIST ★ the manifest is missing '%s'", name)
@@ -1015,6 +1016,62 @@ class PublicSurfaceManifestR420cTest {
         }
     }
 
+    /**
+     * R448: THE TIERING'S DECLARED CONSTANTS, AND WHICH OF THEM ARE EMPTY.
+     *
+     * <p>★ WHY A SECOND IDENTIFIER SPACE ★ {@code eval_tiering_fields} holds
+     * the tiering's WIRE field names -- the record components' camelCase
+     * accessors ({@code rolloutRunId}, {@code measuredAt}).  The six
+     * constants the class DECLARES are a different set of spellings
+     * ({@code ROLLOUT_RUN_ID}, {@code MEASURED_AT}), and a downstream
+     * document may quote either one -- so the manifest has to carry both.</p>
+     *
+     * <p>★ AND WHICH SLOTS ARE EMPTY ★ the manifest already publishes the
+     * status the recorded provenance IMPLIES ({@code UNATTESTED}), and that
+     * is DERIVED from the rollout run id being null.  But the two empty
+     * slots are the actual open gap (B15: the measurement's identity was
+     * never recorded), and a document that wants to say WHY has to read the
+     * slots themselves.  ⇒ the empty set is DERIVED here, not asserted.</p>
+     *
+     * <p>★ THE PEER'S CLAIM WAS PARTLY ALREADY TRUE ★ R441 registered the
+     * three states and the derived current status; what was missing was
+     * this block.  A letter is a claim about a version of the code, not
+     * about the code.</p>
+     */
+    @Test
+    void theTieringConstantsArePublishedAndTheEmptySlotsAreDerived() {
+        // ① the six declared constants -- name and initializer, both ways
+        Map<String, String> constants = new TreeMap<>();
+        Matcher m = Pattern.compile(
+                "public\\s+static\\s+final\\s+[\\w.<>\\[\\]]+\\s+([A-Z_][A-Z_0-9]*)\\s*=\\s*([^;]+);")
+                .matcher(codeOf(TAU3));
+        while (m.find()) constants.put(m.group(1), m.group(2).trim());
+
+        assertThat(constants)
+                .as("★ THE GATE MUST SEE SOMETHING ★ if the class's shape changed, this "
+                        + "comparison would be vacuously true")
+                .isNotEmpty();
+
+        assertThat(declared("eval_tiering_constants"))
+                .as("★ A CONSTANT NAME IS A CONTRACT ★ a downstream document may spell "
+                        + "'ROLLOUT_RUN_ID' or 'DATASET' verbatim; a constant the class "
+                        + "declares and the manifest does not name is a name nobody was "
+                        + "told about, and a name the manifest lists and the class does "
+                        + "not declare is a promise the code does not keep")
+                .isEqualTo(new ArrayList<>(constants.keySet()));
+
+        // ② which slots are EMPTY -- derived from the source, both ways
+        Set<String> empty = new TreeSet<>();
+        for (Map.Entry<String, String> e : constants.entrySet()) {
+            if ("null".equals(e.getValue())) empty.add(e.getKey());
+        }
+
+        assertThat(declared("eval_tiering_empty_slots"))
+                .as("★ WHICH SLOTS ARE EMPTY IS PART OF THE CONTRACT ★ the current status "
+                        + "says what the empty slots IMPLY; the slots themselves say WHY")
+                .isEqualTo(new ArrayList<>(empty));
+    }
+
     // ------------------------------------------------------------------
     // the curated categories: every declared symbol still exists
     // ------------------------------------------------------------------
@@ -1081,6 +1138,7 @@ class PublicSurfaceManifestR420cTest {
                 "eval_run_meta_keys", "eval_check_kinds", "eval_error_prefixes",
                 "eval_tiering_fields", "intent_profile_names", "intent_kind_names",
                 "eval_tiering_status_fields", "eval_tiering_current_status",
+                "eval_tiering_constants", "eval_tiering_empty_slots",
                 "rpc_method_names", "rpc_method_names_not_served",
                 "metrics_snapshot_keys", "metrics_fidelity_probe_keys")) {
             List<String> declared = declared(name);
