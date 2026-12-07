@@ -1449,7 +1449,38 @@ export interface PermissionRequest {
    *  "high" / "critical"). Drives the colour cue in
    *  PermissionList. Optional for backwards compatibility. */
   riskLevel?: 'low' | 'medium' | 'high' | 'critical' | string;
+  /** R444: the categories the rule table's matched rules emitted.
+   *  ABSENT means the daemon did not classify this call (or it predates
+   *  R444) — which is different from "classified, and no rule fired"
+   *  (that is `matchedRules: []`). */
+  categories?: string[];
+  /** R444: the ids of the rules that fired. See `categories`. */
+  matchedRules?: string[];
   receivedAt: number;
+}
+
+/**
+ * R444: read one of the rule table's list fields off the wire.
+ *
+ * <p>★ UNDEFINED MEANS "NOT PUBLISHED" ★ the daemon publishes the fields
+ * only when it classified the call, so a missing field must stay
+ * `undefined` — turning it into `[]` would claim "no rule matched" for a
+ * call nobody classified.
+ *
+ * <p>★ THE SAME RULE AS THE TUI'S ★ `aethercode-tui/src/permissionWhy.ts`
+ * reads the same two fields, and the two renderers must agree on what a
+ * payload means: a value that is not a list at all, or a list whose
+ * entries are ALL the wrong type, is a payload we cannot read ⇒ it is
+ * treated as "not published". An EMPTY list is a list — it means
+ * "classified, and no rule fired".
+ */
+function readStringList(v: unknown): string[] | undefined {
+  if (!Array.isArray(v)) return undefined;
+  const out = v.filter((x): x is string => typeof x === 'string');
+  // garbage is not a verdict: a list of numbers is not "the table ran
+  // and matched nothing"
+  if (out.length === 0 && v.length > 0) return undefined;
+  return out;
 }
 
 interface AppState {
@@ -4614,7 +4645,7 @@ export const useStore = create<AppState>((set, get) => {
 
   // --- Permission request (engine asks before running a tool) ---
   rpc.on('permission_request', (params: any) => {
-    const p = params as { requestId?: string; tool?: string; input?: unknown; reason?: string; riskLevel?: string };
+    const p = params as { requestId?: string; tool?: string; input?: unknown; reason?: string; riskLevel?: string; categories?: unknown; matchedRules?: unknown };
     if (!p?.requestId) return;
     // read-only tools never need a confirm — auto-approve
     // immediately. The user can still see what the model read
@@ -4641,10 +4672,23 @@ export const useStore = create<AppState>((set, get) => {
       void rpc.permissionResponse(p.requestId, true).catch(() => undefined);
       return;
     }
+    // R444: the rule table's verdict. `undefined` (the field was not
+    // published) means "not classified" and stays undefined — it must
+    // NOT become an empty array, because an empty array means
+    // "classified, and no rule fired".
+    //
+    // ★ THE TWO FIELDS ARE COUPLED ★ the daemon publishes them
+    // together, so an unreadable `matchedRules` makes the WHOLE verdict
+    // unreadable — the categories of a verdict nobody could read are
+    // not a verdict. (Same rule as the TUI's `readPermissionWhy`.)
+    const matchedRules = readStringList(p.matchedRules);
+    const categories = matchedRules === undefined ? undefined : readStringList(p.categories);
     set((s) => ({
       pendingPermissions: [...s.pendingPermissions, {
         requestId: p.requestId!, tool: p.tool ?? '(unknown)',
         input: p.input, reason: p.reason, riskLevel: p.riskLevel,
+        categories,
+        matchedRules,
         receivedAt: Date.now(),
       }],
     }));

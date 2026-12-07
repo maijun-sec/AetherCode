@@ -43,12 +43,20 @@ public final class DefaultRules {
     private DefaultRules() {}
 
     /** The full default rule table. The order is the evaluation
-     *  order: low-risk read tools first (fast allow), then
-     *  medium-risk writes, then the destructive / high-risk
-     *  shell commands, then MCP / python_run, then the catch-all
-     *  shell.command medium rule. The order is documented because
-     *  {@code ConsentPrompt} renders it in the "why is this
-     *  risky?" help view. */
+     *  order: the low-risk read tools first, then the destructive
+     *  shell commands, then the package installs, then the git
+     *  mutations, then the network commands, then the read-style
+     *  shell commands, then the file mutations, then
+     *  python_run, then the MCP tools, then the web fetch.
+     *
+     *  <p>★ THIS LIST HAS NO CATCH-ALL ★ an earlier version of this
+     *  javadoc claimed a trailing "catch-all shell.command medium
+     *  rule". There is none: a command that matches no rule gets
+     *  <em>no</em> category and <em>no</em> rule id, which is the
+     *  answer "no specific rule matched" (R444) — the renderers say
+     *  so in those words. The order is documented because the
+     *  permission card shows the rules that fired.
+     */
     public static List<Rule> all() {
         return List.of(
                 // ---- read-only / low risk (T-230, design.md) ----

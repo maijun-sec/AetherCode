@@ -25,6 +25,9 @@ package org.aethercode.protocol.permissions;
 import org.aethercode.core.permission.PermissionResult;
 import org.aethercode.core.tool.Tool;
 import org.aethercode.permission.ToolPermissionPrompter;
+import org.aethercode.permission.categorize.RiskCategorizer;
+import org.aethercode.permission.categorize.RiskExplanation;
+import org.aethercode.permission.categorize.ToolCall;
 import org.aethercode.protocol.methods.AetherCodeMethods;
 import org.aethercode.protocol.methods.AetherCodeMethods.PermissionDecision;
 import org.slf4j.Logger;
@@ -55,6 +58,14 @@ import java.util.concurrent.TimeUnit;
 public class JsonRpcPermissionPrompter implements ToolPermissionPrompter {
 
     private static final Logger LOG = LoggerFactory.getLogger(JsonRpcPermissionPrompter.class);
+
+    // R444: the rule table, built ONCE. It is the engine's
+    // explainability hook (T-233/T-234): which rules fired for a
+    // call, and which categories they emit. The risk LEVEL the ask
+    // decides on stays with `classifyRisk` below — the table's
+    // verdict travels as the EXPLANATION, without a second risk
+    // level (see `RiskExplanation`).
+    private static final RiskCategorizer RULE_TABLE = new RiskCategorizer();
 
     private final AetherCodeMethods methods;
     private final long timeoutMs;
@@ -159,7 +170,17 @@ public class JsonRpcPermissionPrompter implements ToolPermissionPrompter {
             LOG.debug("R277 auto-approved {} tool call (mode={}, flag=true)", riskLevel, methods.currentPermissionModeName());
             return CompletableFuture.completedFuture(new PermissionResult.Allow(input));
         }
-        CompletableFuture<PermissionDecision> fut = methods.askPermissionWithDeadline(
+        // R444: the EXPLANATION. The rule table says which rules fired
+        // for this call and which categories they emitted — so the user
+        // can be told WHY they are being asked, instead of a bare
+        // "risk: high".
+        //
+        // ★ IT IS COMPUTED HERE, NOT AT THE TOP ★ the two auto-approve
+        // short-circuits above return without asking anybody, so for
+        // those calls there is no payload and nothing to explain.
+        RiskExplanation why = RiskExplanation.of(
+                RULE_TABLE.categorize(new ToolCall(tool.name(), input)));
+        CompletableFuture<PermissionDecision> fut = methods.askPermissionWithExplanation(
                 "n/a", // runId is not threaded into the prompter API yet; TUI can correlate via tool+input
                 tool.name(),
                 input,
@@ -170,13 +191,19 @@ public class JsonRpcPermissionPrompter implements ToolPermissionPrompter {
                 // client guesses, and a guess that is too short denies a
                 // call the user was about to approve.
                 //
-                // ★ askPermissionWithDeadline, NOT askPermission(...,
-                // timeoutMs) ★ — the latter is a DIFFERENT overload, and
-                // every test stub overrides the FIVE-argument
-                // askPermission. Calling the overload directly meant the
-                // stubs were never reached, the ask went unanswered, and
-                // the tests saw a TIMEOUT instead of the contract.
-                timeoutMs);
+                // ★ askPermissionWithExplanation — A WRAPPER, NOT
+                // askPermission(..., timeoutMs) ★ the latter is a
+                // DIFFERENT overload, and every test stub overrides the
+                // FIVE-argument askPermission. Calling the overload
+                // directly meant the stubs were never reached, the ask
+                // went unanswered, and the tests saw a TIMEOUT instead
+                // of the contract.
+                // (R444 added the wrapper; it delegates to the deadline
+                // wrapper, which delegates to the overridable method.)
+                timeoutMs,
+                // R444: and the rule table's verdict, so the payload can
+                // say WHY the user is being asked.
+                why);
         return fut
                 .orTimeout(timeoutMs, TimeUnit.MILLISECONDS)
                 .exceptionally(ex -> {

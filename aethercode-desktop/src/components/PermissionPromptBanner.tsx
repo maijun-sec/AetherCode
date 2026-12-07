@@ -19,6 +19,9 @@
 // SOFTWARE.
 
 import { useStore, permissionModeLabel } from '../store';
+// R444: the shared "why" line — the rule table's verdict, rendered by
+// the one component both permission surfaces use.
+import { RiskWhy } from './permissions/RiskWhy';
 import './PermissionPromptBanner.css';
 
 // pending permission requests are surfaced in a banner
@@ -167,6 +170,13 @@ export function PermissionPromptBanner() {
           )}
         </div>
         {p.reason && <div className="perm-banner-reason">{p.reason}</div>}
+        {/* R444: WHY the daemon is asking. The rules are the daemon's
+            own words; the labels are this surface's language. */}
+        <RiskWhy
+          categories={p.categories}
+          matchedRules={p.matchedRules}
+          labels={{ why: '为什么需要确认', noRule: '没有匹配到具体规则', categories: '类别' }}
+        />
         {previewInput(p.input) ? (
           <code className="perm-banner-input">{previewInput(p.input)}</code>
         ) : (

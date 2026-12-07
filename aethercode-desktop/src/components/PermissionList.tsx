@@ -20,6 +20,9 @@
 
 import { useState } from 'react';
 import { useStore, PermissionRequest } from '../store';
+// R444: the shared "why" line — the rule table's verdict, rendered by
+// the one component both permission surfaces use.
+import { RiskWhy } from './permissions/RiskWhy';
 import './PermissionList.css';
 
 // prior round: enhanced permission list. Adds:
@@ -151,6 +154,10 @@ function PermissionItem({ p }: { p: PermissionRequest }) {
         {isAlways && <span className="permission-always-badge" title="本次会话内始终允许">session-allowed</span>}
       </div>
       {p.reason && <div className="permission-reason">{p.reason}</div>}
+      {/* R444: WHY the daemon is asking. The same component the chat
+          banner uses — the DECISION of what to show lives in one place,
+          only the labels differ between the two surfaces. */}
+      <RiskWhy categories={p.categories} matchedRules={p.matchedRules} />
       <InputPreview input={p.input} expanded={expanded} onToggle={() => setExpanded((v) => !v)} />
       <div className="permission-actions">
         <button className="permission-allow" onClick={() => respondPermission(p.requestId, true)}>✓ Allow</button>

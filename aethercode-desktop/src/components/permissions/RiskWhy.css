@@ -1,0 +1,50 @@
+/* R444 — the "why" line: which rules made the daemon ask.
+   The rule ids and the category names are the daemon's own words, so
+   they are rendered monospace — a user reads them as identifiers, not
+   as prose. The label is the surface's own language. */
+
+.risk-why {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 6px;
+  font-size: 11px;
+  color: var(--text-dim);
+  min-width: 0;
+}
+
+.risk-why-label {
+  font-weight: 600;
+  color: var(--text);
+  flex: 0 0 auto;
+}
+
+.risk-why-rules {
+  font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+  color: #f48771;
+  word-break: break-word;
+}
+
+.risk-why-categories {
+  display: inline-flex;
+  align-items: baseline;
+  gap: 4px;
+  font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+  word-break: break-word;
+}
+
+.risk-why-categories-label {
+  font-family: inherit;
+  font-weight: 400;
+  opacity: 0.75;
+}
+
+.risk-why-text {
+  font-style: italic;
+}
+
+/* the "no rule matched" answer — an answer, not an absence, so it is
+   dimmer than a real rule list but not hidden. */
+.risk-why-empty .risk-why-text {
+  color: var(--text-dim);
+}

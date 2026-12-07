@@ -43,7 +43,9 @@ import java.util.concurrent.CopyOnWriteArrayList;
  *   <li>the <em>max</em> of every matched rule's risk
  *       (see {@link Risk#max});</li>
  *   <li>the list of matched rule ids (in evaluation order) for
- *       the {@code ConsentPrompt} to render in the help view.</li>
+ *       the permission card to render ("why is this risky?"). R444
+ *       put them on the wire; before that the ids had no way out of
+ *       the daemon.</li>
  * </ul>
  *
  * <p>T-232: callers can extend the rule table by passing extra
@@ -54,10 +56,14 @@ import java.util.concurrent.CopyOnWriteArrayList;
  * behaviour).
  *
  * <p>T-234: the {@code matchedRules} field is the explainability
- * hook. The {@code ConsentPrompt} calls
- * {@code result.matchedRules()} to render "this call matched
- * rule {@code shell_destructive}, which marks destructive
- * shell commands as high risk".
+ * hook. R444 put it on the wire: the live ask publishes it as
+ * {@code matchedRules}, so the user is told "this call matched rule
+ * {@code shell.destructive}" instead of only "high risk".
+ *
+ * <p>★ THE FIELD CARRIES NO LEVEL OF ITS OWN ★ the rule table has a
+ * risk level too, and it is NOT the level that decided the ask (the
+ * prompter's own classifier is) — see
+ * {@link org.aethercode.permission.categorize.RiskExplanation}.
  *
  * <p>Thread-safety: the rule list is held in a
  * {@link CopyOnWriteArrayList} so {@code withRule} can be

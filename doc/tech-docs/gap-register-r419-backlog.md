@@ -1005,10 +1005,10 @@ coupling it was meant to remove. Slug uniqueness is checkable from the
 register; "this slug still points at the thing we registered" is checkable
 only by the human who chose it.
 
-**Why it is its own round:** 123 item-level rows carry an identity today
-(§2.3 8 + §三 17 + §四 6 + §五 1 + §7.2 91). Each needs a slug **chosen on
+**Why it is its own round:** 124 item-level rows carry an identity today
+(§2.3 8 + §三 17 + §四 6 + §五 1 + §7.2 92). Each needs a slug **chosen on
 purpose**, and a bulk-generated set would be derived from the current text --
-i.e. the failure, spelled differently. One round, 123 decisions, plus the
+i.e. the failure, spelled differently. One round, 124 decisions, plus the
 uniqueness gate.
 
 ★ **R420x: the counts moved because §7.2 grew** (rows 67-74: the two
@@ -2076,7 +2076,7 @@ forgotten. ⇒ the six that are still open:
 
 | # | the promise | why it is still open | where the data is |
 |---|---|---|---|
-| 1 | **the consent dialog explains WHY a call is risky** | the daemon's `permission_request` payload is `{requestId, runId, tool, input, reason, riskLevel}` -- **no `matchedRules`, no `categories`, no `callSummary`** ⇒ **neither** renderer can show it | the engine HAS it: `RiskCategorizer` fills `CategoryResult.matchedRules`, and `GrantsAuditLog` writes it into the audit log. The **TUI's** `ConsentPrompt` already renders a "Matched rules" section -- **from a field that never arrives** |
+| 1 | **the consent dialog explains WHY a call is risky** | **CLOSED (R444)** -- the payload now carries `categories` and `matchedRules`, and both LIVE renderers show them (the desktop's chat banner + right-panel list, the TUI's permission card) ⇒ see "B45 #1 · CLOSED (R444)" below | the engine HAD it: `RiskCategorizer` fills `CategoryResult.matchedRules`, and `GrantsAuditLog` writes it into the audit log. ★ **the TUI's `ConsentPrompt` was NOT the renderer** -- it renders a "Matched rules" section, but it is not in the import graph of the entry points (⇒ B49); the card that IS mounted is `Scrollback.tsx`'s `PermissionCard` |
 | 2 | **the user is told when a turn produced no summary** | `SummaryBlock` had no producer; the supervisor path writes a plain-text line into the message body instead | the daemon side (`PostTurnSummaryHook` / `SummaryFallback` in `aethercode-tasks`) |
 | 3 | **the stall escalates (30s / 2m / 5m)** | the desktop has ONE stale signal: the Header's status pill, with the 60s floor the user chose in R349 | the store has everything (`lastChunkTs`, `isStreaming`, `currentSubTaskId`) |
 | 4 | **a task detail view** (id / created / duration / cancel / status filter) | the live task surface is `KanbanPanel` -- a board of cards with drag-to-change-status | `listTasks` returns `TaskInfo` with `createdAtMs` / `endedAtMs` (duration is computable); `cancelTask` cancels the in-flight run (there is no per-task kill RPC) |
@@ -2087,6 +2087,179 @@ forgotten. ⇒ the six that are still open:
 most value per line: the data exists on both sides and only the daemon's
 notification payload lacks it. #4 and #6 are "the product never had this"
 rather than "it broke".
+
+---
+
+### B45 #1 · CLOSED (R444) -- the ask now says WHY it is asking
+
+**Shape:** the daemon has carried a rule table since T-233/T-234: it knows
+which rules fired for a call and which categories they emit.  The
+`permission_request` payload carried none of it -- `{requestId, runId, tool,
+input, reason, riskLevel}` -- so the user was told "risk: high" and never
+told WHICH rule made it high.
+
+**What is on the wire now** -- two new fields, published together, and
+published **even when empty**:
+
+| field | meaning | when it is ABSENT |
+|---|---|---|
+| `categories` | the categories the matched rules emitted | the daemon did not classify this call (or it predates R444) |
+| `matchedRules` | the ids of the rules that fired, in evaluation order | same |
+
+⇒ ★ **three states, not two**: "classified and a rule fired" / "classified
+and NO rule fired" (`matchedRules: []` -- that IS an answer) / "not
+classified" (the fields are ABSENT).  Collapsing the last two is the bug
+the whole design avoids: a renderer that cannot tell them apart either
+invents an explanation ("no rule matched" for a call nobody classified) or
+shows nothing at all for a call that WAS classified.
+
+**The daemon side** (`aethercode-permission` + `aethercode-protocol`):
+
+- `RiskExplanation` (a new record in `org.aethercode.permission.categorize`)
+  carries `categories` + `matchedRules` and **deliberately NO risk level**
+  -- the level the renderer shows must be the one that DECIDED the ask, and
+  the rule table has a level of its own that is not it (⇒ B48).  Its shape
+  is pinned **structurally** (the record has exactly two components), not
+  by a field name: a test that read the payload for "risk" would pass even
+  if a second level travelled under another name.
+- `JsonRpcPermissionPrompter` consults the table (`RULE_TABLE.categorize`)
+  and hands the verdict to the ask.
+- `AetherCodeMethods.askPermissionWithExplanation(...)` is a new WRAPPER,
+  not a new parameter of `askPermission` -- `askPermission` is the method
+  every test stub overrides, and changing its signature would change the
+  contract they implement (the only symptom would be a timeout, not a
+  compile error in the product).  The verdict travels through a field the
+  ask **reads and clears** (`pendingExplanation.getAndSet(null)`), the same
+  pattern the deadline already used, so it can never leak into a later ask.
+
+**The renderer side -- and THIS is where the wave's real finding is:**
+
+⇒ ★ **the desktop's `components/consent/ConsentModal.tsx` is DEAD**:
+`consentRequestId` is only ever set to `null`, so the modal's render
+condition never becomes true ⇒ **it never renders**.  The desktop's LIVE
+permission surfaces are the chat banner (`PermissionPromptBanner`, mounted
+by `App.tsx`) and the right-panel list (`PermissionList`, rendered by
+`RightPanel`).  ⇒ the explanation went there.
+
+⇒ ★ **the TUI's three consent components are DEAD too**:
+`components/ConsentPrompt.tsx` (which renders a "Matched rules" section --
+**from a field that never arrived, in a component nobody mounts**),
+`components/PermissionModal.tsx`, and `components/consent/ConsentModal.tsx`
+-- none of them is in the import graph of the entry points (`src/tui.tsx`
+/ `src/line.ts`).  ⇒ the TUI's LIVE card is `src/components/Scrollback.tsx`'s
+`PermissionCard`.  ⇒ registered as **B49**.
+
+⇒ ★ **the sentence lives in ONE place per side**: the desktop has
+`components/permissions/RiskWhy.tsx` (shared by the banner and the list --
+only the LABELS differ, because the banner speaks Chinese and the right
+panel speaks English); the TUI has `src/permissionWhy.ts` (a pure module,
+so a Node gate can import the shipping code instead of re-implementing it
+-- a second implementation is a second truth, and it is exactly what
+drifts).
+
+**The gates:**
+
+- `JsonRpcPermissionPrompterR444ExplanationTest` (8 cases, in
+  `aethercode-protocol`) -- the payload carries the rules that fired; the
+  "classified but nothing matched" case is present-and-EMPTY; the "not
+  classified" case is ABSENT; the explanation carries no risk level; the
+  verdict does not leak into the next ask.
+- `RiskWhyR444.test.tsx` (9 cases, in the desktop) -- the three states on
+  the wire and on the screen; the LIVE banner shows it; a daemon that
+  published no verdict shows NOTHING.
+- `r444-permission-why.test.mjs` (14 cases, in the TUI) -- the same three
+  states, plus: the daemon publishes the fields, the verdict travels
+  through a field the ask consumes, and the card that shows it is the
+  MOUNTED one (reachability measured, not claimed).
+
+★ **and one pin had to be re-aimed**: `r388m-permission-deadline.test.mjs`
+counted the `askPermission*` entry points (2) and named the deadline
+wrapper **by name**.  Both are copies of a truth that MOVES -- every extra
+piece of information that has to ride along with the ask adds a wrapper
+(R444 added one).  ⇒ the count is now 3 **and** the pin asks the real
+question ("exactly ONE method may PUBLISH the ask") plus "every wrapper
+delegates" -- so the next wrapper does not silently turn the pin red.
+
+---
+
+### B48 -- TWO risk classifiers, and the rule table is the MORE LENIENT one
+
+**Shape:** the daemon classifies a tool call's risk TWICE, by two
+independent implementations, on two different paths:
+
+| classifier | path | what it decides there |
+|---|---|---|
+| `JsonRpcPermissionPrompter.classifyRisk` | the LIVE ask (the `permission_request` notification) | **whether to ask at all**, and the `riskLevel` the user sees |
+| `RiskCategorizer` + `DefaultRules` | `ConsentChecker` (the `permission/check` / `permission/prompt` RPCs) | auto-allow vs. ask against the grants (a LOW result auto-allows, T-242) |
+
+⇒ the two paths never meet, so the two classifiers never contradicted each
+other on screen -- and nobody compared them.
+
+★ **they DO disagree**, and the rule table is the more lenient of the two:
+
+| call | live `classifyRisk` | rule table |
+|---|---|---|
+| `bash` + `rm -rf` | `critical` | `high` (`shell.destructive`) |
+| `bash` + `ls` / `cat` / `echo` | `high` | `medium` (`shell.read_only.*`) |
+| `bash` + `curl` / `wget` / `nc` | `high` | `medium` (`shell.network.*`) |
+| `file_write` | `medium` | `medium` (`file.write`) |
+| `file_delete` | `high` | `high` (`file.delete`) |
+
+⇒ the live classifier says **high for EVERY `bash` command** -- it only
+distinguishes `rm -rf` / `sudo` / `mkfs` / `dd` (critical) from the rest
+(high).  The table distinguishes them properly, and calls the harmless
+ones medium.
+
+⇒ ★ **unifying them is a DECISION, not a refactor**: it changes the level
+the user is shown, and the level is what the auto-approve flag keys on
+(R130 asks for medium AND high, so the ASK itself would not change -- but
+the badge, and what the flag means, would).  ⇒ **R444 does NOT unify
+them**: it publishes the table's verdict as the EXPLANATION and keeps the
+live classifier's level as the decision.  The explanation therefore carries
+NO risk level (two levels on one payload would leave the renderer unable to
+tell which one decided).
+
+⇒ a later round may unify them, but it must decide **which way**: taking
+the table's level RELAXES the shell rules (`bash ls` high → medium), taking
+the live one TIGHTENS them (`bash curl` medium → high).  ⇒ registered, not
+decided.
+
+---
+
+### B49 -- the consent dialogs: three dead components on the TUI, one on the desktop
+
+**Shape:** the "10-option consent matrix" (T-5-05 / T-250..T-255) exists
+as CODE on both sides, and on neither side does it RENDER.
+
+| side | file | who mounts it |
+|---|---|---|
+| TUI | `src/components/ConsentPrompt.tsx` | **nobody** -- not in the import graph of `src/tui.tsx` / `src/line.ts` |
+| TUI | `src/components/PermissionModal.tsx` | **nobody** |
+| TUI | `src/components/consent/ConsentModal.tsx` | **nobody** (only two `_t7_14_*` tsc-shim helpers import it, and those are test helpers) |
+| desktop | `src/components/consent/ConsentModal.tsx` | **nobody** -- `consentRequestId` is only ever set to `null`, so its render condition never becomes true |
+
+⇒ what the user actually gets on each side:
+
+- desktop: `PermissionPromptBanner` (chat) + `PermissionList` (right
+  panel) -- allow / always-session / always-project / deny; no scope-aware
+  DENY, no wildcard pair;
+- TUI: `Scrollback.tsx`'s `PermissionCard` -- A / T / P / U / M / D / N; no
+  wildcard pair.
+
+⇒ ★ **and the pins protect the dead ones**: `t433-components.test.mjs` has
+**eight** cases pinning `ConsentPrompt.tsx`'s exports, its keyboard map and
+its "Matched rules" help view -- a component no user can open.  They are
+green, and they would stay green if the component were deleted.
+
+⇒ ⇒ **the promise is NOT satisfied by the dead code**: "a 10-option
+consent matrix with scope-aware denies and a wildcard pair" is a product
+gap on both sides.  It is registered here rather than claimed as done.
+
+⇒ what closing it would take: pick ONE surface per side, give it the
+options the spec lists, and make the answer reach the daemon with its
+scope (`permissionResponse` already carries `rememberScope` -- the TUI's
+`permissionComment.ts` builds those params).  The dead copies and their
+pins go with it.
 
 ---
 
@@ -2859,8 +3032,9 @@ starts from the truth):
 | 59 | **桌面端三个控制面板组件在生产里没有任何渲染点** —— `PresetSelector` / `TrashList` / `WorkflowPicker` 三个组件写好了、**零生产 import**，而**同一件事的第二份拷贝就挂在生产界面上**（`pages/SettingsPage.tsx` 有自己的预设 UI / `pages/TrashPage.tsx` 有自己的回收站列表 / 工作流列表由设置页自己 `useWorkflowList()` 读）⇒ ★ **这是「同一件事的第二份拷贝」，不是「能力缺失」**⇒ **先量过第二实现真的在跑，再删**（`/settings/permissions` 与 `/trash` 两条路由都渲染着它）⇒ 三个组件连同它们的测试一起删掉；★ 那个 `WorkflowPicker.test.tsx` 里其实有**两个** describe（一个钉 `WorkflowEditorModal`，**App.tsx 渲染它**；一个钉那个死掉的 picker）⇒ 只有后一半该删，前一半搬到 `components/__tests__/WorkflowEditorModal.test.tsx`（★ **测试文件的名字必须说清它钉的是哪一个东西**）⇒ 新门禁 `scripts/check-desktop-reachability.py`：`src/components/**` 里每个文件都必须**从入口可达**（★ 判据是**可达**不是「被导入」：**要传递**，且 **import ≠ 使用** —— `LeftPanel.tsx` 的 `import { ProjectList as _ProjectListUnused }` 是一个**假装被用**的导入）⇒ 同一把尺量出**还有十八个**同类文件 ⇒ 登记为 **B43** | 59 | *this round* |
 | 60 | **桌面端十八个「零渲染点」组件：七个是重复品（删），十一个是能力缺失或局部缺失（留）** —— 波次 61 / R440 用可达性门禁把 B43 分成三堆：★ **重复品**（`ActivityIndicator` → `StreamingIndicator`、`ChatView` → `MessageList` + `MessageInput`、`ProjectList` → `ProjectGroupList`、`TaskList` → `KanbanPanel`、`chat/FileDiffCard` → `MessageList` 里的 diff 片段、`chat/PlanCard` → `AgentTasksPanel`、`modelDropdownValue` → R342 换成的两级弹层）⇒ **七个连同样式表与测试一起删掉**；★ **最刺眼的一处**：`LeftPanel.tsx` 里那两行 `as _Unused` 假导入**存在的唯一理由**是让一条源码 pin 测试继续匹配到名字 ⇒ **一个为了留住测试而存在的导入不是接线** ⇒ 假导入删掉，pin 改成「钉在跑的那一份」+「那一份不在了」；★ **`permissions/GrantsList` 不能盲删**：授权**过滤器**只在那里面被用（`filter.scope` / `filter.decision` / `filter.category` / `filter.query`），而活着的设置页授权列表**一个过滤都没有** ⇒ 删它是丢能力 ⇒ 它与 `chat/SummaryFooter` / `chat/SummaryFallbackBadge` / `ThemeSettings` / `TokenChart`（桌面端**根本没有第二份**）、以及 `ConfirmDialog`（风险解释，且 `matchedRules` 在 wire 上无来源）/ `StaleWarning`（30s / 2m / 5m 三档，活着的 `Header` 只有单一 60s 阈值）/ `TaskWindow`（任务详情面板）/ `SessionListRow`（`lastAgentEvent` 行，daemon 有真数据而活列表就是不渲染）一起**留在门禁名单上**（18 → 11）⇒ 下一波逐条裁定那十一个 | 桌面端 `components/ActivityIndicator.tsx` / `components/ChatView.tsx` / `components/ProjectList.tsx` / `components/TaskList.tsx` / `components/chat/FileDiffCard.tsx` / `components/chat/PlanCard.tsx` / `components/modelDropdownValue.ts` / `components/LeftPanel.tsx` | 61 | `f024c451` |
 | 61 | **the public surface manifest registered the tau3 tiering's SYMBOLS but not its STATUS** —— 对方第 28 封说 `eval_api` 漏登 `UNATTESTED` ⇒ 回源核实**属实**，而且比信里写的**更窄**：状态根本不是 API 符号，它是一个**取值集合** + 一组**wire 字段名** + 一个**当前值** ⇒ ★ **「登记了一个符号」不等于「登记了那一块」**（那一块还有字段名、值、选项名）⇒ 清单新增三类：`eval_tiering_status_states`（枚举常量名**映射到** CLI 打印的小写标签）、`eval_tiering_status_fields`（`Cli.emitTau3` 为状态本身写的那两个键）、`eval_tiering_current_status`（出处推出来的当前状态 —— rollout run id 从没被记过 ⇒ `UNATTESTED`，门禁会问它 ⇒ 这个值不会烂掉）⇒ 门禁 `PublicSurfaceManifestR420cTest.theTieringStatusIsPublishedAndItIsTheOneTheProvenanceImplies`（三道检查，每道都带「门禁必须看得见东西」的守卫）+ **十一项反向验，每项精确只咬一条断言**；★ **顺带修掉上一波的登记错位**：R440 那条被追加进了 §九 的表，编号 **77** —— 而 **77 是 §7.2 的行号**（另一件事）⇒ 同一个 id 出现在两张表里 ⇒ 挪回 §7.2 作第 88 行，本轮这条是第 89 行 | 62 | *this round* |
-| 63 | **桌面端最后三个「零渲染点」组件：不是删，是接线** —— 波次 64 / R443：判据仍然是「数据背后有没有」，而上一波判的是「组件背后的数据有没有」⇒ 授权过滤器**接进活着的设置页**（`pages/SettingsPage.tsx` 渲染它；它原来只被一个从未被挂载的组件引用，所以活着的设置页列了每一条授权却没有任何窄窄的方法）⇒ 匹配规则搬进控件模块（`matchesGrantFilter`：规则与陈述它的控件是一件事），并且补上了它从来没有过的样式（全仓没有一份样式表样式过它）⇒ 授权列表是活着的 `PermissionsTab` 的重复品，删⇒ 会话行的**那两行搬到了活着的行上**（`SessionSummaryLines.tsx`，由 `SessionList.tsx` 的**两条渲染路径**共用）—— 守护进程从 R270 起就在每一行填 `lastAgentEvent`（它自己都有契约测试），而桌面端从来不绘：数据在，渲染器不在⇒ ⇒ **门禁名单清空**（18 → 11 → 3 → 0）⇒ 规则变成**无条件**：每个 `src/components/**` 文件都必须从入口可达，没有名单可查⇒ ★ **名单就是死代码的藏身处**，每一条都是一句没人兑现的承诺⇒ ★ **两个 pin 跟着代码走**（`smoke.test.tsx` 的 check 5 / 26 改问活问题：行绘不给给摘要行？设置页渲染过滤器？）—— **问「这个文件存在吗」分不出活组件与死组件**，它只认得名字 | 63 | *this round* |
 | 62 | **桌面端剩下的十一个「零渲染点」组件：八个删掉，三个接线** —— 波次 63 / R442 逐条量了剩下的十一个：★ **判据不是「组件像不像重复品」，是「它背后的数据有没有」** ⇒ ToolCallCard（活的那份是 markdown 渲染器，「markdown 就是 UI」）/ SummaryFooter（`## Summary` 是 supervisor 那条路的约定，引擎主路径不用它）/ SummaryFallbackBadge（`SummaryBlock.fallback` 没有生产者）/ StaleWarning（仓里自己的 pin 写着它不许挂载，而且 30s 阈值是用户 R349 否决过的）/ ConfirmDialog（活的那份是 ConsentModal，而它独有的风险解释要 `matchedRules`/`categories`/`callSummary` —— **三个都不在 wire 上**）/ TaskWindow（活的那份是 KanbanPanel，而 `cancelTask` 自己的注释就说守护进程没有 per-task kill RPC）/ ThemeSettings（它要 `aethercode-themes` 的 `ThemeStore`，桌面端没声明这个依赖，守护进程的 `theme/*` 已在 R437 撤下）/ TokenChart（半成品：全仓**一条 CSS 规则都没有**，「24h/7d」的历史还是客户端自己合成的增量）⇒ **八个连同各自的样式表与测试一起删掉**；⇒ 剩下三个是**接线**（授权过滤器只在那两个死组件里被用，而守护进程真的填了 `lastAgentEvent` 而活列表不渲染）⇒ 门禁名单 11 → 3 ⇒ ★ **顺带查出一个真的用户可见缺陷**：`components/chat/chat.css` **没有任何文件 import 它**（全树没有一条 `import './chat.css'`，也没有 `@import`）⇒ 整份是死的 —— **而它里面藏着 `SubagentSpawnCard` 的样式，那个组件是活的**（聊天里渲染后台子 agent 的卡片）⇒ ★ **那张活卡片一直是没样式的** ⇒ 样式搬回组件旁边（`components/chat/SubagentSpawnCard.css`，组件自己 import）⇒ ★ **R440 登记里那句「chat.css 与活着的 ToolCallCard 共用」是错的**（它跟谁都不共用，那张卡也不是活的）⇒ ★ 顺带删掉两条**钉不到任何东西**的测试：`stress10h.test.tsx` 的「TokenChart buffer cap」与「SummaryFooter patch loop」两条用例**都不 import 那个组件** —— 各自在本地重写了一遍算法再断言自己那份 ⇒ 「把组件删了它们照样绿」⇒ 跟组件一起走 | 63 | *this round* |
+| 63 | **桌面端最后三个「零渲染点」组件：不是删，是接线** —— 波次 64 / R443：判据仍然是「数据背后有没有」，而上一波判的是「组件背后的数据有没有」⇒ 授权过滤器**接进活着的设置页**（`pages/SettingsPage.tsx` 渲染它；它原来只被一个从未被挂载的组件引用，所以活着的设置页列了每一条授权却没有任何窄窄的方法）⇒ 匹配规则搬进控件模块（`matchesGrantFilter`：规则与陈述它的控件是一件事），并且补上了它从来没有过的样式（全仓没有一份样式表样式过它）⇒ 授权列表是活着的 `PermissionsTab` 的重复品，删⇒ 会话行的**那两行搬到了活着的行上**（`SessionSummaryLines.tsx`，由 `SessionList.tsx` 的**两条渲染路径**共用）—— 守护进程从 R270 起就在每一行填 `lastAgentEvent`（它自己都有契约测试），而桌面端从来不绘：数据在，渲染器不在⇒ ⇒ **门禁名单清空**（18 → 11 → 3 → 0）⇒ 规则变成**无条件**：每个 `src/components/**` 文件都必须从入口可达，没有名单可查⇒ ★ **名单就是死代码的藏身处**，每一条都是一句没人兑现的承诺⇒ ★ **两个 pin 跟着代码走**（`smoke.test.tsx` 的 check 5 / 26 改问活问题：行绘不给给摘要行？设置页渲染过滤器？）—— **问「这个文件存在吗」分不出活组件与死组件**，它只认得名字 | 64 | *this round* |
+| 64 | **许可提问现在说得出「为什么」** —— 波次 65 / R444 收 B45 #1：守护进程从 T-233/T-234 起就带着规则表（哪些规则命中、发出哪些类别），而 `permission_request` 的载荷里一个字也没有 ⇒ 用户只被告知「risk: high」，从不知道**哪条规则**让它变高 ⇒ ★ **wire 上新增两个字段**（`categories` / `matchedRules`，**空也发布**）：「已分类且命中规则」/「已分类但没命中规则」（`matchedRules: []` 本身就是答案）/「没分类」（字段**不存在**）—— **三种状态，不是两种** ⇒ 守护进程侧：`RiskExplanation`（新 record，**刻意不含风险等级** —— 渲染器看到的那个等级必须是**决定这次提问**的那个，规则表自己还有一个等级，两者都带上就没法说清是谁决定的；形状由**结构**钉住：record 恰好两个分量）＋ `JsonRpcPermissionPrompter` 查表 ＋ `AetherCodeMethods.askPermissionWithExplanation(...)`（**新包装层，不是新参数** —— `askPermission` 是每个测试桩都覆写的方法，改签名就是改它们实现的契约，而症状只会是一个超时；verdict 走一条**被读取并清空**的字段通道，和 deadline 已有的一套做法一样，所以它不会漏进下一次提问）⇒ ★ **渲染器接在活着的面上**：桌面端 `components/consent/ConsentModal.tsx` **是死的**（`consentRequestId` 只被设成 `null`，渲染条件永远不成立 ⇒ 它从不渲染）⇒ 桌面端活着的是聊天横幅（`PermissionPromptBanner`）与右栏列表（`PermissionList`）⇒ TUI 侧三个同意组件（`ConsentPrompt.tsx` / `PermissionModal.tsx` / `components/consent/ConsentModal.tsx`）**都不在入口的 import 图里** ⇒ TUI 活着的是 `Scrollback.tsx` 的 `PermissionCard` ⇒ ★ **每端的句子只写一份**：桌面端 `components/permissions/RiskWhy.tsx`（横幅与列表共用，只有**措辞**不同 —— 横幅说中文、右栏说英文）；TUI 端 `src/permissionWhy.ts`（纯模块 ⇒ Node 门禁能 import 真正上线的那一份，而不是重写一遍）⇒ 门禁三道：Java 8 例（载荷带规则 / 空是空 / 无是无 / 不带第二个等级 / 不漏进下一次）、桌面端 9 例、TUI 14 例 ⇒ ★ **顺手改对一条 pin**：`r388m-permission-deadline.test.mjs` 数的是 `askPermission*` 入口个数（2）并把 deadline 包装层**按名字**钉住 —— 两个都是**会动的真相的拷贝**（每多一样要随提问走的信息就多一层包装）⇒ 计数改 3，**并**改问真正的问题（「有且只有一个方法可以**发布**这次提问」）＋「每个包装层都要委派」 | 65 | *this round* |
 ★ **the Wave cell is the wave that added the row** -- that is what it is
 for rows 1-40 and for rows 60+. **For rows 41-59 it duplicates the row
 index instead** (those cells were filled in mechanically, and the rounds

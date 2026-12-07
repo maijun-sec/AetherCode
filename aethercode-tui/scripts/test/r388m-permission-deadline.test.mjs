@@ -439,8 +439,8 @@ test("R388m: the prompter passes its OWN timeout to the ask", () => {
     ),
     "utf8",
   );
-  // ★ The prompter must call askPermissionWithDeadline, NOT a
-  // six-argument askPermission overload. ★
+  // ★ The prompter must ask through a WRAPPER, NOT a raw overload of
+  // askPermission. ★
   //
   // The first version of R388m added `askPermission(..., long timeoutMs)`
   // and called it directly. That silently broke every test stub that
@@ -448,6 +448,14 @@ test("R388m: the prompter passes its OWN timeout to the ask", () => {
   // reached, the ask went unanswered, and the test observed a TIMEOUT
   // instead of the contract. (Lesson 1350: an OVERLOAD is a wiring
   // difference too.)
+  //
+  // ★ THE WRAPPER'S NAME MOVES ★ R388m's wrapper was
+  // `askPermissionWithDeadline`; R444 added another piece of information
+  // to ride along with the ask (the rule table's verdict) and therefore
+  // another wrapper. A pin that names ONE wrapper goes red on that
+  // change — so the pin asks the QUESTION ("a wrapper, not a raw
+  // overload") and the chain below asks the rest ("every wrapper
+  // delegates, so the overridable method is still reached").
   const call = java.slice(java.indexOf("methods.askPermission"));
   const end = call.indexOf(");");
   const args = call.slice(0, end);
@@ -458,8 +466,8 @@ test("R388m: the prompter passes its OWN timeout to the ask", () => {
   );
   assert.match(
     args,
-    /askPermissionWithDeadline\(/,
-    "the prompter must ask through askPermissionWithDeadline — calling a " +
+    /askPermissionWith\w*\(/,
+    "the prompter must ask through a WRAPPER (askPermissionWith…) — calling a " +
       "different OVERLOAD of askPermission silently bypasses every stub " +
       "that overrides the five-argument one",
   );
@@ -483,20 +491,40 @@ test("R388m: the ask is issued by the ONE method every stub overrides", () => {
     ),
     "utf8",
   );
-  // ★ There must be EXACTLY ONE method that issues the ask. ★
+  // ★ There must be EXACTLY ONE method that ISSUES the ask. ★
   //
   // The five-argument `askPermission` is the one every stub and every
   // override hooks. If a second overload also issues an ask, a caller
   // that picks the wrong one bypasses all of them.
-  const issuers = [
+  //
+  // ★ THE COUNT OF ENTRY POINTS GROWS; THE COUNT OF PUBLISHERS MUST NOT ★
+  // every extra piece of information that has to ride along with the ask
+  // adds a WRAPPER (R388m's deadline, R444's rule table verdict) — so the
+  // number of `askPermission*` methods is a number that moves, and a pin
+  // on it goes red on a legitimate change. What must NOT grow is the
+  // number of methods that PUBLISH the ask: a second publisher sends the
+  // client two asks for one call.
+  const entryPoints = [
     ...java.matchAll(/public CompletableFuture<PermissionDecision> askPermission\w*\(/g),
   ];
   assert.equal(
-    issuers.length,
-    2,
-    "there must be exactly two askPermission entry points — the issuing " +
-      "method and the deadline wrapper. Found: " +
-      issuers.map((m) => m[0]).join(", "),
+    entryPoints.length,
+    3,
+    "there must be exactly three askPermission entry points — the issuing " +
+      "method and the two wrappers (the deadline's, the rule table's verdict). Found: " +
+      entryPoints.map((m) => m[0]).join(", "),
+  );
+  const publishers = [
+    ...java.matchAll(
+      /notifier\.accept\(\s*new JsonRpcNotification\(\s*[\w.]+\.VERSION,\s*NOTIFY_PERMISSION_REQUEST/g,
+    ),
+  ];
+  assert.equal(
+    publishers.length,
+    1,
+    "exactly ONE method may publish the permission_request — a second " +
+      "publisher sends the client two asks for one call. Found: " +
+      publishers.length,
   );
   // the deadline must travel through a field that the ask CONSUMES, so
   // it can never leak into a later ask
@@ -506,6 +534,21 @@ test("R388m: the ask is issued by the ONE method every stub overrides", () => {
     "the ask must READ-AND-CLEAR the deadline — a field that is only set " +
       "would leak into the next ask",
   );
+
+  // ★ EVERY WRAPPER DELEGATES ★ a wrapper that does NOT delegate to
+  // another askPermission* is a second issuer: it would bypass every
+  // stub that overrides the five-argument askPermission, and the only
+  // symptom would be a timeout.
+  for (const wrapper of ["askPermissionWithDeadline", "askPermissionWithExplanation"]) {
+    const body = blockAfter(java, `public CompletableFuture<PermissionDecision> ${wrapper}(`);
+    assert.match(
+      body,
+      /askPermission\w*\(/,
+      `${wrapper} must delegate to another askPermission* — a wrapper that ` +
+        "does not delegate is a second issuer, and every stub that " +
+        "overrides the five-argument askPermission would be bypassed",
+    );
+  }
 });
 
 test("R388m: the CLIENT sends the deny when the countdown expires", () => {

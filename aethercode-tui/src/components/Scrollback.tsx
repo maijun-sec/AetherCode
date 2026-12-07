@@ -99,6 +99,8 @@ import { PlanList } from "./PlanList.js";
 import type { StopKind } from "../stopKind.js";
 // R388m: the permission deadline contract — one countdown, one wording.
 import { countdownLine } from "../permissionDeadline.js";
+// R444: the permission WHY contract — one sentence, one owner.
+import { permissionWhyLine } from "../permissionWhy.js";
 // R388o: the terminal's width, from ONE source.
 import { terminalSize } from "../terminalGeometry.js";
 
@@ -396,6 +398,12 @@ const PermissionCard: React.FC<{ ask: PermissionAsk; expanded: boolean }> = ({ a
       : null;
   const now = useTick(deadline !== null);
   const countdown = deadline ? countdownLine(deadline, now) : null;
+  // R444: the rule table's verdict, as one line — or null when the
+  // daemon published none (nobody classified this call).
+  const whyLine = permissionWhyLine({
+    categories: ask.categories,
+    matchedRules: ask.matchedRules,
+  });
   if (!expanded) {
     // Collapsed: one-line pill. The user can keep typing in the
     // input box; the A/T/P/U/D/N keys still fire.
@@ -456,6 +464,17 @@ const PermissionCard: React.FC<{ ask: PermissionAsk; expanded: boolean }> = ({ a
         <Text>reason: </Text>
         <Text dimColor>{ask.reason}</Text>
       </Text>
+      {/* R444: WHY the daemon is asking. The rule ids are the daemon's
+          own words. `permissionWhyLine` owns the sentence, so the card
+          and the gate script say the same thing. ABSENT means nobody
+          classified this call — there is nothing to say, and an empty
+          line would claim "no rule matched". */}
+      {whyLine ? (
+        <Text>
+          <Text>why: </Text>
+          <Text color={t.warn}>{whyLine}</Text>
+        </Text>
+      ) : null}
       <Text> </Text>
       <Text dimColor> choose an option — these keys work even while the input box is focused:</Text>
       <Text>

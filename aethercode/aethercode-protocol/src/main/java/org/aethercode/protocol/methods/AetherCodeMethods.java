@@ -27,6 +27,7 @@ import org.aethercode.core.stream.StreamEvent;
 import org.aethercode.memory.ProjectMemoryCompressor;
 import org.aethercode.core.llm.ChatClient;
 import org.aethercode.core.message.Message;
+import org.aethercode.permission.categorize.RiskExplanation;
 import org.aethercode.protocol.jsonrpc.JsonRpcError;
 import org.aethercode.protocol.jsonrpc.JsonRpcMessage;
 import org.aethercode.protocol.jsonrpc.JsonRpcNotification;
@@ -572,6 +573,25 @@ public class AetherCodeMethods {
      */
     private final java.util.concurrent.atomic.AtomicLong pendingDeadlineMs
             = new java.util.concurrent.atomic.AtomicLong(0L);
+
+    /**
+     * R444: the rule table's verdict for the ask in flight.
+     *
+     * <p>★ WHY THIS IS A FIELD AND NOT AN ARGUMENT ★
+     * {@link #askPermission} is the ONE method that issues the ask, and
+     * every stub in the codebase overrides THAT signature. Adding a
+     * parameter to it would change the contract they implement — and the
+     * only symptom would be a timeout instead of the contract the test was
+     * checking (the same shape, and the same reason, as the deadline
+     * field above).
+     *
+     * <p>So the verdict travels through this field: the wrapper sets it,
+     * the overridable method consumes it while it builds the payload, and
+     * the field is cleared on the way out — so it can never leak into a
+     * later ask.
+     */
+    private final java.util.concurrent.atomic.AtomicReference<RiskExplanation> pendingExplanation
+            = new java.util.concurrent.atomic.AtomicReference<>(null);
 
     private final AetherCodeEngine engine;
     /**
@@ -2524,6 +2544,38 @@ public class AetherCodeMethods {
     }
 
     /**
+     * R444: the ask, with the rule table's verdict attached.
+     *
+     * <p>★ WHY IT IS NOT AN ARGUMENT OF {@code askPermission} ★ that
+     * method is the OVERRIDABLE one — every test stub overrides the
+     * five-argument form, so adding a parameter would change the contract
+     * they implement. The deadline already solves the same problem the
+     * same way: a field is set here, the overridable method consumes it,
+     * and the field is cleared on the way out. This is that pattern, once
+     * more.
+     *
+     * <p>The explanation is published as {@code categories} and
+     * {@code matchedRules}. It carries NO risk level: the level the
+     * renderer shows is the one that decided the ask, and two risk levels
+     * on one payload would leave the renderer unable to tell which one
+     * decided.
+     *
+     * @param explanation the rule table's verdict, or {@code null} for
+     *                    "this ask was not classified"
+     */
+    public CompletableFuture<PermissionDecision> askPermissionWithExplanation(
+            String runId, String toolName, Map<String, Object> input,
+            String reason, String riskLevel, long timeoutMs,
+            RiskExplanation explanation) {
+        pendingExplanation.set(explanation);
+        try {
+            return askPermissionWithDeadline(runId, toolName, input, reason, riskLevel, timeoutMs);
+        } finally {
+            pendingExplanation.set(null);
+        }
+    }
+
+    /**
      * Issue a permission ask to the client.
      *
      * <p>★ THIS IS THE ONE METHOD THAT ISSUES THE ASK ★ — every stub and
@@ -2548,6 +2600,20 @@ public class AetherCodeMethods {
         payload.put("input",     input);
         payload.put("reason",    reason);
         payload.put("riskLevel", riskLevel);
+        // R444: the rule table's verdict — which rules fired and which
+        // categories they emitted. This is the EXPLANATION ("why is this
+        // risky?"); the risk LEVEL above stays the daemon's own decision,
+        // and no second risk level travels with it.
+        //
+        // Published even when empty: "no specific rule matched" IS an
+        // answer, and a renderer must be able to tell it apart from "the
+        // daemon did not classify this call" — which is the case where
+        // the field is ABSENT.
+        RiskExplanation why = pendingExplanation.getAndSet(null);
+        if (why != null) {
+            payload.put("categories", why.categories());
+            payload.put("matchedRules", why.matchedRules());
+        }
         // R388m: publish the deadline so the client can count down on the
         // SAME clock the daemon enforces. Without it the client either
         // guesses (and may deny a call the user was about to approve) or

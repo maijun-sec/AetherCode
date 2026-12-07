@@ -200,13 +200,28 @@ test("T-457: every §5.3 component file exists in src/components/", () => {
 test("T-457: every §5.5 desktop component file exists in aethercode-desktop/src/components/", () => {
   const desktopRoot = join(root, "..", "aethercode-desktop", "src", "components");
   for (const f of [
-    "ConfirmDialog.tsx", // T-450
     "MemoryPanel.tsx", // T-451
     "ContextMeter.tsx", // T-452
-    "TaskWindow.tsx", // T-453
-    "ThemeSettings.tsx", // T-454
   ]) {
     assert.ok(existsSync(join(desktopRoot, f)), `missing desktop component: ${f}`);
+  }
+  // ★ R442/R443: three of the §5.5 components were DEAD and are gone --
+  // `ConfirmDialog.tsx` (the live consent surface is the chat banner),
+  // `TaskWindow.tsx` (the live one is the Kanban board) and
+  // `ThemeSettings.tsx` (the daemon's theme/* RPCs were withdrawn in
+  // R437).  This gate asserted they EXIST, so it has been RED since the
+  // round that deleted them -- ★ a red gate measures nothing, it only
+  // hides the next real red.  The pin follows the code: the dead copies
+  // must NOT come back.
+  for (const f of [
+    "ConfirmDialog.tsx", // T-450 -- dead, deleted
+    "TaskWindow.tsx", // T-453 -- dead, deleted
+    "ThemeSettings.tsx", // T-454 -- dead, deleted
+  ]) {
+    assert.ok(
+      !existsSync(join(desktopRoot, f)),
+      `${f} must stay gone -- it was a zero-render-point duplicate (R442/R443)`,
+    );
   }
 });
 

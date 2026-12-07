@@ -253,6 +253,10 @@ import {
   nobodyCanApproveReason,
   PERMISSION_COUNTDOWN_MS,
 } from "./permissionDeadline.js";
+// R444: the rule table's verdict — why the daemon is asking. Same
+// reason as the deadline above: the decision of what the card says
+// lives in a pure module a gate script can import.
+import { readPermissionWhy } from "./permissionWhy.js";
 import { CwdSwitcher, makeStatValidator } from "./components/CwdSwitcher.js";
 import { WorktreePanel } from "./components/WorktreePanel.js";
 import {
@@ -1726,6 +1730,10 @@ const App: React.FC<{
           // R388m: the daemon publishes the deadline for this ask, so the
           // card's countdown runs on the SAME clock the daemon enforces.
           const deadline = readDeadline(p);
+          // R444: the rule table's verdict — which rules fired, and which
+          // categories they emitted. ABSENT means nobody classified this
+          // call, which is not the same as "no rule matched".
+          const why = readPermissionWhy(p);
           const ask: PermissionAsk = {
             requestId: String(p.requestId ?? ""),
             runId: String(p.runId ?? ""),
@@ -1735,6 +1743,8 @@ const App: React.FC<{
             riskLevel: ((p.riskLevel as string) ?? "medium") as PermissionAsk["riskLevel"],
             expiresAtMs: deadline ? deadline.expiresAtMs : null,
             timeoutMs: deadline ? deadline.timeoutMs : null,
+            categories: why.categories,
+            matchedRules: why.matchedRules,
           };
           // R363 — runId fallback #2. A permission ask is proof a run
           // is live, and the daemon has already stamped it with the

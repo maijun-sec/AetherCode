@@ -268,6 +268,25 @@ export interface TodoUpdate {
   }>;
 }
 
+/**
+ * ★ THIS IS NOT THE DAEMON'S WIRE SHAPE ★ (R444)
+ *
+ * The daemon's `permission_request` payload is
+ * `{requestId, runId, tool, input, reason, riskLevel, categories,
+ * matchedRules}` — this type renames three of those fields (`tool` →
+ * `toolName`, `input` → `args`) and INVENTS a fourth (`category`, which
+ * no daemon has ever sent: the desktop passed the TOOL NAME in that slot).
+ *
+ * ⇒ it is a RENDERER-side DTO for `components/consent/ConsentModal.tsx`,
+ * and that component is DEAD: `consentRequestId` is only ever set to
+ * `null`, so its render condition never becomes true and it never
+ * renders (⇒ gap B49).
+ *
+ * The LIVE permission path does not use this type at all: the store's
+ * `PermissionRequest` carries the daemon's own field names, and the
+ * renderers that actually show a pending ask are `PermissionPromptBanner`
+ * (chat) and `PermissionList` (right panel).
+ */
 export interface ConsentRequest {
   requestId: string;
   toolName: string;

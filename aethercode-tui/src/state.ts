@@ -1245,6 +1245,19 @@ export interface PermissionAsk {
    * start rather than counting down from an unknown total.
    */
   timeoutMs?: number | null;
+  /**
+   * R444: the categories the rule table's matched rules emitted.
+   *
+   * <p>`undefined` means the daemon did NOT classify this call (or it
+   * predates R444) — which is a DIFFERENT fact from "classified, and no
+   * rule fired" (that is `matchedRules: []`). The card shows nothing in
+   * the first case and says "no specific rule matched" in the second.
+   */
+  categories?: string[];
+  /**
+   * R444: the ids of the rules that fired. See `categories`.
+   */
+  matchedRules?: string[];
 }
 
 export type Action =
