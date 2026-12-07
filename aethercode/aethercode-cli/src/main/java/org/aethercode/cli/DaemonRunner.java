@@ -524,6 +524,11 @@ final class DaemonRunner {
         // into the prompt, no audit trail, no periodic decay. The
         // memory looked present and silently did nothing.
         wireMemoryLifecycle(engine, methods, memoryStore);
+        // R427: the memory/forget RPC judges entries with the LIFECYCLE's
+        // policy (its thresholds), so the RPC needs that lifecycle -- a
+        // second copy of the policy inside the protocol layer would drift
+        // from the one the periodic forgetter uses.
+        memoryRpcs.setMemoryLifecycle(methods.memoryLifecycle());
 
         // install a JSON-RPC-backed permission prompter so the
         // TUI (or any other client) can answer permission asks via
@@ -775,6 +780,10 @@ final class DaemonRunner {
             // transports now go through the same helper so they
             // cannot drift apart again.
             wireMemoryLifecycle(engine, http.methods(), httpMemoryStore);
+            // R427: same wiring on the HTTP+WS transport -- the
+            // memory/forget RPC needs the lifecycle that owns the
+            // forgetting policy.
+            http.memoryMethods().setMemoryLifecycle(http.methods().memoryLifecycle());
             // R367: same second-transport lesson for the permission and
             // grant surfaces. The stdio `registerAll` calls in
             // runInternal make these work for the TUI; the HTTP+WS

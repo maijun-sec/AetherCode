@@ -23,9 +23,11 @@ illness in a place nobody thought to look.
   3. the schema block in the class javadoc lists EXACTLY the enum's
      wire values — one truth, one copy (a doc that lists an action
      nobody can produce is the same promise in a second place);
-  4. the two paper values are GONE — ``share`` and ``prune`` describe
-     operations this codebase does not perform at all, so they must not
-     sit in the enum advertising themselves;
+  4. the paper value is GONE — ``share`` describes an operation this
+     codebase does not perform at all, so it must not sit in the enum
+     advertising itself.  (``prune`` was here once and was NOT
+     permanent: it was removed because it had no producer, and it came
+     back in R427 because the hard-delete stage finally has one.)
   5. the sensitivity label is actually READ on the path that puts
      structured entries in front of the model, and every refusal is
      audited as ``filtered-pii``;
@@ -33,7 +35,12 @@ illness in a place nobody thought to look.
      "which entries were forgotten?");
   7. the ``memory/setSensitivity`` RPC is registered on BOTH transports
      (stdio's ``registerAll`` and the HTTP switch) — a fix that lands on
-     one path only is a half-wired fix.
+     one path only is a half-wired fix;
+  8. the HARD-DELETE STAGE is reachable: the lifecycle's ``forget``
+     really calls the policy's ``prune`` (the irreversible stage) and
+     its ``runDecayPass`` (the recoverable one), and the
+     ``memory/forget`` RPC that drives it is registered on BOTH
+     transports.
 
 ★ WHY THE COMMENTS ARE STRIPPED FIRST ★ every check below asks "does
 this body CALL X" — and a comment that says "call complete(prompt)"
@@ -98,7 +105,13 @@ ALL_FILES = (AUDIT, LIFECYCLE, POLICY, SENSITIVITY, LAYERED, METHODS, HTTP, ACM)
 
 # The values that were advertised but never produced, and that describe
 # operations this codebase does not perform at all.
-PAPER_ACTIONS = ("SHARE", "PRUNE")
+# R427: ``PRUNE`` used to be in this tuple. It was removed in R425
+# because the hard delete had no production entry point -- the method
+# existed and only tests called it. R427 gave the stage one
+# (``memory/forget`` with ``mode: "hard"``), so the action came back.
+# The rule is "an action must have a producer", NOT "an action once
+# removed stays removed".
+PAPER_ACTIONS = ("SHARE",)
 
 
 # --------------------------------------------------------------- comment strip
@@ -397,6 +410,35 @@ def run_checks(root: Path):
     else:
         checked += 1
 
+    # -- 8. the hard-delete stage is REACHABLE ---------------------------
+    forget = method_body(lifecycle, r"public\s+ForgetReport\s+forget\s*\(")
+    if forget is None:
+        problems.append(
+            "8. could not locate `forget` on the lifecycle -- the forgetting "
+            "pipeline has no production entry point for either stage")
+    elif "forgettingPolicy.prune(" not in forget:
+        problems.append(
+            "8. `forget` never calls the policy's `prune` -- the HARD-delete "
+            "stage still has no production caller")
+    elif "forgettingPolicy.runDecayPass(" not in forget:
+        problems.append(
+            "8. `forget` never calls the policy's `runDecayPass` -- the soft "
+            "stage is not reachable on demand either")
+    else:
+        checked += 1
+    if "METHOD_FORGET" not in methods or "this::forget" not in methods:
+        problems.append(
+            "8. the stdio path does not register `memory/forget` -- the "
+            "forgetting stages could not be triggered")
+    else:
+        checked += 1
+    if 'case "memory/forget"' not in http:
+        problems.append(
+            "8. the HTTP+WS path does not route `memory/forget` -- a fix "
+            "that lands on one transport only is a half-wired fix")
+    else:
+        checked += 1
+
     # -- 7. the setSensitivity RPC is on BOTH transports -----------------
     if "METHOD_SET_SENSITIVITY" not in methods or "this::setSensitivity" not in methods:
         problems.append(
@@ -420,16 +462,22 @@ REVERSE_MUTATIONS = [
     ("2. a decision loses its producer",
      LIFECYCLE, "MemoryAudit.Decision.FILTERED_PII", "MemoryAudit.Decision.ALLOW"),
     ("3. the schema block drifts from the enum",
-     AUDIT, '*               "recall" | "setSensitivity" | "tombstone",',
-     '*               "recall" | "setSensitivity" | "tombstone" | "share",'),
+     AUDIT, '*               "recall" | "setSensitivity" | "tombstone" | "prune",',
+     '*               "recall" | "setSensitivity" | "tombstone" | "prune" | "share",'),
     ("4. a paper action comes back",
-     AUDIT, '        TOMBSTONE("tombstone");', '        TOMBSTONE("tombstone"),\n        SHARE("share");'),
+     AUDIT, '        PRUNE("prune");',
+     '        PRUNE("prune"),\n        SHARE("share");'),
     ("5. the sensitivity gate stops reading the label",
      LIFECYCLE, "it.sensitivity().isHiddenByDefault()", "false"),
     ("6. the soft delete stops naming the entries",
      POLICY, "tombstonedIds.add(it.id());", ""),
     ("7. the HTTP transport loses the route",
      HTTP, '            case "memory/setSensitivity"         -> routeMemory(m -> m.setSensitivity(params)); // R425\n', ""),
+    ("8a. the stdio path loses the forget RPC",
+     METHODS, '        dispatcher.register(METHOD_FORGET,               this::forget); // R427\n', ""),
+    ("8b. the hard-delete stage stops being reachable",
+     LIFECYCLE, "forgettingPolicy.prune(target, at, cut);",
+     "forgettingPolicy.runDecayPass(target, force, at, 0);"),
 ]
 
 

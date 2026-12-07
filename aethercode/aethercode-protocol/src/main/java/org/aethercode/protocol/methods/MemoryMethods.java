@@ -95,8 +95,13 @@ public final class MemoryMethods {
     public static final String METHOD_SWITCH_PROJECT        = "memory/switchProject";
     public static final String METHOD_LIST                  = "memory/list";
     public static final String METHOD_SET_SENSITIVITY       = "memory/setSensitivity"; // R425
+    public static final String METHOD_FORGET               = "memory/forget"; // R427
 
     private volatile LayeredMemoryStore memoryStore;
+    /** R427: the lifecycle that owns the forgetting policy. The
+     *  hard-delete stage judges entries with THAT policy's thresholds,
+     *  so the RPC must not carry a second copy of them. */
+    private volatile org.aethercode.memory.MemoryLifecycle memoryLifecycle;
 
     public MemoryMethods() {}
 
@@ -112,6 +117,14 @@ public final class MemoryMethods {
     }
 
     public LayeredMemoryStore memoryStore() { return memoryStore; }
+
+    /** R427: wire the lifecycle that owns the forgetting policy. */
+    public void setMemoryLifecycle(org.aethercode.memory.MemoryLifecycle lifecycle) {
+        this.memoryLifecycle = lifecycle;
+        LOG.info("memory: lifecycle {}", lifecycle == null ? "cleared" : "installed");
+    }
+
+    public org.aethercode.memory.MemoryLifecycle memoryLifecycle() { return memoryLifecycle; }
 
     // ------------------------------------------------------------------
     //  Registration
@@ -129,6 +142,7 @@ public final class MemoryMethods {
         dispatcher.register(METHOD_SWITCH_PROJECT,        this::switchProject);
         dispatcher.register(METHOD_LIST,                  this::list);
         dispatcher.register(METHOD_SET_SENSITIVITY,       this::setSensitivity); // R425
+        dispatcher.register(METHOD_FORGET,               this::forget); // R427
     }
 
     // ------------------------------------------------------------------
@@ -600,6 +614,80 @@ public final class MemoryMethods {
         r.put("key", key);
         r.put("id", updated.get().id());
         r.put("sensitivity", sensitivity.name());
+        return r;
+    }
+
+    // ------------------------------------------------------------------
+    //  R427 — memory/forget
+    // ------------------------------------------------------------------
+
+    /**
+     * {@code memory/forget}. Runs ONE stage of the forgetting pipeline on
+     * demand.
+     *
+     * <p>★ WHY THIS RPC EXISTS ★ the forgetting pipeline has two stages:
+     * the soft delete (move to {@code .trash/}, recoverable, with a
+     * grace window) and the hard delete (irreversible). The soft one ran
+     * on a timer; the hard one had NO production entry point at all —
+     * {@code ForgettingPolicy.prune} was called from tests only, so
+     * "the hard delete still only shows up in tests" was literally
+     * true. The aggressive soft sweep ({@code force=true}) had no
+     * caller either.
+     *
+     * <p>Wire format:
+     * {@code { scope, cwd?, mode?, force?, threshold? }} →
+     * {@code { ok, scope, mode, force, scanned, forgotten, ids }}.
+     *
+     * <ul>
+     *   <li>{@code scope} — {@code USER} or {@code PROJECT}.</li>
+     *   <li>{@code mode} — {@code "soft"} (default: tombstone, still
+     *       recoverable) or {@code "hard"} (irreversible delete).</li>
+     *   <li>{@code force} — the aggressive sweep: skip the grace window
+     *       and lower the threshold (soft stage only).</li>
+     *   <li>{@code threshold} — the score below which an entry is
+     *       hard-deleted (hard stage only); defaults to the policy's
+     *       own threshold.</li>
+     * </ul>
+     */
+    public Map<String, Object> forget(Object params) {
+        Map<String, Object> err = requireStore(); if (err != null) return err;
+        org.aethercode.memory.MemoryLifecycle lifecycle = this.memoryLifecycle;
+        if (lifecycle == null) {
+            return Map.of("ok", false, "reason", "memory lifecycle not wired");
+        }
+        Map<String, Object> p = asMap(params);
+        MemoryScope scope = parseScope(p.get("scope"));
+        if (scope != MemoryScope.USER && scope != MemoryScope.PROJECT) {
+            return Map.of("ok", false, "reason", "scope must be USER or PROJECT");
+        }
+        String mode = p.get("mode") instanceof String s && !s.isBlank()
+                ? s.trim().toLowerCase(java.util.Locale.ROOT) : "soft";
+        if (!"soft".equals(mode) && !"hard".equals(mode)) {
+            return Map.of("ok", false, "reason", "mode must be soft or hard");
+        }
+        boolean hard = "hard".equals(mode);
+        boolean force = Boolean.TRUE.equals(p.get("force"));
+        Double threshold = null;
+        if (p.get("threshold") instanceof Number n) {
+            double v = n.doubleValue();
+            if (Double.isNaN(v) || v <= 0.0 || v > 1.0) {
+                return Map.of("ok", false, "reason", "threshold must be in (0, 1]");
+            }
+            threshold = v;
+        }
+        String cwd = p.get("cwd") instanceof String s && !s.isBlank()
+                ? s : System.getProperty("user.dir");
+        org.aethercode.memory.MemoryLifecycle.ForgetReport report =
+                lifecycle.forget(scope.name().toLowerCase(java.util.Locale.ROOT),
+                        cwd, hard, force, threshold, java.time.Instant.now());
+        Map<String, Object> r = new LinkedHashMap<>();
+        r.put("ok", true);
+        r.put("scope", scope.name());
+        r.put("mode", mode);
+        r.put("force", force);
+        r.put("scanned", report.scanned());
+        r.put("forgotten", report.forgotten());
+        r.put("ids", report.ids());
         return r;
     }
 

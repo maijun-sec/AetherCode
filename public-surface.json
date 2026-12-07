@@ -433,6 +433,7 @@
       "memory/appendSessionChange",
       "memory/appendSessionFact",
       "memory/compact",
+      "memory/forget",
       "memory/get",
       "memory/list",
       "memory/readProjectMemory",

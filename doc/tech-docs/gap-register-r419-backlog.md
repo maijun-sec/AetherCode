@@ -1005,10 +1005,10 @@ coupling it was meant to remove. Slug uniqueness is checkable from the
 register; "this slug still points at the thing we registered" is checkable
 only by the human who chose it.
 
-**Why it is its own round:** 111 item-level rows carry an identity today
-(§2.3 8 + §三 17 + §四 6 + §五 1 + §7.2 79). Each needs a slug **chosen on
+**Why it is its own round:** 112 item-level rows carry an identity today
+(§2.3 8 + §三 17 + §四 6 + §五 1 + §7.2 80). Each needs a slug **chosen on
 purpose**, and a bulk-generated set would be derived from the current text --
-i.e. the failure, spelled differently. One round, 111 decisions, plus the
+i.e. the failure, spelled differently. One round, 112 decisions, plus the
 uniqueness gate.
 
 ★ **R420x: the counts moved because §7.2 grew** (rows 67-74: the two
@@ -1925,6 +1925,80 @@ is audited; a scope-wide read is not).
 
 ---
 
+### B36 - CLOSED (R427) - The hard-delete stage of the forgetting pipeline had no production entry point: `prune` was called from tests only, and `force=true` from nowhere at all
+
+**Shape:** the downstream's memory article (§4.12) carries one row of the
+shape "the execution path is wired, it is only missing the hard-delete
+tier": the soft delete (tombstone) really runs, and what is missing is the
+irreversible stage -- "**硬删 `prune` 仍只在测试里出现**（生产上只有软删这
+一档，`force=true` 从未被调用）".
+
+**What was true here:** exactly that, and it was true of the CODE, not only
+of the article:
+
+- `ForgettingPolicy.prune(FileBackedMemory, Instant)` existed and had
+  **no production caller** -- its own call sites were all in `src/test`.
+  ★ **"搜到同名" 不等于 "搜到它"**: `src/main` holds several
+  other `prune(` methods (`SelectiveForgettingPolicy.prune` /
+  `ProfileRegistry.prune` / `TtlCache.prune` / `CheckpointDiskStore.prune`)
+  -- none of them is this one.
+- `runDecayPass(store, force, ...)` was called with `force=false` from the
+  only production site (`MemoryLifecycle.runPeriodicDecay`) => the
+  aggressive sweep (`force=true`: skip the grace window, lower the
+  threshold) had **no caller** either.
+- R425 had just removed `prune` from the `MemoryAudit.Action` enum --
+  and that round's own javadoc said the hard-delete stage "gets its own
+  action when it is really wired".
+
+=> the shape is the §4.11 ⑤ shape one level down: **a mechanism the class's
+own vocabulary promised and nothing could reach**. R425 treated it as
+"delete the promise"; the right move is to **wire the mechanism** and keep
+the promise.
+
+**The fix -- one RPC, both stages:** `memory/forget`
+(`{ scope, cwd?, mode?, force?, threshold? }`), registered on the stdio
+dispatcher **and** routed by the HTTP switch:
+
+| mode | what it does | who judges |
+|---|---|---|
+| `soft` (default) | the recoverable stage: `ForgettingPolicy.runDecayPass` -- the SAME yardstick the periodic forgetter uses; `force=true` skips the grace window and lowers the threshold | the lifecycle's policy |
+| `hard` | the irreversible stage: `ForgettingPolicy.prune` -- `store.remove(id)`, no `.trash/`, no restore | the lifecycle's policy |
+
+★ **the policy is not copied into the protocol layer**: the RPC reaches the
+**lifecycle** for the decision (`MemoryLifecycle.forget`), so the two
+stages and the periodic forgetter can never disagree about which entries
+qualify. ★ **every removal is NAMED**: one audit line per removed entry,
+and the two stages are **different actions** (`tombstone` is recoverable,
+`prune` is not) => `MemoryAudit.Action.PRUNE` comes back into the enum
+**because it now has a producer** -- => the rule is not "an action once
+removed stays removed", it is "**an action must have a producer**".
+★ `ForgettingPolicy.Report` now carries `prunedIds` (a count cannot
+answer "which entries were hard-deleted?"), and
+`ForgettingPolicy.prune(store, now, threshold)` takes the threshold the
+caller picked (the policy's own by default).
+
+**The gate:** `scripts/check-memory-audit-coverage.py` -- now **23
+invariants plus 9 reverse checks**. The new invariant (8) measures that
+the hard-delete stage is REACHABLE: the lifecycle's `forget` really calls
+the policy's `prune` (the irreversible stage) **and** its `runDecayPass`
+(the recoverable one), and the `memory/forget` RPC is registered on BOTH
+transports. => ★ **the paper-value list changed with it**: `PRUNE` left
+`PAPER_ACTIONS` (it has a producer now) while `SHARE` stayed in it.
+
+**The behaviour tests:** `MemoryForgetR427Test` (10 cases -- the hard
+delete really removes the entries and writes one audit line each; the
+policy's own threshold already qualifies an old entry (the default path
+is not a no-op waiting for a parameter nobody passes); the caller can pick
+the threshold; the soft delete tombstones and is audited; **`force`
+really reaches the policy** (a short tau makes a 3-day-old entry qualify
+while it is still inside the grace window -- the only situation in which
+`force` can change the outcome); an out-of-range threshold is REFUSED and
+deletes nothing; an unknown scope is refused; **no lifecycle => an
+explicit refusal, not a silent no-op**; the stdio dispatcher answers
+`memory/forget`; the HTTP transport routes it).
+
+---
+
 ## C. Deliberately out of scope
 
 Recorded so they are not re-proposed every round:
@@ -2015,6 +2089,7 @@ starts from the truth):
 | 44 | **B34** (the memory layer's Tier 3 "at most one LLM call per session" was never gated -- every qualifying transcript fired another model call -- and the decay's "throttled by item count" knob was a constructor parameter nothing read) | 44 | *this round* |
 | 45 | **B35** (the memory layer's two remaining rows of the "the comment promised more than the code did" shape -- the sensitivity label was stored since R230 and NOTHING read it (its only caller was a test), so a PII entry was injected into the model prompt like any other and the audit's `filtered-pii` decision had zero producers; and the `MemoryAudit.Action` enum advertised TEN actions while the production path produced three, two of them describing operations this codebase does not perform at all -- the soft delete was logged as a TOTAL under `decay`, so the log could never say WHICH entries were forgotten) | 45 | *this round* |
 | 46 | **A11** (four of the twenty real builtin skills had NO description at all: the frontmatter parser read an indented plain-text block as a sub-map, skipped every prose line and stored an empty MAP -- the downstream's letter #36 reported the adjacent symptom as "the parser does not strip quotes", which measured FALSE: the parser strips them and has done since the first commit) | 46 | *this round* |
+| 47 | **B36** (the hard-delete stage of the forgetting pipeline had NO production entry point: `ForgettingPolicy.prune` was called from tests only -- the several other `prune(` methods in `src/main` are four other classes -- and the aggressive sweep `force=true` had no caller at all, so the second tier of the pipeline was a method and nothing else; R425 had just deleted the `prune` audit action for exactly that reason) | 47 | *this round* |
 
 **⇒ The order for the next round:** A1 is DONE (R419u — and the
 claim itself was corrected on the way: the evaluation LOOP was always
@@ -2468,3 +2543,29 @@ layer -- the downstream's own §4.3 says the same ("跨度不是引擎开的，�
 开的") ⇒ **the article was right and the javadoc was wrong** ⇒ the javadoc now
 says where the spans come from (and that the model call is on no span at all,
 which is why "模型调用不是跨度" is still an open row).
+
+**★ R427 (wave 48) closed B36 ★** the downstream's agent-memory article
+§4.12 carries one row of the shape "the execution path is wired, it is
+only missing the hard-delete tier": "硬删 `prune` 仍只在测试里出现（生产上
+只有软删这一档，`force=true` 从未被调用）".  Measured: true, and
+true of the CODE.  `ForgettingPolicy.prune(FileBackedMemory, Instant)` had
+**no production caller** (its own call sites are all in `src/test`; the
+several other `prune(` methods in `src/main` are **four other classes**),
+and the only production `runDecayPass` call passed `force=false` => the
+aggressive sweep had no caller either.  => fixed with ONE new RPC,
+`memory/forget` (`{scope, cwd?, mode?, force?, threshold?}`), registered
+on the stdio dispatcher **and** the HTTP switch: `mode=soft` runs the
+recoverable stage (`runDecayPass`, the same yardstick the periodic
+forgetter uses, `force=true` skipping the grace window) and `mode=hard`
+runs the irreversible one (`prune` => `store.remove(id)`).  => **the policy
+is not copied into the protocol layer** -- the RPC reaches the lifecycle
+for the decision, so the two stages and the periodic forgetter cannot
+disagree about which entries qualify.  => **every removal is NAMED** and
+the two stages are **different actions** => `MemoryAudit.Action.PRUNE`
+comes back into the enum **because it now has a producer** => the rule is
+not "an action once removed stays removed" but "**an action must have a
+producer**".  => gate: `scripts/check-memory-audit-coverage.py` -- 23
+invariants plus **9 reverse checks** -- the new one measures that the
+hard-delete stage is REACHABLE (the lifecycle's `forget` really calls
+`prune` and `runDecayPass`, and the RPC is on both transports) =>
+behaviour test `MemoryForgetR427Test` (10 cases).

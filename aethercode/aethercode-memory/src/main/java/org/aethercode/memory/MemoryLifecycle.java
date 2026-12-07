@@ -1415,6 +1415,100 @@ public final class MemoryLifecycle {
     }
 
     /**
+     * R427: what one {@link #forget} call did.
+     *
+     * @param scanned how many entries the scope held
+     * @param forgotten how many were removed (soft- or hard-deleted)
+     * @param ids the ids of the removed entries — the counts alone cannot
+     *            answer "which entries were forgotten?"
+     * @param hard whether this was the irreversible stage
+     */
+    public record ForgetReport(int scanned, int forgotten,
+                               java.util.List<String> ids, boolean hard) {}
+
+    /**
+     * R427: run ONE stage of the forgetting pipeline on demand.
+     *
+     * <p>★ WHY THIS EXISTS ★ the pipeline had two stages — soft delete
+     * (tombstone: move to {@code .trash/}, recoverable) and hard delete
+     * (irreversible) — and only the first one had a production entry
+     * point. The second existed as a method that only tests called, so
+     * the article's §4.12 row ("the hard delete still only shows up in
+     * tests") was literally true. Now both stages are reachable, and
+     * the caller picks:
+     *
+     * <ul>
+     *   <li>{@code hard=false} → the soft stage: {@code runDecayPass}
+     *       with the SAME yardstick the periodic forgetter uses.
+     *       {@code force=true} skips the grace window and lowers the
+     *       threshold — the aggressive sweep, which until now had no
+     *       caller either.</li>
+     *   <li>{@code hard=true} → the hard stage: {@code prune}, i.e.
+     *       {@code store.remove(id)}, irreversible.</li>
+     * </ul>
+     *
+     * <p>★ EVERY REMOVAL IS NAMED ★ one audit line per removed entry,
+     * for both stages — the same rule the soft delete already follows.
+     *
+     * @param scope {@code "user"} or {@code "project"}
+     * @param cwd the project directory (project scope only)
+     * @param hard the irreversible stage?
+     * @param force the aggressive sweep (soft stage only)
+     * @param threshold the score below which an entry is hard-deleted;
+     *                  {@code null} means the policy's own threshold
+     * @param now the clock
+     */
+    public ForgetReport forget(String scope, String cwd, boolean hard, boolean force,
+                               Double threshold, Instant now) {
+        if (store == null) return new ForgetReport(0, 0, java.util.List.of(), hard);
+        Instant at = now == null ? Instant.now() : now;
+        String scopeLabel = scope == null ? "" : scope.trim().toLowerCase(java.util.Locale.ROOT);
+        FileBackedMemory target;
+        MemoryScope memoryScope;
+        if ("project".equals(scopeLabel)) {
+            target = cwd == null || cwd.isBlank() ? null : store.publicProjectStore(cwd);
+            memoryScope = MemoryScope.PROJECT;
+        } else if ("user".equals(scopeLabel)) {
+            target = store.userStore();
+            memoryScope = MemoryScope.USER;
+        } else {
+            return new ForgetReport(0, 0, java.util.List.of(), hard);
+        }
+        if (target == null) return new ForgetReport(0, 0, java.util.List.of(), hard);
+        if (hard) {
+            double cut = threshold == null ? forgettingPolicy.pruneThreshold() : threshold;
+            ForgettingPolicy.Report report = forgettingPolicy.prune(target, at, cut);
+            java.util.List<String> ids = report.prunedIds();
+            decayItemsRemoved.addAndGet(report.pruned());
+            auditPrunes(memoryScope, ids);
+            return new ForgetReport(report.scanned(), report.pruned(), ids, true);
+        }
+        ForgettingPolicy.Report report =
+                forgettingPolicy.runDecayPass(target, force, at, config.decayMaxItems);
+        java.util.List<String> ids = report.tombstonedIds();
+        decayItemsRemoved.addAndGet(report.tombstoned());
+        auditTombstones(memoryScope, scopeLabel, ids);
+        return new ForgetReport(report.scanned(), report.tombstoned(), ids, false);
+    }
+
+    /**
+     * R427: write one audit line PER hard-deleted entry.
+     *
+     * <p>★ WHY IT IS A SEPARATE ACTION ★ the soft delete and the hard
+     * delete are different events: one is recoverable, the other is
+     * not. Writing both under {@code tombstone} would make the log
+     * unable to say which entries are gone for good.
+     */
+    private void auditPrunes(MemoryScope scope, java.util.List<String> ids) {
+        if (audit == null || ids == null || ids.isEmpty()) return;
+        for (String id : ids) {
+            audit.record(null, MemoryAudit.Action.PRUNE, scope, id, null,
+                    sessionId(), MemoryAudit.Decision.ALLOW,
+                    java.util.Map.of("stage", "hard"));
+        }
+    }
+
+    /**
      * R425: write one audit line PER soft-deleted entry.
      *
      * <p>★ WHY ONE LINE EACH ★ the soft delete used to be recorded
@@ -1424,12 +1518,20 @@ public final class MemoryLifecycle {
      * that moved to {@code .trash/} is now named in the log.
      */
     private void auditTombstones(String scope, java.util.List<String> ids) {
+        auditTombstones("project".equals(scope) ? MemoryScope.PROJECT : MemoryScope.USER,
+                scope, ids);
+    }
+
+    /** R427: the scope-aware overload — the lifecycle's own
+     *  {@link #forget} knows which scope it acted on, while the
+     *  periodic pass only has the label. */
+    private void auditTombstones(MemoryScope scope, String scopeLabel,
+                                 java.util.List<String> ids) {
         if (audit == null || ids == null || ids.isEmpty()) return;
         for (String id : ids) {
-            audit.record(null, MemoryAudit.Action.TOMBSTONE,
-                    "project".equals(scope) ? MemoryScope.PROJECT : MemoryScope.USER,
+            audit.record(null, MemoryAudit.Action.TOMBSTONE, scope,
                     id, null, sessionId(), MemoryAudit.Decision.TOMBSTONED,
-                    java.util.Map.of("scope", scope == null ? "user" : scope));
+                    java.util.Map.of("scope", scopeLabel == null ? "user" : scopeLabel));
         }
     }
 

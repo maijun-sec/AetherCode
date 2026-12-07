@@ -371,6 +371,7 @@ public class AetherCodeMethods {
         m.put("memory/appendSessionChange",            new String[]{TAG_WRITE, TAG_MEMORY}); // R280
         m.put("memory/setProjectInfo",                 new String[]{TAG_WRITE, TAG_MEMORY, TAG_PROJECT}); // R280
         m.put("memory/setSensitivity",                 new String[]{TAG_WRITE, TAG_MEMORY}); // R425
+        m.put("memory/forget",                         new String[]{TAG_WRITE, TAG_MEMORY}); // R427
         m.put("memory/readProjectMemory",              new String[]{TAG_READ,  TAG_MEMORY, TAG_PROJECT}); // R280
         m.put("memory/compact",                        new String[]{TAG_WRITE, TAG_MEMORY});
         m.put("memory/switchProject",                  new String[]{TAG_WRITE, TAG_PROJECT, TAG_MEMORY});

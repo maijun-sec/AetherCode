@@ -114,15 +114,23 @@ class MemoryAuditTest {
         // rather than left behind as a promise.  The eight that remain each
         // have a production producer; the gate
         // `scripts/check-memory-audit-coverage.py` measures that PAIR.
-        assertEquals(8, MemoryAudit.Action.values().length);
+        //
+        // ★ R427: `prune` CAME BACK ★ it went away because the hard delete
+        // had NO production caller — the method existed and only tests
+        // called it.  The `memory/forget` RPC gave that stage an entry
+        // point, so the action has a producer and the enum can say it
+        // again.  ⇒ THE RULE IS NOT "an action once removed stays
+        // removed"; it is "an action must have a producer".
+        assertEquals(9, MemoryAudit.Action.values().length);
         assertEquals(
                 List.of("read", "write", "delete", "compress", "decay", "recall",
-                        "setSensitivity", "tombstone"),
+                        "setSensitivity", "tombstone", "prune"),
                 java.util.Arrays.stream(MemoryAudit.Action.values())
                         .map(a -> a.wire).toList());
         // Spot-check the wire names
         assertEquals("decay", MemoryAudit.Action.DECAY.wire);
         assertEquals("setSensitivity", MemoryAudit.Action.SET_SENSITIVITY.wire);
         assertEquals("tombstone", MemoryAudit.Action.TOMBSTONE.wire);
+        assertEquals("prune", MemoryAudit.Action.PRUNE.wire);
     }
 }

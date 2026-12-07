@@ -57,7 +57,7 @@ import java.util.concurrent.locks.ReentrantLock;
  *     "ts": "2026-09-07T12:34:56.789Z",
  *     "actor": "agent:mavis" | "user:alice" | "system",
  *     "action": "read" | "write" | "delete" | "compress" | "decay" |
- *               "recall" | "setSensitivity" | "tombstone",
+ *               "recall" | "setSensitivity" | "tombstone" | "prune",
  *     "scope": "user" | "project" | "session",
  *     "key": "user.name" | null,
  *     "kind": "fact" | "rule" | "change" | "breadcrumb" | "experience" | null,
@@ -74,21 +74,29 @@ import java.util.concurrent.locks.ReentrantLock;
  * kinds of memory action" was a statement about a TYPE, not about a
  * system.
  *
- * <p>Two of them described operations this codebase does not perform at
- * all: {@code share} (the share path is a paper sketch with no caller)
- * and {@code prune} (the hard delete is programmatic-only and no
- * scheduled pass calls it). They are GONE from the enum rather than left
- * behind as a promise — the same disease the register's §4.11 ⑤ column
- * is about, one level down: a type that says more than the code does.
- * The hard-delete stage is a separate gap and gets its own action when
- * it is really wired.
+ * <p>One of them described an operation this codebase does not perform at
+ * all: {@code share} (the share path is a paper sketch with no caller).
+ * It is GONE from the enum rather than left behind as a promise — the
+ * same disease the register's §4.11 ⑤ column is about, one level down:
+ * a type that says more than the code does.
  *
- * <p>The eight that remain are produced by real code:
+ * <p>★ R427: {@code prune} CAME BACK ★ R425 deleted it because the hard
+ * delete had no production entry point — the method existed and only
+ * tests called it, so the enum was advertising a stage of the
+ * forgetting pipeline that nothing could reach. The stage is now
+ * reachable ({@code memory/forget} with {@code mode: "hard"}), so the
+ * action has a producer and the enum can say it again. ⇒ THE RULE IS
+ * NOT "an action once removed stays removed"; it is "an action must
+ * have a producer" — remove it when there is none, put it back when
+ * there is one.
+ *
+ * <p>The nine that remain are produced by real code:
  * <ul>
  *   <li>{@code write} — the lifecycle's write hooks</li>
  *   <li>{@code recall} — recall hits, and the PII filter's refusals</li>
  *   <li>{@code decay} — the periodic forgetter's pass</li>
  *   <li>{@code tombstone} — one line per soft-deleted entry</li>
+ *   <li>{@code prune} — one line per HARD-deleted entry (R427)</li>
  *   <li>{@code read} — a single-item read ({@code memory/get} with a key)</li>
  *   <li>{@code setSensitivity} — {@code memory/setSensitivity}</li>
  *   <li>{@code delete} — the memory delete RPC</li>
@@ -262,7 +270,9 @@ public final class MemoryAudit {
         /** an entry's sensitivity label was changed. */
         SET_SENSITIVITY("setSensitivity"),
         /** one entry was soft-deleted (moved to {@code .trash/}). */
-        TOMBSTONE("tombstone");
+        TOMBSTONE("tombstone"),
+        /** one entry was hard-deleted (irreversible). R427. */
+        PRUNE("prune");
         public final String wire;
         Action(String wire) { this.wire = wire; }
     }

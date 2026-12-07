@@ -45,8 +45,15 @@ import java.util.Objects;
  * to the store's file, and recoverable with
  * {@code FileBackedMemory.restore}).
  * Items below {@link #pruneThreshold} are hard-deleted by
- * {@link #prune(FileBackedMemory, java.time.Instant)}, which is
- * programmatic only — it is never called from a scheduled pass.
+ * {@link #prune(FileBackedMemory, java.time.Instant)}.
+ *
+ * <p>★ R427: THE HARD-DELETE STAGE IS REACHABLE ★ it used to be
+ * "programmatic only — never called from a scheduled pass", which in
+ * practice meant "called from tests only": the second tier of the
+ * forgetting pipeline existed as a method and nothing could reach it.
+ * It is now driven by the {@code memory/forget} RPC (mode
+ * {@code hard}), which is the production entry point the article's
+ * §4.12 row asked for.
  *
  * <p>★ R419o (B4): THE TIME CONSTANT IS PER ITEM ★ arXiv:2305.10250
  * (memory bank): retention is {@code R = e^(-t/S)} where {@code S} is
@@ -622,6 +629,27 @@ public final class ForgettingPolicy {
 
     /** Hard-delete everything below {@link #pruneThreshold}. */
     public Report prune(FileBackedMemory store, Instant now) {
+        return prune(store, now, pruneThreshold);
+    }
+
+    /**
+     * R427: hard-delete everything scoring below {@code threshold}.
+     *
+     * <p>★ WHY A THRESHOLD PARAMETER ★ the hard-delete stage had no
+     * production entry point at all — this method was called from tests
+     * only, so the second tier of the forgetting pipeline (tombstone →
+     * prune) was a method and nothing else. Now the tier is reachable,
+     * and the caller gets to say how aggressive it is: the policy's own
+     * {@link #pruneThreshold} by default, or a number the caller chose.
+     *
+     * <p>★ THE IDS ARE COLLECTED ★ a count cannot answer "which entries
+     * were hard-deleted?" — the audit log needs the names, for the same
+     * reason {@code runDecayPass} collects the ids it tombstoned.
+     *
+     * @param threshold the score below which an entry is hard-deleted;
+     *                  clamped into [0, 1].
+     */
+    public Report prune(FileBackedMemory store, Instant now, double threshold) {
         if (store == null) return new Report(0, 0, 0, 0);
         var items = store.all();
         if (items.isEmpty()) return new Report(0, 0, 0, 0);
@@ -629,14 +657,19 @@ public final class ForgettingPolicy {
         // with the same yardstick, or an item can be pruned by one and
         // kept by the other.
         Basis basis = basisFor(items);
+        java.util.List<String> prunedIds = new java.util.ArrayList<>();
         int pruned = 0;
+        double cut = Math.max(0.0, Math.min(1.0, threshold));
         for (var it : items) {
             double s = score(it, basis, now);
-            if (shouldPrune(s)) {
-                if (store.remove(it.id())) pruned++;
+            if (s < cut) {
+                if (store.remove(it.id())) {
+                    pruned++;
+                    prunedIds.add(it.id());
+                }
             }
         }
-        return new Report(items.size(), 0, 0, pruned);
+        return new Report(items.size(), 0, 0, pruned, java.util.List.of(), prunedIds);
     }
 
     /**
@@ -653,9 +686,15 @@ public final class ForgettingPolicy {
      * sites keep compiling; it reports an empty id list.
      */
     public record Report(int scanned, int decayed, int tombstoned, int pruned,
-                         java.util.List<String> tombstonedIds) {
+                         java.util.List<String> tombstonedIds,
+                         java.util.List<String> prunedIds) {
         public Report(int scanned, int decayed, int tombstoned, int pruned) {
-            this(scanned, decayed, tombstoned, pruned, java.util.List.of());
+            this(scanned, decayed, tombstoned, pruned, java.util.List.of(), java.util.List.of());
+        }
+
+        public Report(int scanned, int decayed, int tombstoned, int pruned,
+                     java.util.List<String> tombstonedIds) {
+            this(scanned, decayed, tombstoned, pruned, tombstonedIds, java.util.List.of());
         }
     }
 }
