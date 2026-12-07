@@ -2475,6 +2475,7 @@ starts from the truth):
 | 53 | **B41** (the TUI's todo board had no producer -- and the root cause was not "no event": the Ink renderer WAS receiving the daemon's `task_state` notification but treated every one of them as a task transition, so each plan update toasted "task ? → ?" and the snapshot was dropped) | 53 | *this round* |
 | 54 | **B42** (the desktop had NO session-rename entry point: the daemon served `session/rename` on both transports, the CLI and the TUI called it, and the desktop had no wrapper, no store action and no button -- its `useRenameSession` hook had ZERO consumers, so the layer LOOKED able to rename a session and could not) | 54 | *this round* |
 | 55 | **the tag map had three keys put twice** (`listMemory` / `deleteMemory` / `switchProject` -- 114 put calls, 111 distinct keys; a `LinkedHashMap`'s `put` on an existing key keeps the position but replaces the value, so the LATER copy was the live one and the earlier one was dead: editing it changed nothing at runtime) + **the public-surface manifest could not say that its three metrics-key categories must not be added** (48 published + 15 constant-names-of-a-subset + 2 disjoint probes -- the naive sum is 65, a number that does not exist; the honest union is 50) | 55 | *this round* |
+| 56 | **the downstream followed on six agent-memory labels, so the register's counts moved and the blog baseline advanced** (the 34th re-read: the downstream's agent-memory table flipped six rows -- the hard-delete tier, the once-per-session gate, the decay throttle, the exclude-own-project-memory filter, the sensitivity label and the audit-action coverage -- to "(已修)"; the other eleven articles' numbered rows did not move by one label, and the two articles without a §2.1 row only lost prose) | 56 | *this round* |
 **⇒ The order for the next round:** A1 is DONE (R419u — and the
 claim itself was corrected on the way: the evaluation LOOP was always
 on the production classpath; what was off it is the benchmark
@@ -3183,3 +3184,26 @@ disjoint / union relations — so the note cannot drift away from the lists it d
 session-side fidelity gauges ARE published by the snapshot; what the 2026-12-07 ruling moved is
 their **CATEGORY**, not their publication ⇒ the source-side extraction subtracts them, exactly like
 `PublicSurfaceManifestR420cTest` does.
+
+**★ R436 (wave 57) — the 34th re-read: the downstream followed on six agent-memory labels, so the counts moved ★**
+the blog advanced five commits since the recorded baseline (`51d11440` → `323ceb01`); the last one rewrote the
+AetherCode section of fourteen articles into product narrative.  ⇒ **the baseline gate went red** (the articles
+are no longer byte-identical to the baseline we recorded), and the label gate then said exactly what had changed:
+**only the agent-memory table's labels moved -- six rows** (the hard-delete tier / the once-per-session gate /
+the decay throttle / the exclude-own-project-memory filter / the sensitivity label / the audit-action coverage),
+from "（部分修好）" or "no label" to "（已修）"; the other eleven articles' numbered rows did not move by a single
+label, and the two registered articles that have no §2.1 row (checkpoint / hook) only lost code blocks and
+symbol names ⇒ **their gap lists did not change at all**.
+⇒ ★ **we re-verified all six against the source instead of copying the downstream's labels**:
+`memory/forget`'s `mode=hard` reaches `ForgettingPolicy.prune` through `MemoryLifecycle.forget`;
+the Tier-3 budget is keyed by the ACTIVE session id (`MemoryLifecycle.activeSessionId`), not the daemon-scoped
+lifecycle id; the decay pass really is capped by `config.decayMaxItems`; the writer records the very id the
+reader excludes; the sensitivity label and the eight audit actions are pinned by
+`scripts/check-memory-audit-coverage.py`.  ⇒ all six hold ⇒ **the two axes close on this article** ⇒
+**§2.1's agent-memory row 1 / 3 / 11 → 7 / 2 / 6** (15 items unchanged), **§2.1's subtotal 28 / 12 / 94 →
+34 / 11 / 89** (134 unchanged), **§2.4's current state 36 / 12 / 108 → 42 / 11 / 103** (156 unchanged).
+⇒ ★ **the two axes that still diverge on this article are two rows**: row ④ ("the memory lifecycle is installed
+on only three of the engine paths") was closed upstream at R430 but the downstream's cell still says "（部分修好）"
+⇒ it still counts as partly fixed; row ⑫ ("recall is still lexical") is partly fixed on both axes.
+⇒ the baseline moved to `323ceb01` in the same edit as the counts (they move together, and the gate checks
+that they do); `scripts/check-blog-gap-labels.py` now reports "the two axes AGREE, item by item".
