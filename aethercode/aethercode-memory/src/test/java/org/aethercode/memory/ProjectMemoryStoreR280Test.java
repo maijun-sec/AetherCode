@@ -125,10 +125,10 @@ class ProjectMemoryStoreR280Test {
         ProjectMemoryStore s = ProjectMemoryStore.forCwd(
                 tmp.toString(), "test", new ProjectMemoryCompressor(ProjectMemoryCompressor.NOOP), 20, 5);
         s.writeProjectInfo("PERSISTENT-PROJECT-INFO");
-        s.appendSessionChange("s1", "from session 1 �?keep");
-        s.appendSessionChange("s2", "from session 2 �?drop");
-        s.appendSessionChange("s2", "second from session 2 �?drop");
-        s.appendSessionChange("s3", "from session 3 �?keep");
+        s.appendSessionChange("s1", "from session 1 — keep");
+        s.appendSessionChange("s2", "from session 2 — drop");
+        s.appendSessionChange("s2", "second from session 2 — drop");
+        s.appendSessionChange("s3", "from session 3 — keep");
 
         // exclude s2
         String filtered = s.readExcludingSession("s2");
@@ -197,7 +197,7 @@ class ProjectMemoryStoreR280Test {
         for (int i = 0; i < 10; i++) {
             s.appendSessionChange("s" + i, "entry " + i);
         }
-        // 10 entries: 10 <= 20 (threshold) �?no compression
+        // 10 entries: 10 <= 20 (threshold) — no compression
         assertEquals(0, calls.get());
         assertEquals(10, s.countChanges());
     }

@@ -887,13 +887,13 @@
 /* R267 desktop polish (2026-09-14): the queued-follow-up
  * pill shown above the input area while a run is in flight
  * and the user has typed a follow-up prompt. Visually a
- * single row with the icon, label, queued text, and a ?
+ * single row with the icon, label, queued text, and a ✕
  * cancel button. The text truncates with ellipsis when
  * the queued prompt is long.
  *
  * The colour scheme matches the rest of the chat's
- * "transient" UI (mention dropdown, slash picker) �� a
- * subtle blue tint with a clear ? so the user can
+ * "transient" UI (mention dropdown, slash picker) — a
+ * subtle blue tint with a clear ✕ so the user can
  * dismiss it without reading the whole prompt. */
 .followup-pill {
   display: flex;

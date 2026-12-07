@@ -34,7 +34,7 @@ import { describe, it, expect, beforeEach, vi } from 'vitest';
 const memStore: Record<string, string> = {};
 beforeEach(() => {
   for (const k of Object.keys(memStore)) delete memStore[k];
-  // @ts-ignore 鈥?minimal localStorage shim
+  // @ts-ignore — minimal localStorage shim
   globalThis.localStorage = {
     getItem: (k: string) => (k in memStore ? memStore[k] : null),
     setItem: (k: string, v: string) => { memStore[k] = v; },
@@ -345,7 +345,7 @@ describe('R127 backward compat (R92 file-based methods renamed)', () => {
     const newShape = await fakeRpc.listMemory({ scope: 'USER', sessionId: null, cwd: null });
     expect(newShape).toHaveProperty('entries');
     expect(newShape).toHaveProperty('count');
-    // The old R92 shape is gone 鈥?`files` no longer exists on
+    // The old R92 shape is gone — `files` no longer exists on
     // the new RPC's response.
     expect(newShape).not.toHaveProperty('files');
   });

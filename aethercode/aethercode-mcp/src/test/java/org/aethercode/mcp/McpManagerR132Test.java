@@ -113,7 +113,7 @@ class McpManagerR132Test {
         // NOT close the live servers. The user is editing
         // the file in vim; a transient bad write shouldn't
         // tear down their working connections. We verify
-        // by parsing the bytes 鈥?a real ReloadResult should
+        // by parsing the bytes — a real ReloadResult should
         // have unchanged == original count and no removals.
         Path file = tmp.resolve("mcp.json");
         Files.writeString(file, "{ this is not json");

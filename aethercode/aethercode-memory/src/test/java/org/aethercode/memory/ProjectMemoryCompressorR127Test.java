@@ -183,7 +183,7 @@ class ProjectMemoryCompressorR127Test {
             return Optional.of("[2026-08-20T10:00:00Z] summary");
         };
         var c = new ProjectMemoryCompressor(slow);
-        // Spawn two threads 鈥?exactly one should report
+        // Spawn two threads — exactly one should report
         // compressed=true, the other either succeeds (if it
         // waited out the lock) or reports "busy".
         java.util.concurrent.CountDownLatch start = new java.util.concurrent.CountDownLatch(1);

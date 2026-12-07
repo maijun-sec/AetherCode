@@ -1005,8 +1005,8 @@ coupling it was meant to remove. Slug uniqueness is checkable from the
 register; "this slug still points at the thing we registered" is checkable
 only by the human who chose it.
 
-**Why it is its own round:** 124 item-level rows carry an identity today
-(§2.3 8 + §三 17 + §四 6 + §五 1 + §7.2 92). Each needs a slug **chosen on
+**Why it is its own round:** 125 item-level rows carry an identity today
+  (§2.3 8 + §三 17 + §四 6 + §五 1 + §7.2 93). Each needs a slug **chosen on
 purpose**, and a bulk-generated set would be derived from the current text --
 i.e. the failure, spelled differently. One round, 124 decisions, plus the
 uniqueness gate.
@@ -2263,6 +2263,125 @@ pins go with it.
 
 ---
 
+### B46 · CLOSED (R445) -- 仓里有 28 个文件的中文被 GBK 解码器咬掉过
+
+**Shape:** PowerShell 5.1's `Get-Content` / `Set-Content` (without
+`-Encoding UTF8`) read and write files in the system ANSI code page -- on
+this machine **cp936**.  So a UTF-8 file read as GBK and written back as GBK
+gets its Chinese **re-paired** (the characters are still there, the bytes are
+not), and the two bytes that land on an ASCII boundary are **swallowed whole**
+by .NET's decoder (it emits a single ASCII `?`).  ⇒ that spot **loses text
+permanently** -- this is not "it looks ugly", **the original words are gone**.
+
+**Measured:** 34 of the tracked files matched.  Excluding the three
+third-party datasets (`reference/benchmarks/**` -- their bytes ARE upstream's)
+and the four **deliberate examples** (`AGENTS.md` x2, `R178` x1,
+`docs/R382` x1`, which show garbled output ON PURPOSE), **28 first-party
+files** were damaged, in **124 sites**.
+
+**The mechanism (measured, not assumed -- .NET's own cp936 table, 8016
+differential cases, 0 mismatches):**
+
+- a run of the original text is `[3-byte UTF-8 char b0 b1 b2]` + `[one ASCII
+  byte A]`;
+- cp936 decodes `(b0,b1)` into **one** "lead character"; `(b2,A)` is an
+  illegal span, so **both bytes are eaten** and a single `?` is emitted;
+- ⇒ every damage site is **exactly two characters wide** in the observed text
+  and **exactly four bytes wide** in the original;
+- ★ **and the damage is LOCAL**: the cp936 round trip is the **identity** on a
+  byte stream except at those illegal spans ⇒ a UTF-8 file read and written
+  through cp936 keeps every other byte ⇒ **this is why the earlier
+  "the whole file was re-paired" model was wrong** (and why a per-fragment
+  decode fakes byte loss that is not there).
+
+**Three shapes were observed:**
+
+| shape | meaning |
+|---|---|
+| lead char + `?` | the file stores `utf8(mojibake)` (`鈥` + `?` `閳` + `?` `闁` + `?` `鈫` + `?` `鈭` + `?` `鈮` + `?`) |
+| `U+FFFD` + `?` | the file stores cp936 **bytes**, later read as UTF-8-with-replace |
+| `U+FFFD` x N | a pure text-level replacement (N = 2 for one lost hanzi, 3 for two) |
+
+**The restoration was NOT a guess -- every site passed a three-way vote:**
+
+- **a clean ancestor**: `AgentRegistry.java` (all 8 sites) and
+  `SettingsPage.css` (1 site) have clean historical revisions that hold the
+  window verbatim -- the answer is literally there (`-- `).
+- **a clean copy in ANOTHER file**: the 8 sites of `GrantsCliTest.java` are
+  the javadoc of `GrantsCli.java` (the clean main source it was copied from);
+  the 3 `U+FFFD` of `docs/R377` are `变体`, and `AGENTS.md` holds the same
+  sentence clean.
+- **a forward oracle**: `T^g(candidate) == observed` for g = 1..3.  For
+  `鈫` + `?` the ONLY candidate is `-> `; for `鈭` + `?` the only one is
+  `∈ `; for `鈮` + `?` the only one is `≥ `.  The user-visible string
+  `"[R89 重试子任务] "` and the hint `"\n\n提示: "` reproduce the
+  observation **byte for byte**.
+- ⇒ whatever was left was decided by **the number of `U+FFFD`** (1 hanzi ->
+  2, 2 hanzi -> 3; verified on two proven cases) plus the context.
+
+**What was restored (28 files, 124 sites):**
+
+| restored to | sites | how it was pinned |
+|---|---|---|
+| `-- ` (em dash + space) | 59 | four independent clean copies |
+| `-> ` (arrow + space) | 32 | oracle + context |
+| `∈ ` / `≥ ` | 1 / 1 | oracle, **unique** candidate |
+| `│ ` | 6 | the SDD directory tree's trunk |
+| `…)` | 2 | closes the tool list |
+| `--` + newline | 2 | ★ **the newline was the byte that was eaten** |
+| hanzi (`还` / `变体` / `函数` / `读取`) | 4 | `U+FFFD` count + context |
+| `--` / `✕` | 1 / 2 | `✕` is **unmappable in cp936** (`×` is not) ⇒ it became a `?` |
+
+**Plus one file that was not text at all**: `docs/R361` had **4583 bytes of
+raw cp936** inside a UTF-8 file (the Chinese was written in GBK).  Decoding
+that region **continuously** loses **zero** bytes (`net_encode(net_decode(x))
+== x`), so the whole region was restored **without loss** -- it is the
+user's original bug report, in Chinese, with the whole R361 fix narrative.
+
+**The gate** `scripts/check-repo-encoding.py` (five checks, three states, a
+self-test of the instrument, and a **four-entry allow-list keyed on EXACT
+strings** -- never on a file -- with an **expiry check** so the list cannot
+become a list of promises nobody keeps):
+
+1. every first-party tracked text file decodes as **strict** UTF-8;
+2. no `U+FFFD`;
+3. no private-use character (`U+E000..U+F8FF`);
+4. no `U+20AC` (cp936 maps the byte `0x80` to it);
+5. no "lead char + half-width `?`" pair -- the lead-char table comes from
+   **.NET's own cp936 table** (16 x 64 chars), not from a guess.
+
+⇒ **six reverse probes**: injecting a lead char + `?`, a `U+FFFD`, a
+private-use character, and an **expired allow-list entry** each turn the
+gate **red** and name the file; a clean tree is green; and a copy of the
+gate whose own path is not tracked exits **2**.  ⇒ "测不到 = 退出码 2"
+is not green either.
+
+★ **and the sixth probe came from the gate flagging ITSELF** -- a shape
+nobody plans for, so it is recorded here:
+
+- the gate scans the files `git ls-files` reports.  **The gate's first run
+  happened while the gate itself was still untracked** ⇒ `git ls-files` did
+  not list it ⇒ **the gate had never scanned itself**.  Its own docstring
+  carried three literal `U+20AC` -- the very character it looks for -- and
+  that stayed invisible until the commit, **the first moment the gate was
+  tracked, the same gate went red on its own source.**
+- ⇒ **a gate that is not yet tracked has never checked its own source.**
+  The fix is NOT a self-exemption (an exemption is a hole): the source stops
+  carrying the character it looks for (the prose says `U+20AC` instead of
+  showing the glyph) ⇒ the gate needs **no exception for itself** and keeps
+  the property "the gate is subject to the gate".
+- ⇒ and the gate now carries the invariant **"I scanned myself"**: if its own
+  path is not among the scanned files, the run is **exit 2 (NOT MEASURED)**,
+  not green.  Probe 6 runs a copy whose own path points at an untracked file
+  and asserts the exit code is 2.
+
+★ **the known blind spot, stated rather than hidden**: a character that
+cp936 cannot encode at all becomes a bare `?` with **no lead char in front**,
+so check (5) cannot see it.  Two such spots existed in `MessageInput.css`
+(the `✕` of a cancel button) and were restored by hand; a rule that looks for
+"a half-width `?` after a non-ASCII character" would fire 263 times on the
+**clean** corpus, so it is **not** used.
+
 ### B32 - CLOSED (R422) - The MCP diff reload had no diff: the comparison was between a tool's description and a config
 
 **Shape:** the reload's identity check compared two things that are not the
@@ -3035,6 +3154,7 @@ starts from the truth):
 | 62 | **桌面端剩下的十一个「零渲染点」组件：八个删掉，三个接线** —— 波次 63 / R442 逐条量了剩下的十一个：★ **判据不是「组件像不像重复品」，是「它背后的数据有没有」** ⇒ ToolCallCard（活的那份是 markdown 渲染器，「markdown 就是 UI」）/ SummaryFooter（`## Summary` 是 supervisor 那条路的约定，引擎主路径不用它）/ SummaryFallbackBadge（`SummaryBlock.fallback` 没有生产者）/ StaleWarning（仓里自己的 pin 写着它不许挂载，而且 30s 阈值是用户 R349 否决过的）/ ConfirmDialog（活的那份是 ConsentModal，而它独有的风险解释要 `matchedRules`/`categories`/`callSummary` —— **三个都不在 wire 上**）/ TaskWindow（活的那份是 KanbanPanel，而 `cancelTask` 自己的注释就说守护进程没有 per-task kill RPC）/ ThemeSettings（它要 `aethercode-themes` 的 `ThemeStore`，桌面端没声明这个依赖，守护进程的 `theme/*` 已在 R437 撤下）/ TokenChart（半成品：全仓**一条 CSS 规则都没有**，「24h/7d」的历史还是客户端自己合成的增量）⇒ **八个连同各自的样式表与测试一起删掉**；⇒ 剩下三个是**接线**（授权过滤器只在那两个死组件里被用，而守护进程真的填了 `lastAgentEvent` 而活列表不渲染）⇒ 门禁名单 11 → 3 ⇒ ★ **顺带查出一个真的用户可见缺陷**：`components/chat/chat.css` **没有任何文件 import 它**（全树没有一条 `import './chat.css'`，也没有 `@import`）⇒ 整份是死的 —— **而它里面藏着 `SubagentSpawnCard` 的样式，那个组件是活的**（聊天里渲染后台子 agent 的卡片）⇒ ★ **那张活卡片一直是没样式的** ⇒ 样式搬回组件旁边（`components/chat/SubagentSpawnCard.css`，组件自己 import）⇒ ★ **R440 登记里那句「chat.css 与活着的 ToolCallCard 共用」是错的**（它跟谁都不共用，那张卡也不是活的）⇒ ★ 顺带删掉两条**钉不到任何东西**的测试：`stress10h.test.tsx` 的「TokenChart buffer cap」与「SummaryFooter patch loop」两条用例**都不 import 那个组件** —— 各自在本地重写了一遍算法再断言自己那份 ⇒ 「把组件删了它们照样绿」⇒ 跟组件一起走 | 63 | *this round* |
 | 63 | **桌面端最后三个「零渲染点」组件：不是删，是接线** —— 波次 64 / R443：判据仍然是「数据背后有没有」，而上一波判的是「组件背后的数据有没有」⇒ 授权过滤器**接进活着的设置页**（`pages/SettingsPage.tsx` 渲染它；它原来只被一个从未被挂载的组件引用，所以活着的设置页列了每一条授权却没有任何窄窄的方法）⇒ 匹配规则搬进控件模块（`matchesGrantFilter`：规则与陈述它的控件是一件事），并且补上了它从来没有过的样式（全仓没有一份样式表样式过它）⇒ 授权列表是活着的 `PermissionsTab` 的重复品，删⇒ 会话行的**那两行搬到了活着的行上**（`SessionSummaryLines.tsx`，由 `SessionList.tsx` 的**两条渲染路径**共用）—— 守护进程从 R270 起就在每一行填 `lastAgentEvent`（它自己都有契约测试），而桌面端从来不绘：数据在，渲染器不在⇒ ⇒ **门禁名单清空**（18 → 11 → 3 → 0）⇒ 规则变成**无条件**：每个 `src/components/**` 文件都必须从入口可达，没有名单可查⇒ ★ **名单就是死代码的藏身处**，每一条都是一句没人兑现的承诺⇒ ★ **两个 pin 跟着代码走**（`smoke.test.tsx` 的 check 5 / 26 改问活问题：行绘不给给摘要行？设置页渲染过滤器？）—— **问「这个文件存在吗」分不出活组件与死组件**，它只认得名字 | 64 | *this round* |
 | 64 | **许可提问现在说得出「为什么」** —— 波次 65 / R444 收 B45 #1：守护进程从 T-233/T-234 起就带着规则表（哪些规则命中、发出哪些类别），而 `permission_request` 的载荷里一个字也没有 ⇒ 用户只被告知「risk: high」，从不知道**哪条规则**让它变高 ⇒ ★ **wire 上新增两个字段**（`categories` / `matchedRules`，**空也发布**）：「已分类且命中规则」/「已分类但没命中规则」（`matchedRules: []` 本身就是答案）/「没分类」（字段**不存在**）—— **三种状态，不是两种** ⇒ 守护进程侧：`RiskExplanation`（新 record，**刻意不含风险等级** —— 渲染器看到的那个等级必须是**决定这次提问**的那个，规则表自己还有一个等级，两者都带上就没法说清是谁决定的；形状由**结构**钉住：record 恰好两个分量）＋ `JsonRpcPermissionPrompter` 查表 ＋ `AetherCodeMethods.askPermissionWithExplanation(...)`（**新包装层，不是新参数** —— `askPermission` 是每个测试桩都覆写的方法，改签名就是改它们实现的契约，而症状只会是一个超时；verdict 走一条**被读取并清空**的字段通道，和 deadline 已有的一套做法一样，所以它不会漏进下一次提问）⇒ ★ **渲染器接在活着的面上**：桌面端 `components/consent/ConsentModal.tsx` **是死的**（`consentRequestId` 只被设成 `null`，渲染条件永远不成立 ⇒ 它从不渲染）⇒ 桌面端活着的是聊天横幅（`PermissionPromptBanner`）与右栏列表（`PermissionList`）⇒ TUI 侧三个同意组件（`ConsentPrompt.tsx` / `PermissionModal.tsx` / `components/consent/ConsentModal.tsx`）**都不在入口的 import 图里** ⇒ TUI 活着的是 `Scrollback.tsx` 的 `PermissionCard` ⇒ ★ **每端的句子只写一份**：桌面端 `components/permissions/RiskWhy.tsx`（横幅与列表共用，只有**措辞**不同 —— 横幅说中文、右栏说英文）；TUI 端 `src/permissionWhy.ts`（纯模块 ⇒ Node 门禁能 import 真正上线的那一份，而不是重写一遍）⇒ 门禁三道：Java 8 例（载荷带规则 / 空是空 / 无是无 / 不带第二个等级 / 不漏进下一次）、桌面端 9 例、TUI 14 例 ⇒ ★ **顺手改对一条 pin**：`r388m-permission-deadline.test.mjs` 数的是 `askPermission*` 入口个数（2）并把 deadline 包装层**按名字**钉住 —— 两个都是**会动的真相的拷贝**（每多一样要随提问走的信息就多一层包装）⇒ 计数改 3，**并**改问真正的问题（「有且只有一个方法可以**发布**这次提问」）＋「每个包装层都要委派」 | 65 | *this round* |
+| 65 | **仓里有 28 个文件的中文被 GBK 解码器咬掉过** —— 波次 66 / R445 收 B46：PowerShell 5.1 的 `Get-Content` / `Set-Content`（不带 `-Encoding UTF8`）按系统 ANSI 代码页读写文件 —— 这台机器上是 cp936 ⇒ 一个 UTF-8 文件被按 GBK 解一遍、再按 GBK 写回去 ⇒ **中文被重新配对**（字还在，字节变了），而落在 ASCII 边界上的那两个字节被 .NET 的解码器**整段吃掉、只吐一个 ASCII `?`** ⇒ **那一处永久丢字**（不是「显示难看」，是**原文没了**）⇒ ★ **损坏是局部的**（cp936 往返对字节流**是恒等的**，只有非法跨度处才丢字节）⇒ **「整篇乱码」那个旧模型是错的** ⇒ 34 个命中文件里排除 3 个第三方数据集与 4 处**故意举例**后，**28 个第一方文件、124 个位点**受损 ⇒ ★ **还原不是猜的**（每个位点三重合议）：**干净祖先**（`AgentRegistry.java` 8 处 + `SettingsPage.css` 1 处，历史版本里原文就在）/**跨文件干净副本**（`GrantsCliTest` 8 处 ⇒ 主源码 `GrantsCli.java`；`docs/R377` 的 3 个 `U+FFFD` ⇒ `AGENTS.md` 同一句的干净版 ⇒ `变体`）/ **前向 oracle**（`T^g(候选) == 观测`，g=1..3：`鈫` + `?` ⇒ **唯一**候选 `→ `；`鈭` + `?` ⇒ **唯一** `∈ `；`鈮` + `?` ⇒ **唯一** `≥ `；用户可见串 `"[R89 重试子任务] "` 与 `"\n\n提示: "` ⇒ **逐字节 EXACT 命中**）⇒ 剩下的靠 **`U+FFFD` 的个数定字数**（1 汉字 ⇒ 2 个，2 汉字 ⇒ 3 个，已在两个已证例上验过）＋上下文 ⇒ ★ 另有一个文件**根本不是文本**：`docs/R361` 里有 **4583 字节的裸 cp936**（中文当年是按 GBK 写的）⇒ **连续解码零丢失**（`net_encode(net_decode(x)) == x`）⇒ 整段无损还原（那是用户原始 bug 报告与整段 R361 修复记录）⇒ ★ **门禁** `scripts/check-repo-encoding.py`（五道检查 + 量具自检 + **精确字符串**放行表（**不按文件放行**）+ **过期自检** ⇒ 放行表不会变成没人兑现的承诺清单）⇒ **六项反向验全咬**：注伤必红且点名文件、过期放行条目必红、干净树必绿、门禁自己没被跟踪 ⇒ 退出码 2（没量到） | 66 | *this round* |
 ★ **the Wave cell is the wave that added the row** -- that is what it is
 for rows 1-40 and for rows 60+. **For rows 41-59 it duplicates the row
 index instead** (those cells were filled in mechanically, and the rounds

@@ -202,7 +202,7 @@ public class StreamingToolExecutor {
      * permission mode. Set by the QueryEngine right after a
      * SubTaskStart event fires. The next permission check that
      * comes in with a DIFFERENT sub-task id in its CallContext
-     * will be promoted to an ask �?that's the "task boundary"
+     * will be promoted to an ask — that's the "task boundary"
      * the user sees as a single decision prompt.
      *
      * <p>We also push it to the {@link ProjectPermissionPolicy}
@@ -552,9 +552,9 @@ public class StreamingToolExecutor {
         /**
          * Legacy boolean entry point. Existing bridge
          * implementations (lambdas, simple {@code return true}
-         * stubs) keep working �?the default {@link #runWithOutcome}
-         * translates {@code true} �?{@code CONTINUE} and
-         * {@code false} �?{@code BLOCK}.
+         * stubs) keep working — the default {@link #runWithOutcome}
+         * translates {@code true} — {@code CONTINUE} and
+         * {@code false} — {@code BLOCK}.
          */
         boolean run(Phase phase, Tool tool, String id, Map<String, Object> input,
                     Tool.ToolResult result, AppState appState);
@@ -682,7 +682,7 @@ public class StreamingToolExecutor {
         return runInternal(calls, appState, toolPool);
     }
 
-    /** R3 �?yield each tool event as soon as it happens, instead of waiting for the whole batch. */
+    /** R3 — yield each tool event as soon as it happens, instead of waiting for the whole batch. */
     private java.util.Iterator<Event> runBatchBackpressured(Batch batch, AppState appState,
                                                             java.util.List<Tool> toolPool) {
         java.util.concurrent.BlockingQueue<Event> queue = new java.util.concurrent.LinkedBlockingQueue<>();
@@ -713,7 +713,7 @@ public class StreamingToolExecutor {
                 Event ev;
                 try { ev = queue.take(); } catch (InterruptedException e) { return false; }
                 if (ev instanceof Event.BatchEnd) { done = true; return false; }
-                // re-queue: we'll dequeue it on next() �?but easier: stash it
+                // re-queue: we'll dequeue it on next() — but easier: stash it
                 stash = ev;
                 return true;
             }
@@ -872,12 +872,12 @@ public class StreamingToolExecutor {
         // implements were effectively dead code in the streaming path.
         // We now consult the policy FIRST and only fall through to the
         // tool's own check if the policy didn't take a position (a no-op
-        // PermissionPolicy never returned �?see PermissionPolicy.allowAll
+        // PermissionPolicy never returned — see PermissionPolicy.allowAll
         // for the test/fallback shape). This makes the prior round mode
         // semantics real and lets the user actually pick
         // BYPASS_PERMISSIONS via the TUI's /mode command.
         //
-        // We do NOT support `Ask` here �?the streaming executor can't
+        // We do NOT support `Ask` here — the streaming executor can't
         // pause a batch to wait for the user. The engine-level policy is
         // responsible for auto-resolving Ask to Allow/Deny when the
         // mode permits (ACCEPT_TASK does this via resolveAcceptTask).
@@ -891,7 +891,7 @@ public class StreamingToolExecutor {
             }
         }
         if (pr == null) {
-            // Policy was absent or threw �?fall through to the tool's
+            // Policy was absent or threw — fall through to the tool's
             // own check (Tools.java default is Allow for safe-by-default
             // tools; tools that override checkPermissions can still
             // deny).

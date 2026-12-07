@@ -74,7 +74,7 @@ class SkipConfirmationRegistryPersistenceTest {
         reg.set("s1", 5);
         reg.clear("s1");
         assertThat(reg.remaining("s1")).isEqualTo(0);
-        // The file is still on disk (intentional 闁?easier to
+        // The file is still on disk (intentional — easier to
         // debug "what was the last value?" post-mortem) but
         // contains remaining=0.
         Path file = tmp.resolve("s1/skip-confirmation.json");

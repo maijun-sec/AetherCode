@@ -41,12 +41,12 @@ import static org.junit.jupiter.api.Assertions.assertFalse;
  * <p>The contract is: remove the previously-installed MCP
  * tools (by {@code "mcp:"} name prefix), install the new
  * ones, leave the engine's built-in tools untouched. The
- * swap is atomic 鈥?readers see either the old or the new
+ * swap is atomic — readers see either the old or the new
  * set, never a half-state.
  */
 class AppStateReplaceMcpR132Test {
 
-    /** Minimal Tool stub 鈥?only {@code name()} is read by
+    /** Minimal Tool stub — only {@code name()} is read by
      *  the swap. We don't bother wiring call() because
      *  none of the tests invoke the tool. */
     private static Tool stubTool(String name) {
@@ -132,7 +132,8 @@ class AppStateReplaceMcpR132Test {
 
     @Test
     void replaceMcpTools_nullList_removesAllMcp() {
-        // a null fresh list is treated as "empty" 鈥?        // the user wants to clear MCP tools without
+        // a null fresh list is treated as "empty" —
+        // the user wants to clear MCP tools without
         // having to re-build the engine.
         AppState st = new AppState("s1", Path.of("/tmp"));
         st.toolPool().add(stubTool("file_read"));

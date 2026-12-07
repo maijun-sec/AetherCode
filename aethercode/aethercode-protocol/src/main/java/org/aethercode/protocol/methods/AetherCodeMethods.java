@@ -4988,10 +4988,10 @@ public class AetherCodeMethods {
         if (oneLineGoal.length() > 200) {
             oneLineGoal = oneLineGoal.substring(0, 197) + "...";
         }
-        StringBuilder sb = new StringBuilder("[R89 闁插秷鐦€涙劒鎹㈤崝顡?");
+        StringBuilder sb = new StringBuilder("[R89 重试子任务] ");
         sb.append(oneLineGoal);
         if (hint != null && !hint.isBlank()) {
-            sb.append("\n\n閹绘劗銇? ").append(hint.trim());
+            sb.append("\n\n提示: ").append(hint.trim());
         }
 
         // Delegate to query() so the runId / metrics / trace / WS

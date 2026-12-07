@@ -49,17 +49,18 @@ import static org.assertj.core.api.Assertions.assertThat;
  * stop seeing permission prompts for everyday read-only commands
  * was still prompted. R203 introduces a smarter auto-allow that
  * (a) auto-allows read-only tools (file_read, glob, grep,
- * web_search, �?, (b) auto-allows bash read-only commands
- * (ls, cat, pwd, find, �? �?see {@code BashTool.isReadOnly} �? * and (c) asks for anything that mutates state. The engine
+ * web_search, …), (b) auto-allows bash read-only commands
+ * (ls, cat, pwd, find, …) — see {@code BashTool.isReadOnly} —
+ * and (c) asks for anything that mutates state. The engine
  * mode name stays {@code ACCEPT_EDITS}; the policy's resolution
  * is the new bit.
  *
  * <p>The tests below pin the four critical corner cases:
  * <ol>
- *   <li>ACCEPT_EDITS + read-only tool �?auto-allow (no prompt)</li>
- *   <li>ACCEPT_EDITS + bash read-only command �?auto-allow</li>
- *   <li>ACCEPT_EDITS + bash mutating command �?ask</li>
- *   <li>ACCEPT_EDITS + write/edit tool �?ask</li>
+ *   <li>ACCEPT_EDITS + read-only tool → auto-allow (no prompt)</li>
+ *   <li>ACCEPT_EDITS + bash read-only command → auto-allow</li>
+ *   <li>ACCEPT_EDITS + bash mutating command → ask</li>
+ *   <li>ACCEPT_EDITS + write/edit tool → ask</li>
  * </ol>
  *
  * <p>The test also pins that the existing semantics for the
@@ -111,7 +112,7 @@ class ProjectPermissionPolicyR203Test {
         Object cmdObj = input.get("command");
         if (!(cmdObj instanceof String cmd) || cmd.isBlank()) return false;
         String trimmed = cmd.strip();
-        // Conservative destructive token list �?same as
+        // Conservative destructive token list — same as
         // BashTool.DESTRUCTIVE_TOKENS. Any of these in
         // the command means it's not read-only.
         String[] destructive = {">", ">>", "<", "&&", "||", ";", "`", "$(",
@@ -357,7 +358,7 @@ class ProjectPermissionPolicyR203Test {
     void acceptEdits_resolveSmart_isCalled() {
         // Source-pin: ACCEPT_EDITS now routes through
         // the new resolveSmart helper. The check is
-        // a structural one �?the source has a switch
+        // a structural one — the source has a switch
         // arm `case ACCEPT_EDITS -> resolveSmart(...)`.
         // We pin via the public observable: a bash
         // read-only command auto-allows, which only

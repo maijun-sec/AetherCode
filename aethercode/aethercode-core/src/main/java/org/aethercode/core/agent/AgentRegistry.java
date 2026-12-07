@@ -42,7 +42,7 @@ import java.util.stream.Collectors;
  * read-only registry of Mavis agents under
  * {@code ~/.minimax/agents/<name>/agent.md}.
  *
- * <p>AetherCode does <b>not</b> own agent definitions �?Mavis does.
+ * <p>AetherCode does <b>not</b> own agent definitions — Mavis does.
  * AetherCode reads them at startup, caches the metadata + body in
  * memory, and surfaces them via the {@code listAgents} RPC. The
  * workflow executor's {@code kind: agent} step looks up the
@@ -58,7 +58,7 @@ public final class AgentRegistry {
     private static final Logger LOG = LoggerFactory.getLogger(AgentRegistry.class);
 
     /** One parsed {@code agent.md}. prior round added the {@code
-     *  model} field �?the workflow executor's
+     *  model} field — the workflow executor's
      *  {@code kind: agent} step reads it to build a
      *  per-agent {@link org.aethercode.core.llm.ChatClient}
      *  (e.g. {@code glm/glm-4-flash}) for the child
@@ -73,7 +73,7 @@ public final class AgentRegistry {
      *  to the bundled default". The resolution happens at
      *  workflow-execution time when the executor has the
      *  {@link org.aethercode.core.providers.ProviderRegistry}
-     *  in scope �?the registry already exposes
+     *  in scope — the registry already exposes
      *  {@link org.aethercode.core.providers.Variant#byName(String)}
      *  for the case-insensitive lookup. */
     public record AgentMeta(
@@ -246,7 +246,7 @@ public final class AgentRegistry {
     /** R362: render an index of all known agents as a
      *  system-prompt block. Modelled on
      *  {@link org.aethercode.core.skill.SkillRegistry#renderSystemPromptBlock()}
-     *  �?the {@code <available_agents>} block sits at the
+     *  — the {@code <available_agents>} block sits at the
      *  end of the prompt so the primary agent can read
      *  "here are the agents I can dispatch to" without
      *  polluting the identity / tooling sections.
@@ -260,7 +260,7 @@ public final class AgentRegistry {
      *
      *  <p>Each agent entry carries {@code name} +
      *  {@code description}. The full system-prompt body
-     *  is NOT inlined �?that would blow up the prompt
+     *  is NOT inlined — that would blow up the prompt
      *  for projects with many agents. The body is loaded
      *  on demand by {@link #getBody(String)} when
      *  {@code spawn_agent(agent_name=...)} is invoked.
@@ -270,7 +270,7 @@ public final class AgentRegistry {
      *
      *  <p>Cap: at most {@link #MAX_AGENTS_IN_INDEX} 30
      *  entries are emitted, sorted by name. The cap is
-     *  intentionally conservative �?a typical project has
+     *  intentionally conservative — a typical project has
      *  <10 agents, and 30 fits comfortably even with
      *  240-char descriptions (~7K chars). The unused
      *  entries are still discoverable via the
@@ -345,7 +345,7 @@ public final class AgentRegistry {
                         // string means "inherit from the
                         // engine / env override". Same
                         // resolution path as {@code model}
-                        // �?deferred until the executor has
+                        // — deferred until the executor has
                         // the ProviderRegistry in scope.
                         String v = Frontmatter.string(f, "variant");
                         // R370.4: lifecycle hook. Optional
@@ -562,7 +562,7 @@ public final class AgentRegistry {
             // when the child session starts. An
             // empty string here means "inherit
             // from the engine's env override /
-            // bundled default" �?we omit the
+            // bundled default" — we omit the
             // frontmatter line so the legacy
             // "missing field = use default" path
             // keeps working.

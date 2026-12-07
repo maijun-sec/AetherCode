@@ -36,9 +36,9 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
  * <p>The tests pin the three R130 behaviours:
  * <ol>
  *   <li>The built-in denylist catches the obvious
- *       foot-guns (rm -rf /, sudo, mkfs, 鈥? and returns
+ *       foot-guns (rm -rf /, sudo, mkfs, —  and returns
  *       a reason so the model can rephrase.</li>
- *   <li>Allowed commands are still allowed 鈥?false
+ *   <li>Allowed commands are still allowed — false
  *       positives are a UX regression we explicitly
  *       avoid.</li>
  *   <li>User extensions (AETHERCODE_BASH_DENYLIST) layer
@@ -171,7 +171,7 @@ class BashToolR130Test {
 
     @Test
     void builtinSet_stillWorksAfterUserExtension_hypothetical() {
-        // The env-var path layers on top 鈥?the built-in
+        // The env-var path layers on top — the built-in
         // set is always active. We can't easily set env
         // vars in a unit test, but we can verify the
         // ordering: a built-in pattern (rm -rf /) is

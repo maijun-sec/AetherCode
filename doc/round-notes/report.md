@@ -423,7 +423,7 @@
 #### Case: `getTranscript` — ✅
 
 - **Input**: `{}`
-- **Result**: `{"ok": true, "sessionId": "default", "messages": [{"id": "4f638296-f88f-4959-9dfb-e1bd916aef84", "role": "user", "content": [{"type": "text", "text": "[R89 闁插秷鐦€涙劒鎹㈤崝顡?r234 smoke retry"}], "timestamp": 1788829823578, "metadata": {}}, {"id": "7210e737-b32d-47c4-9164-6b5260542ed3", "role": "assistant", "content": [{"type": "text", "text": "<think>The user sent what appears to be a test/retry pro...`
+- **Result**: `{"ok": true, "sessionId": "default", "messages": [{"id": "4f638296-f88f-4959-9dfb-e1bd916aef84", "role": "user", "content": [{"type": "text", "text": "[R89 重试子任务] r234 smoke retry"}], "timestamp": 1788829823578, "metadata": {}}, {"id": "7210e737-b32d-47c4-9164-6b5260542ed3", "role": "assistant", "content": [{"type": "text", "text": "<think>The user sent what appears to be a test/retry pro...`
 
 ### `listSessions`
 

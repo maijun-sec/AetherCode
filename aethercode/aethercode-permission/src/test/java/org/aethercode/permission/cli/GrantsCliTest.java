@@ -62,12 +62,12 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
  *
  * <p>Coverage:
  * <ul>
- *   <li>{@code grants list} �?T-280: header, every active
+ *   <li>{@code grants list} — T-280: header, every active
  *       grant printed, expired grants skipped, scope filter,
  *       user/project/session walked correctly.</li>
- *   <li>{@code grants revoke} �?T-281: by id from any layer,
+ *   <li>{@code grants revoke} — T-281: by id from any layer,
  *       audit-log entry written, unknown id returns 1.</li>
- *   <li>{@code grants clear} �?T-282: every grant in scope
+ *   <li>{@code grants clear} — T-282: every grant in scope
  *       removed, audit-log entries written, --yes skips the
  *       confirmation prompt, bad scope returns 2.</li>
  * </ul>
@@ -99,7 +99,7 @@ class GrantsCliTest {
     }
 
     // ------------------------------------------------------------------
-    //  T-280 �?list
+    //  T-280 — list
     // ------------------------------------------------------------------
 
     @Test
@@ -222,7 +222,7 @@ class GrantsCliTest {
     }
 
     // ------------------------------------------------------------------
-    //  T-281 �?revoke
+    //  T-281 — revoke
     // ------------------------------------------------------------------
 
     @Test
@@ -305,7 +305,7 @@ class GrantsCliTest {
     }
 
     // ------------------------------------------------------------------
-    //  T-282 �?clear
+    //  T-282 — clear
     // ------------------------------------------------------------------
 
     @Test
@@ -422,7 +422,7 @@ class GrantsCliTest {
     @Test
     void clear_yesFlag_skipsConfirmation() throws Exception {
         Grant g = seedUserGrant("shell.command", "allow", "ok");
-        // No stdin feeding �?would block / read empty �?would
+        // No stdin feeding — would block / read empty — would
         // abort. The --yes flag must prevent the prompt.
         Capture c = captureStdout();
         int code = GrantsCli.run(args(

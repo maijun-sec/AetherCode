@@ -434,7 +434,7 @@ deniedTools），但**另立 registry**：
 1. **死枚举**：`Hook.Kind` 的 7 个值里，引擎**只触发 2 个**（`PRE_TOOL_USE` /
    `POST_TOOL_USE`）+ 1 个旁路（`SESSION_IDLE`）。`USER_PROMPT_SUBMIT` / `STOP` /
    `PRE_MODEL_QUERY` / `POST_STREAM_END` **从未被触发**。
-2. **假承诺**：`SettingsHooks`（`aethercode-hooks/.../SettingsHooks.java:62`）能���
+2. **假承诺**：`SettingsHooks`（`aethercode-hooks/.../SettingsHooks.java:62`）能读取
    `settings.json` 的 `hooks` 块加载 `UserPromptSubmit` / `Stop` 规则并注册进 registry ——
    但**没有任何代码路径会调用它们**。用户写了不生效。
 3. **签名不够**：`onUserPrompt` 是 `Consumer<String>`（void）—— 只能旁路观察，

@@ -60,7 +60,7 @@ daemon 真正提供的方法是 **`switchVariant`**，从 R285 起就在**两个
 
 ### 2.1 报**daemon 解析出来的**，不报**你请求的**
 
-`Variant.byName` 对不认识的���名**静默回退**到 bundled default：
+`Variant.byName` 对不认识的变体名**静默回退**到 bundled default：
 
 ```java
 case "xhigh" -> XHIGH;

@@ -46,19 +46,19 @@ import java.util.function.Supplier;
  *
  * <p>Methods registered:
  * <ul>
- *   <li>{@code task/spawn}     閳?T-360</li>
- *   <li>{@code task/list}      閳?T-361</li>
- *   <li>{@code task/attach}    閳?T-362</li>
- *   <li>{@code task/detach}    閳?T-363</li>
- *   <li>{@code task/kill}      閳?T-364</li>
- *   <li>{@code task/await}     閳?T-365</li>
- *   <li>{@code task/resume}    閳?T-366</li>
- *   <li>{@code task/retry}     閳?T-367</li>
- *   <li>{@code task/events}    閳?T-368</li>
- *   <li>{@code task/setLimits} 閳?T-353</li>
- *   <li>{@code task/get}       閳?prior round (kept for the
+ *   <li>{@code task/spawn}     → T-360</li>
+ *   <li>{@code task/list}      → T-361</li>
+ *   <li>{@code task/attach}    → T-362</li>
+ *   <li>{@code task/detach}    → T-363</li>
+ *   <li>{@code task/kill}      → T-364</li>
+ *   <li>{@code task/await}     → T-365</li>
+ *   <li>{@code task/resume}    → T-366</li>
+ *   <li>{@code task/retry}     → T-367</li>
+ *   <li>{@code task/events}    → T-368</li>
+ *   <li>{@code task/setLimits} → T-353</li>
+ *   <li>{@code task/get}       → prior round (kept for the
  *       TaskPanel's detail view)</li>
- *   <li>{@code task/ping}      閳?liveness probe for the
+ *   <li>{@code task/ping}      → liveness probe for the
  *       supervisor's own socket; we proxy to the supervisor
  *       rather than answering locally so the ping actually
  *       reaches the supervisor's accept thread.</li>

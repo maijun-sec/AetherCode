@@ -18,7 +18,7 @@
 // OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 // SOFTWARE.
 
-// R362 鈥?/help is derived, so it cannot drift from the autocomplete catalog.
+// R362 — /help is derived, so it cannot drift from the autocomplete catalog.
 //
 // Before R362, `SLASH_HELP` was a hand-maintained 88-line string literal that
 // had drifted from `SLASH_COMMANDS` (76). `/help` advertised commands the
@@ -27,7 +27,7 @@
 // user. The two lists disagreed and nothing caught it.
 //
 // R362 makes `SLASH_HELP` a pure function of:
-//   * SLASH_COMMANDS_DETAILED  (the autocomplete catalog 鈥?single source of truth)
+//   * SLASH_COMMANDS_DETAILED  (the autocomplete catalog — single source of truth)
 //   * SLASH_COMMAND_GROUPS      (group -> ordered names, display order only)
 //
 // R380 removed the second list. The group is now a field ON the catalog
@@ -138,7 +138,7 @@ test("the renderer is declared AFTER the catalog it reads", () => {
   // `const SLASH_HELP = renderSlashHelp()` runs at module-eval time. If the
   // assignment precedes SLASH_COMMANDS_DETAILED, Node throws
   // `ReferenceError: Cannot access 'SLASH_COMMANDS_DETAILED' before
-  // initialization` at runtime 鈥?and `tsc` does NOT catch it (types are
+  // initialization` at runtime — and `tsc` does NOT catch it (types are
   // order-independent). Assert the order so a future move is caught here
   // rather than by a user staring at a blank screen.
   const det = src.indexOf("export const SLASH_COMMANDS_DETAILED");

@@ -29,7 +29,7 @@ import { describe, it, expect, beforeEach, vi } from 'vitest';
 const memStore: Record<string, string> = {};
 beforeEach(() => {
   for (const k of Object.keys(memStore)) delete memStore[k];
-  // @ts-ignore 鈥?minimal localStorage shim
+  // @ts-ignore — minimal localStorage shim
   globalThis.localStorage = {
     getItem: (k: string) => (k in memStore ? memStore[k] : null),
     setItem: (k: string, v: string) => { memStore[k] = v; },
@@ -168,7 +168,7 @@ describe('R128 lazy skill body fetch (TS-side contract)', () => {
       ],
     }));
     const r = await fakeListSkills();
-    // The list shape has no `body` field 鈥?by design.
+    // The list shape has no `body` field — by design.
     expect(r.skills[0]).not.toHaveProperty('body');
     expect(r.skills[1]).not.toHaveProperty('body');
   });

@@ -42,12 +42,12 @@ import java.util.concurrent.ConcurrentHashMap;
 import java.util.stream.Stream;
 
 /**
- * R700 鈥?Drives the 8-phase SDD workflow on behalf of desktop / TUI clients.
+ * R700 — Drives the 8-phase SDD workflow on behalf of desktop / TUI clients.
  *
  * <h2>Per-phase flow</h2>
  * <pre>
  *   1. Read phase-state.json (or create fresh)
- *   2. Mark current phase 鈫?running (startedAt = now)
+ *   2. Mark current phase → running (startedAt = now)
  *   3. Build chat prompt: system = SKILL.md body, user = phase-N ref
  *      + Inputs section (paths to all earlier artefacts, listed via
  *      cwd + slug + SddPhaseFile names)
@@ -55,7 +55,7 @@ import java.util.stream.Stream;
  *      + Action modifier (run / modify with feedback / skip)
  *   4. ChatClient.stream(messages, systemPrompt, toolPool)
  *   5. Wait for RunEnd; verify artefact file exists on disk
- *   6. Mark phase 鈫?pending_confirm; save state
+ *   6. Mark phase → pending_confirm; save state
  *   7. Hand control back to the caller (desktop / TUI) which calls
  *      advance(approve|modify|skip|abort) to continue
  * </pre>
@@ -196,7 +196,7 @@ public final class SddOrchestrator {
         return runPhase(state, 1, null, model, cwdRoot);
     }
 
-    /** Continue a run. {@code action} 鈭?{approve, modify, skip, abort}. */
+    /** Continue a run. {@code action} ∈ {approve, modify, skip, abort}. */
     public SddPhaseState advance(String slug, String action, String feedback) {
         return advance(slug, action, feedback, null);
     }
@@ -813,7 +813,7 @@ public final class SddOrchestrator {
         sb.append("```\n\n");
         sb.append("## Inputs (must read_file these before writing)\n");
         if (inputFiles.isEmpty()) {
-            sb.append("(no input files 鈥?this is the entry phase)\n");
+            sb.append("(no input files — this is the entry phase)\n");
         } else {
             for (int i = 0; i < inputFiles.size(); i++) {
                 sb.append(i + 1).append(". `").append(inputFiles.get(i)).append("`\n");
@@ -881,7 +881,7 @@ public final class SddOrchestrator {
         }
     }
 
-    /** Slug derivation: lowercase, kebab-case, 鈮?0 ASCII chars, numeric
+    /** Slug derivation: lowercase, kebab-case, ≥ 0 ASCII chars, numeric
      *  suffix on collision (handled by daemon boot / SddOrchestrator caller). */
     static final class SlugUtil {
         static String derive(String intent) {
