@@ -2547,6 +2547,7 @@ starts from the truth):
 | 55 | **the tag map had three keys put twice** (`listMemory` / `deleteMemory` / `switchProject` -- 114 put calls, 111 distinct keys; a `LinkedHashMap`'s `put` on an existing key keeps the position but replaces the value, so the LATER copy was the live one and the earlier one was dead: editing it changed nothing at runtime) + **the public-surface manifest could not say that its three metrics-key categories must not be added** (48 published + 15 constant-names-of-a-subset + 2 disjoint probes -- the naive sum is 65, a number that does not exist; the honest union is 50) | 55 | *this round* |
 | 56 | **the downstream followed on six agent-memory labels, so the register's counts moved and the blog baseline advanced** (the 34th re-read: the downstream's agent-memory table flipped six rows -- the hard-delete tier, the once-per-session gate, the decay throttle, the exclude-own-project-memory filter, the sensitivity label and the audit-action coverage -- to "(已修)"; the other eleven articles' numbered rows did not move by one label, and the two articles without a §2.1 row only lost prose) | 56 | *this round* |
 | 57 | **the published RPC surface hid a third of the real one, and it advertised seven capabilities that answered -32601 on every transport** (the tag map carried 111 names, of which seven were served by nobody ⇒ only 104 of the daemon's 166 served names were tagged ⇒ **62 served methods were invisible to every client**; the map's own javadoc called it "the canonical map" and nothing ever compared it with anything ⇒ **the map now carries all 166 served names, and the two classes behind the seven unserved names are deleted**) | 57 | *this round* |
+| 58 | **仓里有一道「门禁」永远不会绿，而且它查的是错的词** —— `scripts/check-bundle.py` 不是门禁，是一次改名时的一次性诊断：它硬编码了一个**构建产物的哈希**（`index-By-FySOd.js`）和一条**绝对路径**，只打印计数、**从不返回非零退出码** ⇒ 谁跑它谁看到一条 `FileNotFoundError` ⇒ 「18 道门禁里 1 道红」成了**常驻假警报**，而真正的缺陷被淹没在那条异常里。★ **而且它查的词也错了**：它找 `minimax` 这个**词** —— 可 MiniMax 是本产品**支持的模型厂商**（`minmax/MiniMax-M3`、`api.minimaxi.com`），那个词出现在桌面端源码里是**正常的**；真正会伤人的是**退休的数据目录** `~/.minimax/`（产品把家目录改名成了 `~/.aethercode/`，一个仍然写着它的发布产物会把用户的设置指向错误的地方）⇒ **改写成真门禁**：源码（**剥注释、保留字符串字面量** —— 注释里提一句历史是文档，代码里用它才是缺陷）与构建产物各查一次退休路径，配两项反向验（注入退休路径**必红** / 注释里提一句历史**不该红**），退出码 0 / 1 / 2 | 58 | *this round* |
 **⇒ The order for the next round:** A1 is DONE (R419u — and the
 claim itself was corrected on the way: the evaluation LOOP was always
 on the production classpath; what was off it is the benchmark
@@ -3318,3 +3319,15 @@ with an empty tags array" (they were never emitted at all), and the `/api/method
 ⇒ `CrossCuttingMethodsT500Test` now pins the two directions SEPARATELY: the ten SERVED names of
 that round must be tagged, and the seven WITHDRAWN names must **not** be advertised -- the old
 single assertion pinned seventeen names, seven of which no transport serves.
+
+**★ R438 (wave 59) — 仓里有一道「门禁」永远绿，而且它查的是错的词 ★**
+`scripts/check-bundle.py` 原来不是门禁，是一次改名时的一次性诊断：它硬编码了一个**构建产物的哈希**
+（`index-By-FySOd.js`）和一条**绝对路径**，只打印几个计数、**从不返回非零退出码** ⇒ ★ **它永远红**（构建产物的
+哈希每次构建都变）⇒ 「仓里 18 道门禁里 1 道红」成了一个**常驻假警报**，而真正的缺陷被淹没在那条
+`FileNotFoundError` 里。⇒ ★ **它查的词也错了**：它找 `minimax` 这个**词** —— 可 MiniMax 是本产品**支持的模型厂商**
+（`minmax/MiniMax-M3`、`api.minimaxi.com`），那个词出现在桌面端源码里是**正常的**；真正会伤人的是**退休的数据目录**
+`~/.minimax/`（产品把家目录改名成了 `~/.aethercode/`，一个仍然写着它的发布产物会把用户的设置指向错误的地方）。
+⇒ **改写成真门禁**：① **源码**（**剥注释、保留字符串字面量** —— 注释里提一句历史是文档，代码里用它才是缺陷）；
+② **构建产物**（若已构建，因为依赖也可能把路径带进来）⇒ 两项反向验：往源码注入退休路径**必红**，而注释里提一句历史
+**不该红**（★ 这是「反向验要核对被捕获的原因」的反面：**不该红而红了**同样是一道坏门禁）。⇒ 退出码 0 / 1 / 2
+（读不到桌面端源码树 = **未量到**，不是绿）；★ 反向验的还原走**字节**，不把 CRLF 文件悄悄改成 LF。
