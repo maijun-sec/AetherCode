@@ -110,22 +110,24 @@ describe('Phase 4.1 / T-4-04: SessionDetailsDrawer', () => {
     expect(closed).toBe(true);
   });
 
-  it('onOpenEvents / onOpenFileDiffs are wired to their buttons', async () => {
+  it('onOpenEvents is wired to its button', async () => {
+    // ★ R432: the "Show file diffs" button is GONE ★ it dispatched
+    // `aethercode:open-file-diffs` and NOTHING listened for that
+    // event ⇒ the button was a no-op that looked like a feature, and
+    // the product has no session-level diff view to jump to ⇒ the
+    // promise is removed rather than faked.
     let eventsId: string | null = null;
-    let diffsId: string | null = null;
     fixture.render(
       <SessionDetailsDrawer
         sessionId="s-1"
         onClose={() => {}}
         onOpenEvents={(id) => { eventsId = id; }}
-        onOpenFileDiffs={(id) => { diffsId = id; }}
       />,
     );
     await flush();
     fireEvent.click(screen.getByTestId('details-open-events'));
-    fireEvent.click(screen.getByTestId('details-open-diffs'));
     expect(eventsId).toBe('s-1');
-    expect(diffsId).toBe('s-1');
+    expect(screen.queryByTestId('details-open-diffs')).toBeNull();
   });
 
   it('renders the error state when the session id is unknown', async () => {

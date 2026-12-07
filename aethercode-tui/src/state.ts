@@ -1061,14 +1061,19 @@ export interface State {
   autoCompactDisabled: boolean;
 
   /**
-   * live TODO items for the current session. The host
-   * subscribes to `todo_update` notifications on mount and
-   * dispatches `setTodos` with the latest snapshot. The
-   * right-column TodoBoard (Ctrl+D) reads this so the user
-   * can see the agent's plan, the in-progress item, and the
-   * progress percentage without opening a panel.
+   * live TODO items for the current session.
    *
-   * Empty when the agent hasn't started planning yet.
+   * ★ R432: NO PRODUCER ★ this array is initialised empty and
+   * NOTHING dispatches `setTodos` ⇒ it stays empty, and the
+   * right-column TodoBoard (Ctrl+D) can never show a row. The
+   * host was supposed to subscribe to `todo_update`
+   * notifications on mount; the hook that would have done it
+   * (`useRpcSubscription`) had ZERO importers and is gone, so
+   * the gap is now VISIBLE instead of hidden behind a module
+   * that looked like it was doing the job. Registered as B40.
+   *
+   * Empty when the agent hasn't started planning yet — and,
+   * today, always.
    */
   todos: Array<{
     id: string;

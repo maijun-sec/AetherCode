@@ -159,6 +159,28 @@ function Shell() {
     return () => window.removeEventListener('aethercode:open-command-palette', onOpen);
   }, []);
 
+  // ★ R432: THE PANEL-FOCUS EVENTS HAVE A LISTENER NOW ★ three custom
+  // events were dispatched with NOTHING listening for them:
+  //   · `aethercode:focus-panel` — the `/memory` slash command asked
+  //     to focus the Memory panel and then reported "已请求聚焦" as if
+  //     it had;
+  //   · `aethercode:open-events` — the session drawer's "Show events"
+  //     button;
+  // both land on the right panel's telemetry tab, which is where the
+  // Memory browser and the event trace (TraceList) live.
+  useEffect(() => {
+    const openTelemetry = () => {
+      setRightPanelOpen(true);
+      setRightPanelTab('telemetry');
+    };
+    window.addEventListener('aethercode:focus-panel', openTelemetry);
+    window.addEventListener('aethercode:open-events', openTelemetry);
+    return () => {
+      window.removeEventListener('aethercode:focus-panel', openTelemetry);
+      window.removeEventListener('aethercode:open-events', openTelemetry);
+    };
+  }, []);
+
   // R703 (UX-P2-4): cross-tree "open Settings" event.
   // The PermissionPromptBanner's status strip uses
   // this to jump to Settings without the banner
@@ -489,7 +511,6 @@ function MainLayout(p: MainLayoutProps) {
         open={p.detailsDrawerOpen}
         onClose={() => p.setDetailsDrawerOpen(false)}
         onOpenEvents={(id) => window.dispatchEvent(new CustomEvent('aethercode:open-events', { detail: { id } }))}
-        onOpenFileDiffs={(id) => window.dispatchEvent(new CustomEvent('aethercode:open-file-diffs', { detail: { id } }))}
       />
       <ConsentModalMount consentRequestId={p.consentRequestId} setConsentRequestId={p.setConsentRequestId} />
       <WorkflowEditorModal />

@@ -98,8 +98,18 @@ describe('R420n: the desktop\'s RPC shapes are the daemon\'s shapes', () => {
   const types = read('src/rpc/types.ts');
   const mock = read('src/rpc/MockRpcServer.ts');
 
-  it('① SpawnResult has the daemon\'s fields and none of its own', () => {
-    const b = block(types, 'export interface SpawnResult');
+  it('① the desktop\'s createSession answer is the daemon\'s shape', () => {
+    // ★ R432: THE PIN MOVED TO THE LIVE COPY ★ the desktop declared
+    // this shape TWICE: once as `SpawnResult` in `rpc/types.ts` (used
+    // by a hook nobody rendered) and once inline in
+    // `lib/methods.ts` (the store's layer — the one production
+    // actually calls). The DEAD copy was the accurate one; the live
+    // copy had drifted (it invented `note` and dropped three fields).
+    // ⇒ the dead copy is deleted and the pin now guards the live one.
+    const methods = read('src/lib/methods.ts');
+    const m = /createSession\(opts\?:[^)]*\): Promise<\{([\s\S]*?)\}>/.exec(methods);
+    expect(m, '找不到 createSession 的返回形状').not.toBeNull();
+    const b = m![1];
     expect(b).toMatch(/\bok:\s*true/);
     expect(b).toMatch(/\bsessionId:\s*string/);
     expect(b).toMatch(/\bcwd:\s*string/);
@@ -110,6 +120,8 @@ describe('R420n: the desktop\'s RPC shapes are the daemon\'s shapes', () => {
     expect(b).toMatch(/\breason\?:\s*string/);
     // ★ the invented field: the daemon never sends `note`.
     expect(b).not.toMatch(/\bnote\b/);
+    // ...and the dead copy is really gone.
+    expect(types).not.toMatch(/SpawnResult/);
   });
 
   it('② SetModelResult does not claim an `ok` the daemon never sends', () => {

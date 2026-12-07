@@ -168,37 +168,6 @@ export interface SessionTokens {
   }>;
 }
 
-/** The daemon's `createSession` arguments. The daemon mints the id
- *  and binds the cwd; `firstPrompt` is persisted so the session list
- *  can show a real title from the moment it is created. */
-export interface SpawnArgs {
-  cwd?: string;
-  worktree?: string;
-  firstPrompt?: string;
-}
-
-/** The daemon's `createSession` result.
- *
- *  ★ THE FIELDS ARE THE DAEMON'S ★ `AetherCodeMethods.createSession`
- *  answers `{ ok, sessionId, cwd, worktree, messageCount, active,
- *  isolated }` plus `reason` when the worktree could not be
- *  isolated. There is NO `note` field — the old shape invented one. */
-export interface SpawnResult {
-  ok: true;
-  sessionId: string;
-  /** The directory the session is bound to. `""` when none. */
-  cwd: string;
-  /** The worktree the session is bound to. `""` when none. */
-  worktree: string;
-  messageCount: number;
-  /** The session the daemon made active. */
-  active: string;
-  /** Whether the session is bound to an isolated worktree. */
-  isolated: boolean;
-  /** Why isolation was degraded — only when it was. */
-  reason?: string;
-}
-
 /** The daemon's `setModel` result.
  *
  *  ★ TWO SHAPES, AND THE SUCCESS ONE HAS NO `ok` ★ the daemon
@@ -211,14 +180,6 @@ export interface SetModelResult {
   model?: string;
   ok?: boolean;
   error?: string;
-}
-
-/** The daemon's `loadSession` result — the session is now the
- *  engine's active one. */
-export interface ResumeResult {
-  ok: true;
-  sessionId: string;
-  messageCount: number;
 }
 
 export interface Grant {
@@ -341,14 +302,18 @@ export type ConsentChoice =
  *  code, and every production call site must appear here. The gate
  *  also checks each name against the daemon's real service面, so a
  *  name the daemon does not answer can neither be called nor
- *  listed. */
+ *  listed.
+ *
+ *  ★ A TEST THAT CALLS A NAME OUTSIDE THIS LIST MUST CAST IT ★ and
+ *  write the reason next to the cast (see the `ping` case in
+ *  `rpc/__tests__/MockRpcServer.test.ts`): this list is the
+ *  PRODUCTION list, not the daemon's, so a test that drives the
+ *  client directly says so out loud instead of quietly widening it. */
 export type RpcMethod =
   | 'listSessions'
   | 'session/tokens'
-  | 'session/rename'
   | 'session/restore'
   | 'session/trash'
-  | 'session/softDelete'
   | 'grants/list'
   | 'grants/revoke'
   | 'grants/clear'
@@ -356,9 +321,6 @@ export type RpcMethod =
   | 'model/list'
   | 'setModel'
   | 'deleteSession'
-  | 'createSession'
-  | 'loadSession'
-  | 'listTasks'
   | 'listWorkflows'
   | 'runWorkflow'
   | 'cancel'

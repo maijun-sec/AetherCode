@@ -37,10 +37,16 @@
  *   - `G`       — jump to bottom
  *
  * The component is "headless" about transport: it
- * accepts the `todos` array. The TUI wires it to
- * `useRpcSubscription(sessionId, { kind: "todo_update" })`
- * — but to keep the test surface small, the TUI can also
- * pass `todos` directly. Tests do the latter.
+ * accepts the `todos` array.
+ *
+ * ★ R432: NO PRODUCER YET ★ the TUI's `todos` state has no
+ * producer: the hook that was supposed to fill it
+ * (`useRpcSubscription`) had ZERO importers and is gone, so the
+ * array stays empty and this board can never show a row. The
+ * board, the state, the action and the Ctrl+D keybinding all
+ * exist — the missing half is the event that carries the
+ * snapshot. Registered as B40; until it is fixed, do not read
+ * this board as "the agent has no plan".
  *
  * Pure helpers (exported for tests):
  *   - `sortTodos(items)` — order: in_progress first,

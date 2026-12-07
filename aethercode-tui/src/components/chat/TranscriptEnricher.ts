@@ -128,9 +128,9 @@ export function buildAutoSummaryPrompt(
 }
 
 /** Pure helper: is the incoming RPC event a
- *  `summary_injected` from the supervisor? The TUI's
- *  `useRpcSubscription` calls this to filter the event
- *  stream. */
+ *  `summary_injected` from the supervisor? The TUI's event
+ *  path (`rpc/events.ts`'s `subscribeEvents`) calls this to
+ *  filter the event stream. */
 export function isSummaryInjectedEvent(
   ev: RpcEvent | { kind?: string } | null | undefined,
 ): boolean {

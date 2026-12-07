@@ -87,12 +87,24 @@ describe('Phase 7 / T-7-09: Desktop smoke (38 checks)', () => {
   });
 
   // 2. Resume (3)
-  it('check 7: useResumeSession mutation', () => {
-    expect(read('src/rpc/mutations.ts')).toMatch(/useResumeSession/);
-    expect(read('src/rpc/mutations.ts')).toMatch(/loadSession/);
+  it('check 7: the store drives the session switch', () => {
+    // ★ R432: THE PIN MOVED WITH THE CODE ★ the desktop's resume path
+    // is the STORE's (`rpc.loadSession` → `this.call('loadSession')`).
+    // The duplicate hook had ZERO rendered consumers, so R432 deleted
+    // it — the invariant is now "the session switch goes through the
+    // store", not "a hook exists".
+    expect(read('src/lib/methods.ts')).toMatch(/this\.call\('loadSession'/);
+    expect(read('src/rpc/mutations.ts')).not.toMatch(/useResumeSession/);
   });
-  it('check 8: ResumeResult type', () => {
-    expect(read('src/rpc/types.ts')).toMatch(/ResumeResult/);
+  it('check 8: the loadSession answer shape', () => {
+    // ★ R432 ★ the duplicated type copy is gone; the ONE copy now
+    // lives on the store's layer, and it is the daemon's shape
+    // (`ok` / `sessionId` / `messageCount`).
+    const methods = read('src/lib/methods.ts');
+    expect(methods).toMatch(
+      /loadSession\(sessionId: string\): Promise<\{ ok: true; sessionId: string; messageCount: number \}>/,
+    );
+    expect(read('src/rpc/types.ts')).not.toMatch(/ResumeResult/);
   });
   it('check 9: the session detail reads the daemon session list', () => {
     expect(read('src/rpc/queries.ts')).toMatch(/useSessionDetail/);
@@ -132,7 +144,14 @@ describe('Phase 7 / T-7-09: Desktop smoke (38 checks)', () => {
     expect(read('src/rpc/mutations.ts')).toMatch(/useTaskControl/);
   });
   it('check 17: the task model comes from the production client', () => {
-    expect(read('src/rpc/queries.ts')).toMatch(/from '\.\.\/lib\/methods'/);
+    // ★ R432: THE PIN MOVED WITH THE CODE ★ the task model used to be
+    // imported by `rpc/queries.ts` (for the dead `useTaskList` hook).
+    // R432 deleted that hook, so the ONE reader of the task list is
+    // the STORE — and the store is where `TaskInfo` comes from. The
+    // invariant is still "the task model comes from the production
+    // client, and nobody keeps a second copy of it".
+    expect(read('src/store/index.ts')).toMatch(/from '\.\.\/lib\/methods'/);
+    expect(read('src/rpc/queries.ts')).not.toMatch(/from '\.\.\/lib\/methods'/);
     expect(read('src/rpc/types.ts')).not.toMatch(/TaskLimits/);
   });
 

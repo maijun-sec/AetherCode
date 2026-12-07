@@ -38,28 +38,44 @@ function read(rel: string): string {
   return readFileSync(join(root, rel), 'utf-8');
 }
 
+/** Drop block and line comments — a negative pin must not be
+ *  satisfied by a comment that explains the deletion. */
+function stripComments(src: string): string {
+  return src
+    .replace(/\/\*[\s\S]*?\*\//g, ' ')
+    .replace(/\/\/.*$/gm, ' ');
+}
+
 describe('Phase 3 / T-3-04: mutations.ts (source-level)', () => {
   it('mutations.ts exists', () => {
     expect(existsSync(join(root, 'src/rpc/mutations.ts'))).toBe(true);
   });
 
-  it('exports useSpawnSession, useResumeSession, useSetModel, useSetPreset', () => {
+  it('exports the session lifecycle mutations the UI renders', () => {
     const src = read('src/rpc/mutations.ts');
-    expect(src).toMatch(/export\s+function\s+useSpawnSession\b/);
-    expect(src).toMatch(/export\s+function\s+useResumeSession\b/);
+    expect(src).toMatch(/export\s+function\s+useDeleteSession\b/);
+    expect(src).toMatch(/export\s+function\s+useRestoreSession\b/);
     expect(src).toMatch(/export\s+function\s+useSetModel\b/);
     expect(src).toMatch(/export\s+function\s+useSetPreset\b/);
   });
 
-  it('useSpawnSession calls createSession with cwd + firstPrompt', () => {
-    const src = read('src/rpc/mutations.ts');
-    expect(src).toMatch(/client\.call<SpawnResult>\(\s*['"]createSession['"]/);
-    expect(src).toMatch(/firstPrompt/);
+  it('the STORE layer is the one that calls createSession', () => {
+    // ★ R432: THE DEAD HOOK IS GONE ★ the desktop's create path is
+    // the STORE's (`rpc.createSession` → `this.call('createSession')`),
+    // and that is what production actually runs. The hook that used
+    // to duplicate it had ZERO rendered consumers.
+    const src = stripComments(read('src/rpc/mutations.ts'));
+    expect(src).not.toMatch(/useSpawnSession/);
+    const methods = read('src/lib/methods.ts');
+    expect(methods).toMatch(/this\.call\('createSession'/);
+    expect(methods).toMatch(/firstPrompt/);
   });
 
-  it('useResumeSession calls loadSession', () => {
-    const src = read('src/rpc/mutations.ts');
-    expect(src).toMatch(/client\.call<ResumeResult>\(\s*['"]loadSession['"]/);
+  it('the STORE layer is the one that calls loadSession', () => {
+    const src = stripComments(read('src/rpc/mutations.ts'));
+    expect(src).not.toMatch(/useResumeSession/);
+    const methods = read('src/lib/methods.ts');
+    expect(methods).toMatch(/this\.call\('loadSession'/);
   });
 
   it('useSetModel calls setModel with the model id', () => {
@@ -85,12 +101,22 @@ describe('Phase 3 / T-3-04: mutations.ts (source-level)', () => {
     expect(src).toMatch(/['"]strict['"]/);
   });
 
-  it('exports the session lifecycle mutations', () => {
-    const src = read('src/rpc/mutations.ts');
-    expect(src).toMatch(/export\s+function\s+useRenameSession\b/);
-    expect(src).toMatch(/export\s+function\s+useDeleteSession\b/);
-    expect(src).toMatch(/export\s+function\s+useRestoreSession\b/);
-    expect(src).toMatch(/export\s+function\s+useTrashSession\b/);
+  it('the four zero-consumer hooks are gone — here AND in the re-export', () => {
+    // ★ R432 ★ three of them re-read a path the store already drives
+    // (spawn / resume / trash); the fourth one had no UI at all — the
+    // desktop still cannot rename a session, which is registered as
+    // its own gap. `rpc/queries.ts` re-exported all four, and that is
+    // exactly how they stayed invisible: a RE-EXPORT IS NOT A USE.
+    const src = stripComments(read('src/rpc/mutations.ts'));
+    expect(src).not.toMatch(/useSpawnSession/);
+    expect(src).not.toMatch(/useResumeSession/);
+    expect(src).not.toMatch(/useRenameSession/);
+    expect(src).not.toMatch(/useTrashSession/);
+    const queries = stripComments(read('src/rpc/queries.ts'));
+    expect(queries).not.toMatch(/useSpawnSession/);
+    expect(queries).not.toMatch(/useResumeSession/);
+    expect(queries).not.toMatch(/useRenameSession/);
+    expect(queries).not.toMatch(/useTrashSession/);
   });
 
   it('exports the grants mutations', () => {

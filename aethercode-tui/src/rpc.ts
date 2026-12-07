@@ -21,7 +21,7 @@
 /**
  * T-6 RPC typed surface — phase 6.2 / 6.3 / 7 additions.
  *
- * The `rpc/client.ts` + `rpc/queries.ts` + `rpc/subscriptions.ts`
+ * The `rpc/client.ts` + `rpc/queries.ts`
  * modules are owned by TS-T1 and may not exist yet at the time
  * of writing. The components in this directory therefore expose
  * PRESENTATIONAL props (data + callbacks) and do not import any

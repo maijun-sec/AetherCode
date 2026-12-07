@@ -23,6 +23,7 @@ import { describe, it, expect, beforeEach } from 'vitest';
 import { screen } from '@testing-library/react';
 import { createFixture, autoCleanup } from '../test/testUtils';
 import { SessionControl } from '../components/session/SessionControl';
+import type { RpcMethod } from '../rpc/types';
 
 autoCleanup();
 
@@ -39,8 +40,14 @@ describe('Phase 7 / T-7-05: full session lifecycle', () => {
 
   it('walks through create → list → pause → resume → stop', async () => {
     // 1. Create a session via the mock's RPC layer.
+    // ★ THE CAST IS THE POINT (the same convention as the `ping`
+    // case in `rpc/__tests__/MockRpcServer.test.ts`) ★ the desktop's
+    // PRODUCTION create path is the store's layer, so `createSession`
+    // is not on the production list `RpcMethod`. This e2e drives the
+    // client's method directly to prove the wire shape — the cast
+    // says exactly that, instead of the list quietly widening.
     const created = await fixture.client.call<{ ok: true; sessionId: string; messageCount: number }>(
-      'createSession',
+      'createSession' as RpcMethod,
       { cwd: '/tmp/proj', firstPrompt: 'demo' },
     );
     expect(created.ok).toBe(true);
@@ -98,7 +105,9 @@ describe('Phase 7 / T-7-05: full session lifecycle', () => {
       throw new Error('limit reached');
     });
     await expect(
-      fixture.client.call('createSession', { cwd: '/tmp' }),
+      // the same cast as above — this case proves the ERROR path, not
+      // a desktop call site.
+      fixture.client.call('createSession' as RpcMethod, { cwd: '/tmp' }),
     ).rejects.toThrow(/limit reached/);
   });
 });

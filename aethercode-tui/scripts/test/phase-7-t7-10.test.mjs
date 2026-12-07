@@ -139,21 +139,19 @@ test("T-7-10: rpc/reconnect.ts gives up after maxReconnectAttempts (no infinite 
 
 // ----- 4. Subscriptions + events (5 checks) ---------------------
 
-test("T-7-10: rpc/subscriptions.ts exists and exports useRpcSubscription", () => {
-  const src = read("src/rpc/subscriptions.ts");
-  assert.match(src, /export\s+function\s+useRpcSubscription\b/);
-});
-test("T-7-10: rpc/subscriptions.ts has a bounded ring buffer", () => {
-  const src = read("src/rpc/subscriptions.ts");
-  assert.match(src, /class\s+RingBuffer<T>/);
-  assert.match(src, /capacity\s*\?\?\s*200/);
+test("T-7-10: the dead React hook is GONE (it had ZERO importers)", () => {
+  // ★ R432 ★ a ring buffer, a kind filter and a re-attach protocol,
+  // all unreachable -- and it ASSIGNED `client.onNotification`, the
+  // client's single slot, so it would have taken OVER the
+  // notification path. The live path is `events.ts`.
+  assert.equal(existsSync(join(root, "src/rpc/subscriptions.ts")), false);
 });
 test("T-7-10: rpc/events.ts exists and exports subscribeEvents", () => {
   const src = read("src/rpc/events.ts");
   assert.match(src, /export\s+function\s+subscribeEvents\b/);
 });
-test("T-7-10: rpc/subscriptions.ts supports kind filter", () => {
-  const src = read("src/rpc/subscriptions.ts");
+test("T-7-10: rpc/events.ts supports the kind filter", () => {
+  const src = read("src/rpc/events.ts");
   assert.match(src, /RpcEventKind\s*\|\s*RpcEventKind\[\]/);
 });
 test("T-7-10: rpc/events.ts handles unsubscribe cleanly", () => {
@@ -259,7 +257,6 @@ test("T-7-10: tsc --strict compile of rpc/*.ts", () => {
     "rpc/MockRpcServer.ts",
     "rpc/reconnect.ts",
     "rpc/queries.ts",
-    "rpc/subscriptions.ts",
     "rpc/events.ts",
   ]);
 });

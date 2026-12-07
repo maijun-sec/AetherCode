@@ -18,13 +18,14 @@
 // OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 // SOFTWARE.
 
-// T-6-03: useRpcSubscription + subscribeEvents.
+// T-6-03: the TUI's ONE event-subscription path.
 //
-// The TUI's `useRpcSubscription` hook buffers events
-// received via the client's `onNotification` callback
-// and exposes a `events` / `latest` API. The
-// `subscribeEvents` helper is the imperative equivalent
-// for non-React callers (e.g. the TUI boot path).
+// ★ R432: the React hook (`useRpcSubscription`) is GONE ★ it had
+// ZERO importers in the whole TUI ⇒ a ring buffer, a kind filter
+// and a re-attach protocol, all unreachable. Worse: it ASSIGNED
+// `client.onNotification` -- the client's ONE callback slot -- so
+// using it would have TAKEN OVER the notification path instead of
+// adding to it. The live path is `events.ts`'s `subscribeEvents`.
 //
 // Tests use the same 3-layer smoke as r33..t433:
 //   1. Pure-helper / source-grep assertions.
@@ -32,11 +33,11 @@
 //      exercised without a React renderer (it returns a
 //      Subscription whose `unsubscribe` detaches the
 //      handler).
-//   3. tsc --strict compile of subscriptions.ts.
+//   3. tsc --strict compile of the event path.
 
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { existsSync, mkdirSync, readFileSync } from "node:fs";
+import { existsSync, mkdirSync, readdirSync, readFileSync } from "node:fs";
 import { spawnSync } from "node:child_process";
 import { dirname, join } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
@@ -50,33 +51,48 @@ const read = (rel) => readFileSync(join(root, rel), "utf-8");
 
 // ----- 1. Source-grep assertions -------------------------------
 
-test("T-6-03: subscriptions.ts exists and exports useRpcSubscription", () => {
-  assert.ok(existsSync(join(root, "src/rpc/subscriptions.ts")));
-  const src = read("src/rpc/subscriptions.ts");
-  assert.match(src, /export\s+function\s+useRpcSubscription\b/);
+test("T-6-03: the TUI has ONE event path — events.ts exports subscribeEvents", () => {
+  assert.ok(existsSync(join(root, "src/rpc/events.ts")));
+  const src = read("src/rpc/events.ts");
+  assert.match(src, /export\s+function\s+subscribeEvents\b/);
+  // subscribeEvents returns a Subscription.
+  assert.match(src, /Subscription\b/);
 });
 
-test("T-6-03: useRpcSubscription returns events, latest, counts, clear, isReattaching", () => {
-  const src = read("src/rpc/subscriptions.ts");
-  assert.match(src, /events:\s*readonly\s+RpcEvent\[\]/);
-  assert.match(src, /latest:\s*RpcEvent\s*\|\s*null/);
-  assert.match(src, /counts:/);
-  assert.match(src, /clear\(\):\s*void/);
-  assert.match(src, /isReattaching:\s*boolean/);
+test("T-6-03: the dead React hook is GONE (it had ZERO importers)", () => {
+  // ★ R432 ★ a ring buffer, a kind filter and a re-attach protocol,
+  // all unreachable -- and it ASSIGNED `client.onNotification`, the
+  // client's ONE callback slot, so it would have taken OVER the
+  // notification path rather than added to it.
+  assert.equal(existsSync(join(root, "src/rpc/subscriptions.ts")), false);
 });
 
-test("T-6-03: useRpcSubscription supports kind filter (single or array)", () => {
-  const src = read("src/rpc/subscriptions.ts");
+test("T-6-03: the kind filter lives in events.ts", () => {
+  const src = read("src/rpc/events.ts");
   // The kind filter is `RpcEventKind | RpcEventKind[] | string | string[]`.
   assert.match(src, /RpcEventKind\s*\|\s*RpcEventKind\[\]\s*\|\s*string\s*\|\s*string\[\]/);
 });
 
-test("T-6-03: useRpcSubscription has a bounded ring buffer (default 200)", () => {
-  const src = read("src/rpc/subscriptions.ts");
-  // The buffer is class RingBuffer<T> with `cap` field.
-  assert.match(src, /class\s+RingBuffer<T>/);
-  // Default capacity is 200.
-  assert.match(src, /capacity\s*\?\?\s*200/);
+test("T-6-03: nothing in rpc/ takes over the client's onNotification", () => {
+  // the client's `onNotification` is a single slot: whoever assigns
+  // it OWNS the notification path. Only the helper may do that.
+  const offenders = [];
+  const walk = (dir) => {
+    for (const entry of readdirSync(dir, { withFileTypes: true })) {
+      const full = join(dir, entry.name);
+      if (entry.isDirectory()) {
+        walk(full);
+      } else if (/\.tsx?$/.test(entry.name)) {
+        const rel = full.slice(root.length + 1).replace(/\\/g, "/");
+        if (rel === "src/rpc/events.ts" || rel === "src/rpc/client.ts" || rel === "src/rpc/MockRpcServer.ts") {
+          continue;
+        }
+        if (/onNotification\s*=/.test(readFileSync(full, "utf-8"))) offenders.push(rel);
+      }
+    }
+  };
+  walk(join(root, "src", "rpc"));
+  assert.deepEqual(offenders, []);
 });
 
 test("T-6-03: events.ts exists and exports subscribeEvents", () => {
@@ -130,7 +146,6 @@ function build() {
     "rpc/types.ts",
     "rpc/client.ts",
     "rpc/MockRpcServer.ts",
-    "rpc/subscriptions.ts",
     "rpc/events.ts",
   ]) {
     args.push(join(root, "src", f));
@@ -209,11 +224,11 @@ test("T-6-03: subscribeEvents filters by kind", async () => {
   sub.unsubscribe();
 });
 
-// ----- 3. tsc --strict compile of subscriptions.ts --------
+// ----- 3. tsc --strict compile of the event path --------
 
-test("T-6-03: tsc --strict compile of subscriptions.ts is clean", () => {
-  // The shim build above already compiled the file
+test("T-6-03: tsc --strict compile of the event path is clean", () => {
+  // The shim build above already compiled the files
   // successfully. This explicit test makes the intent
   // obvious in the report.
-  assert.ok(existsSync(join(tmpTsc, "rpc", "subscriptions.js")));
+  assert.ok(existsSync(join(tmpTsc, "rpc", "events.js")));
 });

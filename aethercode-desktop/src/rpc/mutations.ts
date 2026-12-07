@@ -29,6 +29,22 @@
 // the daemon names a parameter `sessionId` and this layer's public
 // hook argument is called `id`, the hook translates — the wire keeps
 // the daemon's vocabulary.
+//
+// ★ TWO ROADS TO THE DAEMON, ONE OF THEM IS THE PRODUCTION ONE ★
+// the store's layer (`src/lib/methods.ts`) is where the desktop's
+// production code drives the session lifecycle; this layer is the
+// TanStack Query write side for the components that use it. R432
+// deleted the four hooks that had ZERO production consumers: three
+// of them re-read a path the store already drives, and the fourth had
+// no UI at all. A second reader of the same truth that nobody reads
+// is a copy that can drift — and one of them HAD drifted (the live
+// copy of the `createSession` answer claimed a field the daemon
+// never sends; the dead copy was the accurate one).
+//
+// ★ SO A HOOK HERE MUST HAVE A RENDERED CONSUMER ★ the gate
+// `scripts/check-desktop-ui-promises.py` fails when one does not, and
+// `scripts/check-desktop-rpc-surface.py` fails when a consumer is
+// never rendered.
 
 import {
   useMutation,
@@ -36,69 +52,13 @@ import {
   type UseMutationResult,
 } from '@tanstack/react-query';
 import { useRpc } from './queries';
-import { qkeys } from './queries';
-import type {
-  ResumeResult,
-  SetModelResult,
-  SpawnArgs,
-  SpawnResult,
-} from './types';
+import type { SetModelResult } from './types';
 
 const PRESET_IDS = ['permissive', 'cautious', 'strict'] as const;
 type PresetId = (typeof PRESET_IDS)[number];
 
 function isPresetId(s: string): s is PresetId {
   return (PRESET_IDS as readonly string[]).includes(s);
-}
-
-export type UseSpawnSessionArgs = SpawnArgs;
-
-/** `createSession` — mint a fresh session id on the daemon.
- *
- *  The daemon binds the cwd and persists `firstPrompt` so the
- *  session list can show a real title from the moment the session
- *  exists. */
-export function useSpawnSession(): UseMutationResult<SpawnResult, Error, SpawnArgs> {
-  const client = useRpc();
-  const qc = useQueryClient();
-  return useMutation({
-    mutationFn: (args: SpawnArgs) => client.call<SpawnResult>('createSession', {
-      cwd: args.cwd ?? null,
-      worktree: args.worktree ?? null,
-      firstPrompt: args.firstPrompt ?? null,
-    }),
-    onSuccess: () => {
-      qc.invalidateQueries({ queryKey: ['sessionList'] });
-    },
-  });
-}
-
-/** `loadSession` — switch the daemon's active session to an
- *  existing one. */
-export function useResumeSession(): UseMutationResult<ResumeResult, Error, { id: string }> {
-  const client = useRpc();
-  const qc = useQueryClient();
-  return useMutation({
-    mutationFn: ({ id }) => client.call<ResumeResult>('loadSession', { sessionId: id }),
-    onSuccess: (_data, vars) => {
-      qc.invalidateQueries({ queryKey: qkeys.sessionDetail(vars.id) });
-      qc.invalidateQueries({ queryKey: ['sessionList'] });
-    },
-  });
-}
-
-/** `session/rename` — set a session's display title. The daemon
- *  answers with the title the STORE NOW HOLDS (it trims the name),
- *  so the caller never has to guess what the row will show. */
-export function useRenameSession(): UseMutationResult<{ ok: boolean; id: string; title: string }, Error, { id: string; title: string }> {
-  const client = useRpc();
-  const qc = useQueryClient();
-  return useMutation({
-    mutationFn: ({ id, title }) => client.call<{ ok: boolean; id: string; title: string }>('session/rename', { id, title }),
-    onSuccess: () => {
-      qc.invalidateQueries({ queryKey: ['sessionList'] });
-    },
-  });
 }
 
 /** `deleteSession` — remove a session for good. The daemon refuses
@@ -120,20 +80,6 @@ export function useRestoreSession(): UseMutationResult<{ ok: boolean; sessionId:
   const qc = useQueryClient();
   return useMutation({
     mutationFn: ({ id }) => client.call<{ ok: boolean; sessionId: string }>('session/restore', { sessionId: id }),
-    onSuccess: () => {
-      qc.invalidateQueries({ queryKey: ['sessionList'] });
-    },
-  });
-}
-
-/** `session/softDelete` — move a session to the trash. Recoverable
- *  (`session/restore` brings it back); the permanent delete is
- *  `deleteSession`. */
-export function useTrashSession(): UseMutationResult<{ ok: boolean; sessionId: string; trashed?: boolean }, Error, { id: string }> {
-  const client = useRpc();
-  const qc = useQueryClient();
-  return useMutation({
-    mutationFn: ({ id }) => client.call<{ ok: boolean; sessionId: string; trashed?: boolean }>('session/softDelete', { sessionId: id }),
     onSuccess: () => {
       qc.invalidateQueries({ queryKey: ['sessionList'] });
     },

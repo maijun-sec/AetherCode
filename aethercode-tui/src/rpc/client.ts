@@ -146,9 +146,11 @@ export class JsonRpcClient {
   private connectAttempt = 0;
   private buffer = "";
   /** Notification handler. Set by the constructor and
-   *  overridable by the `useRpcSubscription` hook (and
-   *  `subscribeEvents`). Tests can read this field to
-   *  assert the wiring. */
+   *  overridable by `events.ts`'s `subscribeEvents` (the
+   *  TUI's ONE event path). ★ IT IS A SINGLE SLOT: whoever
+   *  assigns it OWNS the notification path — the helper
+   *  saves and restores the previous one. Tests can read
+   *  this field to assert the wiring. */
   public onNotification: ((method: string, params: RpcValue | undefined) => void) | undefined;
   /** Set by `reconnect.ts`. When non-null, the reconnect
    *  loop is active and is the source of truth for "should

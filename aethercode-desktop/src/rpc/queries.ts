@@ -33,7 +33,6 @@
 import { useQuery, type UseQueryResult } from '@tanstack/react-query';
 import { createElement, createContext, useContext, type ReactNode } from 'react';
 import { defaultRpcClient, JsonRpcClient } from './client';
-import type { TaskInfo } from '../lib/methods';
 import type {
   Grant,
   ModelCatalog,
@@ -47,12 +46,8 @@ import type {
 // RPC surface from a single module if they prefer. The actual
 // implementations live in `mutations.ts`.
 export {
-  useSpawnSession,
-  useResumeSession,
-  useRenameSession,
   useDeleteSession,
   useRestoreSession,
-  useTrashSession,
   useSetModel,
   useSetPreset,
   useRevokeGrant,
@@ -93,14 +88,13 @@ export function useRpc(): JsonRpcClient {
 }
 
 /** Centralised query keys. Components import the constants so
- *  invalidations stay in sync (a `useResumeSession` mutation
+ *  invalidations stay in sync (a `useRestoreSession` mutation
  *  invalidates `qkeys.sessionList()` and the sidebar refetches). */
 export const qkeys = {
   sessionList: (opts?: { trashed?: boolean; limit?: number; withPreview?: boolean }) =>
     ['sessionList', opts?.trashed ?? false, opts?.limit ?? 200, opts?.withPreview ?? true] as const,
   sessionDetail: (id: string | null) => ['sessionDetail', id] as const,
   sessionTokens: (id: string | null) => ['sessionTokens', id] as const,
-  taskList: () => ['task', 'list'] as const,
   grants: (scope?: string) => ['grants', scope ?? 'all'] as const,
   models: () => ['model', 'list'] as const,
   workflows: () => ['workflow', 'list'] as const,
@@ -159,19 +153,6 @@ export function useSessionTokens(id: string | null): UseQueryResult<SessionToken
     queryFn: () => client.call<SessionTokens>('session/tokens', { sessionId }),
     enabled: !!id && !!sessionId,
     refetchInterval: 5_000,
-  });
-}
-
-/** `listTasks` — the daemon's task registry. The response is
- *  `{ tasks, count }`; the hook hands back the rows. */
-export function useTaskList(): UseQueryResult<TaskInfo[]> {
-  const client = useRpc();
-  return useQuery({
-    queryKey: qkeys.taskList(),
-    queryFn: async () => {
-      const res = await client.call<{ tasks: TaskInfo[]; count: number }>('listTasks');
-      return res.tasks ?? [];
-    },
   });
 }
 

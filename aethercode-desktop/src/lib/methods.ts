@@ -1035,8 +1035,16 @@ export class AetherCodeRpc {
    * multi-session / multi-cwd work the renderer should
    * call {@link #createEngine} instead — that RPC
    * goes through SessionManager and is the foundation
-   * for "one daemon, N sessions". */
-  createSession(opts?: { cwd?: string; worktree?: string; firstPrompt?: string }): Promise<{ ok: true; sessionId: string; cwd?: string; messageCount: number; note?: string }> {
+   * for "one daemon, N sessions".
+   *
+   * ★ THE ANSWER IS THE DAEMON'S SHAPE ★ `createSession` answers
+   * `{ ok, sessionId, cwd, worktree, messageCount, active, isolated }`
+   * plus `reason` when the worktree could not be isolated. There is
+   * NO `note` field — the shape this file used to declare invented
+   * one, and it was the SECOND copy of a shape that was right
+   * somewhere else (R432 deleted that dead copy; the live one had
+   * drifted). */
+  createSession(opts?: { cwd?: string; worktree?: string; firstPrompt?: string }): Promise<{ ok: true; sessionId: string; cwd: string; worktree: string; messageCount: number; active: string; isolated: boolean; reason?: string }> {
     return this.call('createSession', {
       cwd: opts?.cwd ?? null,
       worktree: opts?.worktree ?? null,

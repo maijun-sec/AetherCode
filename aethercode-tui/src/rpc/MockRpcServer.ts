@@ -710,9 +710,9 @@ export class MockRpcServer extends EventEmitter {
       this.state.events.push(ev);
       this.emit("event", ev);
       // Also push through the wire so attached
-      // JsonRpcClients receive it. The TUI's
-      // useRpcSubscription will filter to kind=tool_call
-      // and the ring buffer will bound it to 200.
+      // JsonRpcClients receive it. The TUI's event path
+      // (`rpc/events.ts`'s `subscribeEvents`) filters by
+      // kind=tool_call.
       this.broadcastWireEvent(sid, "tool_call", ev);
       out.push(ev);
     }

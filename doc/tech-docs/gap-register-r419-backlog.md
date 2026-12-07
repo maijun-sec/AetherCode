@@ -1005,10 +1005,10 @@ coupling it was meant to remove. Slug uniqueness is checkable from the
 register; "this slug still points at the thing we registered" is checkable
 only by the human who chose it.
 
-**Why it is its own round:** 115 item-level rows carry an identity today
-(§2.3 8 + §三 17 + §四 6 + §五 1 + §7.2 83). Each needs a slug **chosen on
+**Why it is its own round:** 117 item-level rows carry an identity today
+(§2.3 8 + §三 17 + §四 6 + §五 1 + §7.2 85). Each needs a slug **chosen on
 purpose**, and a bulk-generated set would be derived from the current text --
-i.e. the failure, spelled differently. One round, 115 decisions, plus the
+i.e. the failure, spelled differently. One round, 117 decisions, plus the
 uniqueness gate.
 
 ★ **R420x: the counts moved because §7.2 grew** (rows 67-74: the two
@@ -2201,6 +2201,132 @@ module), never the old spelling.
 
 ---
 
+### B40 - CLOSED (R432) - The desktop had THREE more dangling custom events, two dead code paths, and the right panel's tab vocabulary was written down three times
+
+**Shape:** the downstream's letter #25 named one dangling event
+(`aethercode:open-skills-panel` -- fixed in R431). This round
+measured the WHOLE CLASS instead of the one instance.
+
+**What was true here:** true, and true of the CODE:
+
+- production code dispatched eight `aethercode:*` custom events;
+  three of them had **no listener anywhere in the tree**:
+  `aethercode:focus-panel` (the `/memory` slash command dispatched it
+  and then reported "已请求聚焦 Memory 面板" as if it had),
+  `aethercode:open-events` (the session drawer's "Show events" button)
+  and `aethercode:open-file-diffs` (the same drawer's "Show file diffs"
+  button) -- the user clicks, the code runs, the promise is made, and
+  NOTHING happens;
+- the desktop's `rpc/queries.ts` exported `useTaskList`, which had
+  **zero production consumers** -- the desktop's task surfaces
+  (TaskList / KanbanPanel / TaskWindow) all read the STORE's `tasks` +
+  `refreshTasks()`, and the store is what calls `listTasks` ⇒ the hook
+  was a second way to read the same truth;
+- the TUI's `rpc/subscriptions.ts` exported `useRpcSubscription`, which
+  had **zero importers** in the whole TUI -- a ring buffer, a kind
+  filter and a re-attach protocol, all unreachable. Worse: it ASSIGNED
+  `client.onNotification`, the client's ONE callback slot, so using it
+  would have TAKEN OVER the notification path rather than added to it;
+- the right panel's tab vocabulary lived in **three** files: `App.tsx`
+  (five tabs), `RightPanel.tsx` (seven) and `AppContext.tsx` (five --
+  naming three tabs the panel does not have, `todos` / `tokens` /
+  `details`, and being DEAD state nobody read).
+
+**The fix:**
+
+| | before | after |
+|---|---|---|
+| `focus-panel` / `open-events` | dispatched, nobody listened | open the right panel's telemetry tab (the Memory browser and the event trace live there) |
+| `open-file-diffs` | a button pointing at a view that does not exist | the promise is REMOVED (the product has no session-level diff view) |
+| `useTaskList` | a second reader of the task list | deleted -- the store is the one reader |
+| `useRpcSubscription` | dead code that would have taken over the client's slot | deleted; the two existence gates now pin the RESPONSIBILITY |
+| the tab vocabulary | three unions, one of them naming tabs that do not exist | one module (`state/rightPanelTabs.ts`), the dead context copy gone |
+
+**The gate:** `scripts/check-desktop-ui-promises.py` -- **3 invariants
+plus 3 reverse checks**: every dispatched `aethercode:*` event has a
+listener; every exported hook in `rpc/` has a production consumer; the
+tab vocabulary is written down in exactly one file AND the panel and
+the app import it from there.
+
+★ **the negative scans read CODE, not prose** -- the comment that
+explains this fix NAMES the events, and a naive scan would report the
+explanation as the defect.
+
+---
+
+### B41 · The TUI's `todos` state has NO producer -- the Todo board can never show a row
+
+**Shape:** the downstream's letter #25 named the TUI's dead event
+hook; deleting it (R432) made the gap VISIBLE rather than hidden
+behind a module that looked like it was doing the job.
+
+**What was true here:** true, and true of the CODE:
+
+- `state.ts` declares a `todos` array, a `setTodos` action and a
+  reducer branch for it;
+- `TodoBoard` is a real component and it is RENDERED (twice, in
+  `tui.tsx`), and `Ctrl+D` toggles it;
+- ★ **nothing dispatches `setTodos`** -- the array is initialised
+  empty and stays empty ⇒ the board can never show a row;
+- the hook that was supposed to produce it (`useRpcSubscription`,
+  with its `kind: "todo_update"` filter) had **zero importers** and is
+  now gone;
+- the sibling path is alive: the TUI's **line mode** (`line.ts`)
+  maintains its own todos, so the feature is real in one renderer and
+  absent in the other.
+
+**Why it matters:** this is the "mechanism in, data does not arrive"
+shape the register keeps meeting: the state, the action, the reducer,
+the component and the keybinding all exist, and the one thing missing
+is the event that carries the snapshot.
+
+**The fix:** dispatch `setTodos` from the event stream the TUI ALREADY
+receives (the query response carries the model's `todo_write` tool
+calls) -- the same thing the desktop's store does today -- so both
+renderers read the same truth. It must be ONE implementation of
+"what are the todos", not a second derivation.
+
+**=> ORDERING:** with B40 -- B40 removed the dead hook that was
+covering this gap.
+
+---
+
+### B42 · The desktop has NO way to rename a session -- the daemon serves `session/rename`, the desktop has no entry point
+
+**Shape:** the downstream's letter #25 named the TUI's dead event hook;
+R432's hook census (B40's gate) found the desktop's four zero-consumer
+mutation hooks, and one of them was the rename hook. Deleting it made
+this gap VISIBLE rather than hidden behind a module that looked like it
+was doing the job.
+
+**What was true here:** true, and true of the CODE:
+
+- the daemon SERVES `session/rename` (both transports) and answers with
+  the title the store now holds;
+- the CLI has a caller (`ac session rename`) and so does the TUI;
+- ★ the desktop has **NONE**: no component calls it, the store has no
+  rename action, and `lib/methods.ts` has no rename wrapper -- the only
+  mention is a COMMENT ("the user's own rename");
+- the desktop's `useRenameSession` hook existed and had **zero**
+  consumers => the layer LOOKED like it could rename a session.
+
+**Why it matters:** the same shape as B41 -- the mechanism is in the
+product, the entry point is not in the renderer. A user who renames a
+session from the CLI sees the new title in the desktop's session list; a
+user who only ever uses the desktop cannot rename anything.
+
+**The fix:** give the session row / the session drawer a rename entry
+that goes through the store (one `rpc.renameSession` wrapper, the same
+shape the store already uses for the other session lifecycle calls),
+and put `session/rename` back on the `RpcMethod` list -- that list is
+the production call sites' names, so it comes back when a production
+site calls it.
+
+**=> ORDERING:** with B41 -- B40's gate is what measured both.
+
+---
+
+
 ## C. Deliberately out of scope
 
 Recorded so they are not re-proposed every round:
@@ -2296,6 +2422,8 @@ starts from the truth):
 
 | 49 | **B38** (the memory lifecycle was installed on ONE of the four ways the CLI builds an engine: the headless `--print` run, the headless `--stream-json` run and the engines the `createEngine` RPC materialises carried the engine's DEFAULT no-op lifecycle -- no recall injection, no audit trail, no periodic decay, no summary extraction -- and the HTTP daemon path built a SECOND store over the same `sessions.db`) | 49 | *this round* |
 | 50 | **B39** (the desktop's skill surface was on paper: the daemon served `listSkills` / `getSkillBody` / `reloadSkills` / `addSkill`, the method layer's comment said the desktop's SkillsPanel calls these -- but no SkillsPanel existed, and the Welcome screen's "加载 skill" tile dispatched a custom event with no listener anywhere in the tree, so the click did nothing) | 50 | *this round* |
+| 51 | **B40** (the desktop had three more dangling custom events -- `focus-panel` / `open-events` / `open-file-diffs`, all dispatched with no listener in the tree -- plus two dead code paths (the desktop's `useTaskList`, the TUI's `useRpcSubscription`) and a tab vocabulary written down in three files, one of them naming tabs that do not exist) | 51 | *this round* |
+| 52 | **B42** (the desktop has NO session-rename entry point: the daemon serves `session/rename`, the CLI and the TUI call it, and the desktop's rename hook had zero consumers -- so the layer LOOKED able to rename a session and could not) | 52 | *this round* |
 **⇒ The order for the next round:** A1 is DONE (R419u — and the
 claim itself was corrected on the way: the evaluation LOOP was always
 on the production classpath; what was off it is the benchmark
@@ -2899,3 +3027,41 @@ does not have and being dead state nobody read) ⇒ now one module,
 `state/rightPanelTabs.ts`.  ⇒ test `SkillsPanelR431.test.tsx` (13 cases)  ⇒ and two stale
 pins in `agentTasksPanelR228.test.ts` (the literal `>Plan</button>` and the literal
 `'telemetry' | 'plan'`) were re-pointed at the responsibility and the behaviour.
+
+**★ R432 (wave 53) — the downstream's letter #25, item ④: the whole CLASS of dangling events,
+not just the one instance ★** the letter named
+`aethercode:open-skills-panel`; this round measured every `aethercode:*` event the desktop
+dispatches and every one it listens for ⇒ **three** of the eight dispatched events had no
+listener at all: `aethercode:focus-panel` (the `/memory` command dispatched it and then
+reported "已请求聚焦 Memory 面板" as if it had), `aethercode:open-events` and
+`aethercode:open-file-diffs` (the session drawer's two buttons) ⇒ the user clicks, the code
+runs, the promise is made, and NOTHING happens.  ⇒ the first two now open the right panel's
+telemetry tab (where the Memory browser and the event trace live); the third is REMOVED,
+because the product has no session-level diff view to jump to — the promise is dropped rather
+than faked.  ★ **and two dead code paths went with it**: the desktop's `useTaskList` (zero
+consumers; the store is the one reader of the task list) and the TUI's `useRpcSubscription`
+(zero importers — and it ASSIGNED the client's single `onNotification` slot, so it would have
+taken OVER the notification path rather than added to it).  ⇒ the two existence gates that
+kept the TUI hook alive now pin the RESPONSIBILITY ("there is one event path", "nobody takes
+over that slot").  ★ **and the right panel's tab vocabulary lost two of its three copies.**
+⇒ gate `scripts/check-desktop-ui-promises.py` (**3 invariants + 3 reverse checks**): every
+dispatched event has a listener; every exported hook in `rpc/` has a production consumer; the
+tab vocabulary is written down once and imported from there.  ⇒ ★ **B41 (OPEN)**: deleting
+the TUI's dead hook made the gap visible — the TUI's `todos` state has NO producer, so its
+Todo board can never show a row (the line-mode renderer has its own path; the React one does
+not).
+★ **and the same round measured the RPC layer's hooks the same way** ⇒ four of
+`rpc/mutations.ts`'s twelve hooks had **zero production consumers** (`useSpawnSession` /
+`useResumeSession` / `useTrashSession` — three of them re-reading a path the store already
+drives — and `useRenameSession`, the desktop's missing rename entry, now **B42**) ⇒ deleted.
+★ **they were alive only because `rpc/queries.ts` re-exported them** ⇒ the new gate's ② now
+strips the `export { … } from` clauses before looking for a consumer (a RE-EXPORT IS NOT A
+USE).  ★ **and deleting them surfaced a heavier defect**: those hooks each carried a COPY of
+the `createSession` / `loadSession` answer shape (`rpc/types.ts`'s `SpawnArgs` /
+`SpawnResult` / `ResumeResult`), while the copy production actually calls is inline in
+`lib/methods.ts` ⇒ ★ **the DEAD copy was the accurate one and the LIVE copy had drifted** (it
+declared a `note` field the daemon never sends and dropped `worktree` / `active` / `isolated` /
+`reason`) ⇒ the dead copy is deleted, the live copy is corrected, and R420n's shape pin moves
+onto the live copy.  ⇒ `RpcMethod` shrinks 23 → 19 (the list is the PRODUCTION call sites'
+names; the desktop's own e2e casts its `createSession` call and says why, the way the `ping`
+case already did).

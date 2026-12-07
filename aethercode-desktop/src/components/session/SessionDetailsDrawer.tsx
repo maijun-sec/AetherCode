@@ -44,8 +44,14 @@ export interface SessionDetailsDrawerProps {
   onClose: () => void;
   /** Callback to jump to the events view, injected by the page that hosts the drawer. */
   onOpenEvents?: (sessionId: string) => void;
-  /** Callback to jump to the file-diffs view. */
-  onOpenFileDiffs?: (sessionId: string) => void;
+  /**
+   * ★ R432: the "Show file diffs" button is GONE ★ it dispatched
+   * `aethercode:open-file-diffs`, and NOTHING in the tree listened for
+   * that event ⇒ the button was a no-op that looked like a feature.
+   * The product has no session-level diff view to jump to (the diff
+   * cards live inline in the chat), so the promise had no target
+   * ⇒ the promise is removed rather than faked.
+   */
 }
 
 export function SessionDetailsDrawer({
@@ -53,7 +59,6 @@ export function SessionDetailsDrawer({
   open: openProp,
   onClose,
   onOpenEvents,
-  onOpenFileDiffs,
 }: SessionDetailsDrawerProps) {
   const detail = useSessionDetail(sessionId);
   const { setDetailsDrawerOpen } = useApp();
@@ -99,7 +104,6 @@ export function SessionDetailsDrawer({
           }}
           copied={copied}
           onOpenEvents={onOpenEvents}
-          onOpenFileDiffs={onOpenFileDiffs}
         />
       ))}
     </aside>
@@ -123,13 +127,11 @@ function SessionDetailsBody({
   onCopy,
   copied,
   onOpenEvents,
-  onOpenFileDiffs,
 }: {
   d: NonNullable<ReturnType<typeof useSessionDetail>['data']>;
   onCopy: (field: 'id' | 'cwd') => void;
   copied: 'id' | 'cwd' | null;
   onOpenEvents?: (sessionId: string) => void;
-  onOpenFileDiffs?: (sessionId: string) => void;
 }) {
   return (
     <div className="session-details-body" data-testid="session-details-body">
@@ -184,14 +186,6 @@ function SessionDetailsBody({
         </section>
       )}
       <section className="details-row details-row-actions" data-testid="details-row-actions">
-        <button
-          type="button"
-          data-testid="details-open-diffs"
-          disabled={!onOpenFileDiffs}
-          onClick={() => onOpenFileDiffs?.(d.id)}
-        >
-          Show file diffs
-        </button>
         <button
           type="button"
           data-testid="details-open-events"

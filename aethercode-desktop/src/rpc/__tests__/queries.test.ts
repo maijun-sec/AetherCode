@@ -93,9 +93,23 @@ describe('Phase 3 / T-3-03: queries.ts (source-level)', () => {
     expect(src).toMatch(/sessionId/);
   });
 
-  it('useTaskList calls listTasks and useWorkflowList calls listWorkflows', () => {
+  it('the task list is NOT read here — the store owns it', () => {
+    // ★ R432: THE DEAD HOOK IS GONE ★ `useTaskList` had ZERO
+    // production consumers: the desktop's task surfaces (TaskList /
+    // KanbanPanel / TaskWindow) all read the STORE's `tasks` +
+    // `refreshTasks()`, and the store is what calls `listTasks`.
+    // ⇒ the hook was a SECOND way to read the same truth with
+    // nobody using it — a second copy that can drift.
     const src = read('src/rpc/queries.ts');
-    expect(src).toMatch(/['"]listTasks['"]/);
+    expect(src).not.toMatch(/useTaskList/);
+    expect(src).not.toMatch(/['"]listTasks['"]/);
+    // ...and the store really is the one that calls the daemon.
+    const store = read('src/store/index.ts');
+    expect(store).toMatch(/rpc\.listTasks\(\)/);
+  });
+
+  it('useWorkflowList calls listWorkflows', () => {
+    const src = read('src/rpc/queries.ts');
     expect(src).toMatch(/['"]listWorkflows['"]/);
   });
 

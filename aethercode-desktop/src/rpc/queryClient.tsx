@@ -22,7 +22,7 @@
 //
 // The brief mandates TanStack Query v5 for server state. We
 // centralise the QueryClient here so every component gets the
-// same cache (a mutation in `useResumeSession` invalidates the
+// same cache (a mutation in `useRestoreSession` invalidates the
 // same `['session', 'list']` key the sidebar reads from).
 
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';

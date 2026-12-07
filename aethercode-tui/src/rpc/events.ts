@@ -19,13 +19,15 @@
 // SOFTWARE.
 
 /**
- * Phase 6.1 (T-6-03): imperative event-subscription helper.
+ * Phase 6.1 (T-6-03): imperative event-subscription helper —
+ * THE TUI'S ONE EVENT PATH.
  *
- * Most of the TUI uses the `useRpcSubscription` hook
- * (subscriptions.ts). This file exposes a plain function
- * for non-React code paths (e.g. the TUI's `ac-tui.ts`
- * boot path, where we wire one listener to a session for
- * the lifetime of a re-attach handshake).
+ * ★ R432 ★ the React hook that used to sit beside this file
+ * (`useRpcSubscription`) had ZERO importers in the whole TUI ⇒
+ * dead code — and it ASSIGNED `client.onNotification`, the
+ * client's single slot, so using it would have taken OVER the
+ * notification path rather than added to it. This helper saves
+ * and restores the previous handler, so it composes.
  *
  * The shape mirrors the desktop's `events.ts` so a future
  * shared module can drop in cleanly.
