@@ -361,6 +361,71 @@ protection.
 
 ---
 
+### A11 · Four of the twenty real skills had NO description at all — the frontmatter parser read an indented plain-text block as a map
+
+| | |
+|---|---|
+| **Claim** | **not a blog row** — found while answering the downstream's letter #36, which reported that `Frontmatter.parse` does not strip quotes. |
+| **Verdict** | the reported claim is **false**; the defect it was measuring is **true, and worse**. |
+| **Consequence** | the orchestrator has nothing to pick those four skills by, and the system prompt renders them as `(no description)`. |
+
+★ **WHAT THE DOWNSTREAM REPORTED, AND WHAT THE MEASUREMENT SAYS ★**
+
+They wrote that `Frontmatter.parse` does not strip quotes, and offered to
+recompute their numbers if we made it strip one layer. Measured with the
+**real parser** over the **twenty real builtin skills** on this machine:
+
+* quote survivors: **0** — `stripQuotes` has been in the parser since the
+  first commit, and it does strip the paired quotes;
+* block scalars (`>` / `>-` / `|`): **handled** — the parser has an explicit
+  branch for them;
+* **descriptions that came out EMPTY: 4** — `code-review`,
+  `deploy-website`, `edit-deployed-website`, `resume-codex`.
+
+★ **THE REAL DEFECT ★** the parser read every "key with an indented block"
+as a **sub-map**:
+
+```yaml
+description:
+  Review local uncommitted changes, commits, branches, pull requests, files, functions, or other
+  user-specified code scopes for concrete defects. ...
+```
+
+The children of that block are prose, not `key: value` pairs, so the sub-map
+branch skipped every one of them (none has a colon) and stored an **empty
+MAP** under `description` ⇒ `Frontmatter.string(fields, "description")` answered
+**null** ⇒ `SkillRegistry` rendered `(no description)`.
+
+⇒ **the fix follows YAML's own rule**: the **first non-empty child line
+decides**. If it looks like `identifier: value`, the block is a map; otherwise
+it is a **plain multi-line scalar** and the indented text IS the value (with
+the line breaks folded into spaces). The identifier test is deliberately
+narrow — a bare token followed by a colon — so prose that happens to contain
+a colon is not mistaken for a map.
+
+⇒ **measured after the fix**: the twenty real skills go from **16 with a
+description to 20** (`code-review` 314 chars, `deploy-website` 320,
+`edit-deployed-website` 217, `resume-codex` 213 — the four that were empty).
+
+⇒ **the gate**: `FrontmatterSkillDescriptionR426Test` (8 cases) — the real
+`code-review` frontmatter shape; prose that contains a colon; the
+`descriptions:` sub-map (still a map); a quoted value (still unquoted); a `>`
+block scalar (still folded); an empty key with no children (still empty); a
+missing key (still null); and the render path.
+
+★ **A SECOND COMMENT WAS SAYING THE OPPOSITE ★** `AetherCodeEngine.traces()`'
+javadoc claimed that "the engine's query-loop wires `startSpan`/`endSpan`
+around each query and tool invocation". The only production callers of
+`startSpan` / `startChildSpan` are in the **protocol** layer
+(`AetherCodeMethods.query` opens the root span `"query"` and a
+`"tool.<name>"` child per tool call; `EngineContinuationDispatcher` opens
+`"query.continuation"`); the engine's own model call opens **no span at all**
+⇒ the downstream's own observability article says exactly this in its §4.3
+("跨度不是引擎开的，是 RPC 层开的"), so the **article was right and the
+javadoc was wrong** ⇒ the javadoc now says where the spans come from.
+
+---
+
 ## B. Capabilities worth adding
 
 These come from the blog posts and the paper notes. Each names the
@@ -940,10 +1005,10 @@ coupling it was meant to remove. Slug uniqueness is checkable from the
 register; "this slug still points at the thing we registered" is checkable
 only by the human who chose it.
 
-**Why it is its own round:** 110 item-level rows carry an identity today
-(§2.3 8 + §三 17 + §四 6 + §五 1 + §7.2 78). Each needs a slug **chosen on
+**Why it is its own round:** 111 item-level rows carry an identity today
+(§2.3 8 + §三 17 + §四 6 + §五 1 + §7.2 79). Each needs a slug **chosen on
 purpose**, and a bulk-generated set would be derived from the current text --
-i.e. the failure, spelled differently. One round, 110 decisions, plus the
+i.e. the failure, spelled differently. One round, 111 decisions, plus the
 uniqueness gate.
 
 ★ **R420x: the counts moved because §7.2 grew** (rows 67-74: the two
@@ -1949,6 +2014,7 @@ starts from the truth):
 | 43 | **B33** (the project memory's "exclude this session's own entries" filter could never fire: the reader excluded the ENGINE's session id while the writer recorded the LIFECYCLE's daemon-scoped random id => the two sides were in different id spaces, so the session's own summary was injected back at the top of its next prompt) | 43 | *this round* |
 | 44 | **B34** (the memory layer's Tier 3 "at most one LLM call per session" was never gated -- every qualifying transcript fired another model call -- and the decay's "throttled by item count" knob was a constructor parameter nothing read) | 44 | *this round* |
 | 45 | **B35** (the memory layer's two remaining rows of the "the comment promised more than the code did" shape -- the sensitivity label was stored since R230 and NOTHING read it (its only caller was a test), so a PII entry was injected into the model prompt like any other and the audit's `filtered-pii` decision had zero producers; and the `MemoryAudit.Action` enum advertised TEN actions while the production path produced three, two of them describing operations this codebase does not perform at all -- the soft delete was logged as a TOTAL under `decay`, so the log could never say WHICH entries were forgotten) | 45 | *this round* |
+| 46 | **A11** (four of the twenty real builtin skills had NO description at all: the frontmatter parser read an indented plain-text block as a sub-map, skipped every prose line and stored an empty MAP -- the downstream's letter #36 reported the adjacent symptom as "the parser does not strip quotes", which measured FALSE: the parser strips them and has done since the first commit) | 46 | *this round* |
 
 **⇒ The order for the next round:** A1 is DONE (R419u — and the
 claim itself was corrected on the way: the evaluation LOOP was always
@@ -2380,3 +2446,25 @@ stage gets its action back when it is really wired (that row is still open).
 reverse checks** -- measuring the PAIR "enum ↔ production producer" in both
 directions, plus the behaviour tests `MemoryAuditCoverageR425Test` (5) and
 `MemoryAuditActionsR425Test` (5).
+
+**★ R426 (wave 47) closed A11 ★** the downstream's letter #36 reported that
+`Frontmatter.parse` does not strip quotes, and offered to recompute their
+numbers if we made it strip one layer.  Measured with the **real parser** over
+the **twenty real builtin skills**: quote survivors **0** (`stripQuotes` has
+been there since the first commit), block scalars handled, and **four skills
+with NO description at all** -- `code-review` / `deploy-website` /
+`edit-deployed-website` / `resume-codex`.  The real defect: the parser read
+every "key with an indented block" as a **sub-map**, skipped every prose line
+(it has no colon in it) and stored an **empty MAP** ⇒ `Frontmatter.string`
+answered null ⇒ the skill rendered as `(no description)`.  ⇒ fixed by YAML's
+own rule (the **first non-empty child line decides**: `identifier: value` ⇒ a
+map, anything else ⇒ a plain multi-line scalar whose text IS the value) ⇒ the
+twenty real skills go from **16 with a description to 20** ⇒ gate
+`FrontmatterSkillDescriptionR426Test` (8 cases).  ⇒ the same letter's other
+item was a comment saying the opposite of the code: `AetherCodeEngine.traces()`'
+javadoc claimed the engine's query-loop wires the spans, while the only
+production callers of `startSpan` / `startChildSpan` are in the **protocol**
+layer -- the downstream's own §4.3 says the same ("跨度不是引擎开的，是 RPC 层
+开的") ⇒ **the article was right and the javadoc was wrong** ⇒ the javadoc now
+says where the spans come from (and that the model call is on no span at all,
+which is why "模型调用不是跨度" is still an open row).

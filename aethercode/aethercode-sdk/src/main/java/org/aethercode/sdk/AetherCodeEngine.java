@@ -2741,9 +2741,25 @@ public class AetherCodeEngine implements Subagent.SubagentEngine {
      *  current engine. */
     public org.aethercode.core.metrics.MetricsCollector metrics() { return metrics; }
     /** lightweight span recorder. Returns the most recent
-     *  completed spans via {@code snapshot()}; the engine's
-     *  query-loop wires {@code startSpan}/{@code endSpan} around
-     *  each query and tool invocation. */
+     *  completed spans via {@code snapshot()}.
+     *
+     *  <p>★ R426: THE SPANS ARE OPENED BY THE RPC LAYER, NOT BY THE
+     *  ENGINE ★ this javadoc used to claim that "the engine's
+     *  query-loop wires {@code startSpan}/{@code endSpan} around each
+     *  query and tool invocation", and that was **false**: the only
+     *  production callers of {@code startSpan} / {@code startChildSpan}
+     *  are in the protocol layer -- {@code AetherCodeMethods.query}
+     *  opens the root span {@code "query"} and a {@code "tool.<name>"}
+     *  child per tool call, and {@code EngineContinuationDispatcher}
+     *  opens {@code "query.continuation"}.  The engine's own model
+     *  call opens **no span at all**.
+     *
+     *  <p>★ WHY THE WRONG WORDING WAS WORTH FIXING ★ a span opened by
+     *  the CONSUMER records "who asked for this call", not "what the
+     *  engine did" ⇒ a direct SDK call (no RPC) produces no tree at
+     *  all, and the model call is not on the tree.  A comment that
+     *  says more than the code does is worse than no comment: it makes
+     *  the next reader believe the engine is instrumented. */
     public org.aethercode.core.trace.TraceRecorder traces() { return traces; }
     /** per-session context window in tokens, set via the Builder. */
     public int contextWindow() { return appState.contextWindow(); }

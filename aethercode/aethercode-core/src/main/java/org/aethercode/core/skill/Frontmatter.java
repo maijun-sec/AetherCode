@@ -185,25 +185,64 @@ public final class Frontmatter {
                     out.put(key, "");
                     i++;
                 } else {
-                    // Sub-map. Look at the next line to see if it is
-                    // indented. If it is, gather `<subkey>: <value>`
-                    // children. If not, the key is just empty.
+                    // ★ R426: AN EMPTY KEY VALUE WITH AN INDENTED BLOCK
+                    // IS NOT ALWAYS A SUB-MAP ★
+                    //
+                    // YAML decides by the FIRST non-empty child line: if
+                    // it looks like `key: value`, the block is a MAP;
+                    // otherwise it is a PLAIN MULTI-LINE SCALAR and the
+                    // indented text IS the value.
+                    //
+                    // The old code always read it as a map, so a
+                    // description written as
+                    //
+                    //     description:
+                    //       Review local uncommitted changes, commits, ...
+                    //
+                    // was parsed as a map whose every child line was
+                    // SKIPPED (none of them has a colon) => the key ended
+                    // up holding an EMPTY MAP => `Frontmatter.string`
+                    // answered null => the skill rendered as
+                    // "(no description)".  Measured on the twenty real
+                    // builtin skills: **four lost their description
+                    // entirely** (code-review / deploy-website /
+                    // edit-deployed-website / resume-codex).
                     if (j < lines.length) {
                         String next = lines[j];
                         if (next.startsWith("  ") || next.startsWith("\t")) {
-                            Map<String, String> sub = new LinkedHashMap<>();
-                            while (j < lines.length && (lines[j].startsWith("  ") || lines[j].startsWith("\t"))) {
-                                String subRaw = lines[j].trim();
-                                if (subRaw.isEmpty()) { j++; continue; }
-                                int subColon = subRaw.indexOf(':');
-                                if (subColon < 0) { j++; continue; }
-                                String subKey = subRaw.substring(0, subColon).trim();
-                                String subVal = subRaw.substring(subColon + 1).trim();
-                                subVal = stripQuotes(subVal);
-                                sub.put(subKey, subVal);
+                            if (blockIsMapping(lines, j)) {
+                                Map<String, String> sub = new LinkedHashMap<>();
+                                while (j < lines.length && (lines[j].startsWith("  ") || lines[j].startsWith("\t"))) {
+                                    String subRaw = lines[j].trim();
+                                    if (subRaw.isEmpty()) { j++; continue; }
+                                    int subColon = subRaw.indexOf(':');
+                                    if (subColon < 0) { j++; continue; }
+                                    String subKey = subRaw.substring(0, subColon).trim();
+                                    String subVal = subRaw.substring(subColon + 1).trim();
+                                    subVal = stripQuotes(subVal);
+                                    sub.put(subKey, subVal);
+                                    j++;
+                                }
+                                out.put(key, sub);
+                                i = j;
+                                continue;
+                            }
+                            // A PLAIN MULTI-LINE SCALAR: the indented
+                            // block IS the value, and YAML folds the line
+                            // breaks into spaces.
+                            StringBuilder sb = new StringBuilder();
+                            while (j < lines.length
+                                    && (lines[j].startsWith("  ") || lines[j].startsWith("\t")
+                                        || lines[j].trim().isEmpty())) {
+                                if (lines[j].trim().isEmpty()) { j++; continue; }
+                                if (sb.length() > 0) sb.append(' ');
+                                String s = lines[j];
+                                if (s.startsWith("  ")) s = s.substring(2);
+                                else if (s.startsWith("\t")) s = s.substring(1);
+                                sb.append(s);
                                 j++;
                             }
-                            out.put(key, sub);
+                            out.put(key, sb.toString().trim());
                             i = j;
                             continue;
                         }
@@ -219,6 +258,38 @@ public final class Frontmatter {
             }
         }
         return out;
+    }
+
+    /**
+     * R426: does this indented block read as a MAPPING?
+     *
+     * <p>★ THE FIRST NON-EMPTY CHILD DECIDES ★ the same rule YAML
+     * uses: if the first non-empty child line looks like
+     * {@code identifier: value}, the block is a map; if it is prose,
+     * the block is a plain multi-line scalar.
+     *
+     * <p>The identifier test is deliberately narrow -- a bare token
+     * followed by a colon. Prose that happens to contain a colon
+     * ("Review ... branches: ...") must not be mistaken for a mapping,
+     * and prose with spaces before the colon must not either.
+     */
+    private static boolean blockIsMapping(String[] lines, int from) {
+        int k = from;
+        while (k < lines.length && lines[k].trim().isEmpty()) k++;
+        if (k >= lines.length) return false;
+        String child = lines[k].trim();
+        if (!(lines[k].startsWith("  ") || lines[k].startsWith("\t"))) return false;
+        int colon = child.indexOf(':');
+        if (colon <= 0) return false;
+        String head = child.substring(0, colon).trim();
+        if (head.isEmpty()) return false;
+        for (int i = 0; i < head.length(); i++) {
+            char c = head.charAt(i);
+            if (!(Character.isLetterOrDigit(c) || c == '_' || c == '-' || c == '.')) {
+                return false;
+            }
+        }
+        return true;
     }
 
     private static String stripQuotes(String s) {
