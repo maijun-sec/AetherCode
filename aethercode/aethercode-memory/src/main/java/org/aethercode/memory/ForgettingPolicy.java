@@ -533,6 +533,32 @@ public final class ForgettingPolicy {
     }
 
     public Report runDecayPass(FileBackedMemory store, boolean force, Instant now) {
+        return runDecayPass(store, force, now, 0);
+    }
+
+    /**
+     * R424: the same pass, with a CAP on how many items it forgets.
+     *
+     * <p>★ WHAT THE CAP BOUNDS ★ the number of items this pass ACTS ON
+     * (tombstoned) -- not the number it scans, and not the way it judges.
+     * The scoring basis is still computed over the WHOLE set and every
+     * item is still judged exactly as before ⇒ **the cap changes HOW MANY
+     * are forgotten per pass, never WHICH ones qualify.**
+     *
+     * <p>★ WHY THAT SHAPE ★ the scan is over an in-memory list (cheap);
+     * the expensive part is the write -- the file plus the {@code .trash/}
+     * move. Bounding the writes is what "throttled by item count" has to
+     * mean for a pass that runs every few minutes.
+     *
+     * <p>★ NO STARVATION ★ an item that did not fit in this pass's budget
+     * is still there and still qualifies ⇒ the next pass finds it again.
+     * The tombstoned ones leave the live list, so the budget slides
+     * forward on its own.
+     *
+     * @param maxItems the cap on how many items this pass forgets;
+     *                 {@code <= 0} means uncapped (the old behaviour).
+     */
+    public Report runDecayPass(FileBackedMemory store, boolean force, Instant now, int maxItems) {
         if (store == null) return new Report(0, 0, 0, 0);
         var items = store.all();
         if (items.isEmpty()) return new Report(0, 0, 0, 0);
@@ -555,6 +581,13 @@ public final class ForgettingPolicy {
             // — that is what "force" means.
             boolean agedOut = force || daysSinceUpdate(it, now) >= tombstoneDays;
             if (below && agedOut) {
+                // R424: THE PASS'S BUDGET. When it is spent the item
+                // STAYS -- it still qualifies, the next pass finds it
+                // again, and the report does not count it as changed
+                // (nothing was changed).
+                if (maxItems > 0 && tombstoned >= maxItems) {
+                    continue;
+                }
                 // R419: tombstone, don't remove. remove() is a HARD
                 // delete; the class javadoc promised the item is
                 // moved to `.trash/` and stays recoverable. The

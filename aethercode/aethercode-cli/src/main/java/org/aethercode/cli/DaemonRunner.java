@@ -1984,6 +1984,9 @@ final class DaemonRunner {
             // reusable pattern, the lifecycle asks the LLM to
             // distil a short strategy text. Costs at most one
             // small LLM call per session, gated by heuristic.
+            // ★ R424: that per-session budget is a REAL gate now
+            // (MemoryLifecycle.maybeExtractStrategy) — keyed by the
+            // ACTIVE session id, and spent by the call itself.
             memoryLifecycle.setStrategyChatClient(extractorChat);
             methods.setMemoryChatClient(extractorChat);
             LOG.info("对应历史 round: MemoryExtractor + Strategy chat client installed (sessionDir={})",

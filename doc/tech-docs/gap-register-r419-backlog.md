@@ -940,8 +940,8 @@ coupling it was meant to remove. Slug uniqueness is checkable from the
 register; "this slug still points at the thing we registered" is checkable
 only by the human who chose it.
 
-**Why it is its own round:** 108 item-level rows carry an identity today
-(§2.3 8 + §三 17 + §四 6 + §五 1 + §7.2 76). Each needs a slug **chosen on
+**Why it is its own round:** 109 item-level rows carry an identity today
+(§2.3 8 + §三 17 + §四 6 + §五 1 + §7.2 77). Each needs a slug **chosen on
 purpose**, and a bulk-generated set would be derived from the current text --
 i.e. the failure, spelled differently. One round, 107 decisions, plus the
 uniqueness gate.
@@ -1740,6 +1740,52 @@ session's own summary no longer comes back to the session that wrote it.
 
 ---
 
+### B34 - CLOSED (R424) - Two memory-layer comments promised more than the code did: the "one LLM call per session" gate and the "throttled by item count" decay
+
+**Shape:** the downstream's memory article has a section it calls
+"⑤ 注释承诺了，实现没做" -- FIVE places where a comment promised more than
+the code did. Three had been fixed; the article says "**现在只剩两处**":
+Tier 3's "每 session 一次" gate and the decay's "按条目数节流". Both were
+still true here:
+
+| promise | reality |
+|---|---|
+| Tier 3: "at most one LLM call per session" | there was **no gate at all** -- `MemoryLifecycle.onQueryEnd` called `maybeExtractStrategy` on every qualifying transcript, and that method calls the model. `strategyExtractions` is a counter, not a gate. The promise appeared in **two** places (the class javadoc and `DaemonRunner`'s wiring comment) and was implemented in **neither**. |
+| Tier 4: "all passes are throttled by item count" | `Config.decayMaxItems` (default 100) was a constructor parameter that **nothing read**. `runPeriodicDecay` ran a full uncapped pass over every store, every interval. |
+
+⇒ the round number follows the article: `docs/R418-the-tool-call-name-reaches-the-memory-layer.md`
+already carried the same five promises with three struck out, so these two
+were the last of a known list -- not a fresh hunt.
+
+**The Tier-3 fix, and the wording it forced:** the budget is keyed by the
+**ACTIVE session id** (`MemoryLifecycle.activeSessionId()`, wired by R423),
+NOT by the lifecycle's own id. The lifecycle is a daemon-scoped singleton:
+keying on its own id would have meant "once per daemon" -- a promise the
+article never made, and a feature that dies after the first session. The
+budget is spent by the **CALL**, not by a successful extraction, so a
+failing provider cannot be retried forever. The set of sessions whose
+budget is spent is bounded (`MAX_TRACKED_STRATEGY_SESSIONS`).
+
+**The Tier-4 fix, and the wording it forced:** the cap bounds **HOW MANY**
+items a pass forgets, never **WHICH** ones qualify -- the scoring basis is
+still computed over the whole set and every item is still judged exactly as
+before. The scan is over an in-memory list (cheap); the expensive part is
+the write (the file plus the `.trash/` move), so bounding the writes is
+what "throttled by item count" has to mean for a pass that runs every few
+minutes. Nothing is starved: an item that did not fit in one pass's budget
+still qualifies, and the next pass finds it.
+
+**The gate:** `MemoryLifecycleGatesR424Test` (10 cases). ★ **the instrument
+is the CALL COUNT on a fake client, not a counter field** -- a counter can
+be right while the calls are wrong. It pins: two qualifying queries in one
+session make ONE call; another session gets its own call; a failing call
+still spends the budget; a turn too short to learn from does NOT spend it;
+the decay's budget bounds one pass and the next pass picks up the rest; the
+cap does not change which items qualify; and the periodic task actually
+READS `decayMaxItems`.
+
+---
+
 ---
 
 ## C. Deliberately out of scope
@@ -1829,6 +1875,7 @@ starts from the truth):
 | 41 | **the census of 「written but never read」 was re-measured with the compiler, and the old count was wrong** (the regex probe counted the keys of NESTED objects -- a turn's `role` / `text` / `ts`, a toast's `kind` -- as state fields, so the written-field count came out at 140 instead of 118, and it mistook 「read only by the reducer」 for 「read by nobody」: `defaultEffort` IS read, by `EffortPicker`) => **the defensible number is 15 fields with no consumer at all** (11 never read + 4 read only by their own write expression), **plus 2 that are internally consistent but externally inert** -- `viewHistory` / `viewingSubagentId`: the `Ctrl+Shift+B` binding pops the stack and hands the popped entry to nobody, so the key does nothing the user can see.  ★ And the downstream's own article moved: the interop post's §4.8 item 15 now says 「（已修）」 (it followed our wave 38), so the two axes close on that item => §2.1 28 / 11 / 95 and §2.4 36 / 11 / 109.  ★ And the NEXT downstream round was a DISAMBIGUATION that cost no label but cost us two sentences of our own: the upstream has TWO types called `AgentRuntime` in `src/main` (`orchestration/runtime`'s class and `aethercode-talon`'s interface, and talon is inside the closure) => 「AgentRuntime is not wired」 is only a claim once you say WHICH one => our own register named it bare in two places and now names the package | 41 | *this round* |
 | 42 | **B32** (the MCP diff reload had no diff -- the identity check compared the first tool's DESCRIPTION with the new config's JSON, two things that can never be equal, so "unchanged" was unreachable and every reload closed and restarted every MCP server even when the config was byte-identical; the javadoc claimed the config was cached) | 42 | *this round* |
 | 43 | **B33** (the project memory's "exclude this session's own entries" filter could never fire: the reader excluded the ENGINE's session id while the writer recorded the LIFECYCLE's daemon-scoped random id => the two sides were in different id spaces, so the session's own summary was injected back at the top of its next prompt) | 43 | *this round* |
+| 44 | **B34** (the memory layer's Tier 3 "at most one LLM call per session" was never gated -- every qualifying transcript fired another model call -- and the decay's "throttled by item count" knob was a constructor parameter nothing read) | 44 | *this round* |
 
 **⇒ The order for the next round:** A1 is DONE (R419u — and the
 claim itself was corrected on the way: the evaluation LOOP was always
@@ -2215,3 +2262,23 @@ reader that excludes another id keeps it; plus `AetherCodeEngineSessionIdR423Tes
 separate "no data / instruction marking" row -- entries still cross into
 other sessions on purpose; only the round trip back to their own writer is
 gone.
+
+**★ R424 (wave 45) closed B34 ★** the two promises the downstream's memory
+article says were "现在只剩两处" are now real.  Tier 3 had **no gate at all**:
+every successful query whose transcript matched the heuristic fired another
+model call, and `strategyExtractions` is a counter, not a gate -- the promise
+lived in two places (the class javadoc and `DaemonRunner`'s wiring comment) and
+was implemented in neither.  The gate is keyed by the **ACTIVE session id**
+(R423), not by the lifecycle's own id: the lifecycle is a daemon-scoped
+singleton, so keying on its own id would mean "once per daemon" -- a promise
+nobody made and a feature that dies after the first session.  The budget is
+spent by the CALL, so a failing provider cannot be retried forever.
+⇒ Tier 4's `Config.decayMaxItems` was a constructor parameter **nothing
+read**: every periodic pass scanned every store in full.  Now the cap bounds
+**HOW MANY** items a pass forgets, never **WHICH** ones qualify (the basis is
+still computed over the whole set) ⇒ the store's contents are judged exactly
+as before, only the writes are bounded ⇒ and nothing is starved, because an
+item that did not fit in one pass's budget still qualifies and the next pass
+finds it.  ⇒ gate: `MemoryLifecycleGatesR424Test` (10 cases) whose instrument
+is the **model call count**, not a counter field -- a counter can be right
+while the calls are wrong.

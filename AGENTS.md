@@ -98,6 +98,8 @@ memory at `C:\Users\maijun\.minimax\agents\mavis\memory\MEMORY.md`.
   already in `scripts/test/load-ts-module.mjs`). The full run takes 25–60 min — the
   mutation batteries (`r388o-geometry-mutation`) bundle and render the whole app once
   per case, ~2–5 min each, 8 cases. That is not a hang.
+- **★ 跑模块全量测试时，一条命令只放一个模块 ★**（2026-12-08 实测）：`mvn -pl aethercode-memory,aethercode-sdk -am test` 的输出会长到**工具只保留头尾**⇒ 中间那个模块的 `Tests run: N` 汇总行**整段消失** ⇒ **看着像「那个模块一条都没跑」**（本轮差点据此判「全限定 `-Dtest` 模式匹配不上」，而实测它是好的：`org.aethercode.memory.**.*Test` 跑了 **431** 例，比路径式 `**/memory/*Test` 的 395 例还多 36 —— 多的是 `memory.tools` 子包）。⇒ **「日志里没有那行」与「那件事没发生」在报告上一模一样** ⇒ **判据要看那个模块自己的 `Tests run: N` 是不是一个像样的数**，而不是看整条命令有没有报错 ⇒ ⇒ **一次一个模块**（`mvn -pl <module> -am test`），**逐个模块看汇总**。
+- **★ `-Dtest` 的两种写法都有效，别记成一种 ★**：`org.aethercode.memory.**.*Test`（全限定 + `**`）与 `**/memory/*Test`（路径式）都能跑，但**前者多含子包**（431 vs 395）⇒ **「模块全量」要用前者**，否则 `memory.tools` 那批测试根本没进这次验证。
 
 ## Code style
 

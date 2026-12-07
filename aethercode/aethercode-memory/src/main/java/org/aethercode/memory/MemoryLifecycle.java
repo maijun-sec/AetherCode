@@ -72,13 +72,23 @@ import java.util.regex.Pattern;
  *       matches a strategy pattern (e.g. "always", "remember to",
  *       "use X for Y", or ≥3 calls to the same tool). The LLM is
  *       called via {@link MemoryExtractor}'s forked subagent. Cost
- *       amortised — at most one LLM call per session.</li>
+ *       amortised — at most one LLM call per session. ★ <b>R424:
+ *       that budget is now REAL</b> — it is keyed by the ACTIVE
+ *       session id ({@link #activeSessionId()}), NOT by the
+ *       lifecycle's own id: the lifecycle is a daemon-scoped
+ *       singleton, so keying on its own id would mean "once per
+ *       daemon", not "once per session". The budget is spent by the
+ *       CALL, so a failed call cannot be retried forever.</li>
  *   <li><b>Tier 4 — background periodic</b>:
  *       {@link #runPeriodicDecay} runs on a daemon thread every
  *       {@code decayIntervalMs}. Calls
  *       {@link ForgettingPolicy#runDecayPass} on the user and
  *       project stores (the latter only if a {@code projectCwd} is
- *       set). All passes are throttled by item count.</li>
+ *       set). All passes are throttled by item count. ★ <b>R424:
+ *       the throttle is now REAL</b> — each store's pass forgets at
+ *       most {@code decayMaxItems} items. The cap bounds HOW MANY are
+ *       forgotten per pass, never WHICH ones qualify; the rest wait
+ *       for the next pass (nothing is starved).</li>
  * </ul>
  *
  * <p>Best-effort: every method swallows + logs its own exceptions.
@@ -98,6 +108,10 @@ public final class MemoryLifecycle {
     public static final int DEFAULT_STRATEGY_BODY_MAX_CHARS = 1500;
     /** Default minimum tool calls required before a query is considered "experience-worthy". */
     public static final int DEFAULT_MIN_TOOL_CALLS_FOR_EXTRACTION = 1;
+    /** R424: how many sessions' strategy-extraction budgets are
+     *  remembered. Past this the oldest is dropped (see
+     *  {@code strategyBudgetSpent}). */
+    public static final int MAX_TRACKED_STRATEGY_SESSIONS = 512;
     /** Default strategy pattern: phrases that suggest the user is teaching a rule. */
     private static final Pattern STRATEGY_PATTERN = Pattern.compile(
             "(?i)\\b(always|never|remember|keep in mind|note that|important:|rule:|"
@@ -178,6 +192,19 @@ public final class MemoryLifecycle {
      *  unreachable: the session's own summary was injected back at
      *  the top of its next prompt. */
     private volatile String activeSessionId;
+    /** R424: the sessions whose ONE strategy-extraction LLM call is
+     *  already spent. The key is the ACTIVE session id (R423) — the
+     *  lifecycle's own id is a daemon-scoped singleton, so keying on
+     *  it would mean "once per daemon", not "once per session".
+     *
+     *  <p>Bounded: past {@link #MAX_TRACKED_STRATEGY_SESSIONS} the
+     *  oldest entry is dropped. A session older than that window may
+     *  extract a second time — a stated trade-off, not an accident:
+     *  an unbounded set would grow with every session the daemon ever
+     *  served. */
+    private final java.util.LinkedHashSet<String> strategyBudgetSpent =
+            new java.util.LinkedHashSet<>();
+    private final Object strategyBudgetLock = new Object();
     private final String agentType;
     private final AtomicLong queriesStarted = new AtomicLong();
     private final AtomicLong queriesCompleted = new AtomicLong();
@@ -297,6 +324,28 @@ public final class MemoryLifecycle {
     public String activeSessionId() {
         String s = activeSessionId;
         return (s == null || s.isBlank()) ? sessionId : s;
+    }
+
+    /** R424: does this session still have its one strategy-extraction
+     *  LLM call? */
+    private boolean strategyBudgetAvailable(String budgetKey) {
+        synchronized (strategyBudgetLock) {
+            return !strategyBudgetSpent.contains(budgetKey);
+        }
+    }
+
+    /** R424: spend this session's one strategy-extraction LLM call.
+     *  The set is insertion-ordered, so the first element is the
+     *  oldest ⇒ that is the one dropped when the window overflows. */
+    private void spendStrategyBudget(String budgetKey) {
+        synchronized (strategyBudgetLock) {
+            strategyBudgetSpent.add(budgetKey);
+            while (strategyBudgetSpent.size() > MAX_TRACKED_STRATEGY_SESSIONS) {
+                java.util.Iterator<String> it = strategyBudgetSpent.iterator();
+                it.next();
+                it.remove();
+            }
+        }
     }
 
     public Optional<WorkingMemoryBuffer> currentBuffer() {
@@ -658,6 +707,27 @@ public final class MemoryLifecycle {
                  .append("\n");
         }
         if (convo.length() < 30) return null;  // too short to learn from
+        // R424: THE ONE-CALL-PER-SESSION BUDGET. The class javadoc and
+        // DaemonRunner's comment both promise "at most one LLM call per
+        // session" — and there was no gate at all: every successful
+        // query whose transcript matched the heuristic fired another
+        // distillation, one model call each.
+        //
+        // ★ THE BUDGET IS SPENT BY THE CALL, not by a successful
+        // extraction ⇒ a failing call cannot be retried forever.
+        // ★ the key is the ACTIVE session id (R423), not the
+        // lifecycle's own id ⇒ the budget is per SESSION, not per
+        // daemon (the lifecycle is a daemon-scoped singleton).
+        String budgetKey = activeSessionId();
+        if (!strategyBudgetAvailable(budgetKey)) {
+            if (audit != null) {
+                audit.record(null, MemoryAudit.Action.WRITE, null, null, "strategy-budget",
+                        budgetKey, MemoryAudit.Decision.DENY,
+                        java.util.Map.of("session", budgetKey));
+            }
+            return null;
+        }
+        spendStrategyBudget(budgetKey);
         String response;
         try {
             response = runStrategyChat(buildStrategyPrompt(convo));
@@ -1233,6 +1303,12 @@ public final class MemoryLifecycle {
      * Run a single decay pass on the user-scope store + the current
      * project-scope store (if set). Throttled by item count.
      *
+     * <p>★ R424: the throttle is REAL now — each store's pass is
+     * given {@code config.decayMaxItems} as its budget, and it forgets
+     * at most that many items per pass. The cap bounds HOW MANY are
+     * forgotten, never WHICH ones qualify; the ones that did not fit
+     * are still there and the next pass picks them up.
+     *
      * <p>Safe to call from any thread.
      */
     public void runPeriodicDecay() {
@@ -1242,15 +1318,18 @@ public final class MemoryLifecycle {
         try {
             if (store == null) return;
             int total = 0;
+            // R424: one clock for both stores ⇒ the two passes judge
+            // with the same "now" instead of two different instants.
+            Instant now = Instant.now();
             // user scope
             var userStore = store.userStore();
-            var userReport = forgettingPolicy.runDecayPass(userStore, false);
+            var userReport = forgettingPolicy.runDecayPass(userStore, false, now, config.decayMaxItems);
             total += userReport.tombstoned() + userReport.decayed();
             decayItemsRemoved.addAndGet(userReport.tombstoned());
             if (currentProjectCwd != null) {
                 var projectStore = store.publicProjectStore(currentProjectCwd);
                 if (projectStore != null) {
-                    var projReport = forgettingPolicy.runDecayPass(projectStore, false);
+                    var projReport = forgettingPolicy.runDecayPass(projectStore, false, now, config.decayMaxItems);
                     total += projReport.tombstoned() + projReport.decayed();
                     decayItemsRemoved.addAndGet(projReport.tombstoned());
                 }
