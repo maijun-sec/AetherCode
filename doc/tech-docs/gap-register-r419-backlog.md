@@ -940,11 +940,17 @@ coupling it was meant to remove. Slug uniqueness is checkable from the
 register; "this slug still points at the thing we registered" is checkable
 only by the human who chose it.
 
-**Why it is its own round:** 98 item-level rows carry an identity today
-(§2.3 8 + §三 17 + §四 6 + §五 1 + §7.2 66). Each needs a slug **chosen on
+**Why it is its own round:** 106 item-level rows carry an identity today
+(§2.3 8 + §三 17 + §四 6 + §五 1 + §7.2 74). Each needs a slug **chosen on
 purpose**, and a bulk-generated set would be derived from the current text --
-i.e. the failure, spelled differently. One round, 98 decisions, plus the
+i.e. the failure, spelled differently. One round, 106 decisions, plus the
 uniqueness gate.
+
+★ **R420x: the counts moved because §7.2 grew** (rows 67-74: the two
+renderer gaps R420v closed, the TUI cost gauges and the replacement char
+R420x closed, the three licence-header-less gate scripts, and the three
+still-open product gaps the round measured).  The gate recomputes them, so a
+stale number here is a red gate, not a footnote.
 
 ★ **R420m: the per-section counts above are now CHECKED, not remembered.**
 They were written by hand and one of them had already gone stale -- "§7.2 57"
@@ -1484,6 +1490,116 @@ verdict** -- nothing yet says whether a step distribution is GOOD.
 
 ---
 
+### B29 - The desktop's run-control row was never mounted (CLOSED, R420w)
+
+**Shape:** the desktop had `Continue` / `Pause` / `Stop` fully wired -- the
+buttons called the right RPC methods (`setContinuationStopped` for
+pause/continue, `cancel` for stop), the component rendered the right
+buttons for the right run state -- and **nothing in the production code
+rendered it**.  The interop post's §4.8 item 15 splits the finding into
+three halves: the method names, the transport, and **"the buttons are not
+mounted anywhere"**.  The first two were closed by R420n; the third one
+stayed open, and the peer's own re-read (their round 45) labelled the
+item 「（部分修好）」 for exactly that reason.
+
+**=> The buttons are on the production surface now.**  A new
+`RunControlBar` renders above the input box and derives the run state
+from three signals the store already carries (`isStreaming`,
+`continuationStopped`, `lastFailedStopReason`).  The row appears only
+when there is something to control -- an idle session spends no line on
+three buttons that would all do nothing.
+
+**=> The state has exactly one producer.**  `AppContext` carried a
+`currentTaskState` field with an action and a setter, and **no reader and
+no writer** -- it was dead weight that looked like a state machine.  It
+is gone; the run state is derived from the store.
+
+**=> The gate now measures the fourth layer.**  `scripts/check-desktop-rpc-surface.py`
+gained two invariants: (7) every mutation hook in `src/rpc/mutations.ts`
+has at least one consumer component **on the render chain**, and (8) the
+store's own RPC layer (`src/lib/methods.ts`) is inside the daemon's served
+surface.  Layer 7 exists because the other three layers all passed while
+the buttons were still invisible: **the gate was right and the product was
+wrong**.
+
+---
+
+### B30 - Fifteen TUI state fields have no consumer at all, and two more are internally consistent but externally inert
+
+**Shape:** measured, not suspected -- and re-measured with the compiler
+instead of with a regular expression.  `aethercode-tui/src/state.ts`'s
+reducer writes **118** distinct state fields.
+
+**Fifteen of them have no consumer anywhere:**
+
+  * **11** are never read at all -- no property access, no destructuring,
+    no element access, checked over `src/**` with the TypeScript
+    compiler's AST: `agentPickerOpen` / `checkpointsError` /
+    `cwdSwitcherOpen` / `effortPickerOpen` / `recentTraces` /
+    `rewindTarget` / `selectedTraceId` / `spanTree` / `subagentStatus` /
+    `tracesCompleted` / `tracesInFlight`;
+  * **4** are read only by their OWN write expression -- an echo, not a
+    consumer: `lastDisconnectAt` / `notificationToggles` /
+    `runningSubagents` / `searchMatches`.
+
+**Two more are internally consistent but externally inert.**  `viewHistory`
+and `viewingSubagentId` are maintained by the reducer, and the key
+binding that pops the stack (`Ctrl+Shift+B`) dispatches `viewHistoryPop`
+-- which moves the stack and hands the popped entry to nobody, because
+it is never given to `loadSession`.  The key does nothing the user can
+see.
+
+**★ The earlier count of 23 was this probe's reading, and it was wrong.**
+The first pass used a regular expression, and it made two mistakes.  It
+counted the keys of NESTED objects as state fields -- a turn's `role` /
+`text` / `ts`, a toast's `kind` / `message`, a log line's `level` -- so
+the written-field count came out at 140 instead of 118.  And it tested
+"read outside `state.ts`", which mistakes "the reducer uses it itself"
+for "nobody uses it": `defaultEffort` IS read, by `EffortPicker`, and
+`currentSubTaskId` / `historyCursor` / `panelInputBefore` /
+`streamingMode` / `tagLookahead` are genuinely used inside the reducer.
+A count taken with the wrong instrument is a number nobody can defend.
+
+**Why it is the same defect three times over.**  R112 (two TUI badges),
+R44/R48 (the cost budget bar and the cost history sparkline) were three
+instances of **"the app receives a number and has nowhere to show it"**.
+Those three were found by hand; this is the census.
+
+**Most of them look like the SECOND copy of a truth**: `openPanel` already
+maintains an `activePanel` field, and the three `*PickerOpen` flags sit
+beside it as a parallel answer to "which panel is open".  A second copy of
+a truth drifts silently -- so the fix is **delete the copy**, not wire it
+up.
+
+**What is still open:** the census is done; the per-field decision (delete
+/ wire / retire-with-a-reason) is not.  **This round did not touch them.**
+
+---
+
+### B31 - Three desktop control panels have no render point, and `session/rename` has no UI at all
+
+**Shape:** two product gaps the L4 gate surfaced while it was being built.
+
+`PresetSelector` (permission presets), `TrashList` (the trashed-session
+list) and `WorkflowPicker` (the workflow picker) are complete components
+with **zero production importers** -- and for each one there is a SECOND
+implementation of the same thing on the real screen (`SettingsPage` has its
+own preset UI, `TrashPage` has its own trashed list, `runWorkflow` is
+implemented by the store).  So this is **not** a missing capability; it is
+a duplicate of a capability that already ships.
+
+`session/rename` is the opposite shape: the daemon serves the method, the
+desktop declares `useRenameSession`, and **neither renderer has a rename
+UI** -- so the hook is dead code and the method is unreachable from a
+screen.
+
+**Why the round only reported them:** removing a screen is the user's
+call, not the gate's.  The gate lists dead hooks and does not fail on
+them; the decision (wire a rename UI / drop the hook / keep it as a
+documented product gap) is still open.
+
+---
+
 ## C. Deliberately out of scope
 
 Recorded so they are not re-proposed every round:
@@ -1565,6 +1681,10 @@ starts from the truth):
 | 36 | **B27** (the SECOND-LEVEL decomposition gauges did not exist -- the engine could count how much it decomposed and not whether the decomposition was right: the step distribution of a sub-task, the failure rate, and how often ONE sub-task had to be re-planned; the outcome is classified where the terminal status is known, the shape is settled where the step counter lives, and the eval capability table learns the new counters so a counter it cannot measure is never published as a measured zero) | 36 | *this round* |
 | 37 | **B28** (the gauges were MEASURABLE but not VISIBLE -- the desktop token panel and the TUI status line drew neither the first-level counters nor the second-level ones, so "how many sub-agents did we spawn" could only be read out of the raw `getMetrics` return; the fix puts the two RATIOS in the daemon -- one division, one answer -- draws them in both renderers, and makes "not measured" print as a dash instead of a confident zero) | 37 | *this round* |
 | 27 | **the register's own last article was re-read, and the re-read found that a total can agree while the SET does not** (the downstream's `agent-memory` table grew from 13 rows to 15 — one row split into a fixed half and a partly-fixed half, one new gap added — and our register had been carrying 13 items of its OWN membership: two rows the downstream had listed for rounds and we had never counted, and one we had taken from the prose instead of the table ⇒ two 13s, three items apart; the same round surfaced a real write-only path — the session-scoped `MEMORY.md` the daemon's extractor writes and nothing reads) | 28 | `R420h` |
+| 38 | **the desktop's run-control buttons were wired to the right RPCs and rendered by nobody** (the interop post's §4.8 item 15 splits into three halves — method names, transport, and 「the buttons are not mounted anywhere」; the first two closed at R420n, the third one stayed open ⇒ the buttons now sit on the production surface, the run state has exactly one producer, and the RPC-surface gate learned to measure the FOURTH layer: a mutation hook whose consumer is not on the render chain) | 38 | `00d871af` |
+| 39 | **the TUI suite's seventeen long-red cases were three different diseases** (a Java path pin that missed a directory level; span pins that named a local variable instead of a responsibility; and TWO REAL capability gaps — the cost budget bar and the cost-history sparkline, both deleted from the status line by the R350 refactor while their producers stayed, plus one replacement character that had been committed into the sparkline's level table) | 39 | `e3766624` |
+| 40 | **thirteen gate scripts carried no licence header** (the auditor only looks at files changed against HEAD, so a script that never had a header stayed quiet until someone edited it — and then the wave's own self-check went red over a defect older than the wave; the header text comes from the single source the inserter uses) | 40 | `0f07bdc3` |
+| 41 | **the census of 「written but never read」 was re-measured with the compiler, and the old count was wrong** (the regex probe counted the keys of NESTED objects -- a turn's `role` / `text` / `ts`, a toast's `kind` -- as state fields, so the written-field count came out at 140 instead of 118, and it mistook 「read only by the reducer」 for 「read by nobody」: `defaultEffort` IS read, by `EffortPicker`) => **the defensible number is 15 fields with no consumer at all** (11 never read + 4 read only by their own write expression), **plus 2 that are internally consistent but externally inert** -- `viewHistory` / `viewingSubagentId`: the `Ctrl+Shift+B` binding pops the stack and hands the popped entry to nobody, so the key does nothing the user can see.  ★ And the downstream's own article moved: the interop post's §4.8 item 15 now says 「（已修）」 (it followed our wave 38), so the two axes close on that item => §2.1 28 / 11 / 95 and §2.4 36 / 11 / 109.  ★ And the NEXT downstream round was a DISAMBIGUATION that cost no label but cost us two sentences of our own: the upstream has TWO types called `AgentRuntime` in `src/main` (`orchestration/runtime`'s class and `aethercode-talon`'s interface, and talon is inside the closure) => 「AgentRuntime is not wired」 is only a claim once you say WHICH one => our own register named it bare in two places and now names the package | 41 | *this round* |
 
 **⇒ The order for the next round:** A1 is DONE (R419u — and the
 claim itself was corrected on the way: the evaluation LOOP was always

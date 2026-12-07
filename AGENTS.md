@@ -88,6 +88,16 @@ memory at `C:\Users\maijun\.minimax\agents\mavis\memory\MEMORY.md`.
   `GET /healthz` (there is no `/health`). On Windows, `curl -d '{...}'`
   loses the double quotes to the shell — put the body in a file and
   use `--data-binary @file.json`.
+- **TUI suite**: run it FROM THE PACKAGE DIRECTORY — `npm --prefix aethercode-tui
+  test` (or `cd aethercode-tui` first). Run it from the repo root and 18 gates go
+  red on PATHS, not on the product: `r370-session-picker` / `r375-run-control` /
+  `r387-clear-conversation` / `r194-end-to-end` / `r196-threads` / `phase-7-t7-*`
+  load a module relative to the CWD and die at import time (0 tests ran), and every
+  "tsc compile failed" gate fails the same way. ⇒ ★ **a suite whose failures are all
+  "tsc failed" is measuring the ENVIRONMENT, not the product** (the same warning is
+  already in `scripts/test/load-ts-module.mjs`). The full run takes 25–60 min — the
+  mutation batteries (`r388o-geometry-mutation`) bundle and render the whole app once
+  per case, ~2–5 min each, 8 cases. That is not a hang.
 
 ## Code style
 
