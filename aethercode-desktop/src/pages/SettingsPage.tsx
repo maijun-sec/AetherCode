@@ -50,6 +50,16 @@ import type { Grant, PermissionPreset, WorkflowSummary } from '../rpc/types';
 //   here anymore.
 import { useStore } from '../store';
 import type { ProviderInfo } from '../lib/methods';
+// R443: the grants filter. It used to be mounted only by a component
+// that was never mounted, so this page listed every grant with no
+// way to narrow them down.
+import {
+  GrantsFilter,
+  isFilterActive,
+  matchesGrantFilter,
+  EMPTY_GRANTS_FILTER,
+  type GrantsFilterValue,
+} from '../components/permissions/GrantsFilter';
 import './SettingsPage.css';
 
 type Tab = 'permissions' | 'models' | 'workflows';
@@ -159,6 +169,15 @@ function PermissionsTab({
   const revoke = useRevokeGrant();
   const clear = useClearGrants();
   const grants_ = grants.data ?? [];
+  // R443: the filter state and the filtered list. The rule that
+  // decides which grants pass lives in `matchesGrantFilter` --
+  // beside the control that states it.
+  const [filter, setFilter] = useState<GrantsFilterValue>(EMPTY_GRANTS_FILTER);
+  const filteredGrants = useMemo(
+    () => grants_.filter((g) => matchesGrantFilter(g, filter)),
+    [grants_, filter],
+  );
+  const filtering = isFilterActive(filter);
 
   return (
     <section className="settings-tab" data-testid="settings-permissions">
@@ -182,31 +201,43 @@ function PermissionsTab({
         ))}
       </div>
       <h2>Active grants</h2>
+      <GrantsFilter
+        value={filter}
+        onChange={setFilter}
+        totalCount={grants_.length}
+        visibleCount={filteredGrants.length}
+      />
       {grants.isLoading ? (
         <p data-testid="grants-loading">Loading…</p>
-      ) : grants_.length === 0 ? (
-        <p data-testid="grants-empty">No grants yet.</p>
       ) : (
         <>
-          <ul className="settings-grants" data-testid="grants-list">
-            {grants_.map((g) => (
-              <GrantRow
-                key={g.id}
-                grant={g}
-                onRevoke={() => revoke.mutate({ id: g.id })}
-                disabled={revoke.isPending}
-              />
-            ))}
-          </ul>
-          <button
-            type="button"
-            className="settings-grants-clear"
-            data-testid="grants-clear"
-            disabled={clear.isPending}
-            onClick={() => clear.mutate({})}
-          >
-            Clear all
-          </button>
+          {filteredGrants.length === 0 ? (
+            <p data-testid="grants-empty">
+              {filtering ? 'No grants match the filter.' : 'No grants yet.'}
+            </p>
+          ) : (
+            <ul className="settings-grants" data-testid="grants-list">
+              {filteredGrants.map((g) => (
+                <GrantRow
+                  key={g.id}
+                  grant={g}
+                  onRevoke={() => revoke.mutate({ id: g.id })}
+                  disabled={revoke.isPending}
+                />
+              ))}
+            </ul>
+          )}
+          {grants_.length > 0 && (
+            <button
+              type="button"
+              className="settings-grants-clear"
+              data-testid="grants-clear"
+              disabled={clear.isPending}
+              onClick={() => clear.mutate({})}
+            >
+              Clear all
+            </button>
+          )}
         </>
       )}
     </section>

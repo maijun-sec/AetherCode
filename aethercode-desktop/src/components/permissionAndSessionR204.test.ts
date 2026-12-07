@@ -129,48 +129,44 @@ describe('R204 #1: useNewSessionInCwd respects current cwd', () => {
   });
 });
 
-describe('R204 #3: SessionListRow titles use preview, fall back to <未命名>', () => {
-  const rowSrc = readFileSync(join(root, 'src', 'components', 'session', 'SessionListRow.tsx'), 'utf-8');
+describe('R204 #3: the session row titles use the preview, fall back to <新会话>', () => {
+  // ★ R443: THE PIN MOVED WITH THE CODE ★ these cases pinned
+  // `SessionListRow.tsx` -- a component that was NEVER MOUNTED -- so they
+  // guarded a title chain no user could see, and they pinned the R204-era
+  // wording that later rounds replaced. The live row's chain is
+  // `sessionLabel` in `components/SessionList.tsx`, and it carries the
+  // later decisions too: the preview is capped at ~10 visible characters
+  // (R222 -- the user asked for "10 characters or fewer") and the no-name
+  // label is 新会话 (R223), not the R204-era 未命名.
+  const rowSrc = readFileSync(join(root, 'src', 'components', 'SessionList.tsx'), 'utf-8');
 
-  it('falls back to <未命名> for sessions with no title and no preview', () => {
-    // Previously the fallback was "Session <id-suffix>".
-    // The user asked for <未命名> (Unnamed) when no
-    // prompt exists. The session id is still in the
-    // tooltip for power users; the row text no longer
-    // carries a UUID tail.
-    expect(rowSrc).toMatch(/return\s*'\u672a\u547d\u540d'/);
+  it('falls back to <新会话> for sessions with no title and no preview', () => {
+    // R204 asked for a label that does not carry a UUID tail; R223 settled
+    // on 新会话. The session id is still in the tooltip for power
+    // users; the row text does not carry a UUID tail.
+    expect(rowSrc).toMatch(/return\s*'新会话'/);
   });
 
   it('uses the preview as the title when no explicit title is set', () => {
-    // The first user message (capped at 200 chars by
-    // the daemon's listSessions withPreview=true) is
-    // the most reliable signal of "what is this
-    // session about". Truncate to 60 chars so the
-    // row stays tight.
-    expect(rowSrc).toMatch(/s\.preview && s\.preview\.trim\(\)/);
-    expect(rowSrc).toMatch(/p\.length > 60 \? p\.slice\(0, 57\) \+ '\.\.\.' : p/);
+    // The first user message (capped at 200 chars by the daemon's
+    // listSessions withPreview=true) is the most reliable signal of
+    // "what is this session about". The row shows a ~10-character summary
+    // of it.
+    expect(rowSrc).toMatch(/s\.preview && String\(s\.preview\)\.trim\(\)/);
+    expect(rowSrc).toMatch(/shortSummary\(String\(s\.preview\)\.trim\(\)\)/);
   });
 
   it('honours an explicit title (daemon-generated or user-renamed)', () => {
-    // The first branch in the chain: if the session
-    // has a non-empty `title` (set by the daemon's
-    // future title generator or a user rename), use
-    // it. legacy this branch existed; the regression
-    // we're guarding against is a refactor that
-    // always shows the preview.
-    expect(rowSrc).toMatch(/s\.title && s\.title\.trim\(\)/);
+    // The first branch in the chain: if the session has a non-empty
+    // `title` (the daemon's own summary, or a user rename), use it.
+    expect(rowSrc).toMatch(/s\.title && String\(s\.title\)\.trim\(\)/);
   });
 
   it('keeps the session id in the tooltip (power users can hover)', () => {
-    // The row's native `title` attribute still
-    // carries the full session id, the cwd, and the
-    // last-active timestamp. Dropping the visible
-    // id-suffix doesn't lose the audit trail — it's
-    // one hover away.
-    // The lifecycle state line is gone: the daemon's session row
-    // carries no state field, so the tooltip shows only what the
-    // server actually sent.
-    expect(rowSrc).toMatch(/title=\{`\$\{session\.id\}\\n\$\{session\.cwd \?\? ''\}\\nlast active \$\{lastActive\}`\}/);
+    // The row's native `title` attribute still carries the full session id
+    // and the last-used timestamp. Dropping the visible id-suffix doesn't
+    // lose the audit trail -- it's one hover away.
+    expect(rowSrc).toMatch(/title=\{`\$\{s\.id\}\\nlast used \$\{formatLastUsed\(s\.lastUsedAt\)\}`\}/);
   });
 });
 

@@ -371,8 +371,9 @@ export interface SessionInfo {
    *    text only → "<first 80 chars of last assistant text>"
    *  Populated alongside `preview` when the caller passes
    *  { withPreview: true } to listSessions. The desktop
-   *  SessionListRow uses this to show a Claude Code /
-   *  OpenCode style two-line summary:
+   *  The desktop's session row uses this to show a Claude Code /
+   *  OpenCode style two-line summary (R443: the row component is
+   *  `components/session/SessionSummaryLines.tsx`):
    *    [first user prompt]
    *    → last agent action
    *  An empty string means the session is brand-new (no

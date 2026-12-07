@@ -19,13 +19,25 @@
 // SOFTWARE.
 
 import { describe, it, expect } from 'vitest';
-import { readFileSync, existsSync } from 'node:fs';
+import { existsSync, readFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 /**
- * Phase 5 (T-5-08 / T-5-09): GrantsList + GrantsFilter (source-level).
+ * Phase 5 (T-5-09): GrantsFilter.
+ *
+ * ★ R443: THE FILE WAS RENAMED, THE PINS STAYED ★ these cases used to live
+ * in `__tests__/GrantsList.test.tsx`, which pinned TWO components: the
+ * filter (alive) and `GrantsList` (a duplicate of the live settings page's
+ * own list, now deleted). The half that pinned the filter moves here, where
+ * the file's name says what it pins; the half that pinned the list went with
+ * the list.
+ *
+ * ★ AND ONE PIN IS NEW ★ the filter is now rendered by the LIVE settings
+ * page. A component that nothing mounts is a promise nobody keeps -- so the
+ * pin now also asks: does the page render it?
  */
+
 const root = (() => {
   if (typeof __dirname !== 'undefined') return join(__dirname, '..', '..', '..', '..');
   return join(dirname(fileURLToPath(import.meta.url)), '..', '..', '..', '..');
@@ -33,37 +45,6 @@ const root = (() => {
 function read(rel: string): string {
   return readFileSync(join(root, rel), 'utf-8');
 }
-
-describe('Phase 5 / T-5-08: GrantsList', () => {
-  it('GrantsList.tsx exists', () => {
-    expect(existsSync(join(root, 'src/components/permissions/GrantsList.tsx'))).toBe(true);
-  });
-
-  it('exports GrantsList component', () => {
-    const src = read('src/components/permissions/GrantsList.tsx');
-    expect(src).toMatch(/export\s+function\s+GrantsList\b/);
-  });
-
-  it('calls useGrantsList + useRevokeGrant', () => {
-    const src = read('src/components/permissions/GrantsList.tsx');
-    expect(src).toMatch(/useGrantsList/);
-    expect(src).toMatch(/useRevokeGrant/);
-  });
-
-  it('renders a revoke button per row', () => {
-    const src = read('src/components/permissions/GrantsList.tsx');
-    expect(src).toMatch(/grants-list-revoke/);
-    expect(src).toMatch(/revoke\.mutateAsync/);
-  });
-
-  it('surfaces scope + category + decision + pattern', () => {
-    const src = read('src/components/permissions/GrantsList.tsx');
-    expect(src).toMatch(/grants-list-scope/);
-    expect(src).toMatch(/grants-list-category/);
-    expect(src).toMatch(/grants-list-decision/);
-    expect(src).toMatch(/grants-list-pattern/);
-  });
-});
 
 describe('Phase 5 / T-5-09: GrantsFilter', () => {
   it('GrantsFilter.tsx exists', () => {
@@ -83,10 +64,23 @@ describe('Phase 5 / T-5-09: GrantsFilter', () => {
   });
 
   it('filters by scope + decision + category + query', () => {
-    const src = read('src/components/permissions/GrantsList.tsx');
-    expect(src).toMatch(/filter\.scope/);
-    expect(src).toMatch(/filter\.decision/);
-    expect(src).toMatch(/filter\.category/);
-    expect(src).toMatch(/filter\.query/);
+    // ★ R443: the matching rule moved OUT of the dead list component and
+    // into the filter module, so the rule and the control that states it
+    // are one thing. The page must not carry a second copy of it.
+    const src = read('src/components/permissions/GrantsFilter.tsx');
+    expect(src).toMatch(/f\.scope/);
+    expect(src).toMatch(/f\.decision/);
+    expect(src).toMatch(/f\.category/);
+    expect(src).toMatch(/f\.query/);
+    expect(src).toMatch(/export\s+function\s+matchesGrantFilter\b/);
+  });
+
+  it('the live settings page renders the filter', () => {
+    // The filter used to be mounted only by a component that was never
+    // mounted -- so the live page listed every grant with no way to narrow
+    // them down. This is the pin that keeps that from coming back.
+    const src = read('src/pages/SettingsPage.tsx');
+    expect(src).toMatch(/GrantsFilter/);
+    expect(src).toMatch(/matchesGrantFilter/);
   });
 });

@@ -6641,7 +6641,7 @@ public class AetherCodeMethods {
                     }
                     // R270 (2026-09-15): also surface the most
                     // recent agent activity as `lastAgentEvent`
-                    // so the desktop SessionListRow can render
+                    // so the desktop's session row can render
                     // a Claude Code / OpenCode style two-line
                     // summary:
                     //   [first user prompt]
@@ -6662,7 +6662,7 @@ public class AetherCodeMethods {
                         m.put("lastAgentEvent", "");
                     }
                     // R266-desktop-session-title (2026-09-13):
-                    // the desktop's SessionListRow gets a real title
+                    // the desktop's session row gets a real title
                     // out of the box. R390 changed WHERE the title
                     // comes from: the persisted facts win, and the
                     // transcript scan is only the last resort.
@@ -6996,7 +6996,7 @@ public class AetherCodeMethods {
      *    tool_use block  → "file_write D:\tmp\abc_1\HeapSortTest.java"
      *    plain text      → "💭 thinking…" (first 80 chars)
      *
-     *  Used by the desktop's SessionListRow so each row reads
+     *  Used by the desktop's session row so each row reads
      *  like a Claude Code / OpenCode summary — first user
      *  prompt up top, what the agent was just doing below.
      *  Transcripts are JSONL; the regex scan is bounded by a

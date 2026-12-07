@@ -1005,10 +1005,10 @@ coupling it was meant to remove. Slug uniqueness is checkable from the
 register; "this slug still points at the thing we registered" is checkable
 only by the human who chose it.
 
-**Why it is its own round:** 122 item-level rows carry an identity today
-(§2.3 8 + §三 17 + §四 6 + §五 1 + §7.2 90). Each needs a slug **chosen on
+**Why it is its own round:** 123 item-level rows carry an identity today
+(§2.3 8 + §三 17 + §四 6 + §五 1 + §7.2 91). Each needs a slug **chosen on
 purpose**, and a bulk-generated set would be derived from the current text --
-i.e. the failure, spelled differently. One round, 122 decisions, plus the
+i.e. the failure, spelled differently. One round, 123 decisions, plus the
 uniqueness gate.
 
 ★ **R420x: the counts moved because §7.2 grew** (rows 67-74: the two
@@ -1863,7 +1863,7 @@ list IS these eighteen, and it is the **only copy** of the names (the
 register points at it) ⇒ a **new** unreachable file still turns the gate
 red.
 
-### B43 · PARTIAL (R442) -- fifteen of the eighteen deleted, three still open
+### B43 · CLOSED (R443) -- all eighteen are gone: fifteen deleted, three wired into the live UI
 
 ★ **the sweep had to sort them into three buckets first** -- "delete it" and
 "wire it up" are different jobs, and mixing them is how a capability gets
@@ -1916,9 +1916,9 @@ actually decides is **the data behind it**:
 | `components/TaskWindow.tsx` | the live task surface is `KanbanPanel`; `cancelTask`'s own comment says the daemon has **no per-task kill RPC** | **deleted** |
 | `components/ThemeSettings.tsx` | it wants the `aethercode-themes` package's `ThemeStore`, which the desktop does not depend on, and the daemon's `theme/*` RPCs were **withdrawn in R437** | **deleted** |
 | `components/TokenChart.tsx` | half-built: **not one CSS rule** in the whole tree, and its "24h / 7d" history was the CLIENT's own deltas (gone with the page) | **deleted** |
-| `permissions/GrantsFilter.tsx` | the data is all there (`Grant` + `useGrantsList`) -- what is missing is the filter on the **live** settings page | **kept** -- to be wired (next wave) |
-| `permissions/GrantsList.tsx` | the live `PermissionsTab` renders the same rows; only the filter is worth keeping | **kept** -- goes with the filter wiring |
-| `session/SessionListRow.tsx` | the daemon really fills `lastAgentEvent` (`listSessions` with `withPreview`), and the live list does not render it | **kept** -- to be wired (next wave) |
+| `permissions/GrantsFilter.tsx` | the data is all there (`Grant` + `useGrantsList`) -- what is missing is the filter on the **live** settings page | **kept** -- **wired in R443** (see below) |
+| `permissions/GrantsList.tsx` | the live `PermissionsTab` renders the same rows; only the filter is worth keeping | **kept** -- **wired in R443**: the filter went onto the live page, this duplicate went away |
+| `session/SessionListRow.tsx` | the daemon really fills `lastAgentEvent` (`listSessions` with `withPreview`), and the live list does not render it | **kept** -- **wired in R443**: the two lines moved onto the live row |
 
 ⇒ **the gate's list is now three** (18 → 11 → 3) ⇒ a **new** unreachable
 file still turns the gate red, and the three are named on every run.
@@ -1945,6 +1945,48 @@ then asserted its own copy ("delete the component and the test still passes")
 ⇒ a test that pins a locally rewritten copy of a deleted component pins
 nothing ⇒ both cases went with the components. ★ **the same shape as the
 `_Unused` imports**: what kept them alive was the test, not the product.
+
+★ **R443: the last three were WIRED, not deleted -- and the gate's list is
+now EMPTY.** The rule changed shape twice: the first sweep sorted the
+eighteen into buckets ("duplicate" / "capability missing" / "partial"), and
+the second sweep found that what decides is **the data behind the
+component**. The last three were the ones where the data was LIVE and only
+the renderer was missing:
+
+| file | what it promised | what R443 did |
+|---|---|---|
+| `permissions/GrantsFilter.tsx` | the grants could be narrowed (scope / decision / category / query) | **wired into the live settings page** -- `pages/SettingsPage.tsx` renders it. It had been mounted only by a component that was never mounted, so the live page listed every grant with no way to narrow them down. The matching rule moved INTO the filter module (`matchesGrantFilter`): the rule and the control that states it are one thing now, and the page cannot carry a second copy. The filter also got the CSS it never had -- **not one stylesheet in the repo had ever styled it** |
+| `permissions/GrantsList.tsx` | a second grants list | **deleted**: the live `PermissionsTab` renders the same rows; the filter was the only part worth keeping |
+| `session/SessionListRow.tsx` | the row drew the daemon's `lastAgentEvent` (R270) and the conditional verbatim first prompt | **the two lines moved onto the live row** -- `components/session/SessionSummaryLines.tsx`, rendered by `components/SessionList.tsx` in BOTH of its render paths. The daemon has filled `lastAgentEvent` on every row since R270 (it has its own contract test) and the desktop never drew it: the data was there, the renderer was not |
+
+⇒ **the gate's list is EMPTY** (18 -> 11 -> 3 -> 0) ⇒ the rule is now
+**unconditional**: every file under `src/components/**` must be reachable from
+`main.tsx`, with no list to consult. ⇒ ★ **the list was where dead code went
+to hide**, and every entry in it was a promise nobody had to keep.
+
+★ **the dead stylesheet went with it**: `LeftPanel.css` carried 210 lines of
+`session-list-row*` rules, and **no live file used a single one of those
+class names** (the live rows are `session-item*`) ⇒ the rules were dead, and
+the two that mattered (the summary lines) were ported to the live class names
+in `SessionList.css`.
+
+★ **the pins moved with the code**: `smoke.test.tsx` check 5 and check 26 now
+ask the LIVE question (does the row draw the summary? does the settings page
+render the filter?) instead of asking whether a dead file exists. ⇒ **a pin
+that asks "does this file exist?" cannot tell a live component from a dead
+one** -- it only knows the name.
+
+★ **the R270 behaviour pins moved with the behaviour**: the six cases that
+pinned the summary lines lived in `__tests__/SessionListRowR270.test.tsx` --
+they pinned a component that was **never mounted**, so they were green for a
+feature no user could see ⇒ they are now
+`__tests__/SessionSummaryLinesR443.test.tsx`, against the component that is
+on screen, plus **four new cases** that pin the row height against the lines
+it draws (the virtual list sizes a row BEFORE it renders it, so two copies of
+that rule would clip the row).
+
+---
+
 
 ---
 
@@ -2817,6 +2859,7 @@ starts from the truth):
 | 59 | **桌面端三个控制面板组件在生产里没有任何渲染点** —— `PresetSelector` / `TrashList` / `WorkflowPicker` 三个组件写好了、**零生产 import**，而**同一件事的第二份拷贝就挂在生产界面上**（`pages/SettingsPage.tsx` 有自己的预设 UI / `pages/TrashPage.tsx` 有自己的回收站列表 / 工作流列表由设置页自己 `useWorkflowList()` 读）⇒ ★ **这是「同一件事的第二份拷贝」，不是「能力缺失」**⇒ **先量过第二实现真的在跑，再删**（`/settings/permissions` 与 `/trash` 两条路由都渲染着它）⇒ 三个组件连同它们的测试一起删掉；★ 那个 `WorkflowPicker.test.tsx` 里其实有**两个** describe（一个钉 `WorkflowEditorModal`，**App.tsx 渲染它**；一个钉那个死掉的 picker）⇒ 只有后一半该删，前一半搬到 `components/__tests__/WorkflowEditorModal.test.tsx`（★ **测试文件的名字必须说清它钉的是哪一个东西**）⇒ 新门禁 `scripts/check-desktop-reachability.py`：`src/components/**` 里每个文件都必须**从入口可达**（★ 判据是**可达**不是「被导入」：**要传递**，且 **import ≠ 使用** —— `LeftPanel.tsx` 的 `import { ProjectList as _ProjectListUnused }` 是一个**假装被用**的导入）⇒ 同一把尺量出**还有十八个**同类文件 ⇒ 登记为 **B43** | 59 | *this round* |
 | 60 | **桌面端十八个「零渲染点」组件：七个是重复品（删），十一个是能力缺失或局部缺失（留）** —— 波次 61 / R440 用可达性门禁把 B43 分成三堆：★ **重复品**（`ActivityIndicator` → `StreamingIndicator`、`ChatView` → `MessageList` + `MessageInput`、`ProjectList` → `ProjectGroupList`、`TaskList` → `KanbanPanel`、`chat/FileDiffCard` → `MessageList` 里的 diff 片段、`chat/PlanCard` → `AgentTasksPanel`、`modelDropdownValue` → R342 换成的两级弹层）⇒ **七个连同样式表与测试一起删掉**；★ **最刺眼的一处**：`LeftPanel.tsx` 里那两行 `as _Unused` 假导入**存在的唯一理由**是让一条源码 pin 测试继续匹配到名字 ⇒ **一个为了留住测试而存在的导入不是接线** ⇒ 假导入删掉，pin 改成「钉在跑的那一份」+「那一份不在了」；★ **`permissions/GrantsList` 不能盲删**：授权**过滤器**只在那里面被用（`filter.scope` / `filter.decision` / `filter.category` / `filter.query`），而活着的设置页授权列表**一个过滤都没有** ⇒ 删它是丢能力 ⇒ 它与 `chat/SummaryFooter` / `chat/SummaryFallbackBadge` / `ThemeSettings` / `TokenChart`（桌面端**根本没有第二份**）、以及 `ConfirmDialog`（风险解释，且 `matchedRules` 在 wire 上无来源）/ `StaleWarning`（30s / 2m / 5m 三档，活着的 `Header` 只有单一 60s 阈值）/ `TaskWindow`（任务详情面板）/ `SessionListRow`（`lastAgentEvent` 行，daemon 有真数据而活列表就是不渲染）一起**留在门禁名单上**（18 → 11）⇒ 下一波逐条裁定那十一个 | 桌面端 `components/ActivityIndicator.tsx` / `components/ChatView.tsx` / `components/ProjectList.tsx` / `components/TaskList.tsx` / `components/chat/FileDiffCard.tsx` / `components/chat/PlanCard.tsx` / `components/modelDropdownValue.ts` / `components/LeftPanel.tsx` | 61 | `f024c451` |
 | 61 | **the public surface manifest registered the tau3 tiering's SYMBOLS but not its STATUS** —— 对方第 28 封说 `eval_api` 漏登 `UNATTESTED` ⇒ 回源核实**属实**，而且比信里写的**更窄**：状态根本不是 API 符号，它是一个**取值集合** + 一组**wire 字段名** + 一个**当前值** ⇒ ★ **「登记了一个符号」不等于「登记了那一块」**（那一块还有字段名、值、选项名）⇒ 清单新增三类：`eval_tiering_status_states`（枚举常量名**映射到** CLI 打印的小写标签）、`eval_tiering_status_fields`（`Cli.emitTau3` 为状态本身写的那两个键）、`eval_tiering_current_status`（出处推出来的当前状态 —— rollout run id 从没被记过 ⇒ `UNATTESTED`，门禁会问它 ⇒ 这个值不会烂掉）⇒ 门禁 `PublicSurfaceManifestR420cTest.theTieringStatusIsPublishedAndItIsTheOneTheProvenanceImplies`（三道检查，每道都带「门禁必须看得见东西」的守卫）+ **十一项反向验，每项精确只咬一条断言**；★ **顺带修掉上一波的登记错位**：R440 那条被追加进了 §九 的表，编号 **77** —— 而 **77 是 §7.2 的行号**（另一件事）⇒ 同一个 id 出现在两张表里 ⇒ 挪回 §7.2 作第 88 行，本轮这条是第 89 行 | 62 | *this round* |
+| 63 | **桌面端最后三个「零渲染点」组件：不是删，是接线** —— 波次 64 / R443：判据仍然是「数据背后有没有」，而上一波判的是「组件背后的数据有没有」⇒ 授权过滤器**接进活着的设置页**（`pages/SettingsPage.tsx` 渲染它；它原来只被一个从未被挂载的组件引用，所以活着的设置页列了每一条授权却没有任何窄窄的方法）⇒ 匹配规则搬进控件模块（`matchesGrantFilter`：规则与陈述它的控件是一件事），并且补上了它从来没有过的样式（全仓没有一份样式表样式过它）⇒ 授权列表是活着的 `PermissionsTab` 的重复品，删⇒ 会话行的**那两行搬到了活着的行上**（`SessionSummaryLines.tsx`，由 `SessionList.tsx` 的**两条渲染路径**共用）—— 守护进程从 R270 起就在每一行填 `lastAgentEvent`（它自己都有契约测试），而桌面端从来不绘：数据在，渲染器不在⇒ ⇒ **门禁名单清空**（18 → 11 → 3 → 0）⇒ 规则变成**无条件**：每个 `src/components/**` 文件都必须从入口可达，没有名单可查⇒ ★ **名单就是死代码的藏身处**，每一条都是一句没人兑现的承诺⇒ ★ **两个 pin 跟着代码走**（`smoke.test.tsx` 的 check 5 / 26 改问活问题：行绘不给给摘要行？设置页渲染过滤器？）—— **问「这个文件存在吗」分不出活组件与死组件**，它只认得名字 | 63 | *this round* |
 | 62 | **桌面端剩下的十一个「零渲染点」组件：八个删掉，三个接线** —— 波次 63 / R442 逐条量了剩下的十一个：★ **判据不是「组件像不像重复品」，是「它背后的数据有没有」** ⇒ ToolCallCard（活的那份是 markdown 渲染器，「markdown 就是 UI」）/ SummaryFooter（`## Summary` 是 supervisor 那条路的约定，引擎主路径不用它）/ SummaryFallbackBadge（`SummaryBlock.fallback` 没有生产者）/ StaleWarning（仓里自己的 pin 写着它不许挂载，而且 30s 阈值是用户 R349 否决过的）/ ConfirmDialog（活的那份是 ConsentModal，而它独有的风险解释要 `matchedRules`/`categories`/`callSummary` —— **三个都不在 wire 上**）/ TaskWindow（活的那份是 KanbanPanel，而 `cancelTask` 自己的注释就说守护进程没有 per-task kill RPC）/ ThemeSettings（它要 `aethercode-themes` 的 `ThemeStore`，桌面端没声明这个依赖，守护进程的 `theme/*` 已在 R437 撤下）/ TokenChart（半成品：全仓**一条 CSS 规则都没有**，「24h/7d」的历史还是客户端自己合成的增量）⇒ **八个连同各自的样式表与测试一起删掉**；⇒ 剩下三个是**接线**（授权过滤器只在那两个死组件里被用，而守护进程真的填了 `lastAgentEvent` 而活列表不渲染）⇒ 门禁名单 11 → 3 ⇒ ★ **顺带查出一个真的用户可见缺陷**：`components/chat/chat.css` **没有任何文件 import 它**（全树没有一条 `import './chat.css'`，也没有 `@import`）⇒ 整份是死的 —— **而它里面藏着 `SubagentSpawnCard` 的样式，那个组件是活的**（聊天里渲染后台子 agent 的卡片）⇒ ★ **那张活卡片一直是没样式的** ⇒ 样式搬回组件旁边（`components/chat/SubagentSpawnCard.css`，组件自己 import）⇒ ★ **R440 登记里那句「chat.css 与活着的 ToolCallCard 共用」是错的**（它跟谁都不共用，那张卡也不是活的）⇒ ★ 顺带删掉两条**钉不到任何东西**的测试：`stress10h.test.tsx` 的「TokenChart buffer cap」与「SummaryFooter patch loop」两条用例**都不 import 那个组件** —— 各自在本地重写了一遍算法再断言自己那份 ⇒ 「把组件删了它们照样绿」⇒ 跟组件一起走 | 63 | *this round* |
 ★ **the Wave cell is the wave that added the row** -- that is what it is
 for rows 1-40 and for rows 60+. **For rows 41-59 it duplicates the row

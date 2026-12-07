@@ -73,27 +73,21 @@ ENTRY = "main.tsx"
 # production file imports it, and nothing reachable reaches it either.
 # The register names the gap; this list is the ONE copy of the names.
 #
-# ★ R442: eight more entries left this list. They were measured one
-#   by one, and each of them fell into one of three buckets: a
-#   duplicate of what the live UI already renders (ToolCallCard — the
-#   markdown renderer replaced the card), a paper capability whose
-#   data source does not exist (SummaryFallbackBadge — no producer for
-#   the fallback flag; ThemeSettings — the theme RPCs were withdrawn
-#   in R437), or a promise the repo itself had already overruled
-#   (StaleWarning — the user raised the stale floor to 60s in R349,
-#   and the repo's own pin says it must not be mounted). Deleting
-#   them costs no live capability — what they promised is registered
-#   as the residual gaps instead.
+# ★ R443: THE LIST IS EMPTY ★ the last three entries were not deleted
+#   -- they were WIRED. The grants filter is rendered by the live settings
+#   page (it used to be mounted only by a component that was never mounted,
+#   so the live page listed every grant with no way to narrow them down).
+#   The grants list was a duplicate of that page's own list, so it went. The
+#   session row's agent-activity summary moved onto the live row (the daemon
+#   has filled `lastAgentEvent` since R270; the live list never drew it), so
+#   that row went too.
 #
-#   The three that stay are the ones where deleting WOULD drop a
-#   capability: the grants filter is only wired in a dead component,
-#   the grants list is its sibling, and the session row carries the
-#   lastAgentEvent line the daemon really fills.
-KNOWN_UNREACHABLE = {
-    "components/permissions/GrantsFilter.tsx",
-    "components/permissions/GrantsList.tsx",
-    "components/session/SessionListRow.tsx",
-}
+#   ⇒ THE RULE IS NOW UNCONDITIONAL: every file under `src/components/**`
+#   must be reachable from the entry point. A new dead component turns this
+#   gate red with no list to consult -- which is the point: the list was
+#   where dead code went to hide, and every entry in it was a promise nobody
+#   had to keep.
+KNOWN_UNREACHABLE = set()
 
 IMPORT_RE = re.compile(r"import\s+([^;]*?)\s+from\s*['\"]([^'\"]+)['\"]", re.S)
 SIDE_EFFECT_RE = re.compile(r"import\s*['\"]([^'\"]+)['\"]")

@@ -20,6 +20,12 @@
 
 // Phase 5 (T-5-09): GrantsFilter.
 //
+// R443: this component used to be mounted only by
+// `permissions/GrantsList.tsx` -- which was itself never mounted, so
+// the desktop's settings page listed every grant with no way to
+// narrow them down. It is now rendered by the live settings page,
+// and `matchesGrantFilter` (below) owns the matching rule.
+//
 // Filter controls for the GrantsList. Three axes:
 //   - scope     (user / project / session / all)
 //   - decision  (allow / deny / all)
@@ -33,6 +39,7 @@
 // controlled.
 
 import { type ChangeEvent } from 'react';
+import type { Grant } from '../../rpc/types';
 
 export type GrantScope = 'user' | 'project' | 'session' | 'all';
 export type GrantDecision = 'allow' | 'deny' | 'all';
@@ -53,6 +60,23 @@ export const EMPTY_GRANTS_FILTER: GrantsFilterValue = {
 
 export function isFilterActive(f: GrantsFilterValue): boolean {
   return f.scope !== 'all' || f.decision !== 'all' || f.category.length > 0 || f.query.length > 0;
+}
+
+/** Does this grant pass the filter? THE matching rule lives here,
+ * beside the control that states it -- the page that renders the
+ * filter must not carry a second copy of it. */
+export function matchesGrantFilter(g: Grant, f: GrantsFilterValue): boolean {
+  if (f.scope !== 'all' && g.scope !== f.scope) return false;
+  if (f.category && !g.category.toLowerCase().includes(f.category.toLowerCase())) {
+    return false;
+  }
+  if (f.decision !== 'all' && g.decision !== f.decision) return false;
+  if (f.query) {
+    const q = f.query.toLowerCase();
+    const hay = `${g.category} ${g.reason ?? ''} ${g.id}`.toLowerCase();
+    if (!hay.includes(q)) return false;
+  }
+  return true;
 }
 
 export interface GrantsFilterProps {

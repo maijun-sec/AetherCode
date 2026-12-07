@@ -78,9 +78,14 @@ describe('Phase 7 / T-7-09: Desktop smoke (38 checks)', () => {
     expect(exists('src/components/session/SessionListVirtual.tsx')).toBe(true);
     expect(read('src/components/session/SessionListVirtual.tsx')).toMatch(/findRowAt/);
   });
-  it('check 5: SessionListRow exists + clickable', () => {
-    expect(exists('src/components/session/SessionListRow.tsx')).toBe(true);
-    expect(read('src/components/session/SessionListRow.tsx')).toMatch(/onClick/);
+  it('check 5: the session row draws the agent-activity summary', () => {
+    // ★ R443: THE PIN MOVED WITH THE CODE ★ the row used to be
+    // `SessionListRow.tsx` -- a component that was never mounted, so
+    // the daemon's `lastAgentEvent` was filled on every row and never
+    // drawn. The live list renders the summary lines now.
+    expect(exists('src/components/session/SessionSummaryLines.tsx')).toBe(true);
+    expect(read('src/components/session/SessionSummaryLines.tsx')).toMatch(/lastAgentEvent/);
+    expect(read('src/components/SessionList.tsx')).toMatch(/SessionSummaryLines/);
   });
   it('check 6: LeftPanel wires SessionList', () => {
     expect(read('src/components/LeftPanel.tsx')).toMatch(/SessionList/);
@@ -204,9 +209,13 @@ describe('Phase 7 / T-7-09: Desktop smoke (38 checks)', () => {
   });
 
   // 9. Permissions (3)
-  it('check 26: GrantsList + GrantsFilter', () => {
-    expect(exists('src/components/permissions/GrantsList.tsx')).toBe(true);
+  it('check 26: the live settings page FILTERS its grants', () => {
+    // ★ R443: THE PIN MOVED WITH THE CODE ★ the filter used to be
+    // mounted only by `GrantsList.tsx`, which was itself never mounted
+    // -- so the live page listed every grant with no way to narrow
+    // them down. The page renders the filter now.
     expect(exists('src/components/permissions/GrantsFilter.tsx')).toBe(true);
+    expect(read('src/pages/SettingsPage.tsx')).toMatch(/GrantsFilter/);
   });
   it('check 27: useRevokeGrant + useClearGrants mutations', () => {
     expect(read('src/rpc/mutations.ts')).toMatch(/useRevokeGrant/);

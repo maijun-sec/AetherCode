@@ -23,6 +23,14 @@ import { useStore } from '../store';
 import type { SessionInfo } from '../lib/methods';
 import { VariableSizeList } from './session/SessionListVirtual';
 import { SessionRenameButton } from './session/SessionRenameButton';
+// R443: the agent-activity summary lines (R270). The daemon has
+// filled `lastAgentEvent` on every row since R270; the live list
+// never drew it because the component that could was never mounted.
+import {
+  SessionSummaryLines,
+  sessionSummaryLineCount,
+  SUMMARY_LINE_HEIGHT,
+} from './session/SessionSummaryLines';
 import './SessionList.css';
 
 /** Sidebar session stack. Lists every session the daemon
@@ -388,7 +396,14 @@ export function SessionList({ items: propItems, height, emptyMessage, onNewSessi
       // = 20.25px content + 3px margin-bottom = 23px,
       // plus 12px meta + 10px*2 padding = 45px content,
       // plus 2px margin + 2px border = ~72px.
-      itemHeight={() => 72}
+      // R443: a row that draws summary lines is taller. The height is
+      // decided by the SAME function that decides the lines, so the
+      // virtual list cannot clip what the row draws.
+      itemHeight={(_, row) =>
+        row.kind === 'session'
+          ? 72 + sessionSummaryLineCount(row.session) * SUMMARY_LINE_HEIGHT
+          : 72
+      }
       itemKey={(_, r) => r.key}
       renderItem={(_, row, style) => {
         if (row.kind === 'broken') {
@@ -444,6 +459,11 @@ export function SessionList({ items: propItems, height, emptyMessage, onNewSessi
                   </>
                 )}
               </div>
+              <SessionSummaryLines
+                title={s.title}
+                preview={s.preview}
+                lastAgentEvent={s.lastAgentEvent}
+              />
             </div>
             {/* R434 (B42): rename. Shown on EVERY row (including the
                 current one -- renaming the session you are in is the
@@ -577,6 +597,11 @@ export function SessionList({ items: propItems, height, emptyMessage, onNewSessi
                   </>
                 )}
               </div>
+              <SessionSummaryLines
+                title={s.title}
+                preview={s.preview}
+                lastAgentEvent={s.lastAgentEvent}
+              />
             </div>
             {/* R434 (B42): rename -- same component, same behaviour. */}
             {!trashMode && (

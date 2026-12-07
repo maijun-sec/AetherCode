@@ -122,6 +122,61 @@
 
 /* ----- grants list ---------------------------------------------------- */
 
+/* R443: the grants filter. These rules never existed: the filter
+ * component was mounted by nothing, so nothing ever styled it. */
+.grants-filter {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  margin: 6px 0 10px;
+}
+.grants-filter-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+}
+.grants-filter-field {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  font-size: 10px;
+  color: var(--text-dim);
+}
+.grants-filter-grow { flex: 1 1 140px; min-width: 0; }
+.grants-filter-label {
+  text-transform: uppercase;
+  letter-spacing: 0.4px;
+  font-size: 9px;
+}
+.grants-filter-field input,
+.grants-filter-field select {
+  flex: 1 1 auto;
+  min-width: 0;
+  padding: 3px 6px;
+  border: 1px solid var(--border);
+  border-radius: 5px;
+  background: var(--bg-input);
+  color: var(--text);
+  font-family: inherit;
+  font-size: 11px;
+}
+.grants-filter-clear {
+  padding: 3px 8px;
+  border: 1px solid var(--border);
+  border-radius: 5px;
+  background: transparent;
+  color: var(--text-dim);
+  font-family: inherit;
+  font-size: 10px;
+  cursor: pointer;
+}
+.grants-filter-clear:hover { color: var(--text); }
+.grants-filter-count {
+  font-size: 10px;
+  color: var(--text-dim);
+  font-variant-numeric: tabular-nums;
+}
 .settings-grants {
   list-style: none;
   margin: 0;
