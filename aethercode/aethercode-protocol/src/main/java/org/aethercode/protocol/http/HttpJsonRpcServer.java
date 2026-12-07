@@ -228,6 +228,32 @@ public final class HttpJsonRpcServer {
         return ensembleRunner;
     }
 
+    // ------------------------------------------------------------------
+    // R429: the Tier-3 paper-compat surface.
+    //
+    //  The eight `paperCompat.*` names were registered on the STDIO
+    //  dispatcher only (`PaperCompatRpc.register`), so the desktop, the
+    //  TUI and every other HTTP client got -32601 for all of them — a
+    //  capability that existed in the product and could not be reached
+    //  by the app the user actually runs.
+    //
+    //  Same shape as the ensemble runner above: the implementations live
+    //  in aethercode-orchestration, which depends on protocol, so this
+    //  switch cannot call them directly. It routes through the
+    //  eight-method contract, and DaemonRunner installs the
+    //  orchestration-backed implementation.
+    // ------------------------------------------------------------------
+
+    private volatile org.aethercode.protocol.methods.PaperCompatPort paperCompatPort;
+
+    public void setPaperCompatPort(org.aethercode.protocol.methods.PaperCompatPort port) {
+        this.paperCompatPort = port;
+    }
+
+    public org.aethercode.protocol.methods.PaperCompatPort paperCompatPort() {
+        return paperCompatPort;
+    }
+
     /** Route an ensemble RPC, or fail loudly when unwired. */
     private Object routeEnsemble(Object params) {
         org.aethercode.protocol.methods.EnsembleRunner r = ensembleRunner;
@@ -1353,6 +1379,22 @@ public final class HttpJsonRpcServer {
             // same as the four above.
             case "compact/probe"                      -> routeCompact(m -> m.probe(params));
 
+            // R429: the Tier-3 paper-compat surface. These eight names
+            // were registered on the STDIO dispatcher only, so the
+            // desktop (which speaks HTTP) got -32601 for all of them.
+            // The implementations live in aethercode-orchestration and
+            // this switch lives in aethercode-protocol, so the route
+            // goes through the PaperCompatPort contract; DaemonRunner
+            // installs the orchestration-backed instance.
+            case "paperCompat.architecture.recommend" -> routePaperCompat(p -> p.architectureRecommend(params));
+            case "paperCompat.saturation.assess"      -> routePaperCompat(p -> p.saturationAssess(params));
+            case "paperCompat.redflag.inspect"        -> routePaperCompat(p -> p.redflagInspect(params));
+            case "paperCompat.byzantine.observe"      -> routePaperCompat(p -> p.byzantineObserve(params));
+            case "paperCompat.byzantine.flagged"      -> routePaperCompat(p -> p.byzantineFlagged(params));
+            case "paperCompat.byzantine.reset"        -> routePaperCompat(p -> p.byzantineReset(params));
+            case "paperCompat.voting.firstToAheadByK" -> routePaperCompat(p -> p.votingFirstToAheadByK(params));
+            case "paperCompat.plan.executeSequence"   -> routePaperCompat(p -> p.planExecuteSequence(params));
+
             default -> throw new JsonRpcProtocolException(
                     "unknown method: " + method,
                     JsonRpcError.of(JsonRpcError.METHOD_NOT_FOUND, method));
@@ -1373,6 +1415,31 @@ public final class HttpJsonRpcServer {
             return Map.of("ok", false, "reason", "memory not configured");
         }
         return handler.apply(memoryMethods);
+    }
+
+    /** Route one paper-compat RPC to the installed port.
+     *
+     *  <p>&#9670; UNWIRED IS NOT "NO SUCH METHOD" &#9670; an unwired
+     *  surface answers a loud "not configured" envelope, not -32601:
+     *  "this daemon does not carry the surface" and "the method name does
+     *  not exist" are DIFFERENT claims, and a client that cannot tell them
+     *  apart will report the wrong one. (Same shape as
+     *  {@link #routeMemory}.) */
+    private Map<String, Object> routePaperCompat(
+            java.util.function.Function<
+                    org.aethercode.protocol.methods.PaperCompatPort,
+                    Object> handler) {
+        org.aethercode.protocol.methods.PaperCompatPort port = paperCompatPort;
+        if (port == null) {
+            return Map.of("ok", false, "reason", "paper-compat surface not configured");
+        }
+        Object result = handler.apply(port);
+        if (result instanceof Map<?, ?> m) {
+            @SuppressWarnings("unchecked")
+            Map<String, Object> out = (Map<String, Object>) m;
+            return out;
+        }
+        return Map.of("ok", true, "result", result);
     }
 
     private Map<String, Object> engineInfo() {

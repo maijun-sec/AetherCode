@@ -1005,10 +1005,10 @@ coupling it was meant to remove. Slug uniqueness is checkable from the
 register; "this slug still points at the thing we registered" is checkable
 only by the human who chose it.
 
-**Why it is its own round:** 112 item-level rows carry an identity today
-(§2.3 8 + §三 17 + §四 6 + §五 1 + §7.2 80). Each needs a slug **chosen on
+**Why it is its own round:** 113 item-level rows carry an identity today
+(§2.3 8 + §三 17 + §四 6 + §五 1 + §7.2 81). Each needs a slug **chosen on
 purpose**, and a bulk-generated set would be derived from the current text --
-i.e. the failure, spelled differently. One round, 112 decisions, plus the
+i.e. the failure, spelled differently. One round, 113 decisions, plus the
 uniqueness gate.
 
 ★ **R420x: the counts moved because §7.2 grew** (rows 67-74: the two
@@ -1997,6 +1997,87 @@ deletes nothing; an unknown scope is refused; **no lifecycle => an
 explicit refusal, not a silent no-op**; the stdio dispatcher answers
 `memory/forget`; the HTTP transport routes it).
 
+### B37 - CLOSED (R429) - Eight `paperCompat.*` methods were registered on the stdio dispatcher only: the desktop, the TUI and every other HTTP client got `-32601 method not found`
+
+**Shape:** the downstream's letter #24 (§四) carried one item of the shape
+"the same capability is answered on one transport and dead on the other" --
+the R420m `compact/probe` shape, the R720 `memory/*` shape and the R367
+`permission/*` shape, all of them fixed by adding an arm to the HTTP
+switch, all of them found BY HAND.
+
+**What was true here:** true, and true of the CODE:
+
+- the eight names are registered by `PaperCompatRpc.register` on the
+  **stdio** dispatcher (`DaemonRunner.runInternal`), while the desktop's
+  daemon is the **HTTP+WS** one (`DaemonRunner.runHttp`);
+- `HttpJsonRpcServer`'s hand-rolled dispatch switch had **no arm** for
+  any of them => `POST /jsonrpc` with `paperCompat.redflag.inspect`
+  answered `-32601 method not found`;
+- measured over the whole tree: the stdio dispatcher serves **166**
+  names, the HTTP switch serves **158**, and the eight that only stdio
+  answered were **exactly** these eight (the http-only set was empty).
+
+★ **why the published surface could not see it**: `public-surface.json`
+publishes the daemon's served surface as the **union** of the two
+transports, so a name served on ONE of them looks served. The manifest
+gate cannot see this class of drift either -- and neither can its
+`notServed` list, which only knows about names whose declaring class
+production never instantiates (19 of them: 12 `task/*` + 6 `theme/*` +
+`context/info` -- that is B19).
+
+**The fix -- a port, and the switch arms:**
+
+| transport | before | after |
+|---|---|---|
+| stdio | `PaperCompatRpc.register(dispatcher)` | unchanged |
+| HTTP+WS | `-32601 method not found` | eight `case` arms routing to the same implementation |
+
+`PaperCompatPort` (protocol) is the eight-method contract the switch
+routes to; `PaperCompatRpc` (orchestration) implements it. ★ **why a port
+and not the class**: the implementations live in `aethercode-orchestration`
+and the switch lives in `aethercode-protocol`, and orchestration depends
+on protocol -- so protocol cannot depend on orchestration (that would be a
+cycle). This is the same shape as `EnsembleRunner` (R419s).
+
+★ **an unwired surface says so**: the route answers
+`{"ok": false, "reason": "paper-compat surface not configured"}`, NOT
+`-32601` -- "this daemon does not carry the surface" and "the method name
+does not exist" are DIFFERENT claims, and a client that cannot tell them
+apart will report the wrong one.
+
+**The gate:** `scripts/check-transport-parity.py` -- **7 invariants plus
+6 reverse checks**. It measures the two transports' served sets with the
+MANIFEST's own two rules (a class production never instantiates
+registers nothing; a constant reference resolves against the declaring
+file), so its numbers and the manifest's cannot disagree, and it asserts:
+
+1. the two transports serve the SAME names (both directions);
+2. every published name is served on both transports;
+3. every name the daemon serves is published -- the OTHER half of 2: a
+   name dropped from the manifest looks like a clean-up, not like a hole;
+4. every name published as NOT served is served by neither transport;
+5. the HTTP switch's paper-compat arms and the `PaperCompatPort` contract
+   agree (every declared method is routed exactly once) -- so the gate
+   cannot pass vacuously;
+6. production installs the port;
+7. the gate sees something (no vacuous truth).
+
+**The behaviour tests:** `HttpJsonRpcServerPaperCompatR429Test` (3 cases
+-- all eight names are ROUTED rather than -32601'd, an installed port
+answers, and every name reaches ITS OWN handler, so a copy-paste slip in
+the switch is caught) and `DaemonRunnerPaperCompatHttpR429Test` (2 cases
+-- the PRODUCTION wiring (`DaemonRunner.installPaperCompatSurface`, the
+same call the daemon makes) plus a real `POST /jsonrpc` over a socket:
+the eight names survive the HTTP transport, and `paperCompat.redflag.inspect`
+answers with the real detector's verdict).
+
+★ **still open after this one**: the eight names are **not** in
+`METHOD_TAGS`, so `/api/methods` still does not publish them (that is the
+other half of B18), and `paperCompat.voting.firstToAheadByK` still throws
+an internal error on an empty sample list instead of refusing politely.
+
+---
+
 ---
 
 ## C. Deliberately out of scope
@@ -2090,6 +2171,7 @@ starts from the truth):
 | 45 | **B35** (the memory layer's two remaining rows of the "the comment promised more than the code did" shape -- the sensitivity label was stored since R230 and NOTHING read it (its only caller was a test), so a PII entry was injected into the model prompt like any other and the audit's `filtered-pii` decision had zero producers; and the `MemoryAudit.Action` enum advertised TEN actions while the production path produced three, two of them describing operations this codebase does not perform at all -- the soft delete was logged as a TOTAL under `decay`, so the log could never say WHICH entries were forgotten) | 45 | *this round* |
 | 46 | **A11** (four of the twenty real builtin skills had NO description at all: the frontmatter parser read an indented plain-text block as a sub-map, skipped every prose line and stored an empty MAP -- the downstream's letter #36 reported the adjacent symptom as "the parser does not strip quotes", which measured FALSE: the parser strips them and has done since the first commit) | 46 | *this round* |
 | 47 | **B36** (the hard-delete stage of the forgetting pipeline had NO production entry point: `ForgettingPolicy.prune` was called from tests only -- the several other `prune(` methods in `src/main` are four other classes -- and the aggressive sweep `force=true` had no caller at all, so the second tier of the pipeline was a method and nothing else; R425 had just deleted the `prune` audit action for exactly that reason) | 47 | *this round* |
+| 48 | **B37** (eight `paperCompat.*` methods were registered on the STDIO dispatcher only: the desktop, the TUI and every other HTTP client got `-32601 method not found` for a capability that existed in the product -- measured over the whole tree, the stdio dispatcher served 166 names and the HTTP switch 158, and the eight that only stdio answered were exactly these; the published surface could not see it, because it publishes the UNION of the two transports) | 48 | *this round* |
 
 **⇒ The order for the next round:** A1 is DONE (R419u — and the
 claim itself was corrected on the way: the evaluation LOOP was always
@@ -2624,3 +2706,31 @@ was recorded as unfixed).  ⇒ **ours does NOT have that hole** — `SPAN_LABEL`
 ANY parenthesised content and `tri_state` tests `startswith("部分修")` —
 but it had no way to SAY "this label I did not understand".  ⇒ `check-blog-gap-labels.py`
 now **REPORTS** an unreadable label (and fails on it) — ★ **一个读不懂的标签不能被默默归进任何一档**（它会让三个数的和比条目数少一个，而报告上看不出来）。
+
+**★ R429 (wave 50) — the downstream's letter #24 §四, verified at source ★** one
+item: "the eight `paperCompat.*` names are served on stdio only".  ★ **true, and
+true of the CODE**: measured over the whole tree, the stdio dispatcher serves
+**166** names and the HTTP switch serves **158**, and the eight that only stdio
+answered are **exactly** these (the http-only set is empty) ⇒ the desktop, the TUI
+and every other HTTP client got `-32601 method not found` for a capability that
+existed in the product.  ⇒ fixed with a **port**: `PaperCompatPort` (protocol,
+eight methods) implemented by `PaperCompatRpc` (orchestration) — ★ **why a port
+and not the class**: orchestration depends on protocol, so protocol cannot depend
+on orchestration (that would be a cycle) ⇒ the same shape as `EnsembleRunner`
+(R419s); the HTTP switch gains **eight arms**, and the daemon installs the real
+implementation via `DaemonRunner.installPaperCompatSurface`.  ⇒ ★ **an unwired
+surface answers "not configured", not -32601**: "this daemon does not carry the
+surface" and "the method name does not exist" are different claims.  ⇒ ★ **and
+the published surface could not have seen it**: `public-surface.json` publishes
+the **union** of the two transports, so a name served on one of them looks
+served ⇒ the manifest gate cannot see this class of drift ⇒ **new gate**
+`scripts/check-transport-parity.py` (**7 invariants + 6 reverse checks**): it
+measures the two surfaces with the **manifest's own two rules** (a class
+production never instantiates registers nothing; a constant reference resolves
+against the declaring file) ⇒ its numbers and the manifest's cannot disagree,
+and it asserts the two transports serve the **same** names (both directions),
+that the published surface is neither over- nor under-stated, that the port
+contract and the switch arms agree (so the gate cannot pass vacuously), and
+that production really installs the port.  ⇒ behaviour tests
+`HttpJsonRpcServerPaperCompatR429Test` (3) and `DaemonRunnerPaperCompatHttpR429Test`
+(2 -- production wiring + a real `POST /jsonrpc` over a socket).

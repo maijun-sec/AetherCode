@@ -784,6 +784,13 @@ final class DaemonRunner {
             // memory/forget RPC needs the lifecycle that owns the
             // forgetting policy.
             http.memoryMethods().setMemoryLifecycle(http.methods().memoryLifecycle());
+            // R429: the Tier-3 paper-compat surface on the HTTP+WS
+            // transport too. The eight `paperCompat.*` names were
+            // registered on the STDIO dispatcher only, so the desktop
+            // (which speaks HTTP) got -32601 for all of them — the
+            // desktop-only dead end of R720's memory/* and R367's
+            // permission/grants, one surface over.
+            installPaperCompatSurface(http);
             // R367: same second-transport lesson for the permission and
             // grant surfaces. The stdio `registerAll` calls in
             // runInternal make these work for the TUI; the HTTP+WS
@@ -1892,6 +1899,27 @@ final class DaemonRunner {
             LOG.warn("R419e: ensureSnapshotStore({}) — setSnapshotStore failed: {}",
                     pathHint, e.getMessage());
         }
+    }
+
+    /** R429: install the Tier-3 paper-compat surface on the HTTP
+     *  transport.
+     *
+     *  <p>&#9670; WHY A HELPER &#9670; the eight {@code paperCompat.*}
+     *  names were registered on the STDIO dispatcher only, so the desktop
+     *  &#8212; which speaks HTTP &#8212; got {@code -32601 method not
+     *  found} for all of them.  The implementations live in
+     *  {@code aethercode-orchestration} and the HTTP dispatch switch lives
+     *  in {@code aethercode-protocol}, so the switch routes through the
+     *  {@link org.aethercode.protocol.methods.PaperCompatPort} contract and
+     *  the daemon installs the orchestration-backed instance.
+     *
+     *  <p>Package-private so the test can exercise the SAME wiring the
+     *  daemon does &#8212; a test that built its own port would be
+     *  structurally incapable of failing (the R371 shape).
+     */
+    static void installPaperCompatSurface(
+            org.aethercode.protocol.http.HttpJsonRpcServer http) {
+        http.setPaperCompatPort(new PaperCompatRpc());
     }
 
     /**

@@ -44,6 +44,7 @@ import org.aethercode.orchestration.verifier.RedFlagDetector;
 import org.aethercode.orchestration.verifier.RedFlagDetector.RedFlag;
 import org.aethercode.protocol.jsonrpc.JsonRpcError;
 import org.aethercode.protocol.jsonrpc.JsonRpcProtocolException;
+import org.aethercode.protocol.methods.PaperCompatPort;
 import org.aethercode.protocol.server.JsonRpcDispatcher;
 import org.aethercode.protocol.server.JsonRpcMethodHandler;
 import org.slf4j.Logger;
@@ -83,7 +84,7 @@ import java.util.Objects;
  *       state (used between runs / sessions)</li>
  * </ul>
  */
-public final class PaperCompatRpc {
+public final class PaperCompatRpc implements PaperCompatPort {
 
     private static final Logger LOG = LoggerFactory.getLogger(PaperCompatRpc.class);
 
@@ -125,6 +126,7 @@ public final class PaperCompatRpc {
     /* ---------------- RPC method implementations ---------------- */
 
     /** paperCompat.architecture.recommend */
+    @Override
     public Object architectureRecommend(Object params) {
         Map<String, Object> m = castParams(params);
         TaskFeatures f = new TaskFeatures(
@@ -144,6 +146,7 @@ public final class PaperCompatRpc {
     }
 
     /** paperCompat.saturation.assess */
+    @Override
     public Object saturationAssess(Object params) {
         Map<String, Object> m = castParams(params);
         @SuppressWarnings("unchecked")
@@ -165,6 +168,7 @@ public final class PaperCompatRpc {
     }
 
     /** paperCompat.redflag.inspect */
+    @Override
     public Object redflagInspect(Object params) {
         Map<String, Object> m = castParams(params);
         String output = stringOr(m, "output", "");
@@ -184,6 +188,7 @@ public final class PaperCompatRpc {
     }
 
     /** paperCompat.byzantine.observe */
+    @Override
     public Object byzantineObserve(Object params) {
         Map<String, Object> m = castParams(params);
         String agentId = stringOr(m, "agentId", "");
@@ -206,17 +211,20 @@ public final class PaperCompatRpc {
     }
 
     /** paperCompat.byzantine.flagged */
+    @Override
     public Object byzantineFlagged(Object params) {
         return Map.of("flaggedAgents", byzantineDetector.flaggedAgents());
     }
 
     /** paperCompat.byzantine.reset */
+    @Override
     public Object byzantineReset(Object params) {
         byzantineDetector.reset();
         return Map.of("ok", true);
     }
 
     /** paperCompat.voting.firstToAheadByK */
+    @Override
     public Object votingFirstToAheadByK(Object params) {
         Map<String, Object> m = castParams(params);
         int k = (int) doubleOr(m, "k", 1.0);
@@ -240,6 +248,7 @@ public final class PaperCompatRpc {
     }
 
     /** paperCompat.plan.executeSequence */
+    @Override
     public Object planExecuteSequence(Object params) {
         Map<String, Object> m = castParams(params);
         @SuppressWarnings("unchecked")
