@@ -134,7 +134,7 @@ public class QueryEngine {
     private volatile String defaultAgentBlock = "";
     private volatile String planModeSuffix = "";
     /** per-query memory section. The engine sets this before each
-     *  {@link #query(String)} call (with the output of {@code MemoryRecall.render(...)})
+     *  {@link #query(String)} call (with the output of {@code MemoryRanker.render(...)})
      *  and resets it to empty after the stream ends. Combined with the
      *  planModeSuffix to form the full system prompt for the current turn.
      *  Volatile because the engine writes on the main thread and the
@@ -2174,7 +2174,7 @@ public class QueryEngine {
 
     /** set the per-query memory section. Called by the engine
      *  before each {@link #query(String)} call with the output of
-     *  {@code MemoryRecall.render(...)}. The QueryEngine resets it to
+     *  {@code MemoryRanker.render(...)}. The QueryEngine resets it to
      *  empty when the query stream ends so subsequent queries start
      *  fresh. */
     public void setMemorySection(String section) { this.memorySection = section == null ? "" : section; }

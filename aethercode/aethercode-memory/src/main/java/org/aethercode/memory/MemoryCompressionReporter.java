@@ -25,12 +25,31 @@ package org.aethercode.memory;
 /**
  * R420r (B23): where a MEMORY-side compression reports its outcome.
  *
- * <p>★ WHY THIS EXISTS ★ the transcript side has twelve compression
- * counters ({@code l5Compacts} and friends) and every one of them
- * answers "how much". The memory side had NONE: the project memory's
- * own change-log summarisation ran, produced either a model summary or
- * a placeholder line, and left no trace anywhere. So
+ * <p>★ WHY THIS EXISTS ★ the transcript side answers "how much"
+ * and the MEMORY side had no number at all: the project memory's own
+ * change-log summarisation ran, produced either a model summary or a
+ * placeholder line, and left no trace anywhere. So
  *
+ * <p>★ THE TRANSCRIPT SIDE HAS ELEVEN, NOT TWELVE ★ the
+ * compression counters that belong to the transcript pipeline are
+ * {@code l1Offloads} / {@code l1CharsSaved} / {@code l2Microcompacted} /
+ * {@code l2CharsSaved} / {@code l3TranscriptDedupHits} / {@code l4Strips} /
+ * {@code l4Dropped} / {@code l5Compacts} / {@code lastCompactionTokens} /
+ * {@code compactFailures} / {@code anchorInjections}. A twelfth counter sits
+ * in the same class but belongs to the TOOL EXECUTOR ({@code l3DedupHits}
+ * dedupes repeated calls, not transcript content), so a count of twelve
+ * "transcript-side counters" was one too many.
+ *
+ * <p>★ THE MEMORY SIDE HAS THREE NUMBERS NOW ★ they are
+ * {@code memoryCompressions} / {@code memoryModelSummaries} /
+ * {@code memoryTagOnlyFallbacks}, published by
+ * {@code MetricsCollector.snapshot()} and registered in the public surface
+ * manifest. Before this seam existed the memory side had NONE — and a reader who
+ * meets that sentence inside a description of the CURRENT state concludes
+ * the opposite. The tense is the whole trap: "had NONE" is history, but
+ * it sits in the middle of a present-tense description.
+ *
+ * <p>So the two failures that used to look identical:
  * <ul>
  *   <li>"the memory side never compressed" and</li>
  *   <li>"the memory side compressed five times and every summary was a

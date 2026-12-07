@@ -8166,3 +8166,15 @@ Doc: `docs/R405-imperative-position.md`.
   - ★ **测试里的「或」分支断言是空转的 pin**：`/export function dismissWithAction|dismissReconnect|dismissClose/` 命中一支就算过 ⇒ 两个**从不存在**的符号被断言存在 ⇒ ⇒ **pin 要问活问题**：一个断言要么命中**确切的**活对象，要么它什么也没断言；
   - ★ **门禁要放在它守的那一侧的套件里**：TUI 的死导出门禁在 `aethercode-tui/scripts/test/r450-dead-exports.test.mjs`，因为它要复用 TUI **自己的** `reachability.mjs` —— 第二份可达性实现就是第二份真相（R379 那份「九个可达组件」实际是七个加两个死的）；
   - ★ **放行是一份清单、不是一刀切**：十六个没人能打开的组件豁免（登记为 **B52**），且清单与实测对账 ⇒ 接线了一个 ⇒ 门禁报「豁免过期」。
+- **★（波次 72 / R451）一句过去时夹在现在时描述中间，跨仓的读者会把它读成现在**（跨项目通用）：
+  - `MemoryCompressionReporter` 的 javadoc 写着「the transcript side has twelve compression counters … **The memory side had NONE**」⇒ 对方第 40 封信据此判定「记忆侧压缩没有自己的计数器」，并要我们**登记成缺口** —— 而那三个计数器（`memoryCompressions` / `memoryModelSummaries` / `memoryTagOnlyFallbacks`）**R420r（B23）就有了**，上报缝、守护进程接线、清单登记全在 ⇒ ⇒ **对方读到的是我们自己的注释**，不是我们的实现；
+  - ⇒ 病根不是措辞粗糙，是**时态与排版**：那句「had NONE」是**过去时**，却夹在一段**现在时**描述（"the transcript side has twelve …"）的中间 ⇒ 扫读的人只会带走现在时 ⇒ ⇒ **讲现状就写现状，历史另起一段并明写「当时」**；★ 顺带发现**同一个数的第二个错**：那句说 transcript 侧有 **twelve** 个压缩计数器 —— 实际是**十一个**（第十二个 `l3DedupHits` 是**执行器**的工具调用去重，不是 transcript 计数）⇒ 对方数出的「十二」也是从这句来的 ⇒ **一个注释里的数，会被两仓各抄一次**；
+  - ⇒ **Lesson 1788 — javadoc 里讲历史要和讲现状分开排版；注释里的数会被两仓各抄一遍。**
+- **★（波次 72 / R451）一个类自己的 javadoc 可以指向一条没人跑的实现**（跨项目通用）：
+  - `MemoryRecall` 的类注释把「扫描 → 读 manifest → 打分 → 保留最多 5 个 → 读全文」写成 `Pipeline:` —— 而那条路（两个实例 `recall(...)` / `render(List<RecalledFile>)` / `RecalledFile` / `load` / `MAX_FILE_CHARS`）**零生产调用方**；引擎走的是 `candidates(...)` → `MemoryRanker.rank(...)` → `MemoryRanker.render(...)` ⇒ ⇒ **同一条排序规则有两份拷贝，能各说各话**；
+  - ⇒ 根因不是「有人忘了删」：**测试把那五个成员养住了**（五个调用点全在测试里）⇒ ⇒ **删死代码时，测试不是判据** —— 要问的是「这个行为在**生产路径**上被钉住了吗」；★ 本轮的做法是**搬家而不是删测试**（五处调用点改走 `candidates` → `rank` → `pickFiles` → `promote`），而且**其中一条断言得改口径**（旧的 `hits.size() <= MAX_RECALL` 钉的是**池**的上限，统一路径从来没有那个上限 ⇒ 搬过去就是一条假断言）；
+  - ⇒ **Lesson 1789 — 类注释里的「流程」是最容易过期的东西；而测试会把一条死路养住，所以删死代码要改测试的调用点，不是删测试。**
+- **★（波次 72 / R451）名字级的「零调用方」量具在 Java 上不可用**（跨项目通用）：
+  - 实测（1440 个 `src/main/java` 文件 / 4066 个 `public` 方法名）：**850 个**名字在 main 里除声明外一次都不出现 ⇒ 而绝大多数是 `@Override`、接口实现、record 访问器 ⇒ **假阳性压倒性** ⇒ ⇒ **不做这道门禁**（一道永远红的门禁比没有门禁更坏：它会训练大家忽略它）；
+  - ⇒ Java 侧的死代码只能**按类逐个量**（本轮：一个类一个类地数生产调用方，再回头核那个类的 javadoc 指向谁）⇒ **TypeScript 侧那道门禁（`r450-dead-exports`）能成立，是因为 TS 没有隐式接口分派、而且那个目录小** ⇒ ⇒ **门禁的可信度取决于它的量法，不是取决于它的严格程度**；
+  - ⇒ **Lesson 1790 — 量具坏了就报「量不出来」，不要用一道永远红的门禁代替测量。**

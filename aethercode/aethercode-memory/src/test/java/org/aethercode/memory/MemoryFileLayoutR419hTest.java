@@ -204,12 +204,11 @@ class MemoryFileLayoutR419hTest {
         Files.writeString(dir.resolve("prefs.md"),
                 "# Preferences\n\nthe user prefers dark mode\n");
 
-        List<MemoryRecall.RecalledFile> recalled =
-                new MemoryRecall().recall(dir, "dark mode", List.of(), List.of());
+        var recalled = MemoryRecall.candidates(dir, "user", List.of());
 
-        assertTrue(recalled.stream().anyMatch(f -> f.name.equals("prefs.md")),
+        assertTrue(recalled.stream().anyMatch(c -> c.title().equals("prefs.md")),
                 "the topic file must still be recalled");
-        assertFalse(recalled.stream().anyMatch(f -> f.name.equals(ProjectMemoryStore.FILENAME)),
+        assertFalse(recalled.stream().anyMatch(c -> c.title().equals(ProjectMemoryStore.FILENAME)),
                 "the project memory file is injected by the engine on its own — "
                         + "recalling it here would put the same content in the prompt twice");
     }

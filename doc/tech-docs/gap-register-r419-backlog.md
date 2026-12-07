@@ -1005,8 +1005,8 @@ coupling it was meant to remove. Slug uniqueness is checkable from the
 register; "this slug still points at the thing we registered" is checkable
 only by the human who chose it.
 
-**Why it is its own round:** 130 item-level rows carry an identity today
-  (§2.3 8 + §三 17 + §四 6 + §五 1 + §7.2 98). Each needs a slug **chosen on
+**Why it is its own round:** 131 item-level rows carry an identity today
+  (§2.3 8 + §三 17 + §四 6 + §五 1 + §7.2 99). Each needs a slug **chosen on
 purpose**, and a bulk-generated set would be derived from the current text --
 i.e. the failure, spelled differently. One round, 124 decisions, plus the
 uniqueness gate.
@@ -2657,6 +2657,119 @@ is a claim about a version of the code, not about the code.
 
 ---
 
+### B47 #4 · CLOSED (R451) -- the Java side carried the same disease: a whole recall path that only the tests called
+
+**Shape:** the peer session's 40th letter pointed at `MemoryRecall`'s two
+instance `recall(...)` overloads and asked whether they were dead. Re-read
+against THIS HEAD, **they were -- and the dead part was bigger than the
+letter said**:
+
+| member | production callers | who calls it |
+|---|---|---|
+| `MemoryRecall.recall(Path, String, List, List)` | **0** | `MemoryRecallTest` |
+| `MemoryRecall.recall(Path, String, String, List, List)` | **0** | `MemoryRecallTest` / `MemoryFileLayoutR419hTest` |
+| `MemoryRecall.render(List<RecalledFile>)` | **0** | nobody at all -- not even a test |
+| `MemoryRecall.RecalledFile` | **0** | only the two `recall` overloads above |
+| `MemoryRecall.load(MemoryRanker.Ranked)` (private) | 0 | only the two `recall` overloads above |
+| `MemoryRecall.MAX_FILE_CHARS` | 0 | only `load` |
+
+⇒ **the whole "rank the files and read them" path was a SECOND implementation
+of what the engine already does**: the engine pools `MemoryRecall.candidates(...)`
+with the structured entries, ranks them together with `MemoryRanker.rank(...)`,
+lets the side query promote its picks, and renders the selection with
+`MemoryRanker.render(...)`. The dead path ranked the files on its own and read
+them into the prompt by itself -- the same rule, twice, with the two copies
+able to disagree.
+
+⇒ ★ **and the class javadoc described the DEAD path** ("Pipeline: scan ...
+read the manifest ... score ... keep at most MAX_RECALL ... read the chosen
+files and return their full text"), so the file's own documentation pointed
+at the implementation that nothing ran.
+
+⇒ **what R451 removed**: the two overloads, `render(List<RecalledFile>)`,
+`RecalledFile`, `load`, and `MAX_FILE_CHARS` (it capped the dead reader only;
+the live renderer caps at `MemoryRanker.MAX_ENTRY_CHARS`). The class javadoc
+now says what the class does now (collect + side-query pick) and what it does
+NOT do (rank + read).
+
+⇒ ★ **the tests were the reason it survived** ⇒ so the fix was NOT to delete
+the tests: the behaviours they pin (the lexical top match, the empty
+directory, the already-surfaced exclusion, the project-memory-file
+exclusion, the side query) are worth pinning -- but they have to be pinned on
+the path the engine takes. The five call sites now go through
+`candidates(...)` → `MemoryRanker.rank(...)` → `pickFiles(...)` →
+`MemoryRanker.promote(...)`.
+
+★ **and one of them had to change its CLAIM**: the old
+`sideQueryLimitsResultsWhenCandidatesExceedThreshold` asserted
+`hits.size() <= MAX_RECALL` -- a cap on the POOL that the unified path never
+had (the engine caps the SELECTION, not the pool) ⇒ the test asserted a
+property of the path it was on, and would have asserted a FALSE property of
+the production path.
+
+★ **two more copies of one number, found on the way**: `MAX_RECALL` is 5, and
+the side query's prompt spelled "Pick the **5** most relevant memory files"
+-- the same number twice, and the prompt is what the model reads ⇒ the prompt
+now says `MAX_RECALL`. And `MemoryRecall`'s import of `ContentBlock` was
+never used at all (the peer letter counted four duplicate imports in
+`StandardTools`; this one nobody counted).
+
+---
+
+### B53 -- SEVENTEEN compression counters, and not ONE of them had a reader
+
+**Shape:** the peer session's 40th letter asked us to register a gap: "the
+memory side's compression has no counter of its own". **Re-read against THIS
+HEAD, that gap does not exist** -- R420r (B23) closed it: `MetricsCollector`
+publishes `memoryCompressions` / `memoryModelSummaries` /
+`memoryTagOnlyFallbacks`, the memory module has the `MemoryCompressionReporter`
+seam, the daemon installs it on both holders, and the three keys are in the
+public-surface manifest.
+
+★ **but the letter was reading OUR OWN JAVADOC**, and the javadoc is what made
+the claim true-looking: `MemoryCompressionReporter` said "the transcript side
+has twelve compression counters ... **The memory side had NONE**" -- a
+past-tense sentence sitting in the middle of a present-tense description ⇒ a
+reader skimming it concludes the memory side has none. ⇒ R451 rewrote the
+paragraph: the present truth (three counters, named), and the count corrected
+(**eleven** transcript-side counters, not twelve -- the twelfth, `l3DedupHits`,
+dedupes repeated CALLS at the tool executor; it is not a transcript counter).
+
+⇒ ★ **and the letter's premise was off by one in the same place** -- the
+twelve it counted were L1×2 + L2×2 + L3×2 + L4×2 + L5×3 + anchor×1, and one of
+those two L3 counters is the executor's.
+
+⇒ **the REAL gap is one level up, and it is still open**: the daemon has
+published the compression counters for a long time and **not one renderer read
+them**. The TUI's `/metrics` printed the whole snapshot as a raw key dump
+(`l5Compacts  0` -- a number with no meaning attached), the desktop's
+`MetricsSnapshot` type did not declare a single one of them, and
+`MetricsCollector`'s own comment promised a UI that does not exist:
+
+```java
+// R718: 5-layer compression telemetry. The UI's
+// "transcript compression events" log reads these from
+// getMetrics() to show "L1 offload saved 12K chars" /
+// "L4 stripped 200 oldest" / "L5 summarised at 140K tokens".
+```
+
+⇒ "L1 offload saved 12K chars" / "L4 stripped 200 oldest" / "L5 summarised at
+140K tokens" -- **three sentences of a promise that no renderer ever drew.**
+⇒ so the operator cannot see whether compression happened at all, let alone
+whether it kept what mattered (`fidelityProbes` / `lastFidelityScore`, the
+second-level gauge from R419q/B6, also unread).
+
+⇒ **the family, DERIVED from the source (not hand-written)**: seventeen
+published keys whose `MetricsCollector` field declarations carry the
+compression round markers (`R718` / `R719` / `R419q` / `R420r`) -- twelve
+transcript-side, two fidelity, three memory-side.
+
+⇒ **the fix** (wave 73): a TUI leaf module that reads the seventeen and a
+readable `/metrics` block, the desktop's `MetricsSnapshot` type + a
+`TokenUsage` section, and a gate that asks the only question that matters --
+*is every published compression counter read by a renderer?*
+
+---
 ### B48 -- TWO risk classifiers, and the rule table is the MORE LENIENT one
 
 **Shape:** the daemon classifies a tool call's risk TWICE, by two
@@ -3635,6 +3748,7 @@ starts from the truth):
 | 68 | **桌面端其余样式表里的死规则，和一道「知道死规则有时是故意留的」门禁** —— 波次 69 / R448 收 B47 #2：十八条死规则（`TrashList` 族 R439 删了、输入框下拉族 R342 换了、SDD 质量行、抽屉的 `.details-effort`、旧的纵向任务列表）删掉，连同描述它们的注释；★ **量具自己有四个洞，每一个都被自检或树本身抓住**：① **注释里的花括号会把一条规则劈成两半** —— 解析器不知道注释，于是散文里提到的 `kbd {}` 结束了前奏，注释本身被当成一条规则，**后面那条真规则被吞掉了**（还凭空造出一个 `.tsx` 类）⇒ 改成在**抹掉注释**（保长度）的文本上解析；② **死祖先带死整条后代链** —— `.message-assistant .message-role` 里 `.message-role` 是活的（用户气泡的「you」标签）⇒ 规则被留下，而 `.message-assistant` **哪儿都没渲染** ⇒ 这条复合选择器**永远匹配不上** ⇒ ⇒ **选择器组里的每条备选分开判**，后代链里**任何一环死了整条链就死**；③ **「只从 `className=` 表达式里收前缀」太窄** —— `topStatusClass` 返回 `` `agent-task-status agent-task-status-${s}` ``、`Kbd.tsx` 用 `[ 'kbd-atom', `kbd-atom-${size}` ]` ⇒ **两个活着的类族被判成死的** ⇒ 前缀改成「**被洞接着的那个词**」；④ **模板套在另一个模板的洞里** ⇒ 洞现在**递归**扫；★ **还有一次矫枉过正，被树抓住**：「任何带连字符的词都是前缀」太粗 ⇒ 一个字面类名 `task-summary-row` 会把整个 `task-summary-*` 族保活 ⇒ ⇒ 前缀必须是**被洞接续的词**，而**洞在前面**的模板（`` `${kind}-badge` ``）贡献一个**形状**（它的名字枚举不出来）；★ **放行表 —— 死规则不总是垃圾**：三族是**故意留的**且文件里写明了（`.left-bottom`「槽位没了但规则留着」/ 旧纵向布局的 `.task-row` 等「留一个 release」/ Header 的两个并发药丸 ⇒ **B50**）⇒ 门禁带**过期自检**的放行表：每条要写明**标记短语**与放行的选择器 ⇒ 保留意见没了 ⇒ 条目**过期** ⇒ 门禁报出来；★ **顺手改对两句注释**（`store/index.ts` 的 `requestConcurrencyProfile` javadoc 与 `SettingsPanel.tsx` 都说「Header 的那个药丸」，而 Header 没有 ⇒ 真调用者是设置页的下拉框）；★ **门禁** `scripts/check-desktop-dead-css.py`（13 例自检 + **四项**反向验跑门禁自己的测量路径；三态 0/1/2）⇒ ★ **同一次测量开出一个新缺口**：**B50**（Header 的两个并发药丸：样式在、承诺在三处、渲染在一处也没有 ⇒ 补上是产品决定） | `aethercode-desktop/src/components/LeftPanel.css` / `aethercode-desktop/src/components/MessageInput.css` / `aethercode-desktop/src/components/MemoryPanel.css` / `aethercode-desktop/src/components/session/SessionDetailsDrawer.css` / `aethercode-desktop/src/components/TaskSummary.css` / `scripts/check-desktop-dead-css.py` | 69 | *this round* |
 | 69 | **公开面清单登记了 tau3 分层的符号与状态，却没登记它的常量，也没登记哪两个槽是空的** —— 波次 70 / R449 收 B51：对方第 27 封信要求清单带上 `TieringStatus`、三个状态取值、六个常量，并把「现在是 null」这件事登记进去 ⇒ ★ **按当前 HEAD 重核，信只有一部分成立** —— 三个状态与当前状态（`UNATTESTED`，**由 rollout run id 为 null 推导**）**R441 就登记了**；真缺的是三样：① `TieringStatus` 这个 record —— 它的两个兄弟（`Tier` / `TieringProvenance`）在 `eval_api` 里，**装着状态块的那个 record 不在** ⇒ *登记符号 ≠ 登记它所属的块*；② **六个常量** —— 清单登记的是分层的**线上字段名**（`eval_tiering_fields`），那是**另一个标识空间**（record 分量的 camelCase 访问器 `rolloutRunId` vs 类上的 SCREAMING_CASE 常量 `ROLLOUT_RUN_ID`，下游文档两种都可能逐字引用）⇒ 新类目 `eval_tiering_constants`；③ **哪两个槽是空的** —— 清单说了空槽**意味着什么**（UNATTESTED），却没说**是哪两个** ⇒ 而那正是真正的开口（B15：那次测量的身份从没被记录）⇒ 新类目 `eval_tiering_empty_slots`，**从源码推导**（初始化器是 null 的那些常量），不是写死的 ⇒ 哪天有人真把那次测量记下来，清单必须跟着动 ⇒ ★ **门禁抓到了作者自己**：清单里把 `ROLLOUT_RUN_ID` 排在 `ROLLOUTS_PER_TASK` 前面 —— 那是**人读起来的顺序**，不是 `Collections.sort` 的顺序（`_` 是 0x5F，`S` 是 0x53）⇒ 「看起来有序」的列表被排序门禁判红 ⇒ ⇒ **有序是按码点排，不是按名字读起来排** | `public-surface.json` / `PublicSurfaceManifestR420cTest.theTieringConstantsArePublishedAndTheEmptySlotsAreDerived` | 70 | *this round* |
 | 70 | **TUI 组件层同样是二十二个死导出，而那一组测试断言的是一个不存在的产品** —— 波次 71 / R450 收 B47 #3：★ **桌面端那把尺（TUI 从来没被它量过）量出同样的病** —— `aethercode-tui/src/components/**` 里 **22 个导出没有任何产品代码调用**，而它们是被**测试**留住的（测试编译一个 shim 把助手 re-export 出来再断言）⇒ ★ **更糟的是：那一组测试断言的产品并不存在** —— `r169-pure-helpers` 里 **16 个**运行期用例断言 `formatAgentLabel` / `formatEffortLabel` / `formatThemeLabel` / `filterThemes` 产出的扁平串，而这些助手产出的是**一个字符串**，组件渲染的却是**分开的、带样式的 `<Text>` 节点**，顺序还不同（`(default) (current)` 而不是 `(current, default)`）⇒ ⇒ **一套只给测试自己看的测试，测的是测试自己 imagined 的产品**；`r196-threads` 断言的行串还是**加 id 尾 / 更新时间 / 体积三列之前**的老行；★ `t6-todo-board` 的 `summaryOf` / `sortTodos` / `clampFocus` 三例**在测试文件里本地重写了一遍实现再断言自己那份** ⇒ **测副本的用例，产品函数坏了它照样绿** —— 而 `summaryOf` **一个产品调用点都没有**（宿主给面板的是 `todoSummary={null}`）⇒ ⇒ **22 个里 20 个删掉、2 个接线**（`buildActionResult`：组件原本自己内联拼载荷；`summaryOf`：面板的「todos」行因此永远显示「—」，而宿主有数据、助手就在那儿）⇒ ★ 顺手合并**两份 `TodoSummary` 接口**（面板那份与 `TodoBoard` 那份逐字相同 ⇒ 面板可能接受一个 board 根本产不出的摘要）⇒ ★ toast 的 TTL **有两处**（`state.ts` 里裸写的 `2000` 与 `Toast` 里没人调的助手背后的 `TOAST_TTL_MS`）⇒ 现在常量在 reducer 里**有名字**⇒ **34 个用例删掉、3 个用例改成跑真函数、8 条 pin 删掉、5 条 pin 改指活面**⇒ ★ **改掉一条空转的 pin**：`t433-components` 断言的是 `/export function dismissWithAction|dismissReconnect|dismissClose/` —— **一个「或」分支命中就算过** ⇒ 两个**从不存在**的符号被断言存在 ⇒ 现在问的是活问题（McpViewer 真正绑的那个和弦）⇒ ★ **门禁** `aethercode-tui/scripts/test/r450-dead-exports.test.mjs`（**放在 TUI 自己的套件里**，因为它复用 TUI **自己的**可达性分析 `reachability.mjs` —— 第二份可达性实现就是第二份真相，而 R379 那份「九个可达组件」实际是七个加两个死的）⇒ **放行是一份清单、不是一刀切**（十六个没人能打开的组件豁免 ⇒ **B52**），清单与**实测**对账：接线了一个 ⇒ 门禁报「豁免过期」⇒ 六例自检 + 一项**跑门禁自己测量路径**的反向验 + 三态 0/1/2⇒ ★ **反向验也跑了真树**：把本波改动回退后，门禁**逐名报出 18 个 offender** ⇒ 这道门禁不是恰好是绿的橡皮图章⇒ ★ 顺手记下一条环境规矩：TUI 里会**编译 TypeScript** 的门禁从**当前目录**解析 `@types/node` ⇒ 从仓根跑会红（`TS2580: Cannot find name 'process'`）⇒ **TUI 套件要在包目录里跑** | `aethercode-tui/src/components/AgentSelector.tsx` / `components/ContextMeter.tsx` / `components/EffortPicker.tsx` / `components/McpViewer.tsx` / `components/MemoryPanel.tsx` / `components/NotificationCenter.tsx` / `components/NotificationSettings.tsx` / `components/ThemePicker.tsx` / `components/ThreadSelector.tsx` / `components/Toast.tsx` / `components/WorkflowPicker.tsx` / `components/session/SessionControl.tsx` / `components/session/SessionDetailsPanel.tsx` / `src/state.ts` / `src/tui.tsx` / `scripts/test/r450-dead-exports.test.mjs` | 71 | *this round* |
+| 71 | **Java 侧的召回路径整条是死的，而留下它的正是那些测试** —— 波次 72 / R451 收 B47 #4：对方第 40 封信点到 `MemoryRecall` 的两个实例 `recall(...)` 重载 ⇒ 回源核实**属实，且死得比信里写的多**（`render(List<RecalledFile>)` **连测试都没人调**、`RecalledFile` / `load` / `MAX_FILE_CHARS` 一并是死的）⇒ 那条路**自己排了一次序、自己把文件读进提示词** —— 而引擎早就走「`candidates` ＋ 结构化条目混池 → `MemoryRanker.rank` → 侧查询提升 → `MemoryRanker.render`」⇒ **同一条规则有两份拷贝，能各说各话**；★ **类注释描述的正是那条死路** ⇒ 连注释都指着没人跑的实现 ⇒ 五个成员连同那条死路一起删、类注释改成「现在做什么 / 不做什么」；★ **测试不删、搬家** —— 它们钉的行为（词法首位 / 空目录 / 已注入排除 / 项目记忆文件排除 / 侧查询）值得钉，但要钉在引擎真走的路上 ⇒ 五处调用点改走 `candidates` → `rank` → `pickFiles` → `promote`；★ **其中一条断言得改口径**：旧的 `hits.size() <= MAX_RECALL` 钉的是**池**的上限，而统一路径从来没有那个上限（引擎限的是**选出来的**那批）⇒ 搬到生产路径上它就是一条**假断言** ⇒ ★ 顺带收掉**同一个数的两份拷贝**（`MAX_RECALL` 是 5，而侧查询的提示词里硬写着「Pick the **5** most relevant memory files」—— **模型读的是提示词** ⇒ 提示词改成读 `MAX_RECALL`）与**一条没人用的 import**（`ContentBlock`）；★ **同一次测量还开出一个新缺口**：**十七个压缩计数器一个读者也没有** ⇒ **B53** | `aethercode-memory/.../MemoryRecall.java` / `aethercode-memory/.../MemoryRecallTest.java` / `aethercode-memory/.../MemoryFileLayoutR419hTest.java` / `aethercode-tools/.../StandardTools.java` / `aethercode-core/.../QueryEngine.java` / `aethercode-sdk/.../AetherCodeEngine.java` | 72 | *this round* |
 ★ **the Wave cell is the wave that added the row** -- that is what it is
 for rows 1-40 and for rows 60+. **For rows 41-59 it duplicates the row
 index instead** (those cells were filled in mechanically, and the rounds

@@ -56,31 +56,29 @@ class MemoryRecallTest {
                 "- [kotlin-coroutines](kotlin-coroutines.md) — async coroutines\n" +
                 "- [maven-build](maven-build.md) — build profiles\n");
 
-        MemoryRecall recaller = new MemoryRecall();
-        var hits = recaller.recall(tmp, "how do I use java streams", List.of(), List.of());
-        assertThat(hits).isNotEmpty();
-        assertThat(hits.get(0).name).isEqualTo("java-streams.md");
+        var pool = MemoryRecall.candidates(tmp, "user", List.of());
+        var ranked = MemoryRanker.rank(pool, "how do I use java streams", List.of());
+        assertThat(ranked).isNotEmpty();
+        assertThat(ranked.get(0).candidate().title()).isEqualTo("java-streams.md");
     }
 
     @Test
     void emptyDirReturnsEmpty(@TempDir Path tmp) {
-        MemoryRecall recaller = new MemoryRecall();
-        var hits = recaller.recall(tmp, "anything", List.of(), List.of());
-        assertThat(hits).isEmpty();
+        var pool = MemoryRecall.candidates(tmp, "user", List.of());
+        assertThat(pool).isEmpty();
     }
 
     @Test
     void skipsAlreadySurfaced(@TempDir Path tmp) throws Exception {
         Files.writeString(tmp.resolve("a.md"), "A note about foo.\n");
         Files.writeString(tmp.resolve("b.md"), "B note about foo.\n");
-        MemoryRecall recaller = new MemoryRecall();
-        var hits = recaller.recall(tmp, "foo",
-                List.of(), List.of(tmp.resolve("a.md").toAbsolutePath()));
-        assertThat(hits).extracting(h -> h.name).doesNotContain("a.md");
+        var pool = MemoryRecall.candidates(tmp, "user",
+                List.of(tmp.resolve("a.md").toAbsolutePath()));
+        assertThat(pool).extracting(c -> c.title()).doesNotContain("a.md");
     }
 
     @Test
-    void sideQueryLimitsResultsWhenCandidatesExceedThreshold(@TempDir Path tmp) throws Exception {
+    void theSideQueryPromotesTheFilesItPickedWhenThePoolIsBig(@TempDir Path tmp) throws Exception {
         for (int i = 0; i < 20; i++) {
             Files.writeString(tmp.resolve("topic-" + i + ".md"),
                     "# topic " + i + "\nnotes about random " + i + ".\n");
@@ -97,8 +95,16 @@ class MemoryRecallTest {
             }
         };
         MemoryRecall recaller = new MemoryRecall(sideClient);
-        var hits = recaller.recall(tmp, "random", List.of(), List.of());
-        assertThat(hits).isNotEmpty();
-        assertThat(hits.size()).isLessThanOrEqualTo(MemoryRecall.MAX_RECALL);
+        var pool = MemoryRecall.candidates(tmp, "user", List.of());
+        assertThat(pool.size())
+                .as("★ the side query only runs when the pool is BIG -- "
+                        + "otherwise this test proves nothing")
+                .isGreaterThan(MemoryRecall.CANDIDATE_THRESHOLD);
+        var ranked = MemoryRanker.rank(pool, "random", List.of());
+        var picked = recaller.pickFiles("random", ranked);
+        assertThat(picked).isNotEmpty();
+        var promoted = MemoryRanker.promote(ranked, picked);
+        assertThat(promoted).isNotEmpty();
+        assertThat(promoted.get(0).candidate().title()).isIn(picked);
     }
 }

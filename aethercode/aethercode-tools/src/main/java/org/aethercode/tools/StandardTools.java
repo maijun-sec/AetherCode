@@ -47,10 +47,6 @@ import org.aethercode.tools.task.SubagentStatusTool;
 import org.aethercode.tools.task.SubTodoWriteTool;
 import org.aethercode.tools.task.TodoWriteTool;
 import org.aethercode.tools.task.UpdateAgentTool;
-import org.aethercode.tools.task.SubTodoWriteTool;
-import org.aethercode.tools.task.SubagentListTool;
-import org.aethercode.tools.task.SubagentStatusTool;
-import org.aethercode.tools.task.TodoWriteTool;
 
 import java.util.List;
 
@@ -59,12 +55,20 @@ import java.util.List;
  * with the engine; callers can disable or add via the registry.
  *
  * <h2>Paper-compat tools</h2>
- * The 8 paper-compat tools (architecture / saturation / redflag /
- * byzantine / voting / plan) live in {@code aethercode-orchestration}
- * and are NOT exposed here — that would create a module cycle
- * (tools → orchestration → protocol → sdk → tools). Callers that want
- * the full set (e.g. the daemon) build the pool themselves: start
- * from {@link #all()}, then add {@code new PaperCompatTools().buildAll()}.
+ * The 8 paper-compat tools live in {@code aethercode-orchestration} and are
+ * NOT exposed here — that would create a module cycle
+ * (tools → orchestration → protocol → sdk → tools). They are:
+ * {@code paper_compat_architecture_recommend},
+ * {@code paper_compat_saturation_assess},
+ * {@code paper_compat_redflag_inspect},
+ * {@code paper_compat_byzantine_observe},
+ * {@code paper_compat_byzantine_flagged},
+ * {@code paper_compat_byzantine_reset},
+ * {@code paper_compat_voting_first_to_ahead_by_k} and
+ * {@code paper_compat_plan_execute_sequence}.
+ * Callers that want the full set (e.g. the daemon) build the pool
+ * themselves: start from {@link #all()}, then add
+ * {@code new PaperCompatTools().buildAll()}.
  * See {@code org.aethercode.cli.Main.buildEngineForSession}.
  */
 public final class StandardTools {

@@ -5277,7 +5277,7 @@ public class AetherCodeEngine implements Subagent.SubagentEngine {
     }
 
     /** cheap "how many files were recalled" counter for the
-     *  SideNote. The MemoryRecall.render() output uses "## filename.md"
+     *  SideNote. The MemoryRanker.render() output uses "## filename.md"
      *  as the per-file header so we count those. prior round: replaced
      *  the hand-rolled indexOf loop with a single split+count — the
      *  indexOf approach scanned the rendered text once per file

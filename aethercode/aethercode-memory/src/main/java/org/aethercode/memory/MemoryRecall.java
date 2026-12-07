@@ -25,7 +25,6 @@ package org.aethercode.memory;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import org.aethercode.core.llm.ChatClient;
-import org.aethercode.core.message.ContentBlock;
 import org.aethercode.core.message.Message;
 import org.aethercode.core.stream.StreamEvent;
 import org.slf4j.Logger;
@@ -42,21 +41,26 @@ import java.util.regex.Pattern;
 import java.util.stream.Stream;
 
 /**
- * Lightweight "which memory files matter right now" selector. Modelled after the TS
- * {@code memdir/findRelevantMemories.ts}.
+ * The memory RECALL half: which memory files matter right now. Modelled after
+ * the TS {@code memdir/findRelevantMemories.ts}.
  *
- * <p>Pipeline:
+ * <p>★ WHAT THIS CLASS DOES NOW ★ exactly two things:
  * <ol>
- *   <li>Scan the memory directory for {@code *.md} files (excluding the entrypoint itself)</li>
- *   <li>Read each file's first 5 lines as a "manifest" (filename + short description)</li>
- *   <li>Score each candidate by the THREE-FACTOR ranking of {@link MemoryRanker}:
- *       relevance to the current input, recency, and the importance the file
- *       records — the topic files and the structured entries are ranked by the
- *       same rule</li>
- *   <li>Keep at most {@link #MAX_RECALL} files; defer to a side-query LLM call to pick
- *       the final top N if there are too many candidates</li>
- *   <li>Read the chosen files and return their full text</li>
+ *   <li>{@link #candidates(Path, String, List)} — scan a memory directory
+ *       and collect its topic files as {@link MemoryRanker.Candidate}s (manifest
+ *       read, importance parsed, and a file that could NOT be read marked
+ *       UNKNOWN rather than empty)</li>
+ *   <li>{@link #pickFiles(String, List)} — let the side-query LLM choose
+ *       which of the ranked FILES matter, when the pool is big enough to be
+ *       worth asking about</li>
  * </ol>
+ *
+ * <p>★ WHAT THIS CLASS DOES NOT DO ★ it does not rank, and it
+ * does not read the files into the prompt. The engine pools these candidates
+ * with the structured entries and ranks them together ({@link MemoryRanker#rank}),
+ * then renders the selection ({@link MemoryRanker#render}). The old file path
+ * ranked and read on its own — a SECOND copy of the ranking rule, and a
+ * second reader — so both are gone.
  *
  * <p>The scorer is intentionally tiny — no embeddings, no vector store. It works because
  * memory files are small, the entrypoint already filters aggressively, and the model is
@@ -67,10 +71,11 @@ public class MemoryRecall {
     private static final Logger LOG = LoggerFactory.getLogger(MemoryRecall.class);
     private static final ObjectMapper MAPPER = new ObjectMapper();
 
-    /** Max files recalled per turn. Matches the TS constant. */
+    /** How many memory files the side query is asked to pick. Matches the TS
+     *  constant. ★ NOT A CAP ON THE POOL ★ the unified path
+     *  ranks every candidate and the engine picks the selection, so this
+     *  number bounds the side query's ASK, not what reaches the prompt. */
     public static final int MAX_RECALL = 5;
-    /** Soft cap on characters per file read into the prompt. */
-    public static final int MAX_FILE_CHARS = 8_000;
     /** Header lines to read for the manifest. */
     public static final int MANIFEST_HEADER_LINES = 5;
     /** Threshold above which we ask the side-query LLM to disambiguate. */
@@ -84,62 +89,6 @@ public class MemoryRecall {
 
     /** Convenience constructor for tests / callers that don't have a side client. */
     public MemoryRecall() { this(null); }
-
-    public static final class RecalledFile {
-        public final Path path;
-        public final String name;
-        public final String manifest;       // first 5 lines, used for display
-        public final String content;        // full text up to MAX_FILE_CHARS
-        public final double score;
-        public RecalledFile(Path path, String name, String manifest, String content, double score) {
-            this.path = path; this.name = name; this.manifest = manifest;
-            this.content = content; this.score = score;
-        }
-    }
-
-    /**
-     * Choose up to {@link #MAX_RECALL} memory files relevant to the current turn.
-     *
-     * <p>R419i (B3): the ordering is now the THREE-FACTOR ranking of
-     * {@link MemoryRanker} — relevance, recency, and the importance the
-     * file records — so a topic file is judged by the same rules as a
-     * structured entry.
-     *
-     * @param memoryDir     the memory directory (user / project / local)
-     * @param currentInput  the user's current input
-     * @param recentTools   names of tools the user has used recently
-     * @param alreadySurfaced paths already injected this session, so we don't re-inject
-     */
-    public List<RecalledFile> recall(Path memoryDir, String currentInput,
-                                    List<String> recentTools, List<Path> alreadySurfaced) {
-        return recall(memoryDir, "user", currentInput, recentTools, alreadySurfaced);
-    }
-
-    /** as {@link #recall(Path, String, List, List)}, with an explicit scope label. */
-    public List<RecalledFile> recall(Path memoryDir, String scope, String currentInput,
-                                    List<String> recentTools, List<Path> alreadySurfaced) {
-        List<MemoryRanker.Candidate> pool = candidates(memoryDir, scope, alreadySurfaced);
-        if (pool.isEmpty()) return List.of();
-        List<MemoryRanker.Ranked> ranked = MemoryRanker.rank(pool, currentInput, recentTools);
-
-        if (ranked.size() <= MAX_RECALL) {
-            return ranked.stream().map(MemoryRecall::load).toList();
-        }
-        if (ranked.size() <= CANDIDATE_THRESHOLD || sideClient == null) {
-            return ranked.subList(0, MAX_RECALL).stream().map(MemoryRecall::load).toList();
-        }
-        // Disambiguate via side query.
-        List<String> chosen = disambiguate(ranked);
-        if (chosen.isEmpty()) {
-            return ranked.subList(0, MAX_RECALL).stream().map(MemoryRecall::load).toList();
-        }
-        List<RecalledFile> out = new ArrayList<>();
-        for (String name : chosen) {
-            ranked.stream().filter(r -> r.candidate().title().equals(name)).findFirst()
-                    .ifPresent(r -> out.add(load(r)));
-        }
-        return out;
-    }
 
     /**
      * Collect the topic-file candidates under a memory directory.
@@ -295,7 +244,8 @@ public class MemoryRecall {
         // Side query: ask the LLM to pick the most relevant files given the current input.
         // Falls back to "first 5 by score" if the side query times out.
         StringBuilder prompt = new StringBuilder();
-        prompt.append("Pick the 5 most relevant memory files for the question below. ");
+        prompt.append("Pick the " + MAX_RECALL
+                + " most relevant memory files for the question below. ");
         prompt.append("Return a JSON object: {\"files\": [\"name1.md\", \"name2.md\", ...]}. ");
         prompt.append("Only include files that are actually relevant. If none are relevant, return {\"files\": []}.\n\n");
         prompt.append("Question: ").append("<see manifest below>").append("\n\nFiles:\n");
@@ -329,29 +279,4 @@ public class MemoryRecall {
         }
     }
 
-    private static RecalledFile load(MemoryRanker.Ranked r) {
-        MemoryRanker.Candidate c = r.candidate();
-        String content;
-        try {
-            content = Files.readString(Path.of(c.id()));
-        } catch (IOException e) {
-            content = c.text();
-        }
-        if (content.length() > MAX_FILE_CHARS) {
-            content = content.substring(0, MAX_FILE_CHARS) + "\n… (truncated)";
-        }
-        return new RecalledFile(Path.of(c.id()), c.title(), c.text(), content, r.factors().total());
-    }
-
-    /** Format the recall as a system-prompt section the model can read. */
-    public static String render(List<RecalledFile> files) {
-        if (files == null || files.isEmpty()) return "";
-        StringBuilder sb = new StringBuilder();
-        sb.append("# Relevant memories (auto-recalled)\n");
-        for (RecalledFile f : files) {
-            sb.append("\n## ").append(f.name).append("\n\n");
-            sb.append(f.content).append("\n");
-        }
-        return sb.toString();
-    }
 }
