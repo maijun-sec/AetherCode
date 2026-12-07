@@ -2569,3 +2569,58 @@ invariants plus **9 reverse checks** -- the new one measures that the
 hard-delete stage is REACHABLE (the lifecycle's `forget` really calls
 `prune` and `runDecayPass`, and the RPC is on both transports) =>
 behaviour test `MemoryForgetR427Test` (10 cases).
+
+**★ R428 (wave 49) — the downstream's letter #23, verified at source ★** six
+items; one was a withdrawal, one moved a number WE had written down, and
+one found a real hole in our own prose.
+
+① **withdrawn** (the `Frontmatter.parse` "does not strip quotes" claim) — already
+answered in R426; nothing to do.  ★ **but their recomputed numbers are now stale
+in the OTHER direction**: they were measured with the OLD parser, and the
+four skills whose description the parser used to lose now read back — so the
+"truncated" column gains 910 characters (314 / 320 / 217 / 213, each
+truncated at 240) and the "dropped" column loses the same 910.  The raw
+total (20,738) does not move — only the parser moved.
+
+② **the `aethercode-bridge` "zero references outside the module" claim** — **the
+PACKAGE-level half was wrong, the SYMBOL-level half still holds.**  The package
+does have one production consumer: `idea-plugin` (Gradle + Kotlin, **not in
+the Maven reactor**) declares `implementation("org.aethercode:aethercode-bridge:
+0.1.0-SNAPSHOT")`, and `RemoteAgentService.ensureConnected()` **constructs**
+`BridgeClient` (the plugin's `ConnectToRemoteAgent` / `DisconnectFromRemoteAgent`
+actions drive it).  ★ **but** `Blackboard` / `InMemoryBlackboard` /
+`SqliteBlackboard` / `SwarmCoordinator` have **no production caller** — the only
+references outside the bridge module are in `aethercode-evals/src/test`.  ⇒ three
+places in `reference/papers/**` said it at PACKAGE level ("整个 `org.aethercode.bridge` 包零引用") and are
+now said at **SYMBOL** level — ★ **一个包级的断言会连带一组符号级的断言，而后者可能是对的**.
+
+③ **how many JSON-RPC servers?** — **four, not three** — and all four have a
+production construction point: `JsonRpcServer` (stdio) and `HttpJsonRpcServer`
+(HTTP+WS) are built by `DaemonRunner`, `A2AHttpTransport` by `a2a.Main`,
+`SupervisorRpcServer` by `tasks.supervisor.SupervisorProcess`.  ⇒ our own line
+"四份信封三份 server" was wrong and is corrected.  ★ **the
+measurement lesson**: the two protocol servers are constructed with the FULLY
+QUALIFIED name (`new org.aethercode.protocol.server.JsonRpcServer(...)`), so a
+grep for `new JsonRpcServer(` finds **nothing** — 同名不同包的反面；**the
+first measurement I ran reproduced exactly that mistake** and had to be redone.
+
+④ **the A2A construction points** — **two, not one**: `a2a.Main.runStdio` and
+`a2a.Main.runHttp` each build `new A2AServer(card, A2AServer.echoHandler())`.
+The conclusion is unchanged (the handler is still an echo).
+
+⑤ **the `METHOD_TAGS` difference sets** — their two numbers (23 / 48) do not
+reproduce on their own baseline: the same scope and the same counting rule
+give **24 / 47**.  ★ **and the scope they used is the wrong one for the question
+they asked**: they compared the tag map against the **textual**
+`dispatcher.register(` sites, which include the `registerAll` bodies of
+`ThemeMethods` / `ContextMethods` — classes **production never instantiates**
+⇒ those names are registered in the source but **answered by nobody** (that is
+our B19).  ⇒ the numbers that answer "what does the daemon serve" are the
+manifest's: **served 166 / tagged 111 / served-but-untagged 62 /
+tagged-but-unserved 7** (`theme/*` x6 + `context/info`).
+
+⑥ **their own label gate had a hole** (it read "（部分修好）" but not "（部分修）", so one entry
+was recorded as unfixed).  ⇒ **ours does NOT have that hole** — `SPAN_LABEL` takes
+ANY parenthesised content and `tri_state` tests `startswith("部分修")` —
+but it had no way to SAY "this label I did not understand".  ⇒ `check-blog-gap-labels.py`
+now **REPORTS** an unreadable label (and fails on it) — ★ **一个读不懂的标签不能被默默归进任何一档**（它会让三个数的和比条目数少一个，而报告上看不出来）。
