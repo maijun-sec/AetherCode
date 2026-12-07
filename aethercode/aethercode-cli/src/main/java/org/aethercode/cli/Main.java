@@ -1159,6 +1159,15 @@ public class Main implements Callable<Integer> {
         // reload is a real teardown + re-create, not a
         // no-op.
         engine.mcpManager(mcp);
+        // R430: EVERY engine the CLI builds gets the memory wiring.
+        // Before this round only the daemon's own engine had one: the
+        // headless --print / --stream-json runs and the engines the
+        // createEngine RPC materialises had NO memory at all -- no
+        // recall injection, no audit trail, no periodic decay, no
+        // summary extraction. The store is shared (one truth per memory
+        // base); the lifecycle is per engine (it carries per-session
+        // state that two concurrent sessions must not overwrite).
+        MemoryWiring.installOn(engine, MemoryWiring.memoryBase());
         return engine;
     }
 

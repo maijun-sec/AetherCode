@@ -19,7 +19,9 @@ regress into "the model is asked" being a claim rather than a fact:
      really hands back an ``Optional.of(...)`` — a stub that returned
      empty would satisfy (1).
   3. ``AetherCodeMethods.compressorChatClient`` CALLS it.
-  4. ``DaemonRunner.buildMemoryStore``'s client CALLS it.
+  4. the store builder's client CALLS it.  (R430: the builder MOVED --
+     it is now the wiring class, one store per memory base -- so the
+     gate asks "wherever the store is built", not "in which file".)
   5. BOTH daemon paths install a chat client resolver — only the HTTP+WS
      path had one, so on the stdio path (the daemon the TUI drives) the
      one-shot call had nowhere to go. A fix that lands on one path only
@@ -50,16 +52,18 @@ problem), so they must not share a number.
      ``compressChangeBlock`` (the only LIVE path) AND the compressor's
      ``maybeCompress``. A counter that only sees one of the two paths
      is a counter with a blind spot.
- 10. the daemon installs a reporter into BOTH the compressor and the
-     layered store — and the layered store forwards it to the per-cwd
+ 10. the store builder installs a reporter into BOTH the compressor and
+     the layered store — and the layered store forwards it to the per-cwd
      project stores it builds.
  11. core's ``MetricsCollector`` declares the three memory-side counters
      AND publishes them in the snapshot (a counter that is not in the
      snapshot is a counter nobody can read).
- 12. the daemon's reporter resolves the collector AT CALL TIME — the
-     memory store is built before the engine is attached on some paths,
-     so a reporter that captures the collector when the WIRING is
-     written would report into nothing, forever.
+ 12. the reporter resolves the collector AT CALL TIME — the memory store
+     is built before the engine is attached on some paths, so a reporter
+     that captures the collector when the WIRING is written would report
+     into nothing, forever.  (R430: the collector arrives as a
+     ``Supplier<MetricsCollector>`` ⇒ the gate requires the reporter's
+     body to CALL that supplier, whatever the supplier is named.)
 
 ★ THREE STATES, NOT TWO ★ (same rule as ``check-blog-baseline.py``)
 
@@ -118,14 +122,17 @@ CORE_CHAT = "aethercode/aethercode-core/src/main/java/org/aethercode/core/llm/Ch
 CORE_METRICS = "aethercode/aethercode-core/src/main/java/org/aethercode/core/metrics/MetricsCollector.java"
 PROTOCOL = "aethercode/aethercode-protocol/src/main/java/org/aethercode/protocol/methods/AetherCodeMethods.java"
 CLI = "aethercode/aethercode-cli/src/main/java/org/aethercode/cli/DaemonRunner.java"
+# R430: the store is built by the wiring class now (one store per memory
+# base, shared) -- the gate must be able to READ that file too.
+CLI_WIRING = "aethercode/aethercode-cli/src/main/java/org/aethercode/cli/MemoryWiring.java"
 MEMORY = "aethercode/aethercode-memory/src/main/java/org/aethercode/memory/ProjectMemoryCompressor.java"
 MEMORY_STORE = "aethercode/aethercode-memory/src/main/java/org/aethercode/memory/ProjectMemoryStore.java"
 MEMORY_LAYERED = "aethercode/aethercode-memory/src/main/java/org/aethercode/memory/LayeredMemoryStore.java"
 MEMORY_REPORTER = "aethercode/aethercode-memory/src/main/java/org/aethercode/memory/MemoryCompressionReporter.java"
 JUDGE = "aethercode/aethercode-core/src/main/java/org/aethercode/core/eval/ChatClientJudge.java"
 
-ALL_FILES = (CORE_CHAT, CORE_METRICS, PROTOCOL, CLI, MEMORY, MEMORY_STORE,
-             MEMORY_LAYERED, MEMORY_REPORTER, JUDGE)
+ALL_FILES = (CORE_CHAT, CORE_METRICS, PROTOCOL, CLI, CLI_WIRING, MEMORY,
+             MEMORY_STORE, MEMORY_LAYERED, MEMORY_REPORTER, JUDGE)
 
 
 # --------------------------------------------------------------- comment strip
@@ -233,6 +240,33 @@ def method_body(text: str, decl_re):
     return body_after(text, m.end())
 
 
+# ★ A METHOD DECLARATION ★ a declaration is "name ( params ) {" -- the
+# parameters are needed because one invariant asks "does the reporter
+# resolve the collector through the SUPPLIER the method was handed?"
+# and the supplier's NAME is a parameter of that method.
+DECL_RE = re.compile(r"([\w<>,.\[\]\s]*?\b\w+)\s*\(([^()]*)\)\s*\{")
+
+
+def store_builders(sources):
+    """The method(s) that build the LayeredMemoryStore.
+
+    ★ WHY NOT A FILE NAME ★ R430 moved the construction out of
+    `DaemonRunner.buildMemoryStore` into `MemoryWiring`, so a gate that
+    names the old file measures a SPELLING.  The responsibility is
+    "wherever the store is built, the compressor's client must reach the
+    model" ⇒ find the builder and ask IT.
+
+    Returns a list of (params, body) pairs.
+    """
+    found = []
+    for text in sources:
+        for m in DECL_RE.finditer(text):
+            body = body_after(text, m.end() - 1)
+            if body and "new LayeredMemoryStore(" in body:
+                found.append((m.group(2), body))
+    return found
+
+
 def run_checks(root: Path):
     """Run every invariant against ``root``.
 
@@ -251,6 +285,7 @@ def run_checks(root: Path):
     metrics = sources[CORE_METRICS]
     methods = sources[PROTOCOL]
     cli = sources[CLI]
+    cli_sources = [sources[CLI], sources[CLI_WIRING]]
     memory = sources[MEMORY]
     store = sources[MEMORY_STORE]
     layered = sources[MEMORY_LAYERED]
@@ -293,15 +328,22 @@ def run_checks(root: Path):
     else:
         checked += 1
 
-    # -- 4. the daemon-side wiring calls it ---------------------------
-    build_body = method_body(
-        cli, re.compile(r"static\s+org\.aethercode\.memory\.LayeredMemoryStore\s+buildMemoryStore\s*\("))
-    if build_body is None:
-        problems.append("4. could not locate `DaemonRunner.buildMemoryStore`")
+    # -- 4. the compressor's client really reaches the model -----------
+    # ★ WHEREVER THE STORE IS BUILT ★ (R430 moved the construction out
+    # of the daemon's helper into the wiring class) ⇒ the gate asks the
+    # BUILDER, not a file name.
+    builders = store_builders(cli_sources)
+    if not builders:
+        problems.append("4. could not locate the method that builds the LayeredMemoryStore — "
+                        "the compressor's client is wired there, so the gate cannot see it")
+    elif len(builders) > 1:
+        problems.append("4. the LayeredMemoryStore is built in %d places — two stores over one "
+                        "database are two truths that drift" % len(builders))
     else:
+        build_body = builders[0][1]
         lam = re.search(r"ProjectMemoryCompressor\.ChatClient\s+client\s*=\s*prompt\s*->\s*\{", build_body)
         if not lam:
-            problems.append("4. could not locate the compressor client lambda inside `buildMemoryStore`")
+            problems.append("4. could not locate the compressor client lambda in the store's builder")
         else:
             lam_body = body_after(build_body, lam.end() - 1)
             if lam_body is None:
@@ -372,17 +414,18 @@ def run_checks(root: Path):
     else:
         checked += 1
 
-    # -- 10. the daemon installs the reporter on BOTH holders ---------
-    if build_body is None:
-        problems.append("10. could not locate `DaemonRunner.buildMemoryStore`")
+    # -- 10. the builder installs the reporter on BOTH holders -------
+    if not builders:
+        problems.append("10. could not locate the method that builds the LayeredMemoryStore")
     else:
+        build_body = builders[0][1]
         comp_install = re.search(r"compressor\s*\.\s*setCompressionReporter\s*\(", build_body)
         layered_install = re.search(r"layered\s*\.\s*setCompressionReporter\s*\(", build_body)
         if not comp_install:
-            problems.append("10. the daemon never installs a reporter on the compressor — "
+            problems.append("10. the builder never installs a reporter on the compressor — "
                             "one of the two decision points reports into nothing")
         elif not layered_install:
-            problems.append("10. the daemon never installs a reporter on the layered store — "
+            problems.append("10. the builder never installs a reporter on the layered store — "
                             "the per-cwd project stores it builds report into nothing")
         else:
             checked += 1
@@ -411,23 +454,36 @@ def run_checks(root: Path):
             checked += 1
 
     # -- 12. the reporter resolves the collector AT CALL TIME ----------
-    if build_body is None:
-        problems.append("12. could not locate `DaemonRunner.buildMemoryStore`")
+    # ★ THE SUPPLIER, NOT A SPELLING ★ the old check looked for the
+    # literal `metricsCollectorField()`.  The builder now receives a
+    # `Supplier<MetricsCollector>` ⇒ the gate reads the SUPPLIER'S OWN
+    # NAME out of the builder's declaration and requires the reporter's
+    # body to CALL it.  A reporter that captured the collector while the
+    # wiring was written (the collector is not attached yet on some
+    # paths) reports into nothing — that is still caught.
+    if not builders:
+        problems.append("12. could not locate the method that builds the LayeredMemoryStore")
     else:
+        build_params, build_body = builders[0]
         rep = re.search(r"MemoryCompressionReporter\s+reporter\s*=\s*", build_body)
         if not rep:
-            problems.append("12. `buildMemoryStore` declares no reporter — the memory-side "
+            problems.append("12. the store's builder declares no reporter — the memory-side "
                             "compression reports into nothing")
         else:
-            rep_body = body_after(build_body, rep.end() - 1)
-            if rep_body is None:
-                problems.append("12. could not read the reporter's body")
-            elif "metricsCollectorField()" not in rep_body:
-                problems.append("12. the daemon's reporter does NOT resolve the collector at call time — "
-                                "a reporter that captures it while the wiring is written reports into "
-                                "nothing, because the engine is not attached yet")
+            supplier = re.search(r"Supplier\s*<\s*MetricsCollector\s*>\s+(\w+)", build_params)
+            if not supplier:
+                problems.append("12. the store's builder takes no `Supplier<MetricsCollector>` — "
+                                "there is no way to resolve the collector at call time")
             else:
-                checked += 1
+                rep_body = body_after(build_body, rep.end() - 1)
+                if rep_body is None:
+                    problems.append("12. could not read the reporter's body")
+                elif ("%s.get(" % supplier.group(1)) not in rep_body:
+                    problems.append("12. the reporter does NOT resolve the collector at call time — "
+                                    "a reporter that captures it while the wiring is written reports "
+                                    "into nothing, because the engine is not attached yet")
+                else:
+                    checked += 1
 
     return checked, problems
 
@@ -440,14 +496,18 @@ REVERSE_MUTATIONS = [
      MEMORY_STORE, "reporter.record(usedModelSummary);", ""),
     ("9. the compressor's report call",
      MEMORY, "reporter.record(usedModelSummary);", ""),
+    ("4. the compressor client lambda's one-shot call",
+     CLI_WIRING, "return c.complete(prompt);", "return java.util.Optional.empty();"),
     ("10. the compressor's reporter installation",
-     CLI, "compressor.setCompressionReporter(reporter);", ""),
+     CLI_WIRING, "compressor.setCompressionReporter(reporter);", ""),
     ("10. the layered store's reporter installation",
-     CLI, "layered.setCompressionReporter(reporter);", ""),
+     CLI_WIRING, "layered.setCompressionReporter(reporter);", ""),
     ("11. one snapshot key",
      CORE_METRICS, "m.put(MEMORY_TAG_ONLY_FALLBACKS, memoryTagOnlyFallbacks.get());", ""),
     ("12. the collector is resolved at call time",
-     CLI, "methods.metricsCollectorField()", "null"),
+     CLI_WIRING,
+     "MetricsCollector mc = metrics == null ? null : metrics.get();",
+     "MetricsCollector mc = null;"),
 ]
 
 

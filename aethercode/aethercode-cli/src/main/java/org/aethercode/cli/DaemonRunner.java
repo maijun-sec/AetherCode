@@ -523,7 +523,7 @@ final class DaemonRunner {
         // the memory/* RPCs, but no LIFECYCLE: no recall injection
         // into the prompt, no audit trail, no periodic decay. The
         // memory looked present and silently did nothing.
-        wireMemoryLifecycle(engine, methods, memoryStore);
+        wireMemoryLifecycle(engine, methods);
         // R427: the memory/forget RPC judges entries with the LIFECYCLE's
         // policy (its thresholds), so the RPC needs that lifecycle -- a
         // second copy of the policy inside the protocol layer would drift
@@ -779,7 +779,7 @@ final class DaemonRunner {
             // ran. The stdio path has had this since R231; both
             // transports now go through the same helper so they
             // cannot drift apart again.
-            wireMemoryLifecycle(engine, http.methods(), httpMemoryStore);
+            wireMemoryLifecycle(engine, http.methods());
             // R427: same wiring on the HTTP+WS transport -- the
             // memory/forget RPC needs the lifecycle that owns the
             // forgetting policy.
@@ -1943,37 +1943,29 @@ final class DaemonRunner {
      */
     private static void wireMemoryLifecycle(
             AetherCodeEngine engine,
-            org.aethercode.protocol.methods.AetherCodeMethods methods,
-            org.aethercode.memory.LayeredMemoryStore memoryStore) {
-        // wire the MemoryLifecycle orchestrator. The
-        // engine's query() flow now calls onQueryStart / onQueryEnd
-        // / onMemoryRecallHit so the experience store, audit log,
-        // and forgetting policy update continuously. The audit
-        // log is a sibling of sessions.db under the same memory
-        // base; the lifecycle is a daemon-scoped singleton.
-        org.aethercode.memory.MemoryAudit audit = org.aethercode.memory.MemoryAudit.enable(
-                java.nio.file.Path.of(System.getProperty("user.home")).resolve(".aethercode"));
-        org.aethercode.memory.MemoryLifecycle memoryLifecycle = new org.aethercode.memory.MemoryLifecycle(
-                "daemon-" + java.util.UUID.randomUUID(), "default",
-                memoryStore, org.aethercode.memory.ForgettingPolicy.defaults(),
-                audit, org.aethercode.memory.MemoryLifecycle.Config.defaults());
-        memoryLifecycle.start();
-        // install on the engine via the post-construction
-        // setter (R231 added a volatile field + setter so the
-        // daemon can wire the real lifecycle after the engine is
-        // built but before any query is issued).
-        if (engine instanceof org.aethercode.sdk.AetherCodeEngine sdkEngine) {
-            sdkEngine.setMemoryLifecycle(memoryLifecycle);
-        } else {
-            LOG.warn("R231: engine is not a AetherCodeEngine ({}); MemoryLifecycle will not be wired into query()",
-                    engine == null ? "null" : engine.getClass().getName());
+            org.aethercode.protocol.methods.AetherCodeMethods methods) {
+        // R430: the lifecycle is NOT created here any more. The CLI's
+        // engine builder installs it on every engine it builds (the
+        // daemon's own engine included), over the SHARED store; this
+        // method now only points the protocol layer at the lifecycle
+        // the engine already carries -- one lifecycle per engine, one
+        // store per memory base, one truth.
+        //
+        // The engine's query() flow calls onQueryStart / onQueryEnd /
+        // onMemoryRecallHit so the experience store, audit log, and
+        // forgetting policy update continuously. The audit log is a
+        // sibling of sessions.db under the same memory base.
+        org.aethercode.memory.MemoryLifecycle memoryLifecycle =
+                MemoryWiring.installOn(engine, MemoryWiring.memoryBase());
+        if (memoryLifecycle == null) {
+            LOG.warn("R430: no engine to wire the MemoryLifecycle into");
+            return;
         }
-        LOG.info("R231: MemoryLifecycle installed (audit={}, decayIntervalMs={}, enabled={})",
-                audit != null, org.aethercode.memory.MemoryLifecycle.DEFAULT_DECAY_INTERVAL_MS,
-                memoryLifecycle.config().enabled());
         // Stash the lifecycle on the methods so shutdown can stop it.
         methods.setMemoryLifecycle(memoryLifecycle);
-
+        LOG.info("R430: MemoryLifecycle installed (decayIntervalMs={}, enabled={})",
+                org.aethercode.memory.MemoryLifecycle.DEFAULT_DECAY_INTERVAL_MS,
+                memoryLifecycle.config().enabled());
         // wire the MemoryExtractor so long conversations get
         // a subagent-driven summary written to the session's
         // MEMORY.md. The extractor needs a chat client (the daemon
@@ -2059,67 +2051,28 @@ final class DaemonRunner {
      */
     static org.aethercode.memory.LayeredMemoryStore buildMemoryStore(
             AetherCodeMethods methods, java.nio.file.Path memoryBase) {
-        try { java.nio.file.Files.createDirectories(memoryBase); } catch (Exception ignore) {}
-        String agentType = "default";
-        java.nio.file.Path dbFile = memoryBase.resolve("sessions.db");
-        org.aethercode.memory.SessionMemoryStore sessionStore =
-                new org.aethercode.memory.SessionMemoryStore(dbFile);
-        org.aethercode.memory.ProjectMemoryCompressor.ChatClient client = prompt -> {
-            // Wire-through: the methods object may have a
-            // chatClientResolver (installed on the HTTP+WS
-            // path, and — since R420p — on the stdio path
-            // too). When it does, the resolver builds a real
-            // ChatClient.
-            //
-            // R420p: core's ChatClient grew a single-shot
-            // complete(prompt) (a default method over
-            // stream), so the model is ACTUALLY reached now.
-            // Before this, EVERY branch returned empty —
-            // resolver null, chat null, the normal branch, the
-            // catch branch — which is why the memory-side
-            // compression fidelity was permanently 0. The
-            // deliberate negative paths stay: no resolver, no
-            // client, and a failing call all fall back to the
-            // tag-only "[compressed: N entries]" line.
-            var resolver = methods.chatClientResolverField();
-            if (resolver == null) return java.util.Optional.empty();
-            try {
-                var chat = resolver.apply(methods.currentProviderName() + "/" + methods.currentModelId());
-                if (chat == null) return java.util.Optional.empty();
-                return chat.complete(prompt);
-            } catch (Exception e) {
-                LOG.warn("compressor chat failed: {}", e.getMessage());
-                return java.util.Optional.empty();
-            }
-        };
-        org.aethercode.memory.ProjectMemoryCompressor compressor =
-                new org.aethercode.memory.ProjectMemoryCompressor(client);
-        // ★ R420r (B23): THE MEMORY SIDE'S OWN COUNTERS ★ the
-        // transcript side has twelve compression counters; the memory
-        // side had none, so "the memory never compressed" and "the
-        // memory compressed and every summary was a placeholder line"
-        // looked the same. ★ THE COLLECTOR IS RESOLVED AT CALL TIME ★
-        // the engine may not be attached yet when this method runs,
-        // so the reporter looks it up when the compression HAPPENS.
-        org.aethercode.memory.MemoryCompressionReporter reporter =
-                usedModelSummary -> {
-                    org.aethercode.core.metrics.MetricsCollector mc =
-                            methods.metricsCollectorField();
-                    if (mc != null) mc.incMemoryCompression(usedModelSummary);
-                };
-        compressor.setCompressionReporter(reporter);
-        org.aethercode.memory.LayeredMemoryStore layered =
-                new org.aethercode.memory.LayeredMemoryStore(
-                memoryBase, agentType, sessionStore, compressor,
-                // R280: production defaults — compress once project memory
-                // has more than 20 session-change entries, keep the most
-                // recent 5 verbatim. LLM summarisation collapses the oldest
-                // (count - 5) entries into a single paragraph each. This
-                // matches the user-facing brief: "阈值 20, LLM 压缩,
-                // 保留最近 5 次".
-                20, 5, true);
-        layered.setCompressionReporter(reporter);
-        return layered;
+        // R430: the store is created ONCE per memory base and shared.
+        // The HTTP path used to build a second store over the same
+        // database file -- two stores are two truths that drift.
+        //
+        // The chat client: the methods object's resolver answers with
+        // the engine's own client on the stdio path, and on the HTTP
+        // path it builds one for the current provider/model -- the
+        // engine rebuilds its own client on a provider switch, so this
+        // is the same model the query uses. R420p: core's ChatClient
+        // grew a single-shot complete(prompt) (a default method over
+        // stream), so the model is ACTUALLY reached. The deliberate
+        // negative paths stay: no resolver, no client, and a failing
+        // call all fall back to the tag-only "[compressed: N entries]"
+        // line.
+        return MemoryWiring.store(
+                () -> {
+                    var resolver = methods.chatClientResolverField();
+                    if (resolver == null) return null;
+                    return resolver.apply(methods.currentProviderName() + "/" + methods.currentModelId());
+                },
+                () -> methods.metricsCollectorField(),
+                memoryBase);
     }
 
     /** prior round: build the unified registry-reload service

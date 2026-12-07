@@ -1005,10 +1005,10 @@ coupling it was meant to remove. Slug uniqueness is checkable from the
 register; "this slug still points at the thing we registered" is checkable
 only by the human who chose it.
 
-**Why it is its own round:** 113 item-level rows carry an identity today
-(§2.3 8 + §三 17 + §四 6 + §五 1 + §7.2 81). Each needs a slug **chosen on
+**Why it is its own round:** 114 item-level rows carry an identity today
+(§2.3 8 + §三 17 + §四 6 + §五 1 + §7.2 82). Each needs a slug **chosen on
 purpose**, and a bulk-generated set would be derived from the current text --
-i.e. the failure, spelled differently. One round, 113 decisions, plus the
+i.e. the failure, spelled differently. One round, 114 decisions, plus the
 uniqueness gate.
 
 ★ **R420x: the counts moved because §7.2 grew** (rows 67-74: the two
@@ -2078,6 +2078,66 @@ an internal error on an empty sample list instead of refusing politely.
 
 ---
 
+### B38 - CLOSED (R430) - The memory lifecycle was installed on ONE of the four ways the CLI builds an engine: the headless `--print` run, the headless `--stream-json` run and the engines the `createEngine` RPC materialises carried the engine's DEFAULT no-op lifecycle
+
+**Shape:** the downstream's memory article (§4.12) carries the row "the
+memory lifecycle is not installed on three paths". The same shape as the
+§4.11 ⑤ column -- **a mechanism the product promised and nothing could
+reach** -- except here the promise was visible from the daemon (its own
+engine had a lifecycle) and the three other paths were invisible from it.
+
+**What was true here:** true, and true of the CODE:
+
+- `AetherCodeEngine`'s default lifecycle is a **disabled no-op with no
+  store** (`new MemoryLifecycle("default", "default", null, null, null,
+  Config(false, ...))`) ⇒ an engine that was never wired recalls
+  nothing, audits nothing, decays nothing and extracts nothing;
+- `Main.buildEngineForSession` -- the ONE place the CLI builds an engine
+  (the headless `--print` run, the headless `--stream-json` run, and the
+  `createEngine` factory) -- never installed a lifecycle;
+- the daemon's own engine got one, but only because `DaemonRunner`
+  wired it AFTER the engine was built;
+- ★ **and the HTTP path built a SECOND store**: `runHttp` called
+  `buildMemoryStore(...)` again ⇒ two `LayeredMemoryStore`s over the same
+  `sessions.db` ⇒ two truths that drift.
+
+**The fix -- one store, one lifecycle per engine:**
+
+| | before | after |
+|---|---|---|
+| the store | one per daemon path (the HTTP path built its own) | one per memory base, shared |
+| the lifecycle | one, on the daemon's engine only | one per engine, over the shared store |
+| the decay scheduler | one (the daemon's lifecycle) | one per process (the decay is a STORE-level job) |
+
+`MemoryWiring` (CLI) owns all three. `Main.buildEngineForSession`
+installs it on every engine it builds; `DaemonRunner` now REUSES it
+instead of building a store and a lifecycle of its own.
+
+★ **why the store is shared but the lifecycle is not**: the store is the
+DATA (two stores over one database file are two truths that drift), while
+the lifecycle carries PER-SESSION state (the active session id, the
+working buffer, the per-query tool names) -- one lifecycle shared by N
+engines would let a concurrent session overwrite another session's id,
+and the R423 filter ("exclude this session's own entries") would then
+fire against the wrong id ⇒ a session could be handed another session's
+summary. ★ **and only the first lifecycle runs the decay**: the decay is
+a store-level job (it scans the tiers and forgets what expired); running
+it once per engine would mean N passes over one store.
+
+**The gate:** `scripts/check-memory-engine-wiring.py` -- **6 invariants
+plus 4 reverse checks**: the method that builds the engine installs the
+wiring; the store is built in exactly ONE place; the lifecycle is built
+in exactly ONE place; the daemon builds neither (it reuses); the install
+keeps an engine's existing real lifecycle (idempotent -- the CLI's
+builder and the daemon's wiring both call it); and the gate sees
+something.
+
+**The behaviour test:** `MainMemoryLifecycleR430Test` (3 cases -- every
+engine the CLI builds carries a REAL lifecycle (the engine's default is
+a disabled no-op, so "has a store" is the difference); two sessions share
+ONE store but not ONE lifecycle; installing twice keeps the same
+lifecycle).
+
 ---
 
 ## C. Deliberately out of scope
@@ -2173,6 +2233,7 @@ starts from the truth):
 | 47 | **B36** (the hard-delete stage of the forgetting pipeline had NO production entry point: `ForgettingPolicy.prune` was called from tests only -- the several other `prune(` methods in `src/main` are four other classes -- and the aggressive sweep `force=true` had no caller at all, so the second tier of the pipeline was a method and nothing else; R425 had just deleted the `prune` audit action for exactly that reason) | 47 | *this round* |
 | 48 | **B37** (eight `paperCompat.*` methods were registered on the STDIO dispatcher only: the desktop, the TUI and every other HTTP client got `-32601 method not found` for a capability that existed in the product -- measured over the whole tree, the stdio dispatcher served 166 names and the HTTP switch 158, and the eight that only stdio answered were exactly these; the published surface could not see it, because it publishes the UNION of the two transports) | 48 | *this round* |
 
+| 49 | **B38** (the memory lifecycle was installed on ONE of the four ways the CLI builds an engine: the headless `--print` run, the headless `--stream-json` run and the engines the `createEngine` RPC materialises carried the engine's DEFAULT no-op lifecycle -- no recall injection, no audit trail, no periodic decay, no summary extraction -- and the HTTP daemon path built a SECOND store over the same `sessions.db`) | 49 | *this round* |
 **⇒ The order for the next round:** A1 is DONE (R419u — and the
 claim itself was corrected on the way: the evaluation LOOP was always
 on the production classpath; what was off it is the benchmark
@@ -2734,3 +2795,26 @@ contract and the switch arms agree (so the gate cannot pass vacuously), and
 that production really installs the port.  ⇒ behaviour tests
 `HttpJsonRpcServerPaperCompatR429Test` (3) and `DaemonRunnerPaperCompatHttpR429Test`
 (2 -- production wiring + a real `POST /jsonrpc` over a socket).
+
+**★ R430 (wave 51) — the downstream's memory article §4.12, the other row: "the memory
+lifecycle is not installed on three paths" ★** the three paths are the headless
+`--print` run, the headless `--stream-json` run, and the engines the `createEngine`
+RPC materialises for a new session.  ⇒ measured: true, and true of the CODE.
+`AetherCodeEngine`'s default lifecycle is a **disabled no-op with no store**, and
+`Main.buildEngineForSession` -- the ONE place the CLI builds an engine -- never
+installed one ⇒ those engines recalled nothing, audited nothing, decayed nothing and
+extracted nothing, while the daemon's own engine had a real one.  ★ **and the HTTP
+path built a SECOND store** (`runHttp` called `buildMemoryStore(...)` again) ⇒ two
+`LayeredMemoryStore`s over one `sessions.db` ⇒ two truths that drift.  ⇒ fixed by a
+new `MemoryWiring` (CLI): **the store is created once per memory base and shared**
+(the daemon reuses it), **the lifecycle is one per engine** (it carries per-session
+state -- the active session id, the working buffer -- that two concurrent sessions
+must not overwrite; sharing one would make the R423 "exclude this session's own
+entries" filter fire against the wrong id), and **only the first lifecycle runs the
+periodic decay** (the decay is a store-level job; N engines would mean N passes over
+one store).  ⇒ gate `scripts/check-memory-engine-wiring.py` (**6 invariants + 4
+reverse checks**): the method that builds the engine installs the wiring; the store is
+built in ONE place; the lifecycle is built in ONE place; the daemon builds neither;
+the install is idempotent.  ⇒ behaviour test `MainMemoryLifecycleR430Test` (3 cases:
+every CLI-built engine carries a REAL lifecycle, two sessions share one store but not
+one lifecycle, installing twice keeps the same lifecycle).
