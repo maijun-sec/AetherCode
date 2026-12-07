@@ -71,6 +71,7 @@ import { SettingsPage } from './pages/SettingsPage';
 import { TrashPage } from './pages/TrashPage';
 import { SessionPage } from './pages/SessionPage';
 import { SessionDetailsDrawer } from './components/session/SessionDetailsDrawer';
+import { RunControlBar } from './components/session/RunControlBar';
 import { ConsentModal } from './components/consent/ConsentModal';
 import { ModelPicker } from './components/models/ModelPicker';
 import { useStore } from './store';
@@ -464,6 +465,12 @@ function MainLayout(p: MainLayoutProps) {
             messages (the agent interprets them as phase
             advance / re-run / skip). */}
         <SddPhaseBar />
+        {/* ★ R420w: THE RUN CONTROL ★ Continue / Pause / Stop.
+            The buttons existed and were wired to the right RPC methods,
+            but NOTHING rendered them ⇒ the user could not find them
+            (the interop post's §4.8 item 15, third half). The row
+            appears only while there is something to control. */}
+        <RunControlBar />
         <MessageInput />
       </main>
       {/* The right-side Telemetry panel mounts on demand; when closed, the DOM is released too. */}

@@ -2264,6 +2264,24 @@ interface AppState {
    *  with a timestamp, the Header can show "● Failed
    *  (same_error_hard_stop) · 23s ago" and fade out. */
   lastFailedAt: number | null;
+  /** ★ R420w: THE DAEMON'S AUTO-CONTINUATION FLAG ★
+   *
+   *  `true` means the session will NOT start another turn on its own —
+   *  the daemon's `setContinuationStopped` flag, mirrored locally.
+   *
+   *  ★ WHY IT IS HERE ★ it is APP state, not component state: the
+   *  run-control row's producer reads it to decide whether "Continue"
+   *  is live, and the daemon itself changes it behind our back (a
+   *  `cancel` disarms it; a `query` re-arms it). A copy inside the
+   *  button component would be a second truth that only the component
+   *  knew about — and the buttons would sit there permanently greyed
+   *  out. */
+  continuationStopped: boolean;
+  /** Set the auto-continuation flag locally. The RPC itself is the
+   *  component's business (`setContinuationStopped`); this keeps the
+   *  mirror in step so the row re-renders without waiting for the
+   *  daemon's answer. */
+  setContinuationStopped: (stopped: boolean) => void;
   /** R348: re-fire the last failed prompt. Walks the same
    *  path as `sendMessage` (so queued / streaming /
    *  awaiting-decision branches all work) but seeds the
@@ -4820,6 +4838,9 @@ export const useStore = create<AppState>((set, get) => {
     lastFailedPrompt: null,
     lastFailedStopReason: null,
     lastFailedAt: null,
+    // R420w: the daemon's auto-continuation flag. False until the
+    // user (or a cancel) disarms it.
+    continuationStopped: false,
     // R349 (PM P0-2): budget + cumulative cost. The
     // budget is null until the user sets it (Settings
     // panel has a "cost cap" slider). cumulativeCostUsd
@@ -5641,7 +5662,14 @@ export const useStore = create<AppState>((set, get) => {
       // here gives the natural "I'm sending again, so
       // whatever was wrong before is moot" affordance.
       get().clearNotificationsBySource('stream-stale');
-      
+
+      // ★ R420w: A NEW PROMPT RE-ARMS THE AUTO-CONTINUATION ★ the
+      // daemon's `query` resets the flag at the top of the method (see
+      // its own comment) ⇒ the local mirror has to reset too, or the
+      // Continue button would stay lit for a session that is already
+      // running again.
+      set({ continuationStopped: false });
+
       // R272 (2026-09-15): reset sub-task / step tracking before
       // firing off the new query. Without this, the OLD
       // currentSubTaskId from the previous query leaks into the
@@ -5989,7 +6017,18 @@ export const useStore = create<AppState>((set, get) => {
       } catch (e: any) {
         failure = e?.message ?? String(e);
       }
-      set({ isStreaming: false, pendingFollowUp: null, activeRunId: null });
+      set({
+        isStreaming: false,
+        pendingFollowUp: null,
+        activeRunId: null,
+        // ★ THE DAEMON JUST DISARMED THE AUTO-CONTINUATION ★ a cancel
+        // that really reached the daemon also stops the session's
+        // automatic continuation (the daemon's `cancel` handler does
+        // it, and answers `continuationStopped: true`) ⇒ the local
+        // mirror has to follow, or the Continue button would never
+        // light up after a stop.
+        ...(failure ? {} : { continuationStopped: true }),
+      });
       if (failure) {
         // The daemon refused, or the call itself failed. SAY SO.
         // A silent failure here is exactly what made the stop
@@ -6004,6 +6043,11 @@ export const useStore = create<AppState>((set, get) => {
         }));
       }
     },
+
+    // ★ R420w: the local mirror of the daemon's auto-continuation flag.
+    // The RPC call is the control component's business; this only keeps
+    // the flag in the store, where the producer reads it.
+    setContinuationStopped: (stopped: boolean) => set({ continuationStopped: stopped }),
 
     cancelPendingFollowUp: () => set({ pendingFollowUp: null }),
 

@@ -62,9 +62,6 @@ export interface AppState {
   permissionPreset: PermissionPreset;
   selectedModelId: string | null;
   rightPanelTab: RightPanelTab;
-  /** Tristate: the session is `running` / `paused` / `completed`. The
-   *  SessionControl reads this to decide which buttons to enable. */
-  currentTaskState: 'running' | 'paused' | 'completed' | 'failed' | 'cancelled' | 'unknown';
   /** Tristate: 'idle' when no model call is in flight; the rest mirror
    *  the ChatView's auto-scroll behaviour. */
   streaming: boolean;
@@ -85,7 +82,6 @@ export const INITIAL_STATE: AppState = {
   permissionPreset: 'cautious',
   selectedModelId: null,
   rightPanelTab: 'telemetry',
-  currentTaskState: 'unknown',
   streaming: false,
   autoScroll: true,
   consentRequestId: null,
@@ -99,7 +95,6 @@ export type AppAction =
   | { type: 'set-permission-preset'; preset: PermissionPreset }
   | { type: 'set-selected-model'; id: string | null }
   | { type: 'set-right-panel-tab'; tab: RightPanelTab }
-  | { type: 'set-current-task-state'; state: AppState['currentTaskState'] }
   | { type: 'set-streaming'; streaming: boolean }
   | { type: 'set-auto-scroll'; on: boolean }
   | { type: 'set-consent-request'; id: string | null }
@@ -122,8 +117,6 @@ export function appReducer(state: AppState, action: AppAction): AppState {
       return { ...state, selectedModelId: action.id };
     case 'set-right-panel-tab':
       return { ...state, rightPanelTab: action.tab };
-    case 'set-current-task-state':
-      return { ...state, currentTaskState: action.state };
     case 'set-streaming':
       return { ...state, streaming: action.streaming };
     case 'set-auto-scroll':
@@ -147,7 +140,6 @@ export interface AppContextValue extends AppState {
   setPermissionPreset: (preset: PermissionPreset) => void;
   setSelectedModelId: (id: string | null) => void;
   setRightPanelTab: (tab: RightPanelTab) => void;
-  setCurrentTaskState: (state: AppState['currentTaskState']) => void;
   setStreaming: (streaming: boolean) => void;
   setAutoScroll: (on: boolean) => void;
   setConsentRequestId: (id: string | null) => void;
@@ -212,7 +204,6 @@ export function AppProvider({ children, initial, persistKey = 'aethercode.appSta
     setPermissionPreset: (preset) => dispatch({ type: 'set-permission-preset', preset }),
     setSelectedModelId: (id) => dispatch({ type: 'set-selected-model', id }),
     setRightPanelTab: (tab) => dispatch({ type: 'set-right-panel-tab', tab }),
-    setCurrentTaskState: (s) => dispatch({ type: 'set-current-task-state', state: s }),
     setStreaming: (s) => dispatch({ type: 'set-streaming', streaming: s }),
     setAutoScroll: (on) => dispatch({ type: 'set-auto-scroll', on }),
     setConsentRequestId: (id) => dispatch({ type: 'set-consent-request', id }),
@@ -254,7 +245,6 @@ export function useAppDispatch() {
       case 'set-permission-preset': return ctx.setPermissionPreset(action.preset);
       case 'set-selected-model': return ctx.setSelectedModelId(action.id);
       case 'set-right-panel-tab': return ctx.setRightPanelTab(action.tab);
-      case 'set-current-task-state': return ctx.setCurrentTaskState(action.state);
       case 'set-streaming': return ctx.setStreaming(action.streaming);
       case 'set-auto-scroll': return ctx.setAutoScroll(action.on);
       case 'set-consent-request': return ctx.setConsentRequestId(action.id);

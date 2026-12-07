@@ -21,7 +21,7 @@
 // SessionControl action group.
 //
 // Three buttons — Continue / Pause / Stop — read the task state
-// from AppContext and dispatch `useTaskControl` mutations.
+// and dispatch `useTaskControl` mutations.
 //
 // ★ THE REAL TARGETS ★ Continue and Pause drive the session's
 // auto-continuation flag (`setContinuationStopped`), and Stop calls
@@ -30,16 +30,27 @@
 // task adapter the daemon never registers, so every one of these
 // buttons was a no-op in production.
 //
+// ★ THE STATE IS NOT THIS COMPONENT'S BUSINESS ★ it used to read
+// `AppContext.currentTaskState` — a field nothing wrote (except this
+// component, optimistically, while it was not mounted anywhere). The
+// state now comes from the store through `RunControlBar`, and the
+// "which button is valid" table lives in `state/runControlState.ts`
+// (a 1:1 copy of the TUI's).
+//
 // Button enablement rules:
-//   Continue — available when paused / completed / failed (lets the user
-//              re-run a failed task).
-//   Pause    — available when running.
-//   Stop     — available when running / paused.
-// When no task is selected (taskId is null), the buttons are disabled as a
-// whole but remain clickable so the empty-state logic can still fire.
+//   Continue — available when the session's auto-continuation is
+//              disarmed (paused) or the run is over (completed / failed
+//              / cancelled): it re-arms the automatic run.
+//   Pause    — available while a turn is in flight.
+//   Stop     — available while a turn is in flight or the session is
+//              paused.
 
-import { useApp } from '../../state/AppContext';
 import { useTaskControl } from '../../rpc/mutations';
+import { useStore } from '../../store';
+import {
+  validRunControlActions,
+  type RunControlState,
+} from '../../state/runControlState';
 import './SessionControl.css';
 
 /** The lifecycle vocabulary this control renders.
@@ -48,13 +59,7 @@ import './SessionControl.css';
  *  are pending / running / completed / failed / killed, and the
  *  pause verb targets the session's auto-continuation flag rather
  *  than a task row. */
-export type SessionControlState =
-  | 'running'
-  | 'paused'
-  | 'completed'
-  | 'failed'
-  | 'cancelled'
-  | 'unknown';
+export type SessionControlState = RunControlState;
 
 export interface SessionControlProps {
   /** The active task id; null when no task is selected. */
@@ -82,14 +87,18 @@ export function SessionControl({
   labels,
   onAfterControl,
 }: SessionControlProps) {
-  const { setCurrentTaskState } = useApp();
   const control = useTaskControl();
+  const setContinuationStopped = useStore((s) => s.setContinuationStopped);
   const text = { ...DEFAULT_LABELS, ...labels };
 
   const state: SessionControlState = taskState;
-  const canResume = state === 'paused' || state === 'completed' || state === 'failed';
-  const canPause = state === 'running';
-  const canStop = state === 'running' || state === 'paused';
+  // ★ ONE TABLE ★ the enablement rules live in `state/runControlState.ts`,
+  // shared with the TUI's copy — a second copy inside this component is
+  // exactly how the two renderers drifted apart.
+  const valid = validRunControlActions(state);
+  const canResume = valid.has('continue');
+  const canPause = valid.has('pause');
+  const canStop = valid.has('stop');
 
   const run = (op: 'resume' | 'pause' | 'kill') => {
     if (!taskId) return;
@@ -98,11 +107,16 @@ export function SessionControl({
       {
         onSuccess: () => {
           // Optimistic update: the server's event stream will eventually
-          // catch up, so flip the store here to eliminate the round-trip
-          // latency.
-          if (op === 'resume') setCurrentTaskState('running');
-          if (op === 'pause') setCurrentTaskState('paused');
-          if (op === 'kill') setCurrentTaskState('cancelled');
+          // catch up, so flip the local flag here to eliminate the
+          // round-trip latency.
+          //
+          // ★ THE FLAG LIVES IN THE STORE ★ it is app state (the daemon's
+          // auto-continuation flag), not component state — and the store is
+          // what the producer reads to decide which buttons are live. A
+          // copy inside this component would be a second truth, and the
+          // buttons would never light up.
+          if (op === 'resume') setContinuationStopped(false);
+          if (op === 'pause') setContinuationStopped(true);
           onAfterControl?.(op);
         },
       },

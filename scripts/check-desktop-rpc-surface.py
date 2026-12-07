@@ -27,6 +27,22 @@
      —— `RpcMethod` 这份清单必须被生产代码 **import**。一份没人
         引用的类型声明既会漂，又抓不到任何东西（R420n 实测：修完
         24 个真名字之后，它仍然全仓零 import）
+  ⑦ （R420w 追加）EVERY MUTATION HOOK HAS A RENDERED CONSUMER
+     —— 「用户点得到吗」是可达性的第四层：前三层（有构造点 /
+        构造点有调用方 / 从入口出发的可达闭包）都过，仍可能**按钮
+        压根没被挂载**（互操作篇 §4.8 第 15 条的第三半）。
+        ⇒ 对 `src/rpc/mutations.ts` 的每一个 mutation hook，至少
+           要有一个**用了它的组件**被生产入口可达的界面渲染出来。
+        ⇒ ★ 判据量的是「实现者有没有被渲染」，不是「这个动作有没有
+           别的实现」—— 后者量的是能力，而博客抱怨的是按钮没挂载
+           （★ 第一版按能力量，反向验时把按钮从界面上摘掉，门禁
+           照样绿：store 的倒计时通知里本来就有一个「停止自动续跑」
+           的按钮，能力一直是可达的）。
+  ⑧ （R420w 追加）THE SECOND RPC LAYER IS SERVED
+     —— 桌面端有**两层** RPC 调用：`src/rpc/client.ts` 的
+        `client.call('X')`（门禁一直在量这一层）与 `src/lib/
+        methods.ts` 的 `this.call('X')`（store 用的那一层，**94**
+        个方法）⇒ 门禁此前一个字都没看到它。
 
 ★ 失败模式分级 ★
   0  OK           全部成立
@@ -38,6 +54,26 @@
   python -B scripts/check-desktop-rpc-surface.py
 退出码：0 / 1 / 2
 """
+# Copyright (c) 2026 maijun
+#
+# Permission is hereby granted, free of charge, to any person obtaining a copy
+# of this software and associated documentation files (the "Software"), to deal
+# in the Software without restriction, including without limitation the rights
+# to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+# copies of the Software, and to permit persons to whom the Software is
+# furnished to do so, subject to the following conditions:
+#
+# The above copyright notice and this permission notice shall be included in all
+# copies or substantial portions of the Software.
+#
+# THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+# IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+# FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+# AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+# LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+# OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
+# SOFTWARE.
+
 import os
 import re
 import sys
@@ -182,6 +218,277 @@ def main() -> int:
         if union_ref_re.search(s):
             union_refs.append(p)
 
+    # ---------------------------------------------------------- ⑦⑧ 可达性
+    # ★ 这一层量的是「用户点得到吗」 ★
+    #   L1 有构造点 · L2 构造点有调用方 · L3 从入口出发的可达闭包 ——
+    #   这三层都过，仍可能「用户点不到」：**组件被 import 了、被渲染了，
+    #   可它挂在生产代码里没人打开的界面上**（互操作篇 §4.8 第 15 条
+    #   的第三半：`SessionControl` 在生产代码里零渲染点）。
+    #
+    #   ⇒ 桌面端的 RPC 面有**两层**，门禁此前只量了第一层：
+    #     · `src/rpc/client.ts` 的 `client.call('X')`（25 个名字）；
+    #     · `src/lib/methods.ts` 的 `this.call('X')`（**94** 个名字，
+    #       store 用的就是这一层）⇒ 门禁一个字都没看到它。
+    import_re = re.compile(r"""(?:^|\n)\s*import\s+(?!type\s)([^;]*?)\s*from\s+['"]([^'"]+)['"]""")
+    jsx_tag_re = re.compile(r"<([A-Z][A-Za-z0-9_]*)")
+
+    def strip_ts_comments(src: str) -> str:
+        """去掉 TS/TSX 的注释（保留字符串内容）。
+
+        ★ 为什么正向扫描也要剥 ★ 一次反向验逮到的：注释里写着
+        `<RunControlBar />`，朴素的 JSX 扫描就把它当成了渲染点 ⇒
+        「按钮被摘掉了」这件事在门禁眼里根本没发生。
+        ★ 也不能把字符串里的 `//` 当成注释 ⇒ 走状态机。
+        """
+        out = []
+        i, n = 0, len(src)
+        state = "code"       # code | line | block | sq | dq | tpl
+        while i < n:
+            c = src[i]
+            nxt = src[i + 1] if i + 1 < n else ""
+            if state == "code":
+                if c == "/" and nxt == "/":
+                    state = "line"
+                    out.append("  ")
+                    i += 2
+                    continue
+                if c == "/" and nxt == "*":
+                    state = "block"
+                    out.append("  ")
+                    i += 2
+                    continue
+                if c == "'":
+                    state = "sq"
+                elif c == '"':
+                    state = "dq"
+                elif c == "`":
+                    state = "tpl"
+                out.append(c)
+                i += 1
+                continue
+            if state == "line":
+                if c == "\n":
+                    state = "code"
+                    out.append(c)
+                else:
+                    out.append(" ")
+                i += 1
+                continue
+            if state == "block":
+                if c == "*" and nxt == "/":
+                    state = "code"
+                    out.append("  ")
+                    i += 2
+                    continue
+                out.append("\n" if c == "\n" else " ")
+                i += 1
+                continue
+            # 字符串 / 模板串
+            out.append(c)
+            if c == "\\" and i + 1 < n:
+                out.append(src[i + 1])
+                i += 2
+                continue
+            if (state == "sq" and c == "'") or (state == "dq" and c == '"') \
+                    or (state == "tpl" and c == "`"):
+                state = "code"
+            i += 1
+        return "".join(out)
+
+    def resolve_spec(base: Path, spec: str):
+        """相对 import 的目标文件（补扩展名、归一化）。"""
+        if not spec.startswith("."):
+            return None
+        cand = base / spec
+        for ext in (".tsx", ".ts", ".jsx", ".js"):
+            p = cand.with_name(cand.name + ext)
+            if p.exists():
+                return p.resolve()
+        for ext in (".tsx", ".ts"):
+            p = cand / ("index" + ext)
+            if p.exists():
+                return p.resolve()
+        return None
+
+    prod_resolved = [p.resolve() for p in prod_files]
+    prod_set = set(prod_resolved)
+
+    graph, local_components, file_imports = {}, {}, {}
+    for p in prod_resolved:
+        # ★ 剥掉注释再扫 ★ 被注释掉的 import 不是依赖。
+        s = strip_ts_comments(p.read_text(encoding="utf-8", errors="replace"))
+        deps, local, imported_names = [], {}, {}
+        for m in import_re.finditer(s):
+            clause, spec = m.group(1), m.group(2)
+            target = resolve_spec(p.parent, spec)
+            if target is None or target not in prod_set:
+                continue
+            deps.append(target)
+            names = []
+            braces = re.search(r"\{(.*?)\}", clause, re.S)
+            if braces:
+                for part in braces.group(1).split(","):
+                    part = part.strip()
+                    if not part or part.startswith("type "):
+                        continue
+                    alias = part.split(" as ")[-1].strip()
+                    names.append(alias)
+                    if target.suffix in (".tsx", ".jsx"):
+                        local[alias] = target
+            dm = re.match(r"([A-Za-z_$][\w$]*)\s*(?:,|$)", clause.strip())
+            if dm:
+                names.append(dm.group(1))
+                if target.suffix in (".tsx", ".jsx"):
+                    local[dm.group(1)] = target
+            imported_names.setdefault(target, []).extend(names)
+        graph[p] = deps
+        local_components[p] = local
+        file_imports[p] = imported_names
+
+    entry = (DESK / "main.tsx").resolve()
+    reachable = set()
+    stack = [entry] if entry.exists() else []
+    while stack:
+        cur = stack.pop()
+        if cur in reachable:
+            continue
+        reachable.add(cur)
+        for d in graph.get(cur, []):
+            if d not in reachable:
+                stack.append(d)
+
+    # ★ 「import 了」不等于「渲染了」 ★ import 只说明代码被打包进来；
+    #   渲染才是「用户点得到」。（R381 的教训：`Welcome.tsx` 渲染了一个
+    #   `<Pill>`，可那个 `<Pill>` 是它自己定义的 ⇒ 看着像渲染了别人。）
+    #
+    # ★ 而且「被可达文件渲染」也不等于「用户看得到」 ★ 可达只说明那个
+    #   文件被打包进来了。真正要的是**沿渲染链传递**的闭包：
+    #     main.tsx ─renders→ App.tsx ─renders→ RunControlBar ─renders→ SessionControl
+    #   把中间那一环摘掉 ⇒ 链就断了 ⇒ SessionControl 不再是活的。
+    #   （★ 这是反向验第二次逮到的：第一版按「能力」量、第二版按
+    #   「被可达文件渲染」量，两次都没红。）
+    def renders_of(p: Path):
+        # ★ 剥掉注释 ★ 注释里的标签不是渲染点。
+        s = strip_ts_comments(p.read_text(encoding="utf-8", errors="replace"))
+        local = local_components.get(p, {})
+        out = []
+        for m in jsx_tag_re.finditer(s):
+            name = m.group(1)
+            tgt = local.get(name)
+            if tgt is not None:
+                out.append(tgt)
+        return out
+
+    live = set()
+    rendered_by = {}
+    stack = [entry] if entry.exists() else []
+    while stack:
+        cur = stack.pop()
+        if cur in live:
+            continue
+        live.add(cur)
+        for tgt in renders_of(cur):
+            rendered_by.setdefault(tgt, []).append(cur)
+            if tgt not in live:
+                stack.append(tgt)
+
+    # ---- 两个 RPC 层的方法名
+    def layer_methods(path: Path, call_pat: str):
+        """一个文件里直接调用的方法名。"""
+        if not path.exists():
+            return set()
+        s = path.read_text(encoding="utf-8", errors="replace")
+        return set(re.findall(call_pat, s))
+
+    mutations_path = (DESK / "rpc" / "mutations.ts").resolve()
+    methods_path = (DESK / "lib" / "methods.ts").resolve()
+    client_call_pat = r"""client\.call(?:<[^>]*>)?\(\s*['"]([^'"]+)['"]"""
+    this_call_pat = r"""this\.call(?:<[^>]*>)?\(\s*['"]([^'"]+)['"]"""
+
+    # `src/rpc/mutations.ts`：hook → 方法
+    hook_methods = {}
+    if mutations_path.exists():
+        ms = mutations_path.read_text(encoding="utf-8", errors="replace")
+        for part in re.split(r"(?=\n?export\s+function\s+use[A-Za-z0-9_]+)", ms):
+            hm = re.match(r"\s*export\s+function\s+(use[A-Za-z0-9_]+)", part)
+            if not hm:
+                continue
+            calls = set(re.findall(client_call_pat, part))
+            if calls:
+                hook_methods[hm.group(1)] = calls
+
+    # `src/lib/methods.ts`：方法名 → RPC 名（store 用的那层）
+    rpc_of = {}
+    if methods_path.exists():
+        ls = methods_path.read_text(encoding="utf-8", errors="replace")
+        for m in re.finditer(r"^\s{2}([a-zA-Z][A-Za-z0-9_]*)\s*\(", ls, re.M):
+            name = m.group(1)
+            tail = ls[m.end(): m.end() + 1500]
+            calls = set(re.findall(this_call_pat, tail))
+            if calls:
+                rpc_of[name] = calls
+
+    def methods_of(p: Path):
+        """这个文件用到的所有 RPC 方法名。"""
+        s = strip_ts_comments(p.read_text(encoding="utf-8", errors="replace"))
+        out = set(re.findall(client_call_pat, s))
+        out |= set(re.findall(this_call_pat, s))
+        for target, names in file_imports.get(p, {}).items():
+            if target == mutations_path:
+                for n in names:
+                    out |= hook_methods.get(n, set())
+            if target == methods_path:
+                for n in names:
+                    out |= rpc_of.get(n, set())
+        # store 直接写 `rpc.cancel(...)` 这种调用点
+        for n in re.findall(r"\brpc\.([a-zA-Z][A-Za-z0-9_]*)\s*\(", s):
+            out |= rpc_of.get(n, set())
+        return out
+
+    # ★ 「会改状态」的集合 ★ = mutation 层声明的那些方法
+    #   （`src/rpc/mutations.ts` 的 13 个 hook）。它是桌面端**自己声明**
+    #   的变更面，不是 daemon 的全部 API。
+    mutating = set().union(*hook_methods.values()) if hook_methods else set()
+
+    ui_roots = ((DESK / "components").resolve(), (DESK / "pages").resolve())
+
+    def under_ui(p: Path) -> bool:
+        ps = str(p)
+        return any(ps.startswith(str(r) + os.sep) for r in ui_roots)
+
+    # ★ 每个 mutation hook 的消费者组件 ★
+    #   「谁用了这个 hook」⇒ 这些组件就是该动作的**实现者**。
+    #   判据是「实现者有没有被渲染」，不是「动作有没有别的实现」——
+    #   后者量的是能力，而博客抱怨的是**按钮没被挂载**。
+    hook_consumers = {}
+    for p in prod_resolved:
+        if not under_ui(p):
+            continue
+        used = []
+        for target, names in file_imports.get(p, {}).items():
+            if target == mutations_path:
+                for n in names:
+                    if n in hook_methods:
+                        used.append(n)
+        for h in used:
+            hook_consumers.setdefault(h, []).append(p)
+
+    # 没有任何消费者的 hook：死代码（另一类问题，本条不变量不管它，
+    # 但门禁把它列出来，让人看见）。
+    dead_hooks = sorted(h for h in hook_methods if h not in hook_consumers)
+
+    # ★ 一个 hook 的消费者**全都没有被渲染** ⇒ 这个动作的界面
+    #   用户根本点不到（R420n 那一层）。
+    orphaned_controls = []
+    for h, consumers in sorted(hook_consumers.items()):
+        if any(c in rendered_by for c in consumers):
+            continue
+        orphaned_controls.append((h, sorted(set(consumers))))
+
+    # ⑧ 第二层：store 用的那 94 个方法，daemon 都得会
+    layer2_methods = layer_methods(methods_path, this_call_pat)
+    bad_layer2 = sorted(layer2_methods - served)
+
     # ---------------------------------------------------------- 测到了几条
     print("=" * 74)
     print("桌面 RPC 面 vs daemon 实服务面")
@@ -196,6 +503,7 @@ def main() -> int:
     print(f"  MODULES rpc/ 下的模块（mock 除外）: {len(rpc_modules) - len(mock_exempt)}")
     print(f"  DEAD    没人引用的模块            : {len(dead_modules)}")
     print(f"  UNIONREF 引用 union 的生产文件     : {len(union_refs)}")
+    print(f"  LAYER2   store 那层的方法          : {len(layer2_methods)}")
 
     # ★ 没量到 ⇒ 不是「没问题」
     if not served:
@@ -320,6 +628,48 @@ def main() -> int:
             print("    ★ 这一条门禁判不了：拼出来的名字要靠调用点的约定")
     else:
         print("  ✓ 没有模板拼接的调用点")
+
+    # ---------------------------------------------------------- ⑦⑧
+    print()
+    print("-" * 74)
+    print("⑦ 会改状态的动作，用户点得到吗？（L4 界面可达）")
+    print("-" * 74)
+    if not hook_methods:
+        print("  NOT MEASURED: src/rpc/mutations.ts 一个 hook 都没抽到")
+        return 2
+    if not hook_consumers:
+        print("  NOT MEASURED: 没有任何界面组件用过 mutation hook")
+        return 2
+    if not entry.exists():
+        print("  NOT MEASURED: 找不到生产入口 src/main.tsx")
+        return 2
+    print(f"  入口可达 {len(reachable)} 个文件；被渲染的组件 {len(rendered_by)} 个")
+    print(f"  mutation hook {len(hook_methods)} 个；被界面用到的 {len(hook_consumers)} 个")
+    if orphaned_controls:
+        broken = True
+        for h, consumers in orphaned_controls:
+            fail(f"{h}  <- 用它的组件没在渲染链上："
+                 + ", ".join(str(c.relative_to(ROOT)) for c in consumers)
+                 + " ⇒ 用户在界面上找不到这个动作")
+    else:
+        print(f"  ✓ 每个 mutation hook 都有一个被渲染的消费者")
+    if dead_hooks:
+        print(f"  · 没有任何消费者的 hook（死代码，不是「按钮没挂载」）："
+              f"{', '.join(dead_hooks)}")
+
+    print()
+    print("-" * 74)
+    print("⑧ store 用的那一层 RPC 面，daemon 都得会？")
+    print("-" * 74)
+    if not layer2_methods:
+        print("  NOT MEASURED: src/lib/methods.ts 一个方法都没抽到")
+        return 2
+    if bad_layer2:
+        broken = True
+        for n in bad_layer2:
+            fail(f"{n}  <- src/lib/methods.ts 声明了，daemon 不会答")
+    else:
+        print(f"  ✓ src/lib/methods.ts 的 {len(layer2_methods)} 个方法全部在 daemon 的服务面里")
 
     # ---------------------------------------------------------- 结论
     print()
