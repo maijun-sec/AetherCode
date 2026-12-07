@@ -182,13 +182,8 @@ test("T-457: every §5.3 component file exists in src/components/", () => {
     "MemoryPanel.tsx", // T-424 / T-080
     "ContextMeter.tsx", // T-425 / T-180
     "TaskPanel.tsx", // T-426 / T-370
-    "McpLogin.tsx", // T-428
-    "McpReconnect.tsx", // T-428
     "McpViewer.tsx", // T-428
     "ThreadSelector.tsx", // T-429
-    "UpdateAvailable.tsx", // T-430
-    "UpdateConfirm.tsx", // T-430
-    "UpdateProgress.tsx", // T-430
     "NotificationCenter.tsx", // T-431
     "NotificationDetail.tsx", // T-431
     "NotificationSettings.tsx", // T-431

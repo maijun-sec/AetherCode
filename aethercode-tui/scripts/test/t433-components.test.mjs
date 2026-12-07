@@ -395,26 +395,13 @@ test("T-427: GrantScope / GrantDecision types are exported from ConsentPrompt", 
 });
 
 // =====================================================================
-// T-428: McpLogin / McpReconnect / McpViewer
+// T-428: McpViewer
+//
+// R453: `McpLogin.tsx` and `McpReconnect.tsx` are gone.  They were the
+// previous generation of this viewer -- `McpViewer` already carried the
+// login and reconnect modes -- and they were kept alive by the pins
+// below (gap B52).
 // =====================================================================
-
-test("T-428: McpLogin.tsx exports the OAuth flow surface", () => {
-  const src = read("src/components/McpLogin.tsx");
-  assert.match(src, /export interface McpLoginProps/);
-  assert.match(src, /export const McpLogin/);
-  // The device-code payload fields the host injects.
-  assert.match(src, /verificationUri/);
-  assert.match(src, /userCode/);
-});
-
-test("T-428: McpReconnect.tsx exports the retry surface", () => {
-  const src = read("src/components/McpReconnect.tsx");
-  assert.match(src, /export interface McpReconnectProps/);
-  assert.match(src, /export const McpReconnect/);
-  // The pure helpers.
-  assert.match(src, /export function reconnectChoice/);
-  assert.match(src, /export function forceConfirmChoice/);
-});
 
 test("T-428: McpViewer.tsx exports ServerStatus + ServerInfo surfaces", () => {
   const src = read("src/components/McpViewer.tsx");
@@ -436,13 +423,10 @@ test("T-428: McpViewer.tsx exports ServerStatus + ServerInfo surfaces", () => {
   assert.match(src, /key\.ctrl && input === "r"/);
 });
 
-test("T-428: McpLogin / Reconnect / Viewer all compile via shim", () => {
+test("T-428: McpViewer compiles via shim", () => {
   tscShim(
     "mcp",
     [
-      `export type { McpLoginProps } from "./McpLogin.js";`,
-      `export type { McpReconnectProps, ReconnectChoice, ForceConfirmChoice } from "./McpReconnect.js";`,
-      `export { reconnectChoice, forceConfirmChoice } from "./McpReconnect.js";`,
       `export type { ServerStatus, ServerInfo, ToolInfo, McpViewerProps } from "./McpViewer.js";`,
       ``,
     ].join("\n"),
@@ -476,53 +460,6 @@ test("T-429: ThreadSelector types compile via shim", () => {
     "thread",
     [
       `export type { ThreadInfo, CwdSwitchChoice, ThreadSelectorProps } from "./ThreadSelector.js";`,
-      ``,
-    ].join("\n"),
-  );
-});
-
-// =====================================================================
-// T-430: UpdateAvailable / UpdateConfirm / UpdateProgress
-// =====================================================================
-
-test("T-430: UpdateAvailable.tsx exports the pending-update surface", () => {
-  const src = read("src/components/UpdateAvailable.tsx");
-  assert.match(src, /export interface NotificationAction/);
-  assert.match(src, /export interface PendingUpdate/);
-  assert.match(src, /export type UpdateAvailableResult/);
-  assert.match(src, /kind: "action"/);
-  assert.match(src, /kind: "changelog"/);
-  assert.match(src, /kind: "cancel"/);
-  assert.match(src, /__changelog__/);
-});
-
-test("T-430: UpdateConfirm.tsx exports the confirm surface", () => {
-  const src = read("src/components/UpdateConfirm.tsx");
-  assert.match(src, /export interface UpdateConfirmProps/);
-  assert.match(src, /export const UpdateConfirm/);
-  // Pure helpers.
-  assert.match(src, /export function update|choose/);
-});
-
-test("T-430: UpdateProgress.tsx exports the progress surface", () => {
-  const src = read("src/components/UpdateProgress.tsx");
-  assert.match(src, /export interface UpdateProgressProps/);
-  assert.match(src, /export const UpdateProgress/);
-  // Pure helpers.
-  assert.match(src, /export function appendLineTail/);
-  assert.match(src, /export function markSuccessStatus/);
-  assert.match(src, /export function markFailureStatus/);
-  assert.match(src, /export function markWarningStatus/);
-});
-
-test("T-430: UpdateAvailable / Confirm / Progress all compile via shim", () => {
-  tscShim(
-    "update",
-    [
-      `export type { NotificationAction, PendingUpdate, UpdateAvailableResult } from "./UpdateAvailable.js";`,
-      `export type { UpdateConfirmProps } from "./UpdateConfirm.js";`,
-      `export type { UpdateProgressProps, UpdateProgressState } from "./UpdateProgress.js";`,
-      `export { appendLineTail, markSuccessStatus, markFailureStatus, markWarningStatus } from "./UpdateProgress.js";`,
       ``,
     ].join("\n"),
   );

@@ -451,6 +451,12 @@ export const PANEL_INTENTS: PanelIntent[] = [
     // download in flight), so each would have rendered a button that
     // does nothing.
     //
+    // R453: all three are DELETED (gap B52). They were the previous
+    // generation of this panel, kept alive by a test suite that only
+    // they could satisfy. ★ The sentence above says "did not mount",
+    // which is past tense; the components are gone, not merely
+    // unmounted.
+    //
     // Instead the panel reports what DOES exist — the TUI and daemon
     // versions, side by side, the way every mature updater shows
     // "current vs available" — says plainly what did NOT happen, and
@@ -478,7 +484,8 @@ export const PANEL_INTENTS: PanelIntent[] = [
       'blocker was `backend-missing`, whose rule is "do NOT write the ' +
       'UI; it would be a dead button". R374 therefore did not mount ' +
       "`UpdateAvailable` / `UpdateConfirm` / `UpdateProgress` — each " +
-      "needs a fact this daemon cannot produce. The panel reports the " +
+      "needs a fact this daemon cannot produce; R453 deleted all " +
+      "three (gap B52). The panel reports the " +
       "versions, says what did NOT happen, and points at the package " +
       "manager.",
   },

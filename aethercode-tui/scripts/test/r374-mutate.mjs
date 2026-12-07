@@ -67,7 +67,6 @@ const PATHS = {
   info: join(root, "src", "updateInfo.ts"),
   version: join(root, "src", "version.ts"),
   panel: join(root, "src", "components", "UpdatePanel.tsx"),
-  available: join(root, "src", "components", "UpdateAvailable.tsx"),
   tui: join(root, "src", "tui.tsx"),
   line: join(root, "src", "line.ts"),
   state: join(root, "src", "state.ts"),
@@ -364,20 +363,6 @@ const CASES = [
           s.replace(
             'export const CHANGELOG_URL = "https://github.com/maijun-sec/AetherCode/releases";',
             'export const CHANGELOG_URL = "https://github.com/langchain-ai/deepagents/releases";',
-          ),
-      ],
-    ],
-  ],
-
-  [
-    "UpdateAvailable regains the upstream changelog URL",
-    [
-      [
-        "available",
-        (s) =>
-          s.replace(
-            'export const DEFAULT_CHANGELOG_URL = "https://github.com/maijun-sec/AetherCode/releases";',
-            'export const DEFAULT_CHANGELOG_URL =\n  "https://github.com/langchain-ai/deepagents/releases";',
           ),
       ],
     ],

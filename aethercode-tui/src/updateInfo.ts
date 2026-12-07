@@ -38,6 +38,9 @@
  * is in progress"), so every one of them would render a button that
  * does nothing.
  *
+ * R453: all three are DELETED (gap B52). They were the previous
+ * generation of this panel and a test suite kept them alive.
+ *
  * ## What it does instead
  *
  * It reports the facts that DO exist, and points at the path that
@@ -106,11 +109,15 @@ export function updateVerbForSentinel(sentinel: string): UpdateVerb {
 /**
  * AetherCode's own release page.
  *
- * <p>NOT deepagents' changelog: `UpdateAvailable.tsx` shipped with
- * `DEFAULT_CHANGELOG_URL` pointing at
+ * <p>NOT deepagents' changelog: the deleted `UpdateAvailable.tsx`
+ * shipped with a `DEFAULT_CHANGELOG_URL` pointing at
  * `github.com/langchain-ai/deepagents/...` — an upstream default that
  * was never repointed. Following it would send a user to another
  * project's release notes.
+ *
+ * <p>★ This constant is the ONLY copy of the URL in the tree ★
+ * (R453 deleted the second one, and the R374 gate pins that it stays
+ * the only one).
  */
 export const CHANGELOG_URL = "https://github.com/maijun-sec/AetherCode/releases";
 

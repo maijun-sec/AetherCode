@@ -23,9 +23,8 @@
  *
  * ## Why this is not `UpdateAvailable` / `UpdateConfirm` / `UpdateProgress`
  *
- * All three of those exist and are complete, and all three are
- * unmounted — because each one needs a fact this daemon cannot
- * produce:
+ * All three of those existed and were complete, and all three needed
+ * a fact this daemon cannot produce:
  *
  *   - `UpdateAvailable` needs a `PendingUpdate` ("an update is
  *     available" + the actions to take on it);
@@ -35,9 +34,13 @@
  *
  * The daemon has no update RPC at all, so there is no "an update is
  * available" to render, no `latest` to compare against, and nothing
- * to download. Mounting any of them would put a button on screen
+ * to download. Mounting any of them would have put a button on screen
  * that cannot do anything — the exact "dead button" the R365
  * `backend-missing` blocker exists to prevent.
+ *
+ * R453: all three are DELETED (gap B52). They were the previous
+ * generation of this panel, and a test suite that only they could
+ * satisfy was keeping them alive.
  *
  * ## What this shows instead
  *

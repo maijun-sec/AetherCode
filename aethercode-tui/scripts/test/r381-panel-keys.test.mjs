@@ -375,15 +375,10 @@ test("every command a welcome tip names REALLY EXISTS", () => {
  */
 const NOT_REACHABLE_BUT_IN_SCOPE = [
   "components/ConsentPrompt.tsx",
-  "components/McpLogin.tsx",
-  "components/McpReconnect.tsx",
   "components/NotificationDetail.tsx",
   "components/NotificationSettings.tsx",
   "components/StaleWarning.tsx",
   "components/TaskPanel.tsx",
-  "components/UpdateAvailable.tsx",
-  "components/UpdateConfirm.tsx",
-  "components/UpdateProgress.tsx",
   "components/consent/ConsentModal.tsx",
   "components/models/ModelSelector.tsx",
 ];

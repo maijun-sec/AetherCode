@@ -110,6 +110,13 @@ const SRC = join(ROOT, "src");
  * files that nothing imports, and three that are imported for their
  * registry but whose COMPONENT is never rendered.
  *
+ * <p>— R453: the list is SHRINKING, one batch at a time — -- five of
+ * the sixteen were the previous generation of a surface that is live
+ * today (`components/UpdatePanel.tsx` + `src/updateInfo.ts`, and
+ * `components/McpViewer.tsx`) and were kept alive by a test suite that
+ * only they could satisfy.  The exemption list is not a place to park
+ * a component forever: every entry here is waiting for its own round.
+ *
  * <p>★ R381's `NOT_REACHABLE_BUT_IN_SCOPE` is a DIFFERENT list ★ -- it is
  * scoped to the components that carry a key hint or sit in the key
  * registry, so it is deliberately shorter (it misses `Pill.tsx`,
@@ -118,8 +125,6 @@ const SRC = join(ROOT, "src");
  */
 const KNOWN_UNREACHABLE = [
   "components/ConsentPrompt.tsx",
-  "components/McpLogin.tsx",
-  "components/McpReconnect.tsx",
   "components/NotificationDetail.tsx",
   "components/NotificationSettings.tsx",
   "components/PermissionModal.tsx",
@@ -127,9 +132,6 @@ const KNOWN_UNREACHABLE = [
   "components/StaleWarning.tsx",
   "components/TaskPanel.tsx",
   "components/ToolCard.tsx",
-  "components/UpdateAvailable.tsx",
-  "components/UpdateConfirm.tsx",
-  "components/UpdateProgress.tsx",
   "components/WelcomeBanner.tsx",
   "components/consent/ConsentModal.tsx",
   "components/models/ModelSelector.tsx",

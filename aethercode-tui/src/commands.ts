@@ -1407,17 +1407,32 @@ export function routeSlash(input: string): SlashResult | null {
     }
     case "mcp": {
       // T-428: open the MCP server + tool viewer
-      // modal. The host fetches the server list
-      // via `mcp/listServers` and feeds it to the
-      // McpViewer. Enter → `mcp/login` for the
-      // highlighted server; Ctrl+R → reconnect.
+      // modal. The McpViewer is the ONE surface for
+      // all three MCP commands: `/mcp` views,
+      // `/mcp-login` signs in, `/mcp-reconnect`
+      // reconnects.
+      //
+      // R453: this comment used to say the host
+      // "fetches the server list via `mcp/listServers`
+      // and feeds it to the McpViewer". It does not:
+      // the daemon serves NO MCP RPC at all, so
+      // `state.mcpServers` stays empty and the panel
+      // says so out loud ("this daemon exposes no MCP
+      // RPC yet"). A comment that describes a fetch
+      // nobody performs is a promise nobody keeps.
       return { local: "__MCP_VIEWER__" };
     }
     case "mcp-login": {
       // T-428: start the OAuth login flow for
       // a single MCP server. The host opens the
-      // McpLogin modal and dispatches `mcp/login`
-      // on the OAuth callback URL.
+      // McpViewer in its login mode and dispatches
+      // `mcp/login` on the OAuth callback URL.
+      //
+      // R453: there is no separate `McpLogin` modal
+      // any more -- it was deleted with the rest of
+      // the unmounted MCP components (gap B52).
+      // `McpViewer` already carried the login mode,
+      // and the daemon serves no MCP RPC to feed it.
       if (rest.length === 0) {
         return { local: "usage: /mcp-login <server-name>" };
       }
@@ -1441,12 +1456,16 @@ export function routeSlash(input: string): SlashResult | null {
       return { local: "__THREAD_SELECTOR__" };
     }
     case "update": {
-      // T-430: open the update-available modal
-      // (or, if no update is pending, run a
-      // `update/check` RPC and show a status
-      // message). With no args we just open
-      // the modal; with `install` we run the
-      // install directly.
+      // T-430: open the update panel. With no args
+      // it opens the `check` verb; with `install`
+      // it opens the `install` verb — which is a
+      // DIFFERENT sentence, not the same one.
+      //
+      // R453: this used to say "the update-available
+      // modal". There is no `UpdateAvailable`
+      // component any more (gap B52) -- the panel is
+      // `components/UpdatePanel.tsx`, and the verb
+      // decides which endpoint it probes.
       const sub = rest.length > 0 ? String(rest[0]).toLowerCase() : null;
       if (sub === "install") {
         return { local: "__UPDATE_INSTALL__" };
@@ -1455,9 +1474,13 @@ export function routeSlash(input: string): SlashResult | null {
     }
     case "update-deps": {
       // T-430: confirm a dependency refresh.
-      // The host shows the UpdateConfirm
-      // modal; on confirm, dispatches
-      // `update/refreshDeps`.
+      // The host shows the UpdatePanel in its
+      // `deps` verb; it probes `update/refreshDeps`
+      // and reports what did NOT happen when the
+      // daemon does not answer.
+      //
+      // R453: there is no separate `UpdateConfirm`
+      // modal any more (gap B52).
       return { local: "__UPDATE_DEPS__" };
     }
     case "demo": {

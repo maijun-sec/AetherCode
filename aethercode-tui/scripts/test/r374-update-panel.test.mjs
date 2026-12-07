@@ -84,9 +84,9 @@
 
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { existsSync, mkdirSync, readFileSync } from "node:fs";
+import { existsSync, mkdirSync, readdirSync, readFileSync } from "node:fs";
 import { spawnSync } from "node:child_process";
-import { dirname, join } from "node:path";
+import { dirname, join, sep } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
 import { codeOf } from "./strip-comments.mjs";
 import { javaCode } from "./java-strip.mjs";
@@ -107,10 +107,6 @@ const infoSrc = codeOf(readFileSync(join(root, "src", "updateInfo.ts"), "utf-8")
 const pickerSrc = codeOf(
   readFileSync(join(root, "src", "components", "UpdatePanel.tsx"), "utf-8"),
   "UpdatePanel.tsx",
-);
-const availableSrc = codeOf(
-  readFileSync(join(root, "src", "components", "UpdateAvailable.tsx"), "utf-8"),
-  "UpdateAvailable.tsx",
 );
 const versionSrc = codeOf(readFileSync(join(root, "src", "version.ts"), "utf-8"), "version.ts");
 
@@ -459,13 +455,31 @@ test("the changelog URL is THIS project's", () => {
   );
 });
 
-test("the unmounted UpdateAvailable component no longer points at another project", () => {
-  // It is unmounted, but its default would be the first thing a
-  // future mount would use — and it was an upstream default that was
-  // never repointed.
-  assert.ok(
-    !/deepagents|langchain/i.test(availableSrc),
-    "UpdateAvailable still carries the upstream changelog URL",
+test("the changelog URL has exactly ONE copy in the tree", () => {
+  // R453: the deleted `UpdateAvailable.tsx` carried a SECOND copy of
+  // the URL (`DEFAULT_CHANGELOG_URL`), and before R374 that copy
+  // pointed at another project.  The component is gone; the rule that
+  // keeps it gone is that the URL lives in ONE place —
+  // `src/updateInfo.ts`.
+  const offenders = [];
+  const walk = (dir) => {
+    for (const e of readdirSync(dir, { withFileTypes: true })) {
+      const p = join(dir, e.name);
+      if (e.isDirectory()) {
+        walk(p);
+      } else if (/\.tsx?$/.test(e.name)) {
+        const src = readFileSync(p, "utf-8");
+        if (/github\.com\/[^"'`\s]*\/releases/.test(src)) {
+          offenders.push(p.split(sep).join("/").split("/src/").pop());
+        }
+      }
+    }
+  };
+  walk(join(root, "src"));
+  assert.deepEqual(
+    offenders,
+    ["updateInfo.ts"],
+    "the changelog URL has more than one copy in src/: " + offenders.join(", "),
   );
 });
 

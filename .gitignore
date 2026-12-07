@@ -157,6 +157,11 @@ logs/
 *.temp
 *.bak
 *.backup
+# R453: the `*.bak` glob does NOT match the `-bak` form, and that is how
+# `aethercode-desktop/src/store/toolCountBump.test.ts.r97i-bak` stayed
+# tracked -- a backup file that vitest never ran.  The gate that keeps
+# the commit surface clean is `scripts/check-no-backup-artifacts.py`.
+*-bak
 *.orig
 *.rej
 *.old

@@ -23,10 +23,13 @@
 // We use `node --test` with a runtime compile of just the helper
 // files (no React/Ink deps needed for these pure functions). The
 // helpers are:
-//   - formatLoginState         (McpLogin.tsx)
-//   - reconnectChoice          (McpReconnect.tsx)
-//   - forceConfirmChoice       (McpReconnect.tsx)
 //   - statusGlyph / statusColor (McpViewer.tsx)
+//
+// R453: the three helpers that used to be here lived in
+// `McpLogin.tsx` and `McpReconnect.tsx` -- two components no user
+// could open, kept alive by THIS suite (gap B52).  They are gone;
+// the live `McpViewer` carries the login and reconnect modes itself,
+// and the daemon serves no MCP RPC to feed either.
 //
 // R450: dismissServer / dismissReconnect / dismissCancel are gone --
 // the McpViewer's onClose takes no argument, so the panel never
@@ -53,12 +56,7 @@ const root = join(here, "..", "..");
 // and never restored it, so every run of this suite silently
 // stripped the licence header from it.
 const shimRel = ["components", "_r196_helpers.ts"];
-const shim = [
-  `export { formatLoginState } from "./McpLogin.js";`,
-  `export { reconnectChoice, forceConfirmChoice } from "./McpReconnect.js";`,
-  `export { statusGlyph, statusColor } from "./McpViewer.js";`,
-  "",
-].join("\n");
+const shim = [`export { statusGlyph, statusColor } from "./McpViewer.js";`, ""].join("\n");
 const compiledShim = compileShim({
   root,
   tmp: join(root, "tmp-r196-tsc"),
@@ -68,52 +66,7 @@ const compiledShim = compileShim({
 });
 const helpers = await importCompiled(compiledShim);
 
-const { formatLoginState, reconnectChoice, forceConfirmChoice, statusGlyph, statusColor } = helpers;
-
-// ----- 1. formatLoginState -----------------------------------------
-
-test("R196: formatLoginState — starting", () => {
-  assert.equal(formatLoginState("starting", "github"), "mcp login github: starting…");
-});
-
-test("R196: formatLoginState — awaiting-authorize", () => {
-  assert.equal(
-    formatLoginState("awaiting-authorize", "github"),
-    "mcp login github: waiting for callback",
-  );
-});
-
-test("R196: formatLoginState — device-code", () => {
-  assert.equal(formatLoginState("device-code", "github"), "mcp login github: device code");
-});
-
-test("R196: formatLoginState — success", () => {
-  assert.equal(formatLoginState("success", "github"), "mcp login github: success");
-});
-
-test("R196: formatLoginState — error", () => {
-  assert.equal(formatLoginState("error", "github"), "mcp login github: failed");
-});
-
-// ----- 2. reconnectChoice ------------------------------------------
-
-test("R196: reconnectChoice — confirmed → reconnect", () => {
-  assert.equal(reconnectChoice(true), "reconnect");
-});
-
-test("R196: reconnectChoice — cancelled → later", () => {
-  assert.equal(reconnectChoice(false), "later");
-});
-
-// ----- 3. forceConfirmChoice ---------------------------------------
-
-test("R196: forceConfirmChoice — confirmed → true", () => {
-  assert.equal(forceConfirmChoice(true), true);
-});
-
-test("R196: forceConfirmChoice — cancelled → false", () => {
-  assert.equal(forceConfirmChoice(false), false);
-});
+const { statusGlyph, statusColor } = helpers;
 
 // ----- 4. statusGlyph -----------------------------------------------
 

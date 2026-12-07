@@ -8194,3 +8194,22 @@ Doc: `docs/R405-imperative-position.md`.
   - 补丁脚本里写 `'{l5 === undefined ? \'\\u2014\' : …}'` —— Python 字符串里**两个反斜杠**会把转义**留成六个字符**（反斜杠 + `u2014`）⇒ 面板里显示的是字面的 `\u2014`，不是破折号 ⇒ ⇒ 文件**一个 U+FFFD 都没有**（它没坏），**但它是错的** ⇒ ⇒ 是**单元测试**抓到的，不是扫描器；
   - ⇒ 推论：**扫描 U+FFFD 只能证明「没有被咬坏」，不能证明「写对了」** ⇒ ⇒ **改写脚本之后要跑产品自己的测试**，而不是只跑扫描器；★ 同一批里还有一处：桌面端面板**声明了十七个、只画了八个** —— 那也是测试与门禁抓到的，不是扫描器；
   - ⇒ **Lesson 1794 — U+FFFD 扫描证明「没被咬坏」，不证明「写对了」；写完要跑产品自己的测试。**
+- **★（波次 74 / R453）「上一代」的组件不会被产品留住，但会被测试留住**（跨项目通用）：
+  - TUI 组件层有五个组件是**今天活着的面的上一代**：`UpdateAvailable` / `UpdateConfirm` / `UpdateProgress` 被活的 `components/UpdatePanel.tsx` + `src/updateInfo.ts` 取代，**那个活面板自己的文档小节就 titled「Why this is not `UpdateAvailable` / `UpdateConfirm` / `UpdateProgress`」**；`McpLogin` / `McpReconnect` 被活的 `components/McpViewer.tsx` 取代（`panelIntents.ts` 把三个哨兵都给了它）⇒ ⇒ **判据不是「像不像重复品」，是「活着的面上是不是已经有了」**（桌面端 B43 用的就是这一条）；
+  - ⇒ **六个测试套件还在钉它们**（`t433-components` / `r196-updates` / `r196-mcp` / `r381-panel-keys` / `r374-mutate` / `t457-e2e-smoke`）⇒ ⇒ **只删组件不改测试，套件会红，而那看起来像「产品坏了」** ⇒ ⇒ 删死组件的清单里，**测试套件与产品代码是同一张清单**；
+  - ⇒ ★ 顺带一条：`.gitignore` 忽略 `*.bak`，而漏进来的那个文件叫 `...r97i-bak` ⇒ **`-bak` 形式不在那个 glob 里** ⇒ ⇒ **忽略规则的形状与实际漏进来的形状必须是同一种**；
+  - ⇒ **Lesson 1795 — 判据是「活着的面上是不是已经有了」；删死组件时，测试套件与产品代码是同一张清单。**
+- **★（波次 74 / R453）注释里点名的组件也是承诺**（跨项目通用）：
+  - `src/commands.ts` 写着宿主「用 `mcp/listServers` 取服务器列表」「打开 McpLogin 弹窗」「显示 UpdateConfirm 弹窗」—— **三处都在说一个不存在的宿主**：守护进程**根本没有 MCP RPC**（`mcp/listServers` / `mcp/login` / `mcp/reconnect` 一个都不服务），而更新面板是 `UpdatePanel.tsx`；
+  - ⇒ **死组件至少还只是躺在树里，注释里的死组件会骗读者** ⇒ ⇒ 删组件的同一轮，**把点它的注释一起改掉**（本轮改成过去时：「R374 did not mount」→「R453 deleted all three」——★ **「没挂载」与「已删除」对读者是两件事**）；
+  - ⇒ **Lesson 1796 — 注释里点名的组件是承诺；删组件要同轮改掉点它的注释，并说清是「没挂载」还是「已删除」。**
+- **★（波次 74 / R453）文件名不匹配运行器的 include 模式，它就不是测试**（跨项目通用）：
+  - `aethercode-desktop/src/store/toolCountBump.test.ts.r97i-bak` 是**被跟踪的备份文件**，而它是「`tool_use_start` 把每个查询的计数器 +1」这条守卫**唯一的拷贝** ⇒ 它**从来没有被跑过**（vitest 只收文件名以 `.test.ts` / `.spec.ts` **结尾**的文件）⇒ ⇒ 而且就算跑得起来，它驱动的是 store 里**并不存在**的缝（`__test_handleStreamEvent`），会退化成 `else expect(typeof store === "object")` ⇒ ⇒ **一个测不出任何东西的守卫，比没有守卫更坏**：它让人以为那件事有人管；
+  - ⇒ 而且它断言的形状（`counters: { file, shell, search, agent, total }`）是**更早一轮**的 ⇒ 它**连编译都过不了** ⇒ ⇒ **三条独立的死因**；
+  - ⇒ **修法不是删掉备份件了事**：那条行为**今天仍然活着**（`store/index.ts` 的 `tool_use_start` 分支）⇒ ⇒ **守卫要补成一个真跑的测试**（本轮 4 例，走 `rpc.__test_dispatchNotification` 这条生产同款路径，**没有软分支**），★ **反向验真跑过**：改坏自增 ⇒ 2 例变红 ⇒ 文件还原；
+  - ⇒ **Lesson 1797 — 文件名不匹配运行器的 include 模式，它就是穿了 `.ts` 外衣的注释；守卫要么真跑，要么就不算守卫。**
+- **★（波次 74 / R453）提交面要有一道「不许有备份件」的门禁**（跨项目通用）：
+  - 一道只扫**源码目录**的门禁看不见备份件 —— 备份件**不是源码**，它在提交面里 ⇒ ⇒ 新门禁 `scripts/check-no-backup-artifacts.py` 量的是 **`git ls-files`**（= 会被提交的那些文件），判据是「**文件名以备份后缀结尾**」（`.bak` / `-bak` / `.orig` / `.rej` / `.old` / `.save` / `.swp` / `.swo` / `.tmp` / `.temp` / `~`）；
+  - ⇒ ★ **判据必须是「结尾」不是「含有」** —— `WorkspaceBackup.java` 是**产品代码**（工作区备份），`patch_r85_store_mojibake.py` 只是**含 bak 三个字母** ⇒ 两条都进了自检的「不许误报」清单 ⇒ ⇒ **放行表按精确形状写，不按文件写**；
+  - ⇒ ★ **反向验要跑门禁自己的测量路径**：用 `git add -N -f` 把一个探针塞进**索引**（提交面），再断言门禁报出了它、**且别的什么都没变**（拿暂存前的基线对账）⇒ ⇒ 探针必须 `-f`，因为 `.gitignore` 现在也忽略 `-bak` 了 —— **反向验要能穿过规则，才证明规则之外还有一道**；
+  - ⇒ **Lesson 1798 — 备份件不在源码目录里，在提交面里；量它要读 `git ls-files`，判据要是「后缀」不是「含有」。**

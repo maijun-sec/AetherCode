@@ -5936,10 +5936,11 @@ const App: React.FC<{
       case "update": {
         // R374. The update panel.
         //
-        // It is NOT the old `UpdateAvailable` modal: that one needs
+        // It is NOT the old `UpdateAvailable` modal: that one needed
         // an "an update is available" fact, and this daemon has no
-        // update RPC to produce one. Mounting it would put a button
-        // on screen that cannot do anything.
+        // update RPC to produce one. Mounting it would have put a
+        // button on screen that cannot do anything. R453 deleted it
+        // (gap B52) -- the modal is gone, not merely unmounted.
         //
         // What the panel does instead: report the versions it knows,
         // say plainly what did NOT happen, and point at the package

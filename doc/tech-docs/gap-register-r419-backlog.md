@@ -1005,10 +1005,10 @@ coupling it was meant to remove. Slug uniqueness is checkable from the
 register; "this slug still points at the thing we registered" is checkable
 only by the human who chose it.
 
-**Why it is its own round:** 132 item-level rows carry an identity today
-  (§2.3 8 + §三 17 + §四 6 + §五 1 + §7.2 100). Each needs a slug **chosen on
+**Why it is its own round:** 133 item-level rows carry an identity today
+  (§2.3 8 + §三 17 + §四 6 + §五 1 + §7.2 101). Each needs a slug **chosen on
 purpose**, and a bulk-generated set would be derived from the current text --
-i.e. the failure, spelled differently. One round, 124 decisions, plus the
+i.e. the failure, spelled differently. One round, 133 decisions, plus the
 uniqueness gate.
 
 ★ **R420x: the counts moved because §7.2 grew** (rows 67-74: the two
@@ -2581,9 +2581,154 @@ anybody (R381's lesson) -- but they are not invisible either.
 one is either **wired up** (the daemon has the data, the renderer does not
 draw it) or **deleted** (its spec is destroyed with it).  ⇒ the next waves
 take them one at a time, the same way B43 took the desktop's eighteen.
+
+★ **R453 found WHY the remaining ones are harder than they look** -- six
+CHECKED-IN re-export shims live inside `src/components/**` (plus one in
+`src/`):
+
+| shim | bytes | re-exports from |
+|---|---|---|
+| `consent/_t6_09_helpers.ts` | 0 | -- |
+| `consent/_t7_14_helpers.ts` | 1202 | `components/consent/ConsentModal.tsx` |
+| `consent/_t7_14_extra_helpers.ts` | 1202 | `components/consent/ConsentModal.tsx` |
+| `models/_t6_12_helpers.ts` | 1243 | `components/models/ModelSelector.tsx` |
+| `permissions/_t6_10_helpers.ts` | 1193 | `components/permissions/GrantsManager.tsx` |
+| `permissions/_t6_11_helpers.ts` | 1185 | `components/permissions/GrantsManager.tsx` |
+| `src/_t6_17_helpers.ts` | 100 | -- |
+
+⇒ they are the test suites' own re-export shims, checked in, and they
+import the DEAD components ⇒ ⇒ **the R450 gate's "has a caller" test
+passes for symbols no product code calls** (the gate excludes
+`_`-prefixed files from the COMPONENT list -- correctly, they are not
+components -- but keeps them in the CALLER map) ⇒ ⇒ **deleting a dead
+component alone is not enough**: its shim has to go with it, or the
+exemption table still looks justified.  R453's batch 1 had no shim (the
+five deleted components were reached through a TEMP shim, not a
+checked-in one) ⇒ ⇒ **the next batch must start by removing the shims.**
 ★ `consent/ConsentModal` overlaps **B49** (the consent dialogs) -- one
 decision, not two.
 
+### B52 #1 · CLOSED (R453) -- FIVE components of the PREVIOUS generation, kept alive by their own tests
+
+**Shape:** B52 says each of the sixteen is either **wired up** or
+**deleted**, and that the decision is a product decision.  The first
+batch turned out NOT to need a product decision at all: five of them
+are the **previous generation** of a surface that is live today.
+
+| deleted | superseded by | how we knew |
+|---|---|---|
+| `components/UpdateAvailable.tsx` | `components/UpdatePanel.tsx` + `src/updateInfo.ts` | the live panel's own doc section is titled "Why this is not `UpdateAvailable` / `UpdateConfirm` / `UpdateProgress`" |
+| `components/UpdateConfirm.tsx` | the same | ditto |
+| `components/UpdateProgress.tsx` | the same | ditto |
+| `components/McpLogin.tsx` | `components/McpViewer.tsx` | `panelIntents.ts` gives the viewer ALL THREE sentinels (`__MCP_VIEWER__` / `__MCP_LOGIN__` / `__MCP_RECONNECT__`) |
+| `components/McpReconnect.tsx` | the same | ditto |
+
+⇒ **the criterion is not "does it look like a duplicate", it is "does a
+LIVE surface already carry it"** -- the same criterion B43 used on the
+desktop, and the same one that made B43 a measurement instead of a
+preference.
+
+★ **the tests were keeping them alive** -- six suites pointed at the
+five files:
+
+| suite | what it did |
+|---|---|
+| `t433-components.test.mjs` | pinned their exports and compiled them through a shim |
+| `r196-updates.test.mjs` | was ENTIRELY about them (14 cases) -- deleted |
+| `r196-mcp.test.mjs` | three of its five helpers were theirs |
+| `r381-panel-keys.test.mjs` | listed them as "not reachable but in scope" |
+| `r374-mutate.mjs` | mutated one of them to prove the gate bites |
+| `t457-e2e-smoke.test.mjs` | asserted the files exist |
+
+⇒ six suites, and **every one of them would have gone red** if the
+components had been deleted without being updated -- which is how a
+delete looks like "the product broke".
+
+★ **four comments described a host that does not exist** --
+`src/commands.ts` said the host "fetches the server list via
+`mcp/listServers`", "opens the McpLogin modal" and "shows the
+UpdateConfirm modal".  The daemon serves NO MCP RPC at all, and the
+update panel is `UpdatePanel.tsx`.  ⇒ a comment that names a component
+nobody opens is a promise nobody keeps -- and it is *worse* than the
+dead component, because a reader trusts it.
+
+★ **the promise those components carried did NOT disappear with them** --
+the daemon has no update RPC and no MCP RPC, so the SPEC is still
+unfulfilled.  ⇒ the honest half is already done: `components/UpdatePanel.tsx`
+reports the versions and says what did NOT happen, and `src/tui.tsx`
+says "this daemon exposes no MCP RPC yet".  ⇒ the underlying capability
+gap stays open -- it is a DAEMON-side gap, not a renderer-side one.
+
+⇒ **the live update path keeps its own gate**: `r374-update-panel.test.mjs`
+compiles `src/updateInfo.ts` + `src/components/UpdatePanel.tsx` and
+pins thirty-odd cases on the LIVE surface.  Its one pin that read the
+deleted file ("the unmounted UpdateAvailable component no longer points
+at another project") is re-aimed at the rule that survives the
+deletion: **the changelog URL has exactly ONE copy in `src/`** (the
+deleted file carried a second one).
+
+**=> ORDERING:** the remaining ELEVEN are decided one at a time, the
+same way B43 took the desktop's eighteen.  `consent/ConsentModal` stays
+for **B49** (the consent dialogs) -- one decision, not two.
+
+---
+### B54 -- a TRACKED backup file, and it was the ONLY copy of that guard
+
+**Shape:** while deleting the five components above, the census turned up
+`aethercode-desktop/src/store/toolCountBump.test.ts.r97i-bak` -- a
+**tracked backup file** in the repository.  It was not junk: it was the
+**only copy** of the guard for "a `tool_use_start` bumps the per-query
+step and tool counters".
+
+⇒ and that guard had been dead for a long time, in three separate ways:
+
+1. vitest only collects a file whose name **ends** in `.test.ts` /
+   `.spec.ts` ⇒ `toolCountBump.test.ts.r97i-bak` **never ran**;
+2. even if it had run, it drove a seam (`__test_handleStreamEvent`)
+   the store never had, and fell back to asserting
+   `typeof store === "object"` ⇒ it would have passed whether or not the
+   counter moved;
+3. the shape it asserted (`counters: { file, shell, search, agent,
+   total }`) is from an older round ⇒ it would not even have compiled.
+
+★ **and `.gitignore` had a hole**: it ignores `*.bak`, but the file is
+named `...r97i-bak` -- the `-bak` form does not match that glob.  ⇒ the
+one form that got through was the one the ignore rule did not cover.
+
+⇒ **the behaviour itself is alive** (`store/index.ts`'s `tool_use_start`
+branch bumps both counters) ⇒ so deleting the file alone would have
+dropped a live promise.  ⇒ the fix is both halves: the guard becomes a
+**running** test, and the commit surface gets a gate.
+
+**the fix:**
+- `aethercode-desktop/src/store/toolCountBump.test.ts` -- a LIVE test
+  that drives the real notification path
+  (`rpc.__test_dispatchNotification('stream_event', ...)`) and asserts
+  the counters moved.  Four cases, **no soft branch**: the old one had
+  an `if (seam exists) ... else expect(typeof store === "object")`, and
+  a guard that cannot fail is not a guard.  ★ **its reverse check was
+  run against the real store**: breaking the bump turns 2 of the 4
+  cases red, and the file is restored afterwards.
+- `.gitignore` gains `*-bak` (the form that slipped through).
+- `scripts/check-no-backup-artifacts.py` -- a gate over the **commit
+  surface** (`git ls-files`): a tracked file whose NAME ends with a
+  backup suffix is an offender.  14 self-test cases (including the ones
+  that must NOT be flagged -- `WorkspaceBackup.java` is product code,
+  and `patch_r85_store_mojibake.py` merely contains the letters "bak"),
+  one reverse check that stages a probe with `git add -N -f` and asserts
+  the gate's OWN measurement path reports it and changes nothing else.
+  Three states: 0 / 1 / 2.
+
+⇒ **the lesson is B47's, one layer down**: a dead component was kept
+alive by tests; a dead GUARD was kept alive by a backup file.  ★ **a
+file whose name does not match the runner's include pattern is not a
+test** -- it is a comment wearing a `.ts` costume.
+
+**=> ORDERING:** a hole in OUR OWN surface, found by our own census =>
+it does not displace the agreed order; it runs with the B52 batch that
+found it.
+
+---
 ---
 ### B50 -- The Header's concurrency pills are styled and promised in THREE places, and rendered in none
 
@@ -3787,7 +3932,8 @@ starts from the truth):
 | 69 | **公开面清单登记了 tau3 分层的符号与状态，却没登记它的常量，也没登记哪两个槽是空的** —— 波次 70 / R449 收 B51：对方第 27 封信要求清单带上 `TieringStatus`、三个状态取值、六个常量，并把「现在是 null」这件事登记进去 ⇒ ★ **按当前 HEAD 重核，信只有一部分成立** —— 三个状态与当前状态（`UNATTESTED`，**由 rollout run id 为 null 推导**）**R441 就登记了**；真缺的是三样：① `TieringStatus` 这个 record —— 它的两个兄弟（`Tier` / `TieringProvenance`）在 `eval_api` 里，**装着状态块的那个 record 不在** ⇒ *登记符号 ≠ 登记它所属的块*；② **六个常量** —— 清单登记的是分层的**线上字段名**（`eval_tiering_fields`），那是**另一个标识空间**（record 分量的 camelCase 访问器 `rolloutRunId` vs 类上的 SCREAMING_CASE 常量 `ROLLOUT_RUN_ID`，下游文档两种都可能逐字引用）⇒ 新类目 `eval_tiering_constants`；③ **哪两个槽是空的** —— 清单说了空槽**意味着什么**（UNATTESTED），却没说**是哪两个** ⇒ 而那正是真正的开口（B15：那次测量的身份从没被记录）⇒ 新类目 `eval_tiering_empty_slots`，**从源码推导**（初始化器是 null 的那些常量），不是写死的 ⇒ 哪天有人真把那次测量记下来，清单必须跟着动 ⇒ ★ **门禁抓到了作者自己**：清单里把 `ROLLOUT_RUN_ID` 排在 `ROLLOUTS_PER_TASK` 前面 —— 那是**人读起来的顺序**，不是 `Collections.sort` 的顺序（`_` 是 0x5F，`S` 是 0x53）⇒ 「看起来有序」的列表被排序门禁判红 ⇒ ⇒ **有序是按码点排，不是按名字读起来排** | `public-surface.json` / `PublicSurfaceManifestR420cTest.theTieringConstantsArePublishedAndTheEmptySlotsAreDerived` | 70 | *this round* |
 | 70 | **TUI 组件层同样是二十二个死导出，而那一组测试断言的是一个不存在的产品** —— 波次 71 / R450 收 B47 #3：★ **桌面端那把尺（TUI 从来没被它量过）量出同样的病** —— `aethercode-tui/src/components/**` 里 **22 个导出没有任何产品代码调用**，而它们是被**测试**留住的（测试编译一个 shim 把助手 re-export 出来再断言）⇒ ★ **更糟的是：那一组测试断言的产品并不存在** —— `r169-pure-helpers` 里 **16 个**运行期用例断言 `formatAgentLabel` / `formatEffortLabel` / `formatThemeLabel` / `filterThemes` 产出的扁平串，而这些助手产出的是**一个字符串**，组件渲染的却是**分开的、带样式的 `<Text>` 节点**，顺序还不同（`(default) (current)` 而不是 `(current, default)`）⇒ ⇒ **一套只给测试自己看的测试，测的是测试自己 imagined 的产品**；`r196-threads` 断言的行串还是**加 id 尾 / 更新时间 / 体积三列之前**的老行；★ `t6-todo-board` 的 `summaryOf` / `sortTodos` / `clampFocus` 三例**在测试文件里本地重写了一遍实现再断言自己那份** ⇒ **测副本的用例，产品函数坏了它照样绿** —— 而 `summaryOf` **一个产品调用点都没有**（宿主给面板的是 `todoSummary={null}`）⇒ ⇒ **22 个里 20 个删掉、2 个接线**（`buildActionResult`：组件原本自己内联拼载荷；`summaryOf`：面板的「todos」行因此永远显示「—」，而宿主有数据、助手就在那儿）⇒ ★ 顺手合并**两份 `TodoSummary` 接口**（面板那份与 `TodoBoard` 那份逐字相同 ⇒ 面板可能接受一个 board 根本产不出的摘要）⇒ ★ toast 的 TTL **有两处**（`state.ts` 里裸写的 `2000` 与 `Toast` 里没人调的助手背后的 `TOAST_TTL_MS`）⇒ 现在常量在 reducer 里**有名字**⇒ **34 个用例删掉、3 个用例改成跑真函数、8 条 pin 删掉、5 条 pin 改指活面**⇒ ★ **改掉一条空转的 pin**：`t433-components` 断言的是 `/export function dismissWithAction|dismissReconnect|dismissClose/` —— **一个「或」分支命中就算过** ⇒ 两个**从不存在**的符号被断言存在 ⇒ 现在问的是活问题（McpViewer 真正绑的那个和弦）⇒ ★ **门禁** `aethercode-tui/scripts/test/r450-dead-exports.test.mjs`（**放在 TUI 自己的套件里**，因为它复用 TUI **自己的**可达性分析 `reachability.mjs` —— 第二份可达性实现就是第二份真相，而 R379 那份「九个可达组件」实际是七个加两个死的）⇒ **放行是一份清单、不是一刀切**（十六个没人能打开的组件豁免 ⇒ **B52**），清单与**实测**对账：接线了一个 ⇒ 门禁报「豁免过期」⇒ 六例自检 + 一项**跑门禁自己测量路径**的反向验 + 三态 0/1/2⇒ ★ **反向验也跑了真树**：把本波改动回退后，门禁**逐名报出 18 个 offender** ⇒ 这道门禁不是恰好是绿的橡皮图章⇒ ★ 顺手记下一条环境规矩：TUI 里会**编译 TypeScript** 的门禁从**当前目录**解析 `@types/node` ⇒ 从仓根跑会红（`TS2580: Cannot find name 'process'`）⇒ **TUI 套件要在包目录里跑** | `aethercode-tui/src/components/AgentSelector.tsx` / `components/ContextMeter.tsx` / `components/EffortPicker.tsx` / `components/McpViewer.tsx` / `components/MemoryPanel.tsx` / `components/NotificationCenter.tsx` / `components/NotificationSettings.tsx` / `components/ThemePicker.tsx` / `components/ThreadSelector.tsx` / `components/Toast.tsx` / `components/WorkflowPicker.tsx` / `components/session/SessionControl.tsx` / `components/session/SessionDetailsPanel.tsx` / `src/state.ts` / `src/tui.tsx` / `scripts/test/r450-dead-exports.test.mjs` | 71 | *this round* |
 | 71 | **Java 侧的召回路径整条是死的，而留下它的正是那些测试** —— 波次 72 / R451 收 B47 #4：对方第 40 封信点到 `MemoryRecall` 的两个实例 `recall(...)` 重载 ⇒ 回源核实**属实，且死得比信里写的多**（`render(List<RecalledFile>)` **连测试都没人调**、`RecalledFile` / `load` / `MAX_FILE_CHARS` 一并是死的）⇒ 那条路**自己排了一次序、自己把文件读进提示词** —— 而引擎早就走「`candidates` ＋ 结构化条目混池 → `MemoryRanker.rank` → 侧查询提升 → `MemoryRanker.render`」⇒ **同一条规则有两份拷贝，能各说各话**；★ **类注释描述的正是那条死路** ⇒ 连注释都指着没人跑的实现 ⇒ 五个成员连同那条死路一起删、类注释改成「现在做什么 / 不做什么」；★ **测试不删、搬家** —— 它们钉的行为（词法首位 / 空目录 / 已注入排除 / 项目记忆文件排除 / 侧查询）值得钉，但要钉在引擎真走的路上 ⇒ 五处调用点改走 `candidates` → `rank` → `pickFiles` → `promote`；★ **其中一条断言得改口径**：旧的 `hits.size() <= MAX_RECALL` 钉的是**池**的上限，而统一路径从来没有那个上限（引擎限的是**选出来的**那批）⇒ 搬到生产路径上它就是一条**假断言** ⇒ ★ 顺带收掉**同一个数的两份拷贝**（`MAX_RECALL` 是 5，而侧查询的提示词里硬写着「Pick the **5** most relevant memory files」—— **模型读的是提示词** ⇒ 提示词改成读 `MAX_RECALL`）与**一条没人用的 import**（`ContentBlock`）；★ **同一次测量还开出一个新缺口**：**十七个压缩计数器一个读者也没有** ⇒ **B53** | `aethercode-memory/.../MemoryRecall.java` / `aethercode-memory/.../MemoryRecallTest.java` / `aethercode-memory/.../MemoryFileLayoutR419hTest.java` / `aethercode-tools/.../StandardTools.java` / `aethercode-core/.../QueryEngine.java` / `aethercode-sdk/.../AetherCodeEngine.java` | 72 | *this round* |
-| 72 | **十七个压缩计数器一个读者也没有** —— 波次 73 / R452 收 B53：★ **这是第 40 封信那条「记忆侧没有计数器」真正挖到的东西**（只是它在上一层）—— 压缩计数器（R718 起）**一个渲染端都没读**：TUI 的 `/metrics` 只把快照原样倒出来，桌面端的 `MetricsSnapshot` 一个都没声明，而 `MetricsCollector` 自己的注释承诺了一个**不存在的 UI** ⇒ ⇒ **TUI 新增叶模块**（★ **放在 `src/` 而不是 `.tsx`** ⇒ Node 门禁能 import 真正上线的那一份），三组各带一个**锚点键** ⇒ ★ **锚点不在，那一组是 `null` 而不是一排 0**（「没量到」≠「量到是 0」）；⇒ **桌面端** `MetricsSnapshot` 补上十七个键、面板多一段 Compression 且**十七个全画**；⇒ ★ **门禁** `scripts/check-compression-metric-readers.py` —— ★ **家族不用手抄**：两条**互相独立**的推导必须给出同一个集合（**A** 字段 javadoc 的轮次标记；**B** 被 `incL1`…`incFidelity` 累加的字段）⇒ ⇒ **门禁里没有一份会漂的清单**，而其中一条推导坏了另一条立刻发现它；⇒ ★ **门禁第一版就抓到两个真东西**：① `inc*` 方法体用正则找 ⇒ **被一个单行方法带偏** ⇒ 改成**括号配对**；② 桌面端**只画了 8 个、声明了 17 个** ⇒ 「声明了没人读」与「键没人读」是同一条病 ⇒ **十七个全画** | `aethercode-tui/src/compressionMetrics.ts` / `aethercode-tui/scripts/test/r452-compression-metrics.test.mjs` / `aethercode-desktop/src/lib/methods.ts` / `aethercode-desktop/src/components/TokenUsage.tsx` / `aethercode-desktop/src/components/__tests__/TokenUsageCompressionR452.test.tsx` / `scripts/check-compression-metric-readers.py` | 73 | *this round* |
+| 72 | **十七个压缩计数器一个读者也没有** —— 波次 73 / R452 收 B53：★ **这是第 40 封信那条「记忆侧没有计数器」真正挖到的东西**（只是它在上一层）—— 压缩计数器（R718 起）**一个渲染端都没读**：TUI 的 `/metrics` 只把快照原样倒出来，桌面端的 `MetricsSnapshot` 一个都没声明，而 `MetricsCollector` 自己的注释承诺了一个**不存在的 UI** ⇒ ⇒ **TUI 新增叶模块**（★ **放在 `src/` 而不是 `.tsx`** ⇒ Node 门禁能 import 真正上线的那一份），三组各带一个**锚点键** ⇒ ★ **锚点不在，那一组是 `null` 而不是一排 0**（「没量到」≠「量到是 0」）；⇒ **桌面端** `MetricsSnapshot` 补上十七个键、面板多一段 Compression 且**十七个全画**；⇒ ★ **门禁** `scripts/check-compression-metric-readers.py` —— ★ **家族不用手抄**：两条**互相独立**的推导必须给出同一个集合（**A** 字段 javadoc 的轮次标记；**B** 被 `incL1`…`incFidelity` 累加的字段）⇒ ⇒ **门禁里没有一份会漂的清单**，而其中一条推导坏了另一条立刻发现它；⇒ ★ **门禁第一版就抓到两个真东西**：① `inc*` 方法体用正则找 ⇒ **被一个单行方法带偏** ⇒ 改成**括号配对**；② 桌面端**只画了 8 个、声明了 17 个** ⇒ 「声明了没人读」与「键没人读」是同一条病 ⇒ **十七个全画** | `aethercode-tui/src/compressionMetrics.ts` / `aethercode-tui/scripts/test/r452-compression-metrics.test.mjs` / `aethercode-desktop/src/lib/methods.ts` / `aethercode-desktop/src/components/TokenUsage.tsx` / `aethercode-desktop/src/components/__tests__/TokenUsageCompressionR452.test.tsx` / `scripts/check-compression-metric-readers.py` | 73 | *this round* || 73 | **TUI 组件层有五个「上一代」的组件，而留下它们的正是那些测试；顺带查出仓里有一个 tracked 的备份文件，而它是那条守卫唯一的拷贝** —— 波次 74 / R453 收 B52 第一批 + 登记 B54：★ **判据不是「像不像重复品」，是「活着的面上是不是已经有了」** —— `UpdateAvailable` / `UpdateConfirm` / `UpdateProgress` 被活的 `components/UpdatePanel.tsx` + `src/updateInfo.ts` 取代（**那个活面板自己的文档小节就 titled「Why this is not ...」**），`McpLogin` / `McpReconnect` 被活的 `components/McpViewer.tsx` 取代（`panelIntents.ts` 把三个哨兵都给了它）⇒ 五个一起删；★ **六个测试套件还在钉它们**（`t433-components` / `r196-updates` / `r196-mcp` / `r381-panel-keys` / `r374-mutate` / `t457-e2e-smoke`）⇒ **不一起改就会红**，而那看起来像「产品坏了」⇒ ★ **四句注释描述了一个不存在的宿主**（`commands.ts` 说宿主「用 `mcp/listServers` 取服务器列表」「打开 McpLogin 弹窗」「显示 UpdateConfirm 弹窗」）⇒ 守护进程**根本没有 MCP RPC**、更新面板是 `UpdatePanel.tsx` ⇒ ⇒ ★ **它们承载的承诺没有跟着消失**：守护进程仍然没有更新 RPC、没有 MCP RPC ⇒ 规格仍然没兑现 ⇒ 诚实的另一半已经做了（`UpdatePanel.tsx` 报版本并说清「什么没有发生」；`tui.tsx` 说「this daemon exposes no MCP RPC yet」）⇒ 剩下的仍是守护进程侧的能力缺口；⇒ ★ 顺带查出 **B54**（一个 tracked 的备份文件，而它是那条守卫唯一的拷贝） | `aethercode-tui/src/components/{UpdateAvailable,UpdateConfirm,UpdateProgress,McpLogin,McpReconnect}.tsx` / `aethercode-tui/scripts/test/{r196-updates,r196-mcp,t433-components,r381-panel-keys,r374-mutate,t457-e2e-smoke}.test.mjs` / `aethercode-desktop/src/store/toolCountBump.test.ts` / `scripts/check-no-backup-artifacts.py` | 74 | *this round* |
+
 ★ **the Wave cell is the wave that added the row** -- that is what it is
 for rows 1-40 and for rows 60+. **For rows 41-59 it duplicates the row
 index instead** (those cells were filled in mechanically, and the rounds
