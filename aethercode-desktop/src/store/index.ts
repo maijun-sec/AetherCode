@@ -2135,6 +2135,19 @@ interface AppState {
   softDeleteSession: (sessionId: string) => Promise<void>;
   /** R710-B: bring a soft-deleted session back. */
   restoreSession: (sessionId: string) => Promise<void>;
+  /**
+   * R434 (B42): rename a session -- set its display title.
+   *
+   * ★ THE ANSWER'S TITLE IS THE SERVER'S ★ the daemon trims the
+   * name, so the row is updated with the title the daemon reports,
+   * not with what was typed (R377's rule). A rename never moves a
+   * session and never touches its transcript -- only the title
+   * column is written.
+   *
+   * Returns the daemon's verdict so the caller can show the error
+   * (an empty title is refused; an unknown id is refused).
+   */
+  renameSession: (sessionId: string, title: string) => Promise<{ ok: boolean; title?: string; error?: string }>;
   /** R710-B: switch the LeftPanel view between the
    *  active list and the trash list. */
   setSessionView: (view: 'active' | 'trashed') => void;
@@ -6696,6 +6709,52 @@ export const useStore = create<AppState>((set, get) => {
             timestamp: Date.now(), isError: true,
           }],
         }));
+      }
+    },
+
+    // -------- R434 (B42): session rename --------
+    //
+    // The daemon owns the title: it trims it, and it refuses an
+    // empty one. So the row is updated with the title the DAEMON
+    // reports -- echoing the request would claim a name the list
+    // does not show.
+    renameSession: async (sessionId: string, title: string) => {
+      if (!sessionId) return { ok: false, error: 'no session' };
+      const trimmed = (title ?? '').trim();
+      if (!trimmed) {
+        // The daemon refuses this too; refusing here saves a
+        // round-trip and keeps the message specific.
+        return { ok: false, error: 'title must not be empty' };
+      }
+      try {
+        const r = await rpc.renameSession(sessionId, trimmed);
+        if (r && r.ok) {
+          const applied = r.title ?? trimmed;
+          set((s) => ({
+            sessions: s.sessions.map((x) => (x.id === sessionId ? { ...x, title: applied } : x)),
+            trashedSessions: s.trashedSessions.map((x) => (x.id === sessionId ? { ...x, title: applied } : x)),
+          }));
+          return { ok: true, title: applied };
+        }
+        const error = r?.error ?? 'rename failed';
+        set((s) => ({
+          messages: [...s.messages, {
+            id: newId('system'), role: 'system',
+            content: `[Rename failed] ${error}`,
+            timestamp: Date.now(), isError: true,
+          }],
+        }));
+        return { ok: false, error };
+      } catch (e: any) {
+        const error = e?.message ?? String(e);
+        set((s) => ({
+          messages: [...s.messages, {
+            id: newId('system'), role: 'system',
+            content: `[Rename failed] ${error}`,
+            timestamp: Date.now(), isError: true,
+          }],
+        }));
+        return { ok: false, error };
       }
     },
 

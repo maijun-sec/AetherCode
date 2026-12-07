@@ -22,6 +22,7 @@ import { useEffect, useState, useRef } from 'react';
 import { useStore } from '../store';
 import type { SessionInfo } from '../lib/methods';
 import { VariableSizeList } from './session/SessionListVirtual';
+import { SessionRenameButton } from './session/SessionRenameButton';
 import './SessionList.css';
 
 /** Sidebar session stack. Lists every session the daemon
@@ -224,9 +225,14 @@ export function SessionList({ items: propItems, height, emptyMessage, onNewSessi
     switchSession,
     createNewSession,
     deleteSession,
+    renameSession,
   } = useStore();
   const [flashId, setFlashId] = useState<string | null>(null);
   const flashTimerRef = useRef<number | null>(null);
+  // R434 (B42): the last rename refusal, shown under the list. The
+  // daemon refuses an empty title and an unknown session id; saying so
+  // is better than a button that silently does nothing.
+  const [renameError, setRenameError] = useState<string | null>(null);
 
   // Refresh on mount + whenever a query starts (the daemon
   // may have created a new session in the background). Skip
@@ -336,6 +342,19 @@ export function SessionList({ items: propItems, height, emptyMessage, onNewSessi
     if (onRestore) await onRestore(id);
   };
 
+  // R434 (B42): rename a session. The store action owns the RPC and
+  // updates the row with the title the DAEMON accepted (it trims what
+  // we send, so echoing the request would claim a name the list does
+  // not show). The editor's own copy of that logic lives in
+  // `SessionRenameButton` — this handler is only the seam between
+  // the row and the store.
+  const handleRename = async (id: string, title: string) => {
+    const r = await renameSession(id, title);
+    if (!r.ok) {
+      setRenameError(r.error ?? 'rename failed');
+    }
+  };
+
   // Build a single list of "rows" — the actual sessions
   // plus a synthetic "broken entry" row when the daemon
   // returns an entry without an id (R113 defensive
@@ -426,6 +445,19 @@ export function SessionList({ items: propItems, height, emptyMessage, onNewSessi
                 )}
               </div>
             </div>
+            {/* R434 (B42): rename. Shown on EVERY row (including the
+                current one -- renaming the session you are in is the
+                common case). The button's own onClick stops the
+                propagation, so clicking it does not switch sessions. */}
+            {!trashMode && (
+              <SessionRenameButton
+                sessionId={s.id}
+                title={s.title ?? ''}
+                label={sessionLabel(s)}
+                onRename={handleRename}
+                onError={setRenameError}
+              />
+            )}
             {!isCurrent && (trashMode ? (
               // R710-B: trash tab row. The action flips
               // from "delete" to "restore" because the row
@@ -546,6 +578,16 @@ export function SessionList({ items: propItems, height, emptyMessage, onNewSessi
                 )}
               </div>
             </div>
+            {/* R434 (B42): rename -- same component, same behaviour. */}
+            {!trashMode && (
+              <SessionRenameButton
+                sessionId={s.id}
+                title={s.title ?? ''}
+                label={sessionLabel(s)}
+                onRename={handleRename}
+                onError={setRenameError}
+              />
+            )}
             {!isCurrent && (trashMode ? (
               // R710-B: trash tab row (non-virtual fallback path).
               <>
@@ -611,6 +653,11 @@ export function SessionList({ items: propItems, height, emptyMessage, onNewSessi
         </div>
       )}
       {listBody}
+      {renameError && (
+        <div className="session-rename-error" role="alert" data-testid="session-rename-error">
+          {renameError}
+        </div>
+      )}
       <button
         className="session-new-btn"
         onClick={handleNew}

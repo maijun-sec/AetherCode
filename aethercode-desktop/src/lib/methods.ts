@@ -996,6 +996,28 @@ export class AetherCodeRpc {
   restoreSession(sessionId: string): Promise<{ ok: boolean; sessionId: string; error?: string }> {
     return this.call('session/restore', { sessionId });
   }
+  /**
+   * R434 (B42): rename a session -- set its display title.
+   *
+   * ★ THE PARAM NAMES ARE THE DAEMON'S ★ the daemon reads `id` and
+   * `title` (`session/rename({ id, title })`), NOT `sessionId`. This is
+   * the one session-lifecycle call whose params differ from its
+   * siblings, so the wrapper takes the daemon's spelling.
+   *
+   * ★ THE ANSWER REPORTS THE SERVER'S TITLE ★ the daemon trims the
+   * name, so `title` here is what the store NOW holds, not what the
+   * client asked for (R377's rule: report what the server did). A
+   * caller that echoes its own request would claim a name the list
+   * does not show.
+   *
+   * ★ AN EMPTY TITLE IS REFUSED ★ the daemon answers `ok: false` with
+   * an error rather than clearing the name (clearing would fall back
+   * to the first prompt, which is a legitimate state but is not a
+   * rename).
+   */
+  renameSession(id: string, title: string): Promise<{ ok: boolean; id?: string; title?: string; error?: string }> {
+    return this.call('session/rename', { id, title });
+  }
   /** R710-A: list soft-deleted sessions (for the trash
    *  view). Equivalent to listSessions({ trashed: true })
    *  but more discoverable from the desktop. */

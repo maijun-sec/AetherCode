@@ -1005,10 +1005,10 @@ coupling it was meant to remove. Slug uniqueness is checkable from the
 register; "this slug still points at the thing we registered" is checkable
 only by the human who chose it.
 
-**Why it is its own round:** 118 item-level rows carry an identity today
-(§2.3 8 + §三 17 + §四 6 + §五 1 + §7.2 86). Each needs a slug **chosen on
+**Why it is its own round:** 119 item-level rows carry an identity today
+(§2.3 8 + §三 17 + §四 6 + §五 1 + §7.2 87). Each needs a slug **chosen on
 purpose**, and a bulk-generated set would be derived from the current text --
-i.e. the failure, spelled differently. One round, 118 decisions, plus the
+i.e. the failure, spelled differently. One round, 119 decisions, plus the
 uniqueness gate.
 
 ★ **R420x: the counts moved because §7.2 grew** (rows 67-74: the two
@@ -2311,7 +2311,7 @@ covering this gap; R433 closed it.
 
 ---
 
-### B42 · The desktop has NO way to rename a session -- the daemon serves `session/rename`, the desktop has no entry point
+### B42 - CLOSED (R434) - The desktop had NO way to rename a session -- the daemon served `session/rename`, the desktop had no entry point
 
 **Shape:** the downstream's letter #25 named the TUI's dead event hook;
 R432's hook census (B40's gate) found the desktop's four zero-consumer
@@ -2343,6 +2343,34 @@ the production call sites' names, so it comes back when a production
 site calls it.
 
 **=> ORDERING:** with B41 -- B40's gate is what measured both.
+
+**★ R434 (wave 55) — the fix ★** three layers, each with ONE copy of the truth:
+① `lib/methods.ts` gains `rpc.renameSession(id, title)` -- ★ **the daemon's
+param names are `id` and `title`**, not `sessionId` (the one session-lifecycle
+call whose params differ from its siblings), and the answer carries the
+**server's** title (the daemon trims what we send ⇒ echoing the request would
+claim a name the list does not show); ② the store gains a `renameSession`
+action that writes the row with the title the daemon accepted (and refuses an
+empty title locally, because the daemon refuses it too); ③ the session row
+gains the entry point -- ★ **the rename interaction lives in ONE component**
+(`components/session/SessionRenameButton.tsx`), because the list renders its
+rows TWICE (the virtual path and the plain-`<ul>` fallback) and two copies of
+that logic are two copies of the truth.
+
+★ **THE UNION DID NOT COME BACK ★** `RpcMethod` is the `client.call` layer's
+list; the rename goes through the STORE layer (`this.call`), the same road
+`softDeleteSession` / `restoreSession` take ⇒ the union is unchanged (the
+gate `check-desktop-rpc-surface.py` says so out loud: adding a name there
+without a `client.call` site makes it red).
+
+⇒ gate `scripts/check-desktop-session-entry.py` (**3 invariants + 3 reverse
+checks**, all biting): ① every capability in the session-lifecycle surface
+that the product serves has a **production call site** in the desktop (the
+table is explicit about who else uses it, so it can be reviewed); ② every
+desktop call site names a method the daemon serves; ③ the rename entry is
+**RENDERED** -- and the check is "imported under the name it renders", not
+"imported" (an import is not a render) and not "the file exists" (R420w's
+lesson: the button was in the tree, not on the screen).
 
 ---
 
@@ -2445,6 +2473,7 @@ starts from the truth):
 | 51 | **B40** (the desktop had three more dangling custom events -- `focus-panel` / `open-events` / `open-file-diffs`, all dispatched with no listener in the tree -- plus two dead code paths (the desktop's `useTaskList`, the TUI's `useRpcSubscription`) and a tab vocabulary written down in three files, one of them naming tabs that do not exist) | 51 | *this round* |
 | 52 | **B42** (the desktop has NO session-rename entry point: the daemon serves `session/rename`, the CLI and the TUI call it, and the desktop's rename hook had zero consumers -- so the layer LOOKED able to rename a session and could not) | 52 | *this round* |
 | 53 | **B41** (the TUI's todo board had no producer -- and the root cause was not "no event": the Ink renderer WAS receiving the daemon's `task_state` notification but treated every one of them as a task transition, so each plan update toasted "task ? → ?" and the snapshot was dropped) | 53 | *this round* |
+| 54 | **B42** (the desktop had NO session-rename entry point: the daemon served `session/rename` on both transports, the CLI and the TUI called it, and the desktop had no wrapper, no store action and no button -- its `useRenameSession` hook had ZERO consumers, so the layer LOOKED able to rename a session and could not) | 54 | *this round* |
 **⇒ The order for the next round:** A1 is DONE (R419u — and the
 claim itself was corrected on the way: the evaluation LOOP was always
 on the production classpath; what was off it is the benchmark
@@ -3104,4 +3133,26 @@ the same normaliser, and `components/todo/TodoItem.tsx` re-exports the shape.
 ⇒ gate `aethercode-tui/scripts/test/r433-todo-producer.test.mjs` (**11 cases + 5 reverse checks**,
 all biting) — including ★ **the snapshot branch must come BEFORE the task-transition branch**: the
 ORDER is the behaviour.
+
+**★ R434 (wave 55) — B42: the desktop could not rename a session, and the layer LOOKED like it could
+★** the daemon serves `session/rename` on both transports and answers with the title the session
+STORE now holds; the CLI has `ac session rename` and the TUI has its rename box; the desktop had
+**no wrapper, no store action and no button** — its `useRenameSession` hook had ZERO consumers, so
+the layer looked able to rename a session and could not.  ⇒ **three layers, one copy of the truth
+each**: `lib/methods.ts`'s `rpc.renameSession(id, title)` (★ the daemon's params are `id` / `title`,
+not `sessionId` — the one session-lifecycle call whose params differ from its siblings — and the
+answer carries the **server's** title, because the daemon trims what we send), the store's
+`renameSession` action (writes the row with the title the daemon ACCEPTED; refuses an empty title
+locally, because the daemon refuses it too), and the row's button — ★ **the rename interaction lives
+in ONE component** (`components/session/SessionRenameButton.tsx`), because the list renders its rows
+TWICE (the virtual path and the plain-`<ul>` fallback) and two copies of that logic are two copies of
+the truth.  ⇒ ★ **the `RpcMethod` union did NOT come back**: that list is the `client.call` layer's,
+and the rename goes through the STORE layer (`this.call`), the same road `softDeleteSession` /
+`restoreSession` take ⇒ the gate `check-desktop-rpc-surface.py` says so out loud (adding a name
+there without a `client.call` site turns it red).  ⇒ gate
+`scripts/check-desktop-session-entry.py` (**3 invariants + 3 reverse checks**, all biting): every
+session-lifecycle capability the product serves has a **production call site** in the desktop;
+every desktop call site names a method the daemon serves; and the rename entry is **RENDERED** —
+measured as "imported under the name it renders", not "imported" (an import is not a render) and
+not "the file exists" (R420w's lesson: the button was in the tree, not on the screen).
 
