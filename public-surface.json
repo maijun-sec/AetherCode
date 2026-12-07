@@ -437,6 +437,7 @@
       "memory/list",
       "memory/readProjectMemory",
       "memory/setProjectInfo",
+      "memory/setSensitivity",
       "memory/switchProject",
       "mergeWorktree",
       "model/list",

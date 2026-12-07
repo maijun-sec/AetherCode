@@ -23,7 +23,9 @@
 package org.aethercode.protocol.methods;
 
 import org.aethercode.memory.LayeredMemoryStore;
+import org.aethercode.memory.MemoryAudit;
 import org.aethercode.memory.MemoryScope;
+import org.aethercode.memory.Sensitivity;
 import org.aethercode.memory.SessionMemoryStore;
 import org.aethercode.memory.FileBackedMemory;
 import org.aethercode.protocol.jsonrpc.JsonRpcError;
@@ -92,6 +94,7 @@ public final class MemoryMethods {
     public static final String METHOD_COMPACT               = "memory/compact";
     public static final String METHOD_SWITCH_PROJECT        = "memory/switchProject";
     public static final String METHOD_LIST                  = "memory/list";
+    public static final String METHOD_SET_SENSITIVITY       = "memory/setSensitivity"; // R425
 
     private volatile LayeredMemoryStore memoryStore;
 
@@ -125,6 +128,7 @@ public final class MemoryMethods {
         dispatcher.register(METHOD_COMPACT,               this::compact);
         dispatcher.register(METHOD_SWITCH_PROJECT,        this::switchProject);
         dispatcher.register(METHOD_LIST,                  this::list);
+        dispatcher.register(METHOD_SET_SENSITIVITY,       this::setSensitivity); // R425
     }
 
     // ------------------------------------------------------------------
@@ -200,7 +204,11 @@ public final class MemoryMethods {
                 if (key != null) {
                     FileBackedMemory.MemoryItem one = memoryStore.getUser(key).orElse(null);
                     items = one == null ? List.of() : List.of(one);
-                    if (one != null) memoryStore.touchUser(key);
+                    if (one != null) {
+                        memoryStore.touchUser(key);
+                        // ★ R425: a NAMED read is an event worth logging ★
+                        auditRead(MemoryScope.USER, key, "user");
+                    }
                 } else {
                     items = memoryStore.listUser();
                 }
@@ -229,7 +237,10 @@ public final class MemoryMethods {
                     FileBackedMemory.MemoryItem one =
                             memoryStore.getProject(cwd, key).orElse(null);
                     items = one == null ? List.of() : List.of(one);
-                    if (one != null) memoryStore.touchProject(cwd, key);
+                    if (one != null) {
+                        memoryStore.touchProject(cwd, key);
+                        auditRead(MemoryScope.PROJECT, key, "project");
+                    }
                 } else {
                     items = memoryStore.listProject(cwd);
                 }
@@ -526,8 +537,90 @@ public final class MemoryMethods {
     }
 
     // ------------------------------------------------------------------
+    //  R425 — memory/setSensitivity
+    // ------------------------------------------------------------------
+
+    /**
+     * {@code memory/setSensitivity}. Changes one entry's sensitivity
+     * label.
+     *
+     * <p>★ WHY THIS RPC EXISTS NOW ★ {@link FileBackedMemory#setSensitivity}
+     * had been there since R230, but NO production path called it: a
+     * label could be stored and never changed, so the
+     * {@code setSensitivity} audit action had no producer and the
+     * {@code PII} / {@code SENSITIVE} labels were values nothing could
+     * put on an entry.
+     *
+     * <p>Wire format:
+     * {@code { scope, key, sensitivity, cwd? } → { ok, scope, key, sensitivity, id }}.
+     */
+    public Map<String, Object> setSensitivity(Object params) {
+        Map<String, Object> err = requireStore(); if (err != null) return err;
+        Map<String, Object> p = asMap(params);
+        MemoryScope scope = parseScope(p.get("scope"));
+        String key = p.get("key") instanceof String s && !s.isBlank() ? s : null;
+        if (scope == null || key == null) {
+            return Map.of("ok", false, "reason", "scope and key required");
+        }
+        Object rawSensitivity = p.get("sensitivity");
+        if (!(rawSensitivity instanceof String sensText) || sensText.isBlank()) {
+            return Map.of("ok", false, "reason", "sensitivity required");
+        }
+        Sensitivity sensitivity;
+        try {
+            sensitivity = Sensitivity.valueOf(sensText.trim().toUpperCase(java.util.Locale.ROOT));
+        } catch (IllegalArgumentException e) {
+            return Map.of("ok", false,
+                    "reason", "sensitivity must be one of PUBLIC/INTERNAL/SENSITIVE/PII");
+        }
+        Optional<FileBackedMemory.MemoryItem> updated;
+        if (scope == MemoryScope.PROJECT) {
+            String cwd = p.get("cwd") instanceof String s && !s.isBlank()
+                    ? s : System.getProperty("user.dir");
+            updated = memoryStore.setSensitivityProject(cwd, key, sensitivity);
+        } else if (scope == MemoryScope.USER) {
+            updated = memoryStore.setSensitivityUser(key, sensitivity);
+        } else {
+            return Map.of("ok", false, "reason", "scope must be USER or PROJECT");
+        }
+        if (updated.isEmpty()) {
+            return Map.of("ok", false, "reason", "no such entry",
+                    "scope", scope.name(), "key", key);
+        }
+        // ★ R425: the label really changed — say so in the log ★
+        MemoryAudit audit = MemoryAudit.current();
+        if (audit != null) {
+            audit.record(null, MemoryAudit.Action.SET_SENSITIVITY, scope, key, null,
+                    null, MemoryAudit.Decision.ALLOW,
+                    Map.of("sensitivity", sensitivity.name()));
+        }
+        Map<String, Object> r = new LinkedHashMap<>();
+        r.put("ok", true);
+        r.put("scope", scope.name());
+        r.put("key", key);
+        r.put("id", updated.get().id());
+        r.put("sensitivity", sensitivity.name());
+        return r;
+    }
+
+    // ------------------------------------------------------------------
     //  Internal: DTO helpers
     // ------------------------------------------------------------------
+
+    /**
+     * R425: record a single-item read.
+     *
+     * <p>★ ONLY THE NAMED READ ★ a scope-wide listing hands out every
+     * item of the scope; one line per item would make the log say
+     * "these entries were read" when nobody asked for any of them by
+     * name. The named read is the event.
+     */
+    private static void auditRead(MemoryScope scope, String key, String scopeLabel) {
+        MemoryAudit audit = MemoryAudit.current();
+        if (audit == null) return;
+        audit.record(null, MemoryAudit.Action.READ, scope, key, null, null,
+                MemoryAudit.Decision.ALLOW, Map.of("scope", scopeLabel));
+    }
 
     private static Map<String, Object> itemToMap(FileBackedMemory.MemoryItem i) {
         Map<String, Object> r = new LinkedHashMap<>();

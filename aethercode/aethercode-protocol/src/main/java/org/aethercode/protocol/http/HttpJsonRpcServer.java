@@ -1303,6 +1303,7 @@ public final class HttpJsonRpcServer {
             // orchestrator isn't installed).
             case "memory/get"                    -> routeMemory(m -> m.get(params));
             case "memory/list"                   -> routeMemory(m -> m.list(params));
+            case "memory/setSensitivity"         -> routeMemory(m -> m.setSensitivity(params)); // R425
             case "memory/appendProjectChange"    -> routeMemory(m -> m.appendProjectChange(params));
             case "memory/appendSessionFact"      -> routeMemory(m -> m.appendSessionFact(params));
             case "memory/appendSessionChange"    -> routeMemory(m -> m.appendSessionChange(params));

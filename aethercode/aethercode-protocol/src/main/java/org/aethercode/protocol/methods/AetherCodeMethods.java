@@ -370,6 +370,7 @@ public class AetherCodeMethods {
         m.put("memory/appendSessionFact",              new String[]{TAG_WRITE, TAG_MEMORY});
         m.put("memory/appendSessionChange",            new String[]{TAG_WRITE, TAG_MEMORY}); // R280
         m.put("memory/setProjectInfo",                 new String[]{TAG_WRITE, TAG_MEMORY, TAG_PROJECT}); // R280
+        m.put("memory/setSensitivity",                 new String[]{TAG_WRITE, TAG_MEMORY}); // R425
         m.put("memory/readProjectMemory",              new String[]{TAG_READ,  TAG_MEMORY, TAG_PROJECT}); // R280
         m.put("memory/compact",                        new String[]{TAG_WRITE, TAG_MEMORY});
         m.put("memory/switchProject",                  new String[]{TAG_WRITE, TAG_PROJECT, TAG_MEMORY});
@@ -8027,6 +8028,9 @@ public class AetherCodeMethods {
                 return Map.of("ok", false, "reason", "sessionId required for SESSION scope");
             }
             boolean ok = memoryStore.deleteSession(sid, key);
+            // ★ R425: the entry really left the store — say so in the log ★
+            if (ok) auditMemoryDelete(org.aethercode.memory.MemoryScope.SESSION, key,
+                    java.util.Map.of("sessionId", sid));
             return Map.of("ok", ok, "scope", "SESSION", "sessionId", sid, "key", key);
         }
         if (scope == org.aethercode.memory.MemoryScope.USER) {
@@ -8037,6 +8041,7 @@ public class AetherCodeMethods {
                     ? false
                     : memoryStore.userStore().get(key).isPresent()
                         && memoryStore.userStore().remove(key);
+            if (ok) auditMemoryDelete(org.aethercode.memory.MemoryScope.USER, key, null);
             return Map.of("ok", ok, "scope", "USER", "key", key);
         }
         if (scope == org.aethercode.memory.MemoryScope.PROJECT) {
@@ -8044,6 +8049,8 @@ public class AetherCodeMethods {
                     p.get("sessionId") instanceof String s ? s : null);
             java.nio.file.Path cwd = resolveCwd(p, target);
             boolean ok = memoryStore.deleteProject(cwd.toString(), key);
+            if (ok) auditMemoryDelete(org.aethercode.memory.MemoryScope.PROJECT, key,
+                    java.util.Map.of("cwd", cwd.toString()));
             return Map.of("ok", ok, "scope", "PROJECT",
                     "cwd", cwd.toString(), "key", key);
         }
@@ -8085,6 +8092,21 @@ public class AetherCodeMethods {
         var projectStore = new org.aethercode.memory.ProjectMemoryStore(
                 file, compressor, threshold, keepRecent);
         var res = projectStore.compressNow(keepRecent, force);
+        // ★ R425: the change log really was summarised — say so in the log ★
+        // the `compress` audit action existed with NO producer, so the
+        // audit log could not tell that a compression had happened.
+        if (res.compressed()) {
+            org.aethercode.memory.MemoryAudit audit =
+                    org.aethercode.memory.MemoryAudit.current();
+            if (audit != null) {
+                audit.record(null, org.aethercode.memory.MemoryAudit.Action.COMPRESS,
+                        org.aethercode.memory.MemoryScope.PROJECT, file.toString(), null,
+                        null, org.aethercode.memory.MemoryAudit.Decision.ALLOW,
+                        java.util.Map.of("beforeCount", Integer.toString(res.beforeCount()),
+                                "afterCount", Integer.toString(res.afterCount()),
+                                "cwd", cwd.toString()));
+            }
+        }
         return Map.of(
                 "ok", res.ok(),
                 "compressed", res.compressed(),
@@ -8093,6 +8115,24 @@ public class AetherCodeMethods {
                 "reason", res.reason(),
                 "cwd", cwd.toString(),
                 "file", file.toString());
+    }
+
+    /**
+     * R425: write one audit line for a deleted memory entry.
+     *
+     * <p>★ WHY THE DELETE ACTION EXISTED WITHOUT A PRODUCER ★ the
+     * {@code delete} action was one of the seven enum values the
+     * production path never produced — the delete RPC removed the entry
+     * and said nothing. Now the log names what was removed.
+     */
+    private static void auditMemoryDelete(org.aethercode.memory.MemoryScope scope,
+                                          String key, java.util.Map<String, Object> extra) {
+        org.aethercode.memory.MemoryAudit audit = org.aethercode.memory.MemoryAudit.current();
+        if (audit == null) return;
+        java.util.Map<String, Object> meta = extra == null
+                ? java.util.Map.of() : extra;
+        audit.record(null, org.aethercode.memory.MemoryAudit.Action.DELETE, scope, key,
+                null, null, org.aethercode.memory.MemoryAudit.Decision.ALLOW, meta);
     }
 
     /** the chat client the compressor should use.

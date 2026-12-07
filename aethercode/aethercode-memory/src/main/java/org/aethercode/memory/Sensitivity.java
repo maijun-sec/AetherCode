@@ -25,9 +25,23 @@ package org.aethercode.memory;
 /**
  * R230 (G10): sensitivity label for memory entries.
  *
- * <p>Drives the {@link MemoryRecall} PII filter — entries with
- * {@link #PII} or {@link #SENSITIVE} are hidden from the default
- * recall unless the caller explicitly opts in.
+ * <p>★ R425: THE LABEL IS NOW READ ★ entries labelled
+ * {@link #PII} or {@link #SENSITIVE} are skipped by
+ * {@link MemoryLifecycle#collectEntryCandidates} — the path that puts
+ * STRUCTURED ENTRIES in front of the model — and every skipped entry
+ * is written to the audit log as {@code filtered-pii}.
+ *
+ * <p>★ WHERE THE LABEL EXISTS ★ only structured ENTRIES carry one. A
+ * topic FILE has no sensitivity field, so the file half of the recall
+ * pool ({@link MemoryRecall}) has nothing to filter on. The old
+ * javadoc named that class — and the class never had a filter in it,
+ * which is why "the PII filter" was a claim about a type.
+ *
+ * <p>★ WHAT IS NOT FILTERED ★ the management reads
+ * ({@code memory/get} / {@code memory/list}) are NOT filtered: they are
+ * an explicit request for a named entry or a listing, and a management
+ * surface that could not show a PII entry could not manage it either.
+ * Only the path that feeds the MODEL defaults to hiding them.
  *
  * <p>Default for new entries (whether user-typed or LLM-extracted)
  * is {@link #INTERNAL}. The caller (or the LLM extraction prompt)

@@ -1138,19 +1138,53 @@ public final class MemoryLifecycle {
      * path through recency.
      */
     public List<MemoryRanker.Candidate> entryCandidates() {
+        return entryCandidates(false);
+    }
+
+    /**
+     * R425: the structured entries as ranking candidates, with or
+     * without the sensitive ones.
+     *
+     * <p>★ WHY THE DEFAULT IS "WITHOUT" ★ a label nobody reads is a
+     * label that does not exist: {@link Sensitivity#isHiddenByDefault()}
+     * had exactly ONE caller and it was a test. An entry labelled
+     * {@code PII} or {@code SENSITIVE} was therefore injected into the
+     * model prompt like any other — the label was stored, and no
+     * downstream code ever asked. This method is the first reader.
+     *
+     * <p>★ WHERE THE GATE SITS ★ on the ENTRY path — the path that
+     * puts STRUCTURED ENTRIES in front of the model. Topic FILES have
+     * no sensitivity field to filter on (see {@link Sensitivity}).
+     *
+     * <p>★ AND IT IS AUDITED ★ every skipped entry is written to the
+     * audit log as {@code filtered-pii}, so "the label kept it out" is
+     * a fact in the log and not only a behaviour.
+     *
+     * <p>★ WHO OPTS IN ★ the management reads ({@code memory/get} /
+     * {@code memory/list}) are NOT filtered — they are an explicit
+     * request for a named entry or a listing. Only the path that feeds
+     * the MODEL defaults to hiding them.
+     *
+     * @param includeSensitive true to hand back the PII / SENSITIVE
+     *                         entries as well
+     */
+    public List<MemoryRanker.Candidate> entryCandidates(boolean includeSensitive) {
         List<MemoryRanker.Candidate> out = new ArrayList<>();
         if (store == null) return out;
         Instant now = Instant.now();
-        collectEntryCandidates(store.userStore(), "user", out, now);
+        collectEntryCandidates(store.userStore(), "user", out, now, includeSensitive);
         if (currentProjectCwd != null) {
             FileBackedMemory projectStore = store.publicProjectStore(currentProjectCwd);
-            if (projectStore != null) collectEntryCandidates(projectStore, "project", out, now);
+            if (projectStore != null) {
+                collectEntryCandidates(projectStore, "project", out, now, includeSensitive);
+            }
         }
         return out;
     }
 
     private void collectEntryCandidates(FileBackedMemory mem, String scope,
-                                       List<MemoryRanker.Candidate> out, Instant now) {
+                                       List<MemoryRanker.Candidate> out, Instant now,
+                                       boolean includeSensitive) {
         if (mem == null) return;
         List<FileBackedMemory.MemoryItem> items = mem.all();
         if (items.isEmpty()) return;
@@ -1164,6 +1198,15 @@ public final class MemoryLifecycle {
                 org.aethercode.memory.ForgettingPolicy.basisFor(items);
         double floor = forgettingPolicy.tombstoneThreshold();
         for (FileBackedMemory.MemoryItem it : items) {
+            // ★ R425: THE SENSITIVITY GATE ★ an entry labelled PII or
+            // SENSITIVE does not reach the model unless the caller
+            // explicitly asked for it. The label has been stored since
+            // R230 and NOTHING read it until here.
+            if (!includeSensitive && it.sensitivity() != null
+                    && it.sensitivity().isHiddenByDefault()) {
+                auditFilteredPii(scope, it);
+                continue;
+            }
             double score = forgettingPolicy.score(it, basis, now);
             if (score < floor) continue;
             double utility = forgettingPolicy.components(it, basis, now).utility();
@@ -1186,6 +1229,29 @@ public final class MemoryLifecycle {
                     content,
                     (int) Math.min(Integer.MAX_VALUE, it.accessCount())));
         }
+    }
+
+    /**
+     * R425: write down that an entry was withheld from the prompt
+     * because of its sensitivity label.
+     *
+     * <p>★ WHY THIS LINE EXISTS ★ the {@code filtered-pii} decision had
+     * NO producer at all — it was an enum value and nothing else, so
+     * "the audit log can tell you that a PII entry was filtered" was a
+     * statement about a type. Now the filter and the line are the same
+     * event: the entry was withheld, and the log says so, naming it.
+     */
+    private void auditFilteredPii(String scope, FileBackedMemory.MemoryItem it) {
+        if (audit == null) return;
+        audit.record(null, MemoryAudit.Action.RECALL,
+                "project".equals(scope) ? MemoryScope.PROJECT : MemoryScope.USER,
+                it.id(), null, activeSessionId(),
+                MemoryAudit.Decision.FILTERED_PII,
+                java.util.Map.of(
+                        "scope", scope == null ? "user" : scope,
+                        "sensitivity", it.sensitivity() == null
+                                ? Sensitivity.INTERNAL.name() : it.sensitivity().name(),
+                        "reason", "sensitivity"));
     }
 
     /**
@@ -1326,12 +1392,15 @@ public final class MemoryLifecycle {
             var userReport = forgettingPolicy.runDecayPass(userStore, false, now, config.decayMaxItems);
             total += userReport.tombstoned() + userReport.decayed();
             decayItemsRemoved.addAndGet(userReport.tombstoned());
+            // ★ R425: ONE AUDIT LINE PER SOFT-DELETED ENTRY ★
+            auditTombstones("user", userReport.tombstonedIds());
             if (currentProjectCwd != null) {
                 var projectStore = store.publicProjectStore(currentProjectCwd);
                 if (projectStore != null) {
                     var projReport = forgettingPolicy.runDecayPass(projectStore, false, now, config.decayMaxItems);
                     total += projReport.tombstoned() + projReport.decayed();
                     decayItemsRemoved.addAndGet(projReport.tombstoned());
+                    auditTombstones("project", projReport.tombstonedIds());
                 }
             }
             if (audit != null && total > 0) {
@@ -1342,6 +1411,25 @@ public final class MemoryLifecycle {
             }
         } catch (Exception e) {
             LOG.warn("periodic decay failed: {}", e.getMessage());
+        }
+    }
+
+    /**
+     * R425: write one audit line PER soft-deleted entry.
+     *
+     * <p>★ WHY ONE LINE EACH ★ the soft delete used to be recorded
+     * under the {@code decay} action with a total, so the log could say
+     * "something was forgotten" but never WHICH — and the
+     * {@code tombstone} action itself had no producer at all. The entry
+     * that moved to {@code .trash/} is now named in the log.
+     */
+    private void auditTombstones(String scope, java.util.List<String> ids) {
+        if (audit == null || ids == null || ids.isEmpty()) return;
+        for (String id : ids) {
+            audit.record(null, MemoryAudit.Action.TOMBSTONE,
+                    "project".equals(scope) ? MemoryScope.PROJECT : MemoryScope.USER,
+                    id, null, sessionId(), MemoryAudit.Decision.TOMBSTONED,
+                    java.util.Map.of("scope", scope == null ? "user" : scope));
         }
     }
 

@@ -56,8 +56,8 @@ import java.util.concurrent.locks.ReentrantLock;
  *   {
  *     "ts": "2026-09-07T12:34:56.789Z",
  *     "actor": "agent:mavis" | "user:alice" | "system",
- *     "action": "read" | "write" | "delete" | "compress" |
- *               "decay" | "recall" | "share" | "setSensitivity",
+ *     "action": "read" | "write" | "delete" | "compress" | "decay" |
+ *               "recall" | "setSensitivity" | "tombstone",
  *     "scope": "user" | "project" | "session",
  *     "key": "user.name" | null,
  *     "kind": "fact" | "rule" | "change" | "breadcrumb" | "experience" | null,
@@ -66,6 +66,34 @@ import java.util.concurrent.locks.ReentrantLock;
  *     "meta": { ... caller-supplied extras ... }
  *   }
  * </pre>
+ *
+ * <p>★ R425: EVERY ACTION IN THE ENUM HAS A PRODUCTION PRODUCER ★ the
+ * enum used to advertise ten actions while the production path produced
+ * three ({@code write} / {@code recall} / {@code decay}) — the other
+ * seven were enum values and nothing else, so "the audit log records ten
+ * kinds of memory action" was a statement about a TYPE, not about a
+ * system.
+ *
+ * <p>Two of them described operations this codebase does not perform at
+ * all: {@code share} (the share path is a paper sketch with no caller)
+ * and {@code prune} (the hard delete is programmatic-only and no
+ * scheduled pass calls it). They are GONE from the enum rather than left
+ * behind as a promise — the same disease the register's §4.11 ⑤ column
+ * is about, one level down: a type that says more than the code does.
+ * The hard-delete stage is a separate gap and gets its own action when
+ * it is really wired.
+ *
+ * <p>The eight that remain are produced by real code:
+ * <ul>
+ *   <li>{@code write} — the lifecycle's write hooks</li>
+ *   <li>{@code recall} — recall hits, and the PII filter's refusals</li>
+ *   <li>{@code decay} — the periodic forgetter's pass</li>
+ *   <li>{@code tombstone} — one line per soft-deleted entry</li>
+ *   <li>{@code read} — a single-item read ({@code memory/get} with a key)</li>
+ *   <li>{@code setSensitivity} — {@code memory/setSensitivity}</li>
+ *   <li>{@code delete} — the memory delete RPC</li>
+ *   <li>{@code compress} — the project-memory compression RPC</li>
+ * </ul>
  *
  * <p>Set the JVM system property {@code aethercode.memory.audit.enabled=false}
  * to disable globally (default: enabled when {@link #enable()} is called).
@@ -208,25 +236,54 @@ public final class MemoryAudit {
         return out;
     }
 
+    /**
+     * The memory operations the audit log can record.
+     *
+     * <p>★ R425: EVERY VALUE HERE HAS A PRODUCTION PRODUCER ★ the gate
+     * {@code scripts/check-memory-audit-coverage.py} reads this enum and
+     * the production sources and fails when a value has no producer — so
+     * "the audit log covers the memory actions" is a measurement, not a
+     * claim about a type. A value that no production code emits is a
+     * promise nobody keeps; delete it instead of shipping it.
+     */
     public enum Action {
+        /** a single entry was read ({@code memory/get} with a key). */
         READ("read"),
+        /** an entry (or a transcript) was written. */
         WRITE("write"),
+        /** an entry was deleted outright. */
         DELETE("delete"),
+        /** the project change log was compressed. */
         COMPRESS("compress"),
+        /** the periodic forgetter ran a pass. */
         DECAY("decay"),
+        /** memory was recalled, or was REFUSED by the sensitivity filter. */
         RECALL("recall"),
-        SHARE("share"),
+        /** an entry's sensitivity label was changed. */
         SET_SENSITIVITY("setSensitivity"),
-        TOMBSTONE("tombstone"),
-        PRUNE("prune");
+        /** one entry was soft-deleted (moved to {@code .trash/}). */
+        TOMBSTONE("tombstone");
         public final String wire;
         Action(String wire) { this.wire = wire; }
     }
 
+    /**
+     * What the audit row decided.
+     *
+     * <p>★ R425: EVERY VALUE HERE HAS A PRODUCTION PRODUCER ★ same gate,
+     * same rule: {@code filtered-pii} had no producer at all until the
+     * sensitivity filter became real, and it was the reason that filter
+     * needed to exist — a refusal that is not written down cannot be
+     * audited.
+     */
     public enum Decision {
+        /** the action was performed. */
         ALLOW("allow"),
+        /** the action was refused. */
         DENY("deny"),
+        /** the entry was withheld from the prompt by its sensitivity label. */
         FILTERED_PII("filtered-pii"),
+        /** the entry was soft-deleted. */
         TOMBSTONED("tombstoned");
         public final String wire;
         Decision(String wire) { this.wire = wire; }

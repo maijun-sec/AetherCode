@@ -107,8 +107,19 @@ class MemoryAuditTest {
     }
 
     @Test
-    void actionEnumCoversAllOps() {
-        assertEquals(10, MemoryAudit.Action.values().length);
+    void actionEnumListsOnlyTheActionsThatHappen() {
+        // ★ R425 ★ the enum used to advertise TEN actions while the production
+        // path produced three.  Two of them (`share`, `prune`) describe
+        // operations this codebase does not perform at all — so they are GONE
+        // rather than left behind as a promise.  The eight that remain each
+        // have a production producer; the gate
+        // `scripts/check-memory-audit-coverage.py` measures that PAIR.
+        assertEquals(8, MemoryAudit.Action.values().length);
+        assertEquals(
+                List.of("read", "write", "delete", "compress", "decay", "recall",
+                        "setSensitivity", "tombstone"),
+                java.util.Arrays.stream(MemoryAudit.Action.values())
+                        .map(a -> a.wire).toList());
         // Spot-check the wire names
         assertEquals("decay", MemoryAudit.Action.DECAY.wire);
         assertEquals("setSensitivity", MemoryAudit.Action.SET_SENSITIVITY.wire);

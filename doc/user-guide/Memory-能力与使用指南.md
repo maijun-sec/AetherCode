@@ -132,7 +132,7 @@ enum Kind {
 {
   "ts": "2026-09-07T12:34:56Z",
   "actor": "agent:mavis",
-  "action": "read|write|delete|compress|decay|recall|share|setSensitivity|tombstone|prune",
+  "action": "read|write|delete|compress|decay|recall|setSensitivity|tombstone",
   "scope": "user|project|session",
   "key": "...",
   "kind": "fact|rule|change|breadcrumb|experience|buffer|query-end|tool-call|decay",
@@ -141,6 +141,20 @@ enum Kind {
   "meta": {...}
 }
 ```
+
+★ **枚举里有的动作就一定真的会发生**(R425): 这八种动作各自都有生产代码会产生它 ——
+`read`(按 key 单条读)、`write`、`delete`(memory 删除 RPC)、`compress`(项目记忆压缩)、
+`decay`(周期遗忘的一轮)、`recall`、`setSensitivity`(`memory/setSensitivity` RPC)、
+`tombstone`(软删,**每个被软删的条目一行**,行里带条目 id)。
+原先枚举里的 `share` 与 `prune` **已经删掉**: 它们描述的是本仓根本不做的两件事
+(分享路径没有生产调用方,硬删只在测试里被调过) ⇒ 枚举里留着一个没人会产生的值,
+就是在替系统做它兑现不了的承诺。门禁 `scripts/check-memory-audit-coverage.py`
+把「枚举 ↔ 生产产生者」这一对量出来。
+
+★ **敏感度现在真的生效**(R425): 标了 `PII` / `SENSITIVE` 的条目**不会进模型提示词**
+(结构化条目这条路; 主题文件没有敏感度标签), 每次被挡下都写一行
+`decision: "filtered-pii"`。管理面读(`memory/get` / `memory/list`)**不受过滤** ——
+那是点名要某一条,不是「喂给模型」。
 
 **文件**:
 ```
@@ -343,7 +357,26 @@ await rpc("getSystemPromptSection", { name: "memory" });
 // → { ok, name, source, length, text }
 ```
 
-#### 4.1.6 完整 RPC 列表
+#### 4.1.6 改敏感度标记(namespaced `memory/*` 面)
+
+```javascript
+await rpc("memory/setSensitivity", {
+  scope: "USER",              // USER | PROJECT
+  key: "<id>",
+  sensitivity: "PII"          // PUBLIC | INTERNAL | SENSITIVE | PII
+});
+// → { ok: true, scope: "USER", key: "<id>", id: "<id>", sensitivity: "PII" }
+```
+
+- ★ 这个 RPC 在 **stdio 与 HTTP+WS 两条传输上都注册了**(`memory/setSensitivity`)。
+- ★ 标成 `PII` / `SENSITIVE` 之后,该条目**不再进模型提示词**,每次被挡下都写一行
+  `decision: "filtered-pii"` 的审计。管理面读(`memory/get` / `memory/list`)不受影响。
+- ★ **标签写错了会被拒绝,不会静默降级** —— 传一个不认识的标签返回
+  `{ ok: false, reason: "sensitivity must be one of PUBLIC/INTERNAL/SENSITIVE/PII" }`,
+  原来的标签保持不变。
+- `PROJECT` scope 多一个 `cwd` 字段。
+
+#### 4.1.7 完整 RPC 列表
 
 | RPC | 用途 |
 |---|---|
@@ -358,6 +391,12 @@ await rpc("getSystemPromptSection", { name: "memory" });
 | `compressProjectMemory` | 触发 LLM 压缩 PROJECT change log |
 | `viewAuditLog` | 读 audit log |
 | `getSystemPrompt` / `getSystemPromptSection` | 看 system prompt 的 memory section |
+
+> ★ 这张表是 **flat 面**(`AetherCodeMethods`)。**namespaced 面**(`memory/*`)另有一套:
+> `memory/get`、`memory/list`、`memory/appendProjectChange`、`memory/appendSessionFact`、
+> `memory/appendSessionChange`、`memory/setProjectInfo`、`memory/readProjectMemory`、
+> `memory/compact`、`memory/switchProject`、`memory/setSensitivity` —— **两条传输(stdio 与
+> HTTP+WS)都注册了**。
 
 ### 4.2 文件直接编辑
 

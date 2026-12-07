@@ -940,10 +940,10 @@ coupling it was meant to remove. Slug uniqueness is checkable from the
 register; "this slug still points at the thing we registered" is checkable
 only by the human who chose it.
 
-**Why it is its own round:** 109 item-level rows carry an identity today
-(§2.3 8 + §三 17 + §四 6 + §五 1 + §7.2 77). Each needs a slug **chosen on
+**Why it is its own round:** 110 item-level rows carry an identity today
+(§2.3 8 + §三 17 + §四 6 + §五 1 + §7.2 78). Each needs a slug **chosen on
 purpose**, and a bulk-generated set would be derived from the current text --
-i.e. the failure, spelled differently. One round, 107 decisions, plus the
+i.e. the failure, spelled differently. One round, 110 decisions, plus the
 uniqueness gate.
 
 ★ **R420x: the counts moved because §7.2 grew** (rows 67-74: the two
@@ -973,8 +973,8 @@ comparison has to be re-keyed by hand against wording that may have moved.
 the *canonical* method-to-tags map whose "keys are the exact RPC names the
 dispatcher understands". Measured against the daemon's two registration
 surfaces (the stdio dispatcher's `dispatcher.register(...)` calls and
-`HttpJsonRpcServer`'s hand-rolled switch), it carries **109** names while the
-daemon serves **164** -- **62 served names are absent**, and **7 of the 109 are
+`HttpJsonRpcServer`'s hand-rolled switch), it carries **110** names while the
+daemon serves **165** -- **62 served names are absent**, and **7 of the 110 are
 names no transport answers to** (`theme/*` x6 and `context/info` -- see B19).
 
 ★ **How to recompute those three numbers** (they are measurements, not
@@ -997,10 +997,15 @@ that three that are advertised cannot be called. The map is also the one
 place that was supposed to be the single source of truth -- its own javadoc
 says so -- so its incompleteness is invisible: nothing reads it and compares.
 
-**Observed (R420m):** 164 names are now extracted mechanically from the two
-registration surfaces (and published in the manifest), and the three stale
-names were dropped from the tag map in favour of the four live file-based
-ones. **The remaining gap is the 62 names that are served but untagged.**
+**Observed (R420m; re-measured R425):** 165 names are now extracted
+mechanically from the two registration surfaces (and published in the manifest),
+and the three stale names were dropped from the tag map in favour of the four
+live file-based ones. **The remaining gap is the 62 names that are served but
+untagged.** ★ **R425 added one name to BOTH sides** (`memory/setSensitivity`:
+served on the stdio and the HTTP transports, and tagged in the map) ⇒ the
+served count went 164 → 165 and the map went 109 → 110, while the *debt* --
+"served but untagged" -- stayed at **62** ⇒ ★ **a new RPC that is served AND
+tagged does not make this gap bigger; one that is served and NOT tagged does.**
 
 **The fix:** give every served method a real read/write tag (the R124 test
 pins that a read method must not also carry WRITE, and that every entry has
@@ -1784,6 +1789,73 @@ the decay's budget bounds one pass and the next pass picks up the rest; the
 cap does not change which items qualify; and the periodic task actually
 READS `decayMaxItems`.
 
+### B35 - CLOSED (R425) - The sensitivity label was stored and nobody read it, and the audit enum advertised ten actions the production path produced three of
+
+**Shape:** the downstream's memory article (§4.12) carries two rows of the
+same shape, and the shape is the §4.11 ⑤ column's shape -- **a promise that
+lived in a TYPE and was never read by any CODE**:
+
+| row | what it says | what was true here |
+|---|---|---|
+| "敏感度标了但不生效" | `Sensitivity` only tags at the storage layer; the recall path does not filter; the audit's `filtered-pii` has no producer | `Sensitivity.isHiddenByDefault()` had **exactly one caller and it was a test**. `MemoryRecall` (which scans topic FILES) had no filter at all, and the structured-ENTRY path (`MemoryLifecycle.collectEntryCandidates`) had none either ⇒ **an entry labelled `PII` was injected into the model prompt like any other**, and `Decision.FILTERED_PII` had **zero** producers. |
+| "审计只覆盖了三种动作" | of the TEN actions the `MemoryAudit.Action` enum advertised, the production path produced only `write` / `recall` / `decay`; read, delete, compress, share, setSensitivity, tombstone and prune were enum values and nothing else | true, and **worse than "unused"**: `share` and `prune` describe operations this codebase does not perform at all (the share path has no production caller; the hard prune is programmatic-only), and the soft delete was recorded under `decay` with a **total** ⇒ **the log could say "something was forgotten" and never which**. |
+
+⇒ the point of the second row is not "seven actions are missing". It is that
+**the enum was making a claim about the system** -- "the audit log records ten
+kinds of memory action" -- and a claim carried by a type is invisible to
+review the way a claim in a comment is not.
+
+**The sensitivity fix, and the wording it forced:** the gate sits on the
+**ENTRY** path -- the path that puts structured entries in front of the model.
+Topic FILES carry no sensitivity field, so there is nothing for the file half
+of the recall pool to filter on (the old `Sensitivity` javadoc named
+`MemoryRecall`, and that class never had a filter in it). `entryCandidates()`
+now **skips** the entries whose label `isHiddenByDefault()`, and
+`entryCandidates(boolean)` is the explicit opt-in. ★ **The management reads
+are NOT filtered** (`memory/get` / `memory/list` are an explicit request for a
+named entry or a listing -- a management surface that could not show a PII
+entry could not manage it either); only the path that feeds the MODEL defaults
+to hiding them. Every refusal is written to the audit log as `filtered-pii`,
+naming the entry.
+
+**The audit fix, and the wording it forced:** the enum now lists **only what
+the system does**. `tombstone` gets one line PER soft-deleted entry (the
+`ForgettingPolicy.Report` carries `tombstonedIds`, so the log can answer
+"which entries were forgotten?" and not only "how many"); `read` records the
+**named** single-item read (a scope-wide listing is not a read of any
+particular item); `setSensitivity` gets a real RPC (`memory/setSensitivity`,
+registered on the stdio dispatcher **and** the HTTP switch); `delete` and
+`compress` record what the two RPCs already did. `share` and `prune` are
+**GONE from the enum** -- an enum value nobody produces is a promise nobody
+keeps, and the hard-delete stage gets its action back when it is really wired.
+
+⇒ **the same disease one level down.** §4.11 ⑤ is "the comment promised more
+than the code did"; here the promise was carried by a type instead of a
+comment, which is the same illness in a place nobody thought to look.
+
+**The gate:** `scripts/check-memory-audit-coverage.py` -- 20 invariants plus
+**7 reverse checks**. It measures the PAIR "enum ↔ production producer" in
+both directions (every `Action` and every `Decision` must have a producer in
+some module's `src/main`), checks that the javadoc's schema block lists
+exactly the enum's wire values (one truth, one copy), checks that the two
+paper values are gone, checks that the sensitivity gate really reads the
+label and really audits the refusal, checks that the soft delete really
+collects and hands back the ids, and checks that the new RPC is on **both**
+transports. ★ **the reverse checks mutate a COPY of the tree once per
+invariant and assert each mutation is caught** -- a gate that has never been
+observed to go red is a gate that might not be able to.
+
+**The behaviour tests:** `MemoryAuditCoverageR425Test` (5 cases -- a PII
+entry does not reach the model; the explicit opt-in hands it back; the
+refusal is in the log and names the entry; the label can actually be changed
+and survives the write; the soft delete writes one line per entry and the
+report carries the ids) and `MemoryAuditActionsR425Test` (5 cases -- the RPC
+changes the label and leaves a trace; **a mistyped label is REFUSED and
+changes nothing** rather than silently downgraded to `INTERNAL`; a named read
+is audited; a scope-wide read is not).
+
+---
+
 ---
 
 ---
@@ -1876,6 +1948,7 @@ starts from the truth):
 | 42 | **B32** (the MCP diff reload had no diff -- the identity check compared the first tool's DESCRIPTION with the new config's JSON, two things that can never be equal, so "unchanged" was unreachable and every reload closed and restarted every MCP server even when the config was byte-identical; the javadoc claimed the config was cached) | 42 | *this round* |
 | 43 | **B33** (the project memory's "exclude this session's own entries" filter could never fire: the reader excluded the ENGINE's session id while the writer recorded the LIFECYCLE's daemon-scoped random id => the two sides were in different id spaces, so the session's own summary was injected back at the top of its next prompt) | 43 | *this round* |
 | 44 | **B34** (the memory layer's Tier 3 "at most one LLM call per session" was never gated -- every qualifying transcript fired another model call -- and the decay's "throttled by item count" knob was a constructor parameter nothing read) | 44 | *this round* |
+| 45 | **B35** (the memory layer's two remaining rows of the "the comment promised more than the code did" shape -- the sensitivity label was stored since R230 and NOTHING read it (its only caller was a test), so a PII entry was injected into the model prompt like any other and the audit's `filtered-pii` decision had zero producers; and the `MemoryAudit.Action` enum advertised TEN actions while the production path produced three, two of them describing operations this codebase does not perform at all -- the soft delete was logged as a TOTAL under `decay`, so the log could never say WHICH entries were forgotten) | 45 | *this round* |
 
 **⇒ The order for the next round:** A1 is DONE (R419u — and the
 claim itself was corrected on the way: the evaluation LOOP was always
@@ -2282,3 +2355,28 @@ item that did not fit in one pass's budget still qualifies and the next pass
 finds it.  ⇒ gate: `MemoryLifecycleGatesR424Test` (10 cases) whose instrument
 is the **model call count**, not a counter field -- a counter can be right
 while the calls are wrong.
+**★ R425 (wave 46) closed B35 ★** the two rows of the downstream's memory
+article §4.12 that were the same disease one level down.  `Sensitivity` had
+been stored on every entry since R230, but `isHiddenByDefault()` had exactly
+ONE caller and it was a test ⇒ a PII entry was injected into the model prompt
+like any other, and the audit's `filtered-pii` decision had **zero**
+producers.  The gate now sits on the **ENTRY** path (the path that puts
+structured entries in front of the model -- topic FILES carry no sensitivity
+field, so the old javadoc named `MemoryRecall`, a class that never had a
+filter in it); `entryCandidates()` skips the sensitive entries,
+`entryCandidates(boolean)` is the explicit opt-in, and **every refusal is
+written to the log naming the entry**.  The management reads are NOT filtered:
+they are an explicit request for a named entry, and only the path that feeds
+the MODEL defaults to hiding them.
+
+⇒ the audit enum now lists **only what the system does**.  The soft delete
+writes **one line per entry** (`ForgettingPolicy.Report` carries
+`tombstonedIds`), the named single-item read is recorded, `setSensitivity`
+gets a real RPC on **both** transports, and `delete` / `compress` record what
+their RPCs already did.  `share` and `prune` are **GONE from the enum** -- an
+enum value nobody produces is a promise nobody keeps, and the hard-delete
+stage gets its action back when it is really wired (that row is still open).
+⇒ gate: `scripts/check-memory-audit-coverage.py` -- 20 invariants plus **7
+reverse checks** -- measuring the PAIR "enum ↔ production producer" in both
+directions, plus the behaviour tests `MemoryAuditCoverageR425Test` (5) and
+`MemoryAuditActionsR425Test` (5).

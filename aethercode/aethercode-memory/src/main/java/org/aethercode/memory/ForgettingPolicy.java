@@ -562,6 +562,9 @@ public final class ForgettingPolicy {
         if (store == null) return new Report(0, 0, 0, 0);
         var items = store.all();
         if (items.isEmpty()) return new Report(0, 0, 0, 0);
+        // ★ R425: the ids of the entries this pass soft-deletes ★ the
+        // counts say HOW MANY, and the audit log needs WHICH.
+        java.util.List<String> tombstonedIds = new java.util.ArrayList<>();
         // R419p: the normalisation basis is computed ONCE for the whole
         // set — that is the only place where "does this signal
         // discriminate between the items?" can be answered.
@@ -595,6 +598,7 @@ public final class ForgettingPolicy {
                 // being recalled) but is written to `.trash/` first.
                 if (store.tombstone(it.id())) {
                     tombstoned++;
+                    tombstonedIds.add(it.id());
                 }
             } else if (below || s < effectiveTomb * 4) {
                 // Soft decay: bump updatedAt? No — that breaks the
@@ -605,7 +609,7 @@ public final class ForgettingPolicy {
                 decayed++;
             }
         }
-        return new Report(items.size(), decayed, tombstoned, 0);
+        return new Report(items.size(), decayed, tombstoned, 0, tombstonedIds);
     }
 
     /** whole days since the item was last updated. */
@@ -635,5 +639,23 @@ public final class ForgettingPolicy {
         return new Report(items.size(), 0, 0, pruned);
     }
 
-    public record Report(int scanned, int decayed, int tombstoned, int pruned) {}
+    /**
+     * What one pass did.
+     *
+     * <p>★ R425: {@code tombstonedIds} NAMES the entries that were
+     * soft-deleted ★ the counts alone could not answer "which entries
+     * did the forgetter take?", and the audit log had no way to write
+     * that answer down — a soft delete was recorded under the
+     * {@code decay} action with a total, so the log said "something was
+     * forgotten" and never which.
+     *
+     * <p>The four-argument constructor is kept so the existing call
+     * sites keep compiling; it reports an empty id list.
+     */
+    public record Report(int scanned, int decayed, int tombstoned, int pruned,
+                         java.util.List<String> tombstonedIds) {
+        public Report(int scanned, int decayed, int tombstoned, int pruned) {
+            this(scanned, decayed, tombstoned, pruned, java.util.List.of());
+        }
+    }
 }

@@ -179,6 +179,33 @@ public final class LayeredMemoryStore {
         return userStore().add(content, "user", tags);
     }
 
+    /**
+     * R425: change a USER-scope entry's sensitivity label.
+     *
+     * <p>★ WHY THIS EXISTS NOW ★ {@link FileBackedMemory#setSensitivity}
+     * had been there since R230, but nothing on the production path
+     * called it: the label could be stored and never changed, so the
+     * {@code setSensitivity} audit action had no producer either.
+     *
+     * @return the updated item, or empty when there is no such entry
+     */
+    public Optional<FileBackedMemory.MemoryItem> setSensitivityUser(String key, Sensitivity sensitivity) {
+        if (key == null || key.isBlank() || sensitivity == null) return Optional.empty();
+        FileBackedMemory s = userStore();
+        return s == null ? Optional.empty() : s.setSensitivity(key, sensitivity);
+    }
+
+    /**
+     * R425: change a PROJECT-scope entry's sensitivity label.
+     * Same rule as {@link #setSensitivityUser(String, Sensitivity)}.
+     */
+    public Optional<FileBackedMemory.MemoryItem> setSensitivityProject(String cwd, String key,
+                                                                       Sensitivity sensitivity) {
+        if (key == null || key.isBlank() || sensitivity == null) return Optional.empty();
+        FileBackedMemory s = publicProjectStore(cwd);
+        return s == null ? Optional.empty() : s.setSensitivity(key, sensitivity);
+    }
+
     public FileBackedMemory userStore() {
         return userStores.computeIfAbsent(agentType, k -> {
             // USER-scope lives under the constructor's
