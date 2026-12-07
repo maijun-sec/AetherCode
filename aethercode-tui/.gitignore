@@ -80,6 +80,10 @@ tmp-r366-rpc-names/
 tmp-r366-probe-trash/
 tmp-r375-run-control/
 tmp-r375probe/
+# R450: the dead-export gate's reverse check copies the source tree into a
+# scratch dir.  The gate removes it in a `finally`, but a killed run leaves
+# it behind -- and an untracked dir buries real changes in `git status`.
+tmp-r450-dead-exports/
 # R375: the mutation batteries' snapshot files. A battery that is
 # killed mid-case writes one of these; the NEXT run of that battery
 # restores the tree from it. See scripts/test/mutation-snapshot.mjs.
