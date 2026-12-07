@@ -23,6 +23,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { existsSync, readFileSync } from "node:fs";
+import { stripComments } from "./strip-comments.mjs";
 import { spawnSync } from "node:child_process";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -202,10 +203,15 @@ test("R78: TUI commands.ts has /trace", () => {
   assert.match(cmds, /Math\.min\(256, Math\.floor\(n\)\)/);
 });
 
-test("R78: tui.tsx pretty-prints traces and dispatches setRecentTraces", () => {
+test("R78: tui.tsx pretty-prints traces into the side note", () => {
   const tui = readFileSync(join(root, "src", "tui.tsx"), "utf-8");
   assert.match(tui, /slash\.rpcMethod === "getTraces"/);
-  assert.match(tui, /type: "setRecentTraces"/);
+  // ★ R421: THE SIDE NOTE IS THE ONE COPY ★ The state used to keep
+  // the same table (the spans, the in-flight count, the completed
+  // count) — and nothing read it. The pin now says where the table
+  // is DRAWN, which is the duty the dead fields were standing in for.
+  assert.match(tui, /kind: "trace"/);
+  assert.doesNotMatch(tui, /setRecentTraces/);
   assert.match(tui, /traces \(/);
   // Status icon for ok.
   assert.match(tui, /status === "ok" \? "✓"/);
@@ -213,13 +219,19 @@ test("R78: tui.tsx pretty-prints traces and dispatches setRecentTraces", () => {
   assert.match(tui, /status === "error" \? "✗"/);
 });
 
-test("R78: TUI state.ts has TraceSummary type and setRecentTraces action", () => {
+test("R78: TUI state.ts keeps NO second copy of the trace table (R421)", () => {
   const state = readFileSync(join(root, "src", "state.ts"), "utf-8");
-  assert.match(state, /export interface TraceSummary/);
-  assert.match(state, /type: "setRecentTraces"/);
-  assert.match(state, /recentTraces: TraceSummary\[\]/);
-  assert.match(state, /tracesInFlight: number/);
-  assert.match(state, /tracesCompleted: number/);
+  // ★ R421 ★ The state used to carry the spans, the in-flight count
+  // and the completed count, all written by the reducer and read by
+  // nobody (the B30 census found all three). The side note is the
+  // only place the /trace output lives now.
+  // ★ ON THE CODE, NOT THE PROSE ★
+  const code = stripComments(state);
+  assert.doesNotMatch(code, /recentTraces/);
+  assert.doesNotMatch(code, /tracesInFlight/);
+  assert.doesNotMatch(code, /tracesCompleted/);
+  assert.doesNotMatch(code, /TraceSummary/);
+  assert.doesNotMatch(code, /setRecentTraces/);
 });
 
 test("R78: SLASH_COMMANDS includes 'trace'", () => {

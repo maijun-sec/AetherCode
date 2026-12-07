@@ -35,6 +35,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { existsSync, readFileSync } from "node:fs";
+import { stripComments } from "./strip-comments.mjs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 
@@ -86,23 +87,30 @@ test("R165: state.ts defines ConnectionState type (TUI-side mirror)", () => {
   );
 });
 
-test("R165: state.ts adds connectionState / reconnectAttempt / maxReconnectAttempts / lastDisconnectAt / lastStderrTail to State", () => {
+test("R165: state.ts adds connectionState / reconnectAttempt / maxReconnectAttempts / lastStderrTail to State", () => {
   const src = readFileSync(join(root, "src", "state.ts"), "utf-8");
   assert.match(src, /connectionState: ConnectionState;/);
   assert.match(src, /reconnectAttempt: number;/);
   assert.match(src, /maxReconnectAttempts: number;/);
-  assert.match(src, /lastDisconnectAt: number \| null;/);
   assert.match(src, /lastStderrTail: string \| null;/);
+  // ★ R421: `lastDisconnectAt` is GONE ★ The reducer stamped the time
+  // of the last drop, and nothing ever read it — the badge shows the
+  // state, the attempt counter and the error tail, which is all the
+  // user can act on. A timestamp needs a ticking clock to be worth
+  // showing, and the bar has no clock.
+  //
+  // ★ THE CHECK IS ON THE CODE, NOT THE PROSE ★ The comment stripper
+  // is there because a prose mention of the old name is not a field.
+  assert.doesNotMatch(stripComments(src), /lastDisconnectAt/);
 });
 
 test("R165: state.ts INITIAL seeds the new fields with sane defaults", () => {
   const src = readFileSync(join(root, "src", "state.ts"), "utf-8");
   // The defaults we expect: connectionState=connecting, attempt=0,
-  // max=10, lastDisconnectAt=null, lastStderrTail=null.
+  // max=10, lastStderrTail=null.
   assert.match(src, /connectionState: "connecting" as ConnectionState/);
   assert.match(src, /reconnectAttempt: 0,/);
   assert.match(src, /maxReconnectAttempts: 10,/);
-  assert.match(src, /lastDisconnectAt: null,/);
   assert.match(src, /lastStderrTail: null,/);
 });
 

@@ -152,6 +152,17 @@ function labelForRunning(s: State["status"]): string {
   }
 }
 
+/**
+ * The daemon's error, on ONE line.
+ *
+ * <p>The tail can carry a stack trace, and a status row is one line —
+ * so the newlines and the runs of spaces are collapsed, and the
+ * result is truncated to the bar's width by `fitCells`.
+ */
+function errorLine(text: string): string {
+  return text.replace(/\s+/g, " ").trim();
+}
+
 /** Map last stop reason to accent colour. */
 function colorForKind(kind: State["lastStopKind"]): string {
   switch (kind) {
@@ -568,6 +579,22 @@ export const StatusBar: React.FC<Props> = ({
               <TokenChart values={state.recentCosts} width={HISTORY_WIDTH} />
             </>
           ) : null}
+        </Box>
+      ) : null}
+      {/* ★ R421: WHY THE LINK DIED ★
+          The daemon's last error was captured in the state and never
+          shown: the badge said "reconnecting (2/10)" without saying
+          what went wrong, and the state's own documentation promised
+          the reason ("— last error: …").
+          ⇒ It is its OWN ROW. The strip's width budget is delicate
+          (R388o fought for it), and the bar's rule is a row that
+          exists only when there is something to say. */}
+      {state.lastStderrTail ? (
+        <Box flexDirection="row">
+          <Text color={t.err}>✕ </Text>
+          <Text dimColor>
+            {fitCells(errorLine(state.lastStderrTail), Math.max(8, innerWidth - 2))}
+          </Text>
         </Box>
       ) : null}
       {/* R388o: the rule is the TERMINAL's width, not a fixed 60.

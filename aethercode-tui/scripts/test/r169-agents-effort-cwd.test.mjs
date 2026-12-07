@@ -32,6 +32,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { existsSync, readFileSync } from "node:fs";
+import { stripComments } from "./strip-comments.mjs";
 import { spawnSync } from "node:child_process";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -160,25 +161,48 @@ test("R169: commands.ts wires agent-pick / effort / cwd-pick to RPCs", () => {
 
 // ----- 4. State integration ----------------------------------------
 
-test("R169: state.ts adds agentPickerOpen / effortPickerOpen / cwdSwitcherOpen", () => {
+test("R169: the agent / effort / cwd pickers are ONE panel id, not three booleans", () => {
   const src = readFileSync(join(root, "src", "state.ts"), "utf-8");
-  // New state fields.
-  assert.match(src, /agentPickerOpen: boolean/);
-  assert.match(src, /effortPickerOpen: boolean/);
-  assert.match(src, /cwdSwitcherOpen: boolean/);
-  // New action types.
-  assert.match(src, /setAgentPickerOpen/);
-  assert.match(src, /setEffortPickerOpen/);
-  assert.match(src, /setCwdSwitcherOpen/);
-  // INITIAL defaults.
-  assert.match(src, /agentPickerOpen: false/);
-  assert.match(src, /effortPickerOpen: false/);
-  assert.match(src, /cwdSwitcherOpen: false/);
+  // ★ R421: the three `*PickerOpen` booleans are GONE ★ They were a
+  // SECOND answer to "which panel is open", sitting next to
+  // `activePanel` — and their actions were never even dispatched, so
+  // nothing ever read them. The one holder of that fact is
+  // `activePanel`, and the three pickers are entries in its
+  // vocabulary. (The B30 census found all three: written by the
+  // reducer, read by nobody.)
+  assert.match(src, /activePanel: PanelId \| null;/);
+  // ★ ON THE CODE, NOT THE PROSE ★
+  const code = stripComments(src);
+  assert.doesNotMatch(code, /agentPickerOpen/);
+  assert.doesNotMatch(code, /effortPickerOpen/);
+  assert.doesNotMatch(code, /cwdSwitcherOpen/);
+  assert.doesNotMatch(code, /setAgentPickerOpen/);
+  assert.doesNotMatch(code, /setEffortPickerOpen/);
+  assert.doesNotMatch(code, /setCwdSwitcherOpen/);
+  // ★ AND THE THREE PICKERS ARE STILL REACHABLE ★ The pin used to
+  // say "a boolean exists"; now it says "the panel can still be
+  // opened", which is the duty the boolean was standing in for.
+  const panelIds = src.slice(
+    src.indexOf("export type PanelId"),
+    src.indexOf("export type PanelId") + 1200,
+  );
+  for (const id of ["agents", "effort", "cwd"]) {
+    assert.match(panelIds, new RegExp(`"${id}"`), `PanelId must include "${id}"`);
+  }
   // Catalog + default-agent + default-effort fields.
   assert.match(src, /agents: Array<\{ name: string/);
-  assert.match(src, /efforts: Array<\{ label: string/);
+  // ★ R421: `efforts` is GONE ★ The daemon publishes the ACTIVE
+  // preset, not the list of available ones — so there is no catalog
+  // to keep. The picker is given the four canonical levels, which is
+  // the truth (and the truth lives in ONE vocabulary: `EFFORT_LEVELS`).
+  assert.doesNotMatch(stripComments(src), /efforts:/);
   assert.match(src, /defaultAgent: string \| null/);
-  assert.match(src, /defaultEffort: string \| null/);
+  // ★ R421: `defaultEffort` is GONE ★ The daemon has no persisted
+  // "default effort" — `switchVariant` sets the current one, which
+  // the picker already marks as current. The state used to promise a
+  // default that no action ever set, and the picker was handed a
+  // hard-coded "medium" instead of it.
+  assert.doesNotMatch(stripComments(src), /defaultEffort/);
 });
 
 // ----- 5. Compile smoke -----------------------------------------

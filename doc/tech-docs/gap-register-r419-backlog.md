@@ -1524,55 +1524,97 @@ wrong**.
 
 ---
 
-### B30 - Fifteen TUI state fields have no consumer at all, and two more are internally consistent but externally inert
+### B30 - The TUI's state held seventeen fields nobody consumed, and two more nobody could act on
 
-**Shape:** measured, not suspected -- and re-measured with the compiler
-instead of with a regular expression.  `aethercode-tui/src/state.ts`'s
-reducer writes **118** distinct state fields.
+**Shape:** measured, not suspected -- and **measured AGAIN with the
+compiler's type checker**, because the first instrument was lying.
 
-**Fifteen of them have no consumer anywhere:**
+`aethercode-tui/src/state.ts`'s reducer wrote **120** distinct state
+fields (the `State` interface declares **122**).  The census is taken
+over `src/**` with the TypeScript **checker**: an identifier counts as
+a reader only when the compiler resolves it to the `State` interface's
+own property.
 
-  * **11** are never read at all -- no property access, no destructuring,
-    no element access, checked over `src/**` with the TypeScript
-    compiler's AST: `agentPickerOpen` / `checkpointsError` /
-    `cwdSwitcherOpen` / `effortPickerOpen` / `recentTraces` /
-    `rewindTarget` / `selectedTraceId` / `spanTree` / `subagentStatus` /
+**★ THE FIRST INSTRUMENT HAD THREE HOLES ★** and each of them hid a
+real defect:
+
+1. **It counted only `PropertyAssignment`, so a SHORTHAND write looked
+   like no write.** `{ ...state, todos, currentTodoId }` writes
+   `currentTodoId`; the probe said nothing wrote it.  That alone made
+   the "fields the reducer writes" count an undercount (118, not 120).
+2. **It matched identifiers BY NAME, so a same-named LOCAL counted as a
+   reader.** `ConsentPrompt.tsx` has a local of its own called
+   `showHelp` -- and that local is what made the state's dead
+   `showHelp` field look alive.  The same trap caught
+   `lastStderrTail`: `jsonrpc.ts` has a private field of that name in
+   ANOTHER class, and the name-match counted it as a reader of the
+   state's field.
+3. **It never looked at the MIRROR direction.**  B30 asked "who reads
+   what the reducer writes?"; the other question -- "what does the
+   interface promise that nobody writes AND nobody reads?" -- hides the
+   same drift from the other side.
+
+⇒ **The earlier figures (118 written / 11 never read / 4 echo-read /
+2 inert) are the old instrument's readings.**  The same tree, measured
+with the checker, reads **120 written / 13 never read / 5 echo-read /
+2 inert**, and the mirror direction adds **one dead promise**
+(`showHelp`).
+
+**What the census found, before the wave:**
+
+  * **13** were never read at all: `agentPickerOpen` /
+    `checkpointsError` / `cwdSwitcherOpen` / `defaultEffort` /
+    `effortPickerOpen` / `efforts` / `recentTraces` / `rewindTarget` /
+    `selectedTraceId` / `spanTree` / `subagentStatus` /
     `tracesCompleted` / `tracesInFlight`;
-  * **4** are read only by their OWN write expression -- an echo, not a
-    consumer: `lastDisconnectAt` / `notificationToggles` /
-    `runningSubagents` / `searchMatches`.
-
-**Two more are internally consistent but externally inert.**  `viewHistory`
-and `viewingSubagentId` are maintained by the reducer, and the key
-binding that pops the stack (`Ctrl+Shift+B`) dispatches `viewHistoryPop`
--- which moves the stack and hands the popped entry to nobody, because
-it is never given to `loadSession`.  The key does nothing the user can
-see.
-
-**★ The earlier count of 23 was this probe's reading, and it was wrong.**
-The first pass used a regular expression, and it made two mistakes.  It
-counted the keys of NESTED objects as state fields -- a turn's `role` /
-`text` / `ts`, a toast's `kind` / `message`, a log line's `level` -- so
-the written-field count came out at 140 instead of 118.  And it tested
-"read outside `state.ts`", which mistakes "the reducer uses it itself"
-for "nobody uses it": `defaultEffort` IS read, by `EffortPicker`, and
-`currentSubTaskId` / `historyCursor` / `panelInputBefore` /
-`streamingMode` / `tagLookahead` are genuinely used inside the reducer.
-A count taken with the wrong instrument is a number nobody can defend.
+  * **5** were read only by their OWN write expression -- an echo, not a
+    consumer: `lastDisconnectAt` / `lastStderrTail` /
+    `notificationToggles` / `runningSubagents` / `searchMatches`;
+  * **2** were internally consistent but externally inert.
+    `viewHistory` and `viewingSubagentId` are maintained by the
+    reducer, and the key binding that pops the stack (`Ctrl+Shift+B`)
+    dispatched `viewHistoryPop` -- which moved the stack and handed
+    the popped entry to nobody, because it was never given to
+    `loadSession`.  The key did nothing the user could see;
+  * **1** was declared and never written by any arm: `showHelp` (the
+    reducer's `case "showHelp"` writes `helpVisible` -- the field is a
+    leftover of a rename).
 
 **Why it is the same defect three times over.**  R112 (two TUI badges),
 R44/R48 (the cost budget bar and the cost history sparkline) were three
 instances of **"the app receives a number and has nowhere to show it"**.
 Those three were found by hand; this is the census.
 
-**Most of them look like the SECOND copy of a truth**: `openPanel` already
-maintains an `activePanel` field, and the three `*PickerOpen` flags sit
-beside it as a parallel answer to "which panel is open".  A second copy of
-a truth drifts silently -- so the fix is **delete the copy**, not wire it
-up.
+**★ R421 DISPOSITION -- EVERY FIELD DECIDED ★**  seventeen fields were
+deleted and three were wired:
 
-**What is still open:** the census is done; the per-field decision (delete
-/ wire / retire-with-a-reason) is not.  **This round did not touch them.**
+| field | what it really was | decision |
+| --- | --- | --- |
+| `agentPickerOpen` / `effortPickerOpen` / `cwdSwitcherOpen` | a SECOND answer to "which panel is open", next to `activePanel`; their actions were never even dispatched | **deleted** -- `activePanel` is the only holder of that fact |
+| `recentTraces` / `tracesInFlight` / `tracesCompleted` | a second copy of the `/trace` SIDE NOTE (which is the only place the user sees it) | **deleted** -- the side note is the one truth |
+| `spanTree` / `selectedTraceId` | a second copy of the `/trace <id>` side note | **deleted** |
+| `rewindTarget` | no consumer; the rewind RPC and the toast already say what happened | **deleted** |
+| `subagentStatus` | a second copy of the SubagentPanel's rows (the panel has its own formatter) | **deleted** |
+| `runningSubagents` | a COUNT copy -- and a worse one: it was maintained by incrementing on transitions, so one missed event left it wrong forever | **deleted** -- the count is derivable from the map |
+| `searchMatches` | a second copy of the SearchBar's own match count | **deleted** -- and the bar now hands the parent its QUERY, which the parent actually keeps |
+| `notificationToggles` | a second copy of the NotificationCenter's local toggle state -- and BOTH suppressed nothing: the four registered warning kinds have no producer in the TUI, and the daemon exposes no notification RPC | **deleted**, and the hub now offers no switch at all |
+| `lastDisconnectAt` | a timestamp nothing read; showing it needs a ticking clock the bar does not have | **deleted** |
+| `defaultEffort` / `efforts` | promises the daemon does not keep: it publishes the ACTIVE preset, not a list, and it has no persisted "default effort" -- the picker was handed a hard-coded `"medium"` | **deleted**, and the hard-coded copy is gone with them |
+| `showHelp` | declared, never written, never read | **deleted** |
+| `checkpointsError` | **a real capability whose consumer was missing**: "the daemon has no checkpoints" and "the fetch failed" are different facts, and the menu said the same sentence for both | **wired** -- the menu now says WHY the list is empty |
+| `viewHistory` / `viewingSubagentId` | **the stack worked and the pop went nowhere** | **wired** -- `Ctrl+Shift+B` now loads the session it pops (and pops only after the load succeeds) |
+| `lastStderrTail` | **the daemon's disconnect REASON was captured and never shown**: the badge said "reconnecting (2/10)" without saying what went wrong | **wired** -- its own row under the strip, measured against the bar's width like every other row |
+
+**★ THE GATE ★** `aethercode-tui/scripts/test/r421-state-orphans.test.mjs`
+pins the census itself: no field the reducer writes may lack a reader;
+the reducer-internal fields must be an explicit list with a reason
+each; no declared field may be unwritten AND unread; and the four
+behaviours above (the checkpoint error, the disconnect reason, the
+pop-that-loads, the hub with no switch) are pinned too.
+
+**★ AFTER ★** the same checker reads: **105 declared / 104 written / 0
+never read / 6 reducer-internal (each with a stated reason) / 1
+constant (`maxReconnectAttempts`, which IS read) / 501 read sites.**
 
 ---
 
@@ -1995,3 +2037,24 @@ one of the blog's items => it does not displace the agreed order (tau3
 next)". ⇒ **R420k is the tau3 wave** and **B14's fix is R420l**. Two
 different things wearing one round number is how a later reader ends up
 diffing the wrong commit.
+
+**★ R421 (wave 42) closed B30 ★** the census was redone with the
+compiler's TYPE CHECKER (the old AST probe matched identifiers by NAME
+and missed shorthand writes, so it undercounted the writes and let a
+same-named local in `ConsentPrompt.tsx` keep a dead field alive), and
+then every field was decided: **seventeen deleted** (the three
+`*PickerOpen` copies of `activePanel`, the five trace shadows of the
+side note, `rewindTarget`, `subagentStatus`, `runningSubagents`,
+`searchMatches`, `notificationToggles`, `lastDisconnectAt`,
+`defaultEffort`, `efforts`, `showHelp`) and **three wired**
+(`checkpointsError` -- "empty" and "the fetch failed" are two facts;
+`viewHistory` / `viewingSubagentId` -- `Ctrl+Shift+B` now loads the
+session it pops; `lastStderrTail` -- the daemon's disconnect reason
+now has a row of its own).  After: **105 declared / 104 written / 0
+never read / 6 reducer-internal with a stated reason**.  The gate is
+`aethercode-tui/scripts/test/r421-state-orphans.test.mjs`, and it pins
+the census as well as the four behaviours.  ★ **six gates pinned the
+deleted fields** (r165 / r169 / r50 / r78 / r79 / r91d) and were
+rewritten to pin the DUTY instead of the old spelling -- a pin that
+names a field the product does not have is a gate that either fails or
+passes for the wrong reason.

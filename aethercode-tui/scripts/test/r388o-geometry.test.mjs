@@ -224,7 +224,6 @@ const state = {
   showThinking: true,
   showSearch: false,
   searchQuery: "",
-  searchMatches: [],
   collapseAll: false,
   rightPanelVisible: false,
   activePanel: null,

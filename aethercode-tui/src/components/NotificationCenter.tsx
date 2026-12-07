@@ -76,8 +76,17 @@ export interface NotificationCenterProps {
   onClose: () => void;
   /** Called when the user toggles a warning in the settings
    *  section. The host is the one that persists the change. */
-  onToggleWarning: (warningKey: string, enabled: boolean) => void;
-  /** Optional override for the toggle registry. */
+  onToggleWarning?: (warningKey: string, enabled: boolean) => void;
+  /**
+   * ★ THE WARNING KINDS THIS HUB OFFERS A SWITCH FOR ★
+   *
+   * <p>★ AN EMPTY LIST MEANS "THERE IS NOTHING TO SUPPRESS" ★ The
+   * default is the port's registry (four kinds), but a host that
+   * raises NONE of them must pass an empty list: a switch that
+   * suppresses nothing is a switch the user can flip and see no
+   * effect — a lie about what the control does. With an empty list
+   * the settings section is not rendered at all.
+   */
   toggles?: ReadonlyArray<Toggle>;
   /** Optional title override. */
   title?: string;
@@ -101,6 +110,11 @@ export const NotificationCenter: React.FC<NotificationCenterProps> = ({
   const toggleList = toggles ?? WARNING_TOGGLES;
   const [selectedRow, setSelectedRow] = useState(0);
   const [settingsExpanded, setSettingsExpanded] = useState(false);
+  // ★ R421: NO KINDS, NO SECTION ★ The settings section exists to
+  // suppress warnings, so a host with no warnings must not see the
+  // section at all — not an empty section, not a section whose
+  // switches do nothing.
+  const hasSettings = toggleList.length > 0;
   // Per-toggle state — defaults to enabled.
   const [toggleState, setToggleState] = useState<Record<string, boolean>>(() => {
     const m: Record<string, boolean> = {};
@@ -111,9 +125,11 @@ export const NotificationCenter: React.FC<NotificationCenterProps> = ({
   // Total selectable rows: notifications + (when expanded) toggles + 1 for the header.
   const settingsHeaderIndex = entries.length;
   const toggleStart = entries.length + 1;
-  const totalSelectable = settingsExpanded
-    ? toggleStart + toggleList.length
-    : settingsHeaderIndex + 1;
+  const totalSelectable = !hasSettings
+    ? entries.length
+    : settingsExpanded
+      ? toggleStart + toggleList.length
+      : settingsHeaderIndex + 1;
 
   // Clamp when the entry list shrinks.
   useEffect(() => {
@@ -147,7 +163,7 @@ export const NotificationCenter: React.FC<NotificationCenterProps> = ({
         }
         return;
       }
-      if (selectedRow === settingsHeaderIndex) {
+      if (hasSettings && selectedRow === settingsHeaderIndex) {
         // Toggle the section.
         setSettingsExpanded((v) => !v);
         return;
@@ -157,7 +173,7 @@ export const NotificationCenter: React.FC<NotificationCenterProps> = ({
         if (t) {
           const next = !(toggleState[t.warningKey] ?? true);
           setToggleState((m) => ({ ...m, [t.warningKey]: next }));
-          onToggleWarning(t.warningKey, next);
+          onToggleWarning?.(t.warningKey, next);
         }
       }
       return;
@@ -193,15 +209,17 @@ export const NotificationCenter: React.FC<NotificationCenterProps> = ({
         })
       )}
       <Text> </Text>
-      <Box flexDirection="row">
-        <Text color={selectedRow === settingsHeaderIndex ? "cyan" : undefined}>
-          {selectedRow === settingsHeaderIndex ? "▶" : " "}{" "}
-        </Text>
-        <Text color="cyan" bold>
-          {settingsExpanded ? "▼ " : "▶ "}Notification settings
-        </Text>
-      </Box>
-      {settingsExpanded ? (
+      {hasSettings ? (
+        <Box flexDirection="row">
+          <Text color={selectedRow === settingsHeaderIndex ? "cyan" : undefined}>
+            {selectedRow === settingsHeaderIndex ? "▶" : " "}{" "}
+          </Text>
+          <Text color="cyan" bold>
+            {settingsExpanded ? "▼ " : "▶ "}Notification settings
+          </Text>
+        </Box>
+      ) : null}
+      {hasSettings && settingsExpanded ? (
         <Box flexDirection="column">
           {toggleList.map((t, i) => {
             const realIndex = toggleStart + i;

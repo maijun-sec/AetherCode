@@ -530,14 +530,6 @@ export interface State {
    */
   maxReconnectAttempts: number;
   /**
-   * wall-clock ms when the daemon was last seen
-   * disconnected (and the reconnect loop kicked in).
-   * The status bar uses this to render "disconnected
-   * 2 minutes ago" when the daemon has been down for
-   * a while.
-   */
-  lastDisconnectAt: number | null;
-  /**
    * tail of the daemon's stderr from the last
    * crash / exit. The status bar shows the first 80
    * chars so the user can see WHY the daemon died
@@ -547,7 +539,6 @@ export interface State {
    */
   lastStderrTail: string | null;
   jarPath: string;
-  showHelp: boolean;
   inputTokens: number | null;
   outputTokens: number | null;
   totalCostUsd: number | null;
@@ -673,11 +664,6 @@ export interface State {
    * Cleared when the search bar closes. */
   searchQuery: string;
   /**
-   * indices into state.turns that match the current search
-   * query. Recomputed by the SearchBar component on each keystroke.
-   * The Scrollback uses this to highlight matching turns. */
-  searchMatches: number[];
-  /**
    * active toasts (transient notifications). Each toast has
    * a 2-second TTL. Old toasts are removed by a 200ms tick.
    * The ToastStack component renders the top N toasts. */
@@ -716,13 +702,6 @@ export interface State {
    * list is bounded at 64 entries. */
   recentCosts: number[];
   /**
-   * "rewind" state. When the user presses Ctrl-Z (or issues
-   * `/rewind`), the engine's transcript is rolled back to a
-   * prior user message. The TUI keeps a small history of user
-   * prompts (state.history) and the user can pick which to
-   * rewind to. */
-  rewindTarget: number | null;
-  /**
    * named prompt templates ("snippets"). The user can save
    * the current input as a named snippet and re-load it later.
    * Stored in memory only (cleared on restart). For persistence
@@ -750,33 +729,6 @@ export interface State {
    * bookmarked turn ids. The user can bookmark a turn via
    * /bookmark <id> and the list is shown in the help overlay. */
   bookmarks: number[];
-  /**
-   * most recent completed trace spans from the engine.
-   * The /trace command fetches via getTraces RPC and dispatches
-   * setRecentTraces to land the result here. The render layer
-   * formats these for the side note. */
-  recentTraces: TraceSummary[];
-  /**
-   * number of spans the engine has open (started but not
-   * yet ended). Surfaced in the /trace panel as a header line
-   * so the user can see "something is still running". */
-  tracesInFlight: number;
-  /**
-   * total completed spans retained by the engine at the
-   * time of the last /trace call. Useful as a "you've run N
-   * queries" counter on the header line. */
-  tracesCompleted: number;
-  /**
-   * the most recently fetched single-trace tree (from
-   * {@code getTrace}). The render layer uses the parent linkage
-   * to draw `├─` / `└─` connectors. Empty when /trace has not
-   * been called with a specific id. */
-  spanTree: TraceSummary[];
-  /**
-   * the traceId of the most recent {@code getTrace}
-   * request. Surfaced in the side-note header so the user knows
-   * which trace they're looking at. */
-  selectedTraceId: string | null;
   /**
    * when true, model "thinking" text (between {@code <think>} and
    * {@code </think>}) renders in a dim, collapsible sub-section of the
@@ -828,32 +780,18 @@ export interface State {
    */
   tagLookahead: string;
   /**
-   * one-line status of the most recent background subagent
-   * event. Updated on every `subagent_event` notification. The
-   * StatusBar shows this as a small indicator so the user can
-   * see "[sag-1] running 2.3s" / "[sag-2] done 1.4s" without
-   * having to run a subagent_status RPC. Empty when no
-   * subagent has been observed in this session.
-   */
-  subagentStatus: string;
-  /**
-   * number of background subagents currently in
-   * RUNNING state. Updated by the `subagentEvent` reducer
-   * action — the daemon's notification doesn't carry a
-   * count, so the TUI maintains it locally by tracking
-   * the number of RUNNING vs terminal transitions.
-   */
-  runningSubagents: number;
-  /**
    * full in-memory list of recent subagent jobs,
    * keyed by jobId. The SubagentPanel renders a row per
    * job with role + status + elapsed + (for terminal
    * jobs) the captured result. Capped at
    * {@link MAX_SUBAGENT_JOBS} entries (LRU-evicted; in-
    * flight jobs are never evicted). The TUI maintains
-   * this locally from the same subagent_event stream
-   * that drives {@link subagentStatus} / {@link
-   * runningSubagents} — no extra RPC required.
+   * this locally from the subagent_event stream — no extra RPC
+   * required. ★ R421: it is the ONLY holder of "what the
+   * subagents are doing" ★ The `subagentStatus` line and the
+   * `runningSubagents` count that used to sit beside it were a
+   * second copy of this map, and the count was maintained by
+   * incrementing on transitions, so a missed event left it wrong.
    */
   subagentJobs: Record<string, SubagentJobView>;
   /**
@@ -875,13 +813,6 @@ export interface State {
    * Toggle with /theme, /theme-pick or Ctrl+Shift+T.
    */
   themePickerOpen: boolean;
-  /**
-   * T-420: whether the AgentSelector modal is open. The picker
-   * is a presentational component; the host feeds it the agent
-   * catalog (from `agent/list` RPC) and routes the user's pick
-   * to `agent/setActive`. Toggle with /agent-pick.
-   */
-  agentPickerOpen: boolean;
   /**
    * R388n: the checkpoints the checkpoint menu shows.
    *
@@ -934,30 +865,6 @@ export interface State {
    * the "(default)" badge. Updated by `agent/setDefault` RPC.
    */
   defaultAgent: string | null;
-  /**
-   * T-421: whether the EffortPicker modal is open. Toggle with
-   * /effort-pick. The host feeds the picker the catalog
-   * (model-dependent) and routes the pick to `effort/set`.
-   */
-  effortPickerOpen: boolean;
-  /**
-   * T-421: catalog of effort levels the active
-   * `provider:model` pair supports. Refreshed when the model
-   * changes (the daemon publishes the supported efforts on the
-   * `model/info` event).
-   */
-  efforts: Array<{ label: string; id?: string; description?: string }>;
-  /**
-   * T-421: the user's persisted default effort. Mirrors
-   * `defaultAgent` for the agent picker.
-   */
-  defaultEffort: string | null;
-  /**
-   * T-423: whether the CwdSwitcher modal is open. Toggle with
-   * /cwd-pick. The user types a path; the host validates it
-   * and dispatches `cwd/set` on submit.
-   */
-  cwdSwitcherOpen: boolean;
 
   /* --- R362: Ink panel host ------------------------------------ */
 
@@ -969,9 +876,11 @@ export interface State {
    * `showSearch`) so two surfaces can never compete for the
    * keyboard.
    *
-   * It supersedes the T-420/421/423 booleans above for rendering
-   * purposes; `openPanel` keeps those three in sync so any future
-   * reader of `agentPickerOpen` still sees the truth.
+   * ★ R421: the T-420/421/423 `*PickerOpen` booleans are GONE. ★
+   * They were a SECOND answer to "which panel is open", sitting next
+   * to this one, and a second answer drifts. Their actions were never
+   * even dispatched, so nothing read them; now there is one holder of
+   * the fact and one answer to give.
    */
   activePanel: PanelId | null;
   /**
@@ -1104,9 +1013,6 @@ export interface State {
    *  value is the daemon's answer, which is why it can be `null`
    *  (nothing has asked the daemon yet). */
   effortCurrent: string | null;
-  /** R362: notification-hub warning toggles. Local only — there
-   *  is no persistence RPC for them. */
-  notificationToggles: Record<string, boolean>;
   /**
    * T-441: the model's effective input window (maxTokens -
    * maxOutputFloor). Updated by the daemon's `model/info`
@@ -1318,21 +1224,6 @@ export interface SubagentJobView {
  *  stay in lockstep. */
 export const MAX_SUBAGENT_JOBS = 32;
 
-/** a single trace span in the TUI shape. Mirrors the JSON
- *  returned by getTraces but typed so the reducer / render code
- *  can be statically checked. R79: added {@code parentSpanId} so
- *  the TUI can render a tree. */
-export interface TraceSummary {
-  traceId: string;
-  name: string;
-  parentSpanId: string | null;
-  startMs: number;
-  endMs: number;
-  status: "running" | "ok" | "error";
-  durationMs: number;
-  attrs: Record<string, unknown>;
-}
-
 /** a permission ask the daemon sent us. The user must
  *  choose an option (A / D / Y / N) before any further events flow. */
 export interface PermissionAsk {
@@ -1449,7 +1340,7 @@ export type Action =
   // onConnectionState callback. The App component wires
   // these via a useEffect that calls dispatch. The reducer
   // cases below update connectionState + reconnectAttempt +
-  // lastDisconnectAt + lastStderrTail. `disconnect` (above)
+  // lastStderrTail. `disconnect` (above)
   // remains as a legacy "user pressed Ctrl-C, exit cleanly"
   // action — it sets connected=false but does NOT enter the
   // reconnect loop.
@@ -1471,7 +1362,7 @@ export type Action =
       tasks: Array<{ id: string; name: string; status: string; ts: number }>;
     } // R37
   | { type: "showSearch"; show: boolean; query?: string } // R40: Ctrl-F opens/closes the search bar
-  | { type: "setSearchQuery"; query: string; matches: number[] } // R40: update the query + match list
+  | { type: "setSearchQuery"; query: string } // R40: update the query + match list
   | { type: "pushToast"; kind: "info" | "ok" | "warn" | "err" | "rpc"; text: string } // R41
   // R700 — SDD product integration actions. Dispatched from
   // tui.tsx after a `sdd.*` RPC returns, so the store's
@@ -1484,20 +1375,14 @@ export type Action =
   | { type: "setTheme"; theme: ThemeName } // R42
   | { type: "setLayout"; layout: "full" | "minimal" | "focus" } // R43
   | { type: "setThemePickerOpen"; open: boolean } // T-422
-  | { type: "setAgentPickerOpen"; open: boolean } // T-420
   | {
       type: "setAgents";
       agents: Array<{ name: string; description?: string; isDefault?: boolean }>;
     } // T-420
   | { type: "setDefaultAgent"; name: string | null } // T-420
-  | { type: "setEffortPickerOpen"; open: boolean } // T-421
-  | { type: "setEfforts"; efforts: Array<{ label: string; id?: string; description?: string }> } // T-421
-  | { type: "setDefaultEffort"; effort: string | null } // T-421
-  | { type: "setCwdSwitcherOpen"; open: boolean } // T-423
   | { type: "setCostBudget"; usd: number } // R44
   | { type: "setPaletteOpen"; open: boolean } // R47
   | { type: "pushCost"; cost: number } // R48
-  | { type: "setRewindTarget"; target: number | null } // R50
   | { type: "saveSnippet"; name: string; body: string } // R51
   | { type: "deleteSnippet"; name: string } // R51
   | { type: "loadSnippet"; name: string } // R51
@@ -1506,8 +1391,6 @@ export type Action =
   | { type: "setLogViewerOpen"; open: boolean } // R56
   | { type: "setTutorialOpen"; open: boolean } // R59
   | { type: "toggleBookmark"; id: number } // R60
-  | { type: "setRecentTraces"; traces: TraceSummary[]; inFlight: number; completed: number } // R78
-  | { type: "setSpanTree"; traceId: string | null; spans: TraceSummary[] } // R79
   | { type: "setShowThinking"; show: boolean } // R86: toggle dim "thinking" sub-section
   | { type: "setDecisionCardExpanded"; expanded: boolean } // R86: collapse the inline permission card
   // R388l: the permission comment box. `open` starts a fresh box;
@@ -1593,7 +1476,6 @@ export type Action =
   | { type: "setUpdateFacts"; facts: UpdateFacts | null } // R374: the update probe's answer
   | { type: "setMcpServers"; servers: McpServerRow[] } // R362: MCP listing
   | { type: "setEffortCurrent"; effort: string | null } // R362: local effort mirror
-  | { type: "setNotificationToggle"; key: string; enabled: boolean } // R362: warning toggle
   | { type: "adoptSession"; sessionId: string; turns?: Turn[] } // R370: the daemon swapped its active session
   | { type: "setContextInfo"; info: State["contextInfo"] } // R371: `getContextInfo` answered
   | { type: "setCompactStatus"; autoCompactDisabled: boolean; lastEventTs: number | null }; // R371: `compact/status` answered
@@ -1633,10 +1515,8 @@ export const INITIAL: State = {
   connectionState: "connecting" as ConnectionState,
   reconnectAttempt: 0,
   maxReconnectAttempts: 10,
-  lastDisconnectAt: null,
   lastStderrTail: null,
   jarPath: "",
-  showHelp: false,
   inputTokens: null,
   outputTokens: null,
   totalCostUsd: null,
@@ -1653,14 +1533,12 @@ export const INITIAL: State = {
   recentTasks: [],
   showSearch: false,
   searchQuery: "",
-  searchMatches: [],
   toasts: [],
   themeName: DEFAULT_THEME_NAME,
   layout: "full",
   costBudget: 0,
   paletteOpen: false,
   recentCosts: [],
-  rewindTarget: null,
   // live TODO + subagent view state
   todos: [],
   currentTodoId: null,
@@ -1680,11 +1558,6 @@ export const INITIAL: State = {
   logViewerOpen: false,
   tutorialOpen: false,
   bookmarks: [],
-  recentTraces: [],
-  tracesInFlight: 0,
-  tracesCompleted: 0,
-  spanTree: [],
-  selectedTraceId: null,
   // thinking is on by default (model emits a lot of it). User
   // can Ctrl-I to hide. The collapse-all state still overrides
   // individual turn collapse, so a Ctrl-O collapses thinking too.
@@ -1703,8 +1576,6 @@ export const INITIAL: State = {
   // subagent indicator. Empty by default; the
   // StatusBar shows nothing until a subagent_event
   // notification arrives.
-  subagentStatus: "",
-  runningSubagents: 0,
   // skip-confirmation counter. Starts at 0 (no skipping).
   skipConfirmationRemaining: 0,
   // skip stats. All zero until the daemon replies or a
@@ -1723,14 +1594,12 @@ export const INITIAL: State = {
   // matches the suggestion.
   permissionModeSuggestion: null,
   // in-memory job list for the SubagentPanel.
-  // Populated by the same subagentEvent stream that
-  // drives subagentStatus / runningSubagents. Empty
+  // Populated by the subagent_event stream. Empty
   // until the user runs a background subagent.
   subagentJobs: {},
   subagentPanelOpen: false,
   themePickerOpen: false,
   // T-420: agent picker + catalog + default.
-  agentPickerOpen: false,
   // R388n: the checkpoint menu's rows. The menu's OPEN state is
   // `activePanel` — there is no second flag (see the field's comment).
   checkpoints: [],
@@ -1739,11 +1608,7 @@ export const INITIAL: State = {
   agents: [],
   defaultAgent: null,
   // T-421: effort picker + catalog + default.
-  effortPickerOpen: false,
-  efforts: [],
-  defaultEffort: null,
   // T-423: cwd switcher.
-  cwdSwitcherOpen: false,
   // R362: panel host. Nothing is open at boot; the first
   // `openPanel` fills the rest in.
   activePanel: null,
@@ -1780,7 +1645,6 @@ export const INITIAL: State = {
   updateFacts: null,
   mcpServers: [],
   effortCurrent: null,
-  notificationToggles: {},
   // T-441: embedded ContextMeter. `contextMaxTokens`
   // starts null (the StatusBar falls back to 200_000
   // until the daemon publishes `model/info`); the
@@ -1869,33 +1733,6 @@ export function categorizeTool(name: string | undefined | null): ToolCategory {
   return "other";
 }
 
-/** render a one-line summary of a subagent
- *  transition suitable for the StatusBar. Compact
- *  (<40 chars when possible) because the bar has
- *  limited horizontal space.
- *
- *  Examples:
- *    sag-1, RUNNING, 0      → "[sag-1] running"
- *    sag-1, COMPLETED, 1400 → "[sag-1] done 1.4s"
- *    sag-1, FAILED, 800     → "[sag-1] failed"
- *    sag-1, CANCELLED, 0    → "[sag-1] cancelled"
- */
-export function formatSubagentStatus(jobId: string, status: string, elapsedMs: number): string {
-  const id = jobId || "?";
-  switch (status) {
-    case "RUNNING":
-      return `[${id}] running`;
-    case "COMPLETED":
-      return `[${id}] done ${formatDuration(elapsedMs)}`;
-    case "FAILED":
-      return `[${id}] failed`;
-    case "CANCELLED":
-      return `[${id}] cancelled`;
-    default:
-      return `[${id}] ${status.toLowerCase()}`;
-  }
-}
-
 /** Return the id of the most recently started subagent
  *  (the one the SubagentPanel should focus when it
  *  opens). Falls back to the most recently ended
@@ -1933,9 +1770,8 @@ export function subagentJobIdsInOrder(jobs: Record<string, SubagentJobView>): st
 }
 
 /** render a one-line summary of a job for the
- *  SubagentPanel. Slightly wider than the StatusBar's
- *  formatSubagentStatus — the panel has its own
- *  column so we can afford a few more characters. */
+ *  SubagentPanel — the panel has its own column, so it can
+ *  afford a few more characters than a status line would. */
 export function formatSubagentPanelRow(j: SubagentJobView, now: number): string {
   const id = j.jobId || "?";
   const elapsed =
@@ -2542,27 +2378,6 @@ export function reducer(state: State, action: Action): State {
       // replace the recent-tasks list (called after a
       // listTasks RPC). We cap at 20 to bound the panel height.
       return { ...state, recentTasks: action.tasks.slice(0, 20) };
-    case "setRecentTraces":
-      // replace the recent-traces list (called after a
-      // getTraces RPC). Capped at 32 to keep the side note
-      // readable; the user can pass /trace 50 if they want
-      // more (capped server-side at 256).
-      return {
-        ...state,
-        recentTraces: action.traces.slice(0, 32),
-        tracesInFlight: action.inFlight,
-        tracesCompleted: action.completed,
-      };
-    case "setSpanTree":
-      // replace the single-trace tree (called after a
-      // getTrace RPC). Capped at 64 spans — a single query
-      // tree is rarely larger, but we cap defensively in
-      // case some future caller nests a lot of tool calls.
-      return {
-        ...state,
-        spanTree: action.spans.slice(0, 64),
-        selectedTraceId: action.traceId,
-      };
     case "setShowThinking":
       // when true, model <think>...</think> content renders
       // in a dim, collapsible sub-section of the assistant turn.
@@ -2599,13 +2414,10 @@ export function reducer(state: State, action: Action): State {
         permissionAsk: null,
       };
     case "subagentEvent": {
-      // a background subagent transition. Update the
-      // one-line status the StatusBar shows, and adjust
-      // runningSubagents by the transition: RUNNING bumps
-      // the count, terminal events (completed / failed /
-      // cancelled) drop it back. The status string is
-      // compact (<40 chars when possible) because the
-      // StatusBar has limited horizontal space.
+      // a background subagent transition. The row for this
+      // job is created (or updated) in `subagentJobs` — the
+      // ONE holder of "what the subagents are doing", and
+      // the thing the SubagentPanel renders.
       //
       // per-session filter. The daemon ships a
       // sessionId on every subagent_event payload. We
@@ -2619,9 +2431,8 @@ export function reducer(state: State, action: Action): State {
       // so we can't filter yet).
       const evSession = (action as { sessionId?: string }).sessionId ?? "";
       if (evSession !== "" && state.sessionId !== "—" && evSession !== state.sessionId) {
-        // Not our session — drop on the floor. The
-        // status bar stays untouched; runningSubagents
-        // doesn't change.
+        // Not our session — drop on the floor. The job
+        // list stays untouched.
         return state;
       }
       // also maintain the in-memory job list so
@@ -2699,16 +2510,6 @@ export function reducer(state: State, action: Action): State {
       nextJobs = { ...nextJobs, [action.jobId]: nextJob };
       return {
         ...state,
-        subagentStatus: formatSubagentStatus(action.jobId, action.status, action.elapsedMs),
-        runningSubagents:
-          state.runningSubagents +
-          (action.status === "RUNNING"
-            ? 1
-            : action.status === "COMPLETED" ||
-                action.status === "FAILED" ||
-                action.status === "CANCELLED"
-              ? -1
-              : 0),
         subagentJobs: nextJobs,
       };
     }
@@ -2776,19 +2577,17 @@ export function reducer(state: State, action: Action): State {
       // open or close the search bar. When opening, the
       // caller may pass a `query` to seed the input (e.g. when
       // re-opening after a search-n-next). When closing, we
-      // also clear searchMatches and searchQuery.
+      // also clear searchQuery.
       return {
         ...state,
         showSearch: action.show,
         searchQuery: action.show ? (action.query ?? state.searchQuery) : "",
-        searchMatches: action.show ? state.searchMatches : [],
       };
     case "setSearchQuery":
       // SearchBar component fires this on every keystroke.
       return {
         ...state,
         searchQuery: action.query,
-        searchMatches: action.matches,
       };
     case "pushToast":
       // append a toast. We cap the array at 8 to bound memory
@@ -2831,9 +2630,6 @@ export function reducer(state: State, action: Action): State {
       // `themeName` — so the active theme and the picker are one
       // system, not two.
       return { ...state, themePickerOpen: action.open };
-    case "setAgentPickerOpen":
-      // T-420: open or close the AgentSelector modal.
-      return { ...state, agentPickerOpen: action.open };
     case "setAgents":
       // T-420: refresh the agent catalog (from `agent/list` RPC).
       return { ...state, agents: [...action.agents] };
@@ -2842,22 +2638,6 @@ export function reducer(state: State, action: Action): State {
       // `agent/setDefault` RPC). The picker uses this to draw
       // the (default) badge.
       return { ...state, defaultAgent: action.name };
-    case "setEffortPickerOpen":
-      // T-421: open or close the EffortPicker modal.
-      return { ...state, effortPickerOpen: action.open };
-    case "setEfforts":
-      // T-421: refresh the effort catalog (from
-      // `model/info.efforts` on the daemon side).
-      return { ...state, efforts: [...action.efforts] };
-    case "setDefaultEffort":
-      // T-421: persist the user's default effort.
-      return { ...state, defaultEffort: action.effort };
-    case "setCwdSwitcherOpen":
-      // T-423: open or close the CwdSwitcher modal.
-      return { ...state, cwdSwitcherOpen: action.open };
-
-    /* --- R362: Ink panel host ---------------------------------- */
-
     case "openPanel": {
       // Mount a panel and close every OTHER overlay in the same
       // transition. Two mounted surfaces would both receive every
@@ -2893,9 +2673,6 @@ export function reducer(state: State, action: Action): State {
         showSearch: false,
         decisionCardExpanded: true,
         // keep the T-420/421/423 booleans truthful
-        agentPickerOpen: id === "agents",
-        effortPickerOpen: id === "effort",
-        cwdSwitcherOpen: id === "cwd",
       };
     }
 
@@ -2956,9 +2733,6 @@ export function reducer(state: State, action: Action): State {
         panelStatus: EMPTY_PANEL_STATUS,
         memoryCompact: { state: "idle" },
         input: state.panelInputBefore,
-        agentPickerOpen: false,
-        effortPickerOpen: false,
-        cwdSwitcherOpen: false,
       };
 
     case "setPanelStatus":
@@ -3085,14 +2859,6 @@ export function reducer(state: State, action: Action): State {
     case "setEffortCurrent":
       return { ...state, effortCurrent: action.effort };
 
-    case "setNotificationToggle":
-      return {
-        ...state,
-        notificationToggles: {
-          ...state.notificationToggles,
-          [action.key]: action.enabled,
-        },
-      };
     case "pushCost":
       // append a cost entry (called on run_end). Bounded at
       // 64 entries so the sparkline has bounded memory.
@@ -3100,11 +2866,6 @@ export function reducer(state: State, action: Action): State {
         ...state,
         recentCosts: [...state.recentCosts, action.cost].slice(-64),
       };
-    case "setRewindTarget":
-      // rewind to a prior user message. The target is the
-      // index in the local history; the engine's rewind RPC
-      // (added in R50) will be called with this index.
-      return { ...state, rewindTarget: action.target };
     case "saveSnippet":
       // save the current input as a named snippet. If a
       // snippet with this name already exists, we overwrite it.
@@ -3186,10 +2947,11 @@ export function reducer(state: State, action: Action): State {
     }
     case "viewHistoryPop": {
       // pop the most recent view from history. If
-      // empty, no-op. The host reads the new value of
-      // `viewingSubagentId` and either calls `loadSession`
-      // (for a subagent target) or restores the primary
-      // session (for a "primary" target).
+      // empty, no-op. ★ R421: THE HOST DOES THE LOADING ★ The
+      // popped entry says WHERE to go, and the host turns it
+      // into a `loadSession` call — before the stack is popped,
+      // so a failed load does not lose the entry. The reducer
+      // moves the stack; the host moves the transcript.
       if (state.viewHistory.length === 0) return state;
       const next = state.viewHistory[state.viewHistory.length - 1];
       return {
@@ -3249,8 +3011,8 @@ export function reducer(state: State, action: Action): State {
     case "disconnect":
       return { ...state, status: "exiting", connected: false };
     // connection-state machine. The status bar reads
-    // {connectionState, reconnectAttempt, lastDisconnectAt,
-    // lastStderrTail} to render the connection badge.
+    // {connectionState, reconnectAttempt, lastStderrTail} to render
+    // the connection badge and the error row under it.
     case "setConnectionState":
       return {
         ...state,
@@ -3261,12 +3023,6 @@ export function reducer(state: State, action: Action): State {
         // R165, but legacy actions like the InputBox's
         // submit gate still do).
         connected: action.state === "connected",
-        lastDisconnectAt:
-          action.state === "reconnecting" || action.state === "disconnected"
-            ? Date.now()
-            : action.state === "connected"
-              ? null
-              : state.lastDisconnectAt,
         lastStderrTail:
           action.state === "reconnecting" || action.state === "disconnected"
             ? action.lastError

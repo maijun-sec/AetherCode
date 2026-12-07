@@ -3421,9 +3421,11 @@ const App: React.FC<{
           // {inFlight, completed, traces: [{traceId, name,
           // startMs, endMs, status, durationMs, attrs}, ...]}.
           // We surface the most recent N spans as a small table:
-          // status icon + name + duration. We also push the result
-          // into state.recentTraces so future /trace calls can
-          // diff/refresh (and so other components could read it).
+          // status icon + name + duration. ★ R421: THE SIDE NOTE IS
+          // THE ONE COPY ★ The state used to keep a second copy of
+          // this table — the spans, the in-flight count and the
+          // completed count — that nothing ever read. So the /trace
+          // output had two homes, and one of them was invisible.
           const r = result as {
             inFlight?: number;
             completed?: number;
@@ -3432,12 +3434,6 @@ const App: React.FC<{
           const traces = Array.isArray(r.traces) ? r.traces : [];
           const inFlight = typeof r.inFlight === "number" ? r.inFlight : 0;
           const completed = typeof r.completed === "number" ? r.completed : 0;
-          dispatch({
-            type: "setRecentTraces",
-            traces: traces as unknown as Array<import("./state.js").TraceSummary>,
-            inFlight,
-            completed,
-          });
           const lines: string[] = [];
           lines.push(`traces (${traces.length} shown, ${completed} total, ${inFlight} in flight)`);
           for (const t of traces) {
@@ -3455,10 +3451,11 @@ const App: React.FC<{
         } else if (slash.rpcMethod === "getTrace" && result && typeof result === "object") {
           // render a single trace as a tree. The shape is
           // {traceId, inFlight, completed, spans: [{traceId,
-          // name, parentSpanId, ...}, ...]}. We dispatch
-          // setSpanTree so the state holds the structured tree,
-          // AND we pretty-print the tree here with ├─/└─
-          // connectors so the user sees it inline.
+          // name, parentSpanId, ...}, ...]}. ★ R421: THE TREE IS
+          // DRAWN HERE AND NOWHERE ELSE ★ The state used to keep the
+          // tree and the trace id as well, and nothing read either —
+          // the pretty printer below was the only place the tree was
+          // ever drawn, with ├─/└─ connectors, inline.
           const r = result as {
             traceId?: string;
             inFlight?: number;
@@ -3470,11 +3467,6 @@ const App: React.FC<{
             typeof r.traceId === "string"
               ? r.traceId
               : ((slash.rpcParams as { traceId?: string } | undefined)?.traceId ?? "?");
-          dispatch({
-            type: "setSpanTree",
-            traceId,
-            spans: spans as unknown as Array<import("./state.js").TraceSummary>,
-          });
           const lines: string[] = [];
           lines.push(
             `trace ${traceId} (${spans.length} spans, ${typeof r.completed === "number" ? r.completed : 0} total in recorder)`,
@@ -4142,8 +4134,35 @@ const App: React.FC<{
       return;
     }
     if (key.ctrl && key.shift && (input === "b" || input === "B")) {
-      // Ctrl+Shift+B pops the view history.
-      dispatch({ type: "viewHistoryPop" });
+      // Ctrl+Shift+B pops the view history — AND GOES BACK.
+      //
+      // ★ R421: THE POP HAS TO REACH THE WIRE ★ The reducer moved
+      // the stack and handed the popped entry to nobody, so the key
+      // did nothing the user could see: the transcript still showed
+      // the subagent the user had just left. A stack is only a stack
+      // if something climbs it — so the popped entry is turned into
+      // the session to load, and the load happens BEFORE the stack is
+      // popped (a failed load must not lose the entry).
+      const top = state.viewHistory[state.viewHistory.length - 1];
+      if (!top) {
+        dispatch({
+          type: "pushToast",
+          kind: "warn",
+          text: "no view history to go back to",
+        });
+        return;
+      }
+      const sessionId = top.kind === "subagent" ? top.jobId : state.sessionId;
+      void client
+        .request("loadSession", { sessionId })
+        .then(() => dispatch({ type: "viewHistoryPop" }))
+        .catch((e) =>
+          dispatch({
+            type: "pushToast",
+            kind: "err",
+            text: `go back failed: ${(e as any)?.message ?? String(e)}`,
+          }),
+        );
       return;
     }
 
@@ -4634,8 +4653,10 @@ const App: React.FC<{
           const r = (await client.request("rewind", { target })) as
             { ok?: boolean; reason?: string } | null | undefined;
           if (r?.ok) {
+            // ★ R421: THE TOAST IS THE FEEDBACK ★ The state used to
+            // keep a `rewindTarget` marker as well, and nothing read
+            // it — the rewind RPC and this toast are the whole story.
             dispatch({ type: "pushToast", kind: "ok", text: `rewound to #${target + 1}` });
-            dispatch({ type: "setRewindTarget", target });
           } else {
             dispatch({
               type: "pushToast",
@@ -5412,7 +5433,15 @@ const App: React.FC<{
               width={panelContentWidth}
               efforts={EFFORT_CATALOG}
               current={state.effortCurrent}
-              defaultEffort="medium"
+              /* ★ R421: NO "(default)" BADGE ★ The daemon has no
+                 notion of a persisted default effort — `switchVariant`
+                 sets the CURRENT variant, and that is already marked
+                 as current. The picker used to be handed a hard-coded
+                 "medium", which was a second copy of the daemon's
+                 default: right today, and drifting the day the daemon
+                 changed it. The effect text under each level still
+                 says which one is balanced. */
+              defaultEffort={null}
               modelSpec={state.model}
               onSelect={(id) => {
                 void applyEffort(id);
@@ -5689,6 +5718,10 @@ const App: React.FC<{
             maxRows={checkpointRows}
             evicted={state.checkpointsEvicted}
             checkpoints={state.checkpoints}
+            /* ★ R421: "EMPTY" AND "THE FETCH FAILED" ARE TWO FACTS ★
+               The menu used to say "no checkpoints yet" for both, so
+               a broken wire looked like a session with no history. */
+            error={state.checkpointsError}
             onClose={closePanel}
             onChoose={(action: CheckpointAction, checkpoint: CheckpointRow) => {
               const info = CHECKPOINT_ACTION_INFO[action];
@@ -5769,12 +5802,14 @@ const App: React.FC<{
                   "notification actions are local-only — the daemon exposes no notification RPC",
                 )
               }
-              onToggleWarning={(key, enabled) => {
-                dispatch({ type: "setNotificationToggle", key, enabled });
-                setNotice(
-                  `${key} ${enabled ? "enabled" : "suppressed"} (this session only — not persisted)`,
-                );
-              }}
+              /* ★ R421: NO WARNING KINDS, NO SWITCHES ★ The port's
+                 registry lists four kinds (cold cache, ripgrep, TAVILY,
+                 YOLO) and the TUI raises NONE of them: there is no
+                 producer for any of the four, and the daemon exposes
+                 no notification RPC to deliver one. A switch that
+                 suppresses nothing is a switch the user can flip and
+                 see no effect — so the hub offers none. */
+              toggles={[]}
               onClose={closePanel}
               title=""
             />
@@ -6215,13 +6250,15 @@ const App: React.FC<{
                       turns={state.turns}
                       initial={state.searchQuery}
                       onClose={() => dispatch({ type: "showSearch", show: false })}
-                      onCommit={(matches) =>
-                        dispatch({
-                          type: "setSearchQuery",
-                          query: state.searchQuery,
-                          matches,
-                        })
-                      }
+                      /* ★ R421: THE QUERY, NOT THE INDICES ★ The
+                         parent used to receive the matching turn
+                         indices and file them in a state field that
+                         nothing read — while the query it sent back
+                         was the state's own old value, so the field
+                         never changed either. The bar's match count is
+                         the bar's business; the parent keeps the
+                         text. */
+                      onCommit={(query) => dispatch({ type: "setSearchQuery", query })}
                     />
                   ) : null}
                   {/*

@@ -23,6 +23,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { existsSync, readFileSync } from "node:fs";
+import { stripComments } from "./strip-comments.mjs";
 import { spawnSync } from "node:child_process";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -68,15 +69,14 @@ const tscBin = join(root, "node_modules", ".bin", process.platform === "win32" ?
 const stateMod = await import("file:///" + join(tmp, "state.js").replace(/\\/g, "/"));
 const { reducer, INITIAL } = stateMod;
 
-test("R50: INITIAL.rewindTarget is null", () => {
-  assert.equal(INITIAL.rewindTarget, null);
-});
-
-test("R50: setRewindTarget sets the target", () => {
-  const s = reducer(INITIAL, { type: "setRewindTarget", target: 3 });
-  assert.equal(s.rewindTarget, 3);
-  const s2 = reducer(s, { type: "setRewindTarget", target: null });
-  assert.equal(s2.rewindTarget, null);
+test("R50: the rewind target is NOT kept in the state (R421)", () => {
+  const state = readFileSync(join(root, "src", "state.ts"), "utf-8");
+  // ★ R421: there is no `rewindTarget` field any more ★ The reducer
+  // stored the target and nothing read it — a second copy of a fact
+  // the toast already states ("rewound to #N"). The pin now says
+  // what the rewind DOES, not which field it used to sit in.
+  assert.doesNotMatch(stripComments(state), /rewindTarget/);
+  assert.doesNotMatch(stripComments(state), /setRewindTarget/);
 });
 
 // ----- 2. Source code assertions -------------------------------------
@@ -95,8 +95,10 @@ test("R50: commands.ts has /rewind slash command", () => {
   assert.match(cmds, /rpcParams: \{ target: n - 1 \}/);
 });
 
-test("R50: state.ts has rewindTarget field + setRewindTarget action", () => {
+test("R50: the rewind is answered by the RPC + the toast, and by nothing else", () => {
   const state = readFileSync(join(root, "src", "state.ts"), "utf-8");
-  assert.match(state, /rewindTarget: number \| null/);
-  assert.match(state, /setRewindTarget/);
+  // The rewind's whole footprint in the state is nothing at all —
+  // the engine's `rewind` RPC does the work and the toast says so.
+  assert.doesNotMatch(stripComments(state), /rewindTarget/);
+  assert.doesNotMatch(stripComments(state), /setRewindTarget/);
 });

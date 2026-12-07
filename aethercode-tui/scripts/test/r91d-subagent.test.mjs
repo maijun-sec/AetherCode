@@ -25,23 +25,29 @@
 // import it. The "transport" (aethercode-protocol daemon) is
 // out of scope here; we test only the pure reducer logic.
 //
+// ★ R421: WHERE THE SUBAGENT STATE LIVES ★ The lifecycle lives in
+// `state.subagentJobs` — a map of jobId → row, which the
+// SubagentPanel renders. The `subagentStatus` line and the
+// `runningSubagents` count that used to sit beside it were a SECOND
+// copy of that map: written by the reducer, read by nobody (the B30
+// census found both). The count was worse than a copy — it was
+// maintained by incrementing on transitions, so one missed event
+// left it permanently wrong.
+//
 // We test:
-//   1. INITIAL state has empty subagentStatus + 0 runningSubagents
-//   2. subagentEvent with RUNNING status: bumps runningSubagents
-//      and sets subagentStatus to "[id] running"
-//   3. subagentEvent with COMPLETED: drops runningSubagents, sets
-//      status to "[id] done 1.4s"
-//   4. subagentEvent with FAILED: drops runningSubagents, sets
-//      status to "[id] failed"
-//   5. subagentEvent with CANCELLED: drops runningSubagents, sets
-//      status to "[id] cancelled"
-//   6. formatSubagentStatus helper renders the expected strings
-//   7. A pair of RUNNING + COMPLETED events: count goes 0→1→0
+//   1. INITIAL state has an empty subagentJobs map
+//   2. subagentEvent with RUNNING status: adds the row, RUNNING
+//   3. subagentEvent with COMPLETED: the row becomes COMPLETED
+//   4. subagentEvent with FAILED: the row becomes FAILED
+//   5. subagentEvent with CANCELLED: the row becomes CANCELLED
+//   6. formatSubagentPanelRow renders the expected strings
+//   7. A pair of RUNNING + COMPLETED events: both rows survive
 
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
-import { existsSync, rmSync } from "node:fs";
+import { existsSync, readFileSync, rmSync } from "node:fs";
+import { stripComments } from "./strip-comments.mjs";
 import { fileURLToPath } from "node:url";
 import { dirname, join } from "node:path";
 
@@ -93,21 +99,27 @@ if (!existsSync(join(tmp, "state.js"))) {
 }
 
 const mod = await import("file:///" + join(tmp, "state.js").replace(/\\/g, "/"));
-const { reducer, INITIAL, formatSubagentStatus } = mod;
+const { reducer, INITIAL, formatSubagentPanelRow } = mod;
 
 // ----- 1. INITIAL defaults ----------------------------------------------
 
-test("INITIAL.subagentStatus is empty", () => {
-  assert.equal(INITIAL.subagentStatus, "");
+test("INITIAL.subagentJobs is empty", () => {
+  assert.deepEqual(INITIAL.subagentJobs, {});
 });
 
-test("INITIAL.runningSubagents is 0", () => {
-  assert.equal(INITIAL.runningSubagents, 0);
+test("the state keeps NO second copy of the subagent lifecycle (R421)", () => {
+  const state = readFileSync(join(root, "src", "state.ts"), "utf-8");
+  // ★ R421 ★ The one-line status and the running count are gone: the
+  // map is the truth, and the panel renders the map.
+  // ★ ON THE CODE, NOT THE PROSE ★
+  const code = stripComments(state);
+  assert.doesNotMatch(code, /subagentStatus/);
+  assert.doesNotMatch(code, /runningSubagents/);
 });
 
 // ----- 2. RUNNING transition --------------------------------------------
 
-test("reducer: subagentEvent RUNNING bumps count + sets status", () => {
+test("reducer: subagentEvent RUNNING adds the row", () => {
   const s1 = reducer(INITIAL, {
     type: "subagentEvent",
     jobId: "sag-1",
@@ -117,13 +129,13 @@ test("reducer: subagentEvent RUNNING bumps count + sets status", () => {
     atMs: 1000,
     summary: "starting",
   });
-  assert.equal(s1.runningSubagents, 1);
-  assert.equal(s1.subagentStatus, "[sag-1] running");
+  assert.equal(s1.subagentJobs["sag-1"].status, "RUNNING");
+  assert.equal(s1.subagentJobs["sag-1"].role, "explore");
 });
 
 // ----- 3. COMPLETED transition ------------------------------------------
 
-test("reducer: subagentEvent COMPLETED drops count + sets done", () => {
+test("reducer: subagentEvent COMPLETED closes the row", () => {
   const running = reducer(INITIAL, {
     type: "subagentEvent",
     jobId: "sag-1",
@@ -142,13 +154,13 @@ test("reducer: subagentEvent COMPLETED drops count + sets done", () => {
     atMs: 2400,
     summary: "ok",
   });
-  assert.equal(done.runningSubagents, 0);
-  assert.equal(done.subagentStatus, "[sag-1] done 1.4s");
+  assert.equal(done.subagentJobs["sag-1"].status, "COMPLETED");
+  assert.equal(done.subagentJobs["sag-1"].elapsedMs, 1400);
 });
 
 // ----- 4. FAILED transition ---------------------------------------------
 
-test("reducer: subagentEvent FAILED drops count + sets failed", () => {
+test("reducer: subagentEvent FAILED closes the row", () => {
   const running = reducer(INITIAL, {
     type: "subagentEvent",
     jobId: "sag-2",
@@ -167,13 +179,13 @@ test("reducer: subagentEvent FAILED drops count + sets failed", () => {
     atMs: 1800,
     summary: "boom",
   });
-  assert.equal(failed.runningSubagents, 0);
-  assert.equal(failed.subagentStatus, "[sag-2] failed");
+  assert.equal(failed.subagentJobs["sag-2"].status, "FAILED");
+  assert.equal(failed.subagentJobs["sag-2"].elapsedMs, 800);
 });
 
 // ----- 5. CANCELLED transition ------------------------------------------
 
-test("reducer: subagentEvent CANCELLED drops count + sets cancelled", () => {
+test("reducer: subagentEvent CANCELLED closes the row", () => {
   const running = reducer(INITIAL, {
     type: "subagentEvent",
     jobId: "sag-3",
@@ -192,37 +204,64 @@ test("reducer: subagentEvent CANCELLED drops count + sets cancelled", () => {
     atMs: 2000,
     summary: "",
   });
-  assert.equal(cancelled.runningSubagents, 0);
-  assert.equal(cancelled.subagentStatus, "[sag-3] cancelled");
+  assert.equal(cancelled.subagentJobs["sag-3"].status, "CANCELLED");
 });
 
-// ----- 6. formatSubagentStatus helper -----------------------------------
+// ----- 6. formatSubagentPanelRow ----------------------------------------
+//
+// ★ R421: THE PANEL'S OWN FORMATTER ★ `formatSubagentStatus` rendered
+// the one-line status the StatusBar used to show, and it died with
+// that copy. The panel's formatter is the one that survives — it is
+// what draws the row the user actually reads.
 
-test("formatSubagentStatus: running", () => {
-  assert.equal(formatSubagentStatus("sag-1", "RUNNING", 0), "[sag-1] running");
+/** a row as the reducer builds it. */
+const job = (over) => ({
+  jobId: "sag-1",
+  role: "explore",
+  status: "RUNNING",
+  startedAtMs: 1000,
+  elapsedMs: 0,
+  summary: "",
+  ...over,
 });
 
-test("formatSubagentStatus: completed with elapsed", () => {
-  assert.equal(formatSubagentStatus("sag-1", "COMPLETED", 1500), "[sag-1] done 1.5s");
+test("formatSubagentPanelRow: running", () => {
+  assert.equal(formatSubagentPanelRow(job({}), 1000), "[sag-1] explore · running 0ms");
 });
 
-test("formatSubagentStatus: failed", () => {
-  assert.equal(formatSubagentStatus("sag-1", "FAILED", 0), "[sag-1] failed");
+test("formatSubagentPanelRow: completed with elapsed", () => {
+  assert.equal(
+    formatSubagentPanelRow(job({ status: "COMPLETED", elapsedMs: 1500, endedAtMs: 2500 }), 2500),
+    "[sag-1] explore · done 1.5s",
+  );
 });
 
-test("formatSubagentStatus: cancelled", () => {
-  assert.equal(formatSubagentStatus("sag-1", "CANCELLED", 0), "[sag-1] cancelled");
+test("formatSubagentPanelRow: failed", () => {
+  assert.equal(
+    formatSubagentPanelRow(job({ status: "FAILED", elapsedMs: 0, endedAtMs: 1000 }), 1000),
+    "[sag-1] explore · failed 0ms",
+  );
 });
 
-test("formatSubagentStatus: empty jobId falls back to '?'", () => {
-  assert.equal(formatSubagentStatus("", "RUNNING", 0), "[?] running");
+test("formatSubagentPanelRow: cancelled", () => {
+  assert.equal(
+    formatSubagentPanelRow(job({ status: "CANCELLED", elapsedMs: 0, endedAtMs: 1000 }), 1000),
+    "[sag-1] explore · cancelled",
+  );
 });
 
-// ----- 7. count goes 0 → 1 → 0 (lifecycle) -------------------------------
+test("formatSubagentPanelRow: empty role falls back to general-purpose", () => {
+  assert.equal(
+    formatSubagentPanelRow(job({ role: "" }), 1000),
+    "[sag-1] general-purpose · running 0ms",
+  );
+});
 
-test("reducer: full lifecycle keeps count consistent", () => {
+// ----- 7. the lifecycle (lifecycle) ---------------------------------------
+
+test("reducer: full lifecycle keeps the map consistent", () => {
   let s = INITIAL;
-  assert.equal(s.runningSubagents, 0);
+  assert.deepEqual(s.subagentJobs, {});
 
   s = reducer(s, {
     type: "subagentEvent",
@@ -233,7 +272,7 @@ test("reducer: full lifecycle keeps count consistent", () => {
     atMs: 1,
     summary: "",
   });
-  assert.equal(s.runningSubagents, 1);
+  assert.equal(s.subagentJobs["sag-1"].status, "RUNNING");
 
   s = reducer(s, {
     type: "subagentEvent",
@@ -244,7 +283,7 @@ test("reducer: full lifecycle keeps count consistent", () => {
     atMs: 2,
     summary: "",
   });
-  assert.equal(s.runningSubagents, 2);
+  assert.equal(Object.keys(s.subagentJobs).length, 2);
 
   s = reducer(s, {
     type: "subagentEvent",
@@ -255,10 +294,10 @@ test("reducer: full lifecycle keeps count consistent", () => {
     atMs: 3,
     summary: "",
   });
-  assert.equal(s.runningSubagents, 1);
-  // Most recent event wins (sag-2 still running but the
-  // status bar shows the latest activity).
-  assert.match(s.subagentStatus, /^\[sag-1\]/);
+  // Both rows survive: the map keeps the terminal one AND the
+  // in-flight one (the panel shows both).
+  assert.equal(s.subagentJobs["sag-1"].status, "COMPLETED");
+  assert.equal(s.subagentJobs["sag-2"].status, "RUNNING");
 
   s = reducer(s, {
     type: "subagentEvent",
@@ -269,8 +308,7 @@ test("reducer: full lifecycle keeps count consistent", () => {
     atMs: 4,
     summary: "boom",
   });
-  assert.equal(s.runningSubagents, 0);
-  assert.equal(s.subagentStatus, "[sag-2] failed");
+  assert.equal(s.subagentJobs["sag-2"].status, "FAILED");
 });
 
 // ----- 8. R92-D: per-session filter ------------------------------------
@@ -301,8 +339,7 @@ test("reducer: foreign session event is dropped (no state change)", () => {
     sessA,
     "reducer should return the same state when the event is from another session",
   );
-  assert.equal(r.runningSubagents, 0);
-  assert.equal(r.subagentStatus, "");
+  assert.deepEqual(r.subagentJobs, {});
 });
 
 test("reducer: matching session event updates normally", () => {
@@ -317,8 +354,7 @@ test("reducer: matching session event updates normally", () => {
     summary: "",
     sessionId: "sess-A",
   });
-  assert.equal(r.runningSubagents, 1);
-  assert.equal(r.subagentStatus, "[sag-1] running");
+  assert.equal(r.subagentJobs["sag-1"].status, "RUNNING");
 });
 
 test("reducer: empty event sessionId is accepted (legacy / pre-init)", () => {
@@ -336,6 +372,5 @@ test("reducer: empty event sessionId is accepted (legacy / pre-init)", () => {
     atMs: 1,
     summary: "",
   });
-  assert.equal(r.runningSubagents, 1);
-  assert.equal(r.subagentStatus, "[sag-legacy] running");
+  assert.equal(r.subagentJobs["sag-legacy"].status, "RUNNING");
 });

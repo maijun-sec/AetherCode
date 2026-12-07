@@ -23,6 +23,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { existsSync, readFileSync } from "node:fs";
+import { stripComments } from "./strip-comments.mjs";
 import { spawnSync } from "node:child_process";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -370,20 +371,27 @@ test("R79: TUI commands.ts routes /trace <tr-id> to getTrace", () => {
 test("R79: tui.tsx renders getTrace as a tree (├─ / └─ / │)", () => {
   const tui = readFileSync(join(root, "src", "tui.tsx"), "utf-8");
   assert.match(tui, /slash\.rpcMethod === "getTrace"/);
-  assert.match(tui, /type: "setSpanTree"/);
+  // ★ R421: the tree is drawn HERE and nowhere else ★ The state used
+  // to keep the tree and the trace id as well, and nothing read
+  // either — so the tree had two homes and one of them was invisible.
+  assert.doesNotMatch(tui, /setSpanTree/);
   // The connector glyphs.
   assert.match(tui, /"└─ "/);
   assert.match(tui, /"├─ "/);
   assert.match(tui, /"│  "/);
 });
 
-test("R79: state.ts has spanTree + selectedTraceId", () => {
+test("R79: state.ts keeps NO second copy of the tree (R421)", () => {
   const state = readFileSync(join(root, "src", "state.ts"), "utf-8");
-  assert.match(state, /spanTree: TraceSummary\[\]/);
-  assert.match(state, /selectedTraceId: string \| null/);
-  assert.match(state, /type: "setSpanTree"/);
-  // TraceSummary extended with parentSpanId.
-  assert.match(state, /parentSpanId: string \| null/);
+  // ★ R421 ★ `spanTree` and `selectedTraceId` were written by the
+  // reducer and read by nobody (the B30 census found both). The
+  // pretty-printer in tui.tsx is the only place the tree was ever
+  // drawn, so it is the only place it needs to live.
+  // ★ ON THE CODE, NOT THE PROSE ★
+  const code = stripComments(state);
+  assert.doesNotMatch(code, /spanTree/);
+  assert.doesNotMatch(code, /selectedTraceId/);
+  assert.doesNotMatch(code, /setSpanTree/);
 });
 
 // ----- 3. Build smoke test ------------------------------------------

@@ -34,6 +34,10 @@
  * over each turn's text + toolName + toolArgs + toolResult +
  * planItems. We re-export the matcher so tests can verify it
  * without a React tree.
+ *
+ * ★ R421: THE MATCH COUNT IS RENDERED HERE, FROM HERE ★ The bar
+ * computes the matches and draws the count; the parent is told the
+ * QUERY. There is no second copy of the match list in the state.
  */
 
 import React, { useState, useEffect, useRef } from "react";
@@ -64,10 +68,17 @@ export function searchTurns(turns: Turn[], query: string | null | undefined): nu
 interface SearchBarProps {
   turns: Turn[];
   onClose: () => void;
-  /** Called when the user presses Enter on a query. Receives the
-   *  indices of matching turns. The parent can use this to scroll
-   *  to the first match or filter the scrollback. */
-  onCommit: (indices: number[]) => void;
+  /**
+   * Called with the CURRENT QUERY, on every keystroke and on Enter.
+   *
+   * <p>★ R421: THE CALLBACK CARRIES THE QUERY, NOT THE INDICES ★ The
+   * parent used to be handed the matching turn indices and put them
+   * into a state field that nothing read — so the search bar told the
+   * user "3 matches" and the parent threw the fact away. The query
+   * is the part the parent actually keeps (the bar is re-opened with
+   * it), so that is what comes back.
+   */
+  onCommit: (query: string) => void;
   /** Initial query (e.g. when re-opening after a match). */
   initial?: string;
 }
@@ -82,9 +93,9 @@ export const SearchBar: React.FC<SearchBarProps> = ({ turns, onClose, onCommit, 
   useEffect(() => {
     if (query !== lastQuery.current) {
       lastQuery.current = query;
-      onCommit(matches);
+      onCommit(query);
     }
-  }, [query, matches.length, onCommit]);
+  }, [query, onCommit]);
 
   return (
     <Box
@@ -101,7 +112,7 @@ export const SearchBar: React.FC<SearchBarProps> = ({ turns, onClose, onCommit, 
         <TextInput
           value={query}
           onChange={setQuery}
-          onSubmit={() => onCommit(matches)}
+          onSubmit={() => onCommit(query)}
           placeholder="search scrollback…"
         />
       </Text>

@@ -205,6 +205,16 @@ export interface CheckpointMenuProps {
    */
   maxRows?: number;
   /**
+   * WHY the list is empty, when the FETCH FAILED.
+   *
+   * <p>★ NULL IS A DIFFERENT FACT FROM "EMPTY" ★ The daemon has no
+   * checkpoints (the session has not written any files yet) and the
+   * wire is broken are two different facts. A menu that shows the same
+   * sentence for both sends the user looking for a problem that is in
+   * the wire, so when this is a string the menu says WHY.
+   */
+  error?: string | null;
+  /**
    * How many checkpoints the daemon has EVICTED (its store is bounded).
    *
    * <p>★ WHY THE MENU SAYS SO ★ The list is not the session's whole
@@ -226,6 +236,7 @@ export const CheckpointMenu: React.FC<CheckpointMenuProps> = ({
   title = "Rewind",
   maxRows = DEFAULT_CHECKPOINT_ROWS,
   evicted = 0,
+  error = null,
 }) => {
   // Which list is highlighted: the CHECKPOINT (top) or the ACTION
   // (bottom). Claude Code's menu picks the point first, then the
@@ -308,7 +319,9 @@ export const CheckpointMenu: React.FC<CheckpointMenuProps> = ({
   return (
     <PanelBody width={width} title={title}>
       {checkpoints.length === 0 ? (
-        <Text dimColor>{fitRow(" no checkpoints yet", width)}</Text>
+        <Text dimColor>
+          {fitRow(error ? ` no checkpoints — ${error}` : " no checkpoints yet", width)}
+        </Text>
       ) : (
         <>
           <Text dimColor>{fitRow(" point to return to:", width)}</Text>
