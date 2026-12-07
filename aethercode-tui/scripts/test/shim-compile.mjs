@@ -59,12 +59,12 @@
 //
 // ## Why a MIRROR and not just "the temp dir"
 //
-// The shim says `from "./SummaryFooter.js"`. If the shim lives in
+// The shim says `from "./SomeComponent.js"`. If the shim lives in
 // the temp dir alone, that relative path resolves to nothing. So
 // the helper copies the real source tree into the mirror first, and
 // the shim is written INTO the mirror. The compile then produces
 // the same output layout the gate expects
-// (`<tmp>/out/components/chat/_t6_13_helpers.js`).
+// (`<tmp>/out/components/chat/_my_helpers.js`).
 //
 // ## The judgement this file replaces
 //
@@ -106,7 +106,7 @@ export const SHIM_TSC_ARGS = [
  * @param {string} o.root    the TUI package root (the one with `src/`)
  * @param {string} o.tmp     a scratch directory (deleted and recreated)
  * @param {string} o.shimRel the shim's path RELATIVE to `src/`, e.g.
- *                            `components/chat/_t6_13_helpers.ts`
+ *                            `components/chat/_my_helpers.ts`
  * @param {string} o.body    the shim's source text
  * @param {string[]} [o.extraArgs] extra tsc flags
  * @returns {string} the absolute path of the COMPILED module

@@ -211,14 +211,19 @@ question has a picture attached instead of a guess).
 * The desktop does not import `chat/blocks.ts` yet. When it does, the
   two renderers will read one rule — but that is a separate round,
   and it touches the desktop's store.
-* The `## Summary` block is still extracted into a summary footer
-  rather than left in the markdown document as the desktop leaves
-  it. The footer is now UNBOXED (R389 removed the yellow border), so
-  it reads as part of the document, but the extraction itself is
-  still the TUI's T-6-13 convention.
-* The "⚠ auto-summary pending" line still appears on every reply
-  without a `## Summary` block. It is transient (the runtime injects
-  one within ~1s) but it is noise the desktop does not have.
+* ★ **CLOSED (R446, B45 #2)** — the `## Summary` footer and the
+  "⚠ auto-summary pending" line are **GONE**.  Both halves of that
+  sentence above were true when it was written; neither is true now:
+  the footer is not "still extracted" (the extraction is gone with
+  `components/chat/SummaryFooter.tsx`), and the "auto-summary pending"
+  line was **not** transient — the post-turn hook it was waiting for
+  (`aethercode-tasks`'s `engine/summary` package) is dead code that
+  nothing on the daemon's path reaches, so the line was on **every**
+  reply and never resolved.  Measured: 9 of 9 recorded assistant
+  messages took that branch.  The assistant turn is now rendered as
+  the markdown document it is.  The gate that keeps it gone is
+  `scripts/check-tui-summary-contract.py`; the reasoning is in
+  `doc/tech-docs/gap-register-r419-backlog.md` (B45 #2).
 
 ---
 

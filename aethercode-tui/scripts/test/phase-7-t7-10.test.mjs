@@ -18,7 +18,7 @@
 // OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 // SOFTWARE.
 
-// T-7-10: TUI smoke test (38 checks).
+// T-7-10: TUI smoke test.
 //
 // The spec calls for "38 checks" that exercise the new
 // Phase 6 + Phase 7 surfaces (RPC, session details,
@@ -37,6 +37,14 @@
 //     TranscriptEnricher)
 //   - 4 shell checks (state, tui, StatusBar, right panel)
 //   - 4 tsc compile checks (one per major surface)
+//
+// R446 (B45 #2): TWO of those checks are gone — the
+// `TranscriptEnricher` source check and its tsc compile.  The enricher was
+// the TUI half of an auto-summary convention with no producer anywhere in
+// the live system (it was imported by nothing but its own tests), and the
+// `SummaryFooter` it fed rendered "⚠ auto-summary pending" on EVERY
+// assistant turn.  The component and its convention are gone; see
+// docs/R446-tui-summary-contract.md.
 
 import { test } from "node:test";
 import assert from "node:assert/strict";
@@ -180,11 +188,10 @@ test("T-7-10: components/StaleWarning.tsx exports StaleWarning + STALE_THRESHOLD
   assert.match(src, /export\s+const\s+StaleWarning\b/);
   assert.match(src, /export\s+const\s+STALE_THRESHOLD_MS\s*=\s*30\s*\*\s*60\s*\*\s*1000/);
 });
-test("T-7-10: components/chat/TranscriptEnricher.ts exports the pure helpers", () => {
-  const src = read("src/components/chat/TranscriptEnricher.ts");
-  assert.match(src, /export\s+function\s+extractSummary\b/);
-  assert.match(src, /export\s+function\s+enrichmentRequired\b/);
-});
+// R446 (B45 #2): the `components/chat/TranscriptEnricher.ts` case is GONE.
+// The enricher was the TUI half of an auto-summary convention that had no
+// producer anywhere in the live system; it was imported by nothing but its
+// own tests.  See docs/R446-tui-summary-contract.md.
 
 // ----- 6. Shell (4 checks) -------------------------------------
 
@@ -273,10 +280,6 @@ test("T-7-10: tsc --strict compile of session/* + todo/* + StaleWarning", () => 
     ],
     { jsx: true },
   );
-});
-
-test("T-7-10: tsc --strict compile of TranscriptEnricher.ts", () => {
-  tscCompile("enricher", ["components/chat/TranscriptEnricher.ts"], { jsx: true });
 });
 
 test("T-7-10: tsc --noEmit of the full project is clean", () => {

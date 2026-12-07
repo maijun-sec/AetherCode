@@ -3929,10 +3929,12 @@ a gate. Both of those cost this round real time.
   `aethercode-tui/scripts/preview-r389.mjs` renders the real
   Scrollback with a realistic transcript so the question has a
   picture attached instead of a guess.** Still open: the desktop does
-  not import `chat/blocks.ts` yet; the `## Summary` block is still
-  extracted into a footer instead of left in the markdown; the
-  transient `⚠ auto-summary pending` line is still noise the desktop
-  does not have. Doc: `docs/R389-tui-chat-column.md`.
+  not import `chat/blocks.ts` yet. ★ **PARTLY CLOSED (R446, B45 #2)** — the
+  `## Summary` extraction and the `⚠ auto-summary pending` line are
+  gone: the convention had **no producer** (the post-turn hook the
+  line waited for is dead code nothing reaches), so the line was on
+  every reply and never resolved — 9 of 9 recorded assistant messages
+  took that branch. Doc: `docs/R389-tui-chat-column.md`.
 - **R389g** (the gates the R389 change broke, and the THREE defects
   the suite was hiding): the full TUI suite reported 61 failures after
   R389. A pristine `git worktree` at HEAD ran the SAME gate files and
@@ -8078,3 +8080,44 @@ Doc: `docs/R405-imperative-position.md`.
   - ⇒ ★ **两套分类器并存时，统一它是一个「决定」不是一次重构**：活着的 `classifyRisk` 对**任何** `bash` 都给 high，
     规则表给 `ls` / `curl` medium ⇒ 统一会**放宽** shell 规则 ⇒ 本波只把规则表的结论当**解释**送上 wire，
     **不带第二个风险等级**（渲染器看到的那个等级必须是**决定这次提问**的那个）。
+- **★ 一个恒亮且永不兑现的信号，比没有信号更糟 —— 「假信号」和「缺信号」要分清（R446 / 波次 67；实测）
+  - ⇒ **症状**：TUI 每一条助手消息后面都挂着 `⚠ auto-summary pending`，而它等的那个
+    post-turn hook（`aethercode-tasks` 的 `engine/summary` 整包 ＋ `engine/core/SupervisorService`）
+    **在守护进程的可达路径上为零** ⇒ 那行字**永远不会被兑现**，也永远不会消失。
+  - ⇒ ★ **先量再判**：用 TUI **自己的** `splitAssistantMessage`（从签入源码编译，不重写一遍）
+    跑守护进程真实录到的助手消息（`doc/round-notes/results.jsonl`）：**9 条真实助手消息，
+    0 条含 `## Summary`，9 条全走「没有摘要」那条分支** ⇒ 对照组（真带该标题的消息）解析正常
+    ⇒ **量具没坏，是真的没有摘要可找** ⇒ ⇒ 「这里有 bug」这个判断本身要拿数据说话。
+  - ⇒ ★ **删死组件 ≠ 删掉它的承诺**：约定没了 ⇒ 那条「本轮没有摘要」的承诺也**没有实现**
+    ⇒ 要么补上，要么**登记成缺口**（本轮登记为 B45 #2「部分修」），不能让它跟着文件一起消失。
+  - ⇒ ★ **「本轮没有摘要」在活路径上不可判定**：守护进程要的是**散文**摘要
+    （`AetherCodeAgent.defaultSystemPromptFragment` 的「End with a one-paragraph summary」），
+    而且**只在规划流程里**要 ⇒ 没有可机检的标记 ⇒ 客户端只能**猜** ⇒ 一个没有生产者的猜测恒为真
+    ⇒ 正是本轮删掉的那行。
+  - ⇒ ★ **真要补上需要三件同时到位**：① 守护进程侧**可判定**的摘要契约 ② wire 上的裁决字段
+    ③ 两端渲染**守护进程的裁决**而不是各自猜 ⇒ 代价是**产品决定**（提示词标记 vs 守护进程自算），
+    **实现侧不能替产品选** ⇒ ⇒ 登记成缺口，让下一轮带着事实来，而不是带着原始承诺来。
+  - ⇒ ★ **守护进程侧「有没有生产者」必须按可达性判，不能按字面搜**：`engine/summary` 包里
+    **字面上就含** `## Summary` ⇒ 按字面搜会判「有生产者」⇒ 门禁会放行一个假信号
+    ⇒ 新建 `scripts/daemon-reachability.py`（Java 侧可达性量具，从守护进程入口
+    `org.aethercode.cli.Main` 出发；边 ＝ import / 同包类型名 / 内联全限定名 / 反射字符串）
+    ⇒ 它分**三集合**报告：守护进程路径上 357 / 只在别的产品上 272 / 谁都到不了 759。
+  - ⇒ ★ **「死」与「不在守护进程路径上」是两回事**：reactor 里有 `aethercode-deepagents` /
+    `aethercode-talon` / `aethercode-acp` 三个别的产品 ⇒ 只被它们够到的类**不是死代码**，
+    只是**客户端够不到** ⇒ 判「死」要问对产品。
+  - ⇒ ★ **门禁要问对对象**：新门禁 `scripts/check-tui-summary-contract.py` 的不变量是
+    **「客户端只有守护进程真的产出这个标记，才允许探测它」** ⇒ 探测器 ＝ **消费**位置
+    （正则字面量，或交给 `match` / `startsWith` / `includes` 的字符串），产出者 ＝ **发射**位置
+    （`lines.push(...)` 之类）⇒ 两侧必须用**同一个模式**匹配（探测器写 `/^##\s+Summary/`、
+    产出者写 `## Summary` ⇒ 拼写不一致就会漏判）。
+  - ⇒ ★ **量具不能有「静默为空」的路径**：写门禁时客户端扫描函数里多了一个 `yield`
+    ⇒ 变成**生成器** ⇒ `return out` 从不交出文件 ⇒ 门禁**什么都没扫**却**报绿**
+    ⇒ ⇒ **「量不到」必须说「没量到」，不能报绿**（缺树现在是 exit 2 ＝ NOT MEASURED）
+    ⇒ ★ **反向验就是抓这个的**：没有反向验的门禁会把真空报绿。
+  - ⇒ ★ **反向验必须跑门禁自己的测量路径**（另写一份近似实现等于没验）⇒ 另一个真洞：
+    全限定名正则把**方法名**一起吞了 ⇒ 活类被判死 ⇒ 丢掉尾部小写段。
+  - ⇒ ★ **仓里提交「生成出来的测试夹具」是隐患**：`_t6_13_helpers.ts` / `_t7_03_shim.ts`
+    是 R388d 旧式 shim 的残留，被提交进 `src/`，存在的唯一理由是「让某个测试在签入的树里有东西可 import」
+    ⇒ 正是 `shim-compile.mjs` 的注释在警告的那种形状 ⇒ 本轮一并删掉。
+  - ⇒ ★ **文档不得描述已删行为**：`docs/R389-tui-chat-column.md` 与本仓的 R389 那条都写了
+    那个 footer ⇒ 改代码不改文档 ⇒ 文档会把已不存在的东西说成存在 ⇒ 同轮改掉。

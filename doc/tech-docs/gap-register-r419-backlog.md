@@ -1005,8 +1005,8 @@ coupling it was meant to remove. Slug uniqueness is checkable from the
 register; "this slug still points at the thing we registered" is checkable
 only by the human who chose it.
 
-**Why it is its own round:** 125 item-level rows carry an identity today
-  (§2.3 8 + §三 17 + §四 6 + §五 1 + §7.2 93). Each needs a slug **chosen on
+**Why it is its own round:** 126 item-level rows carry an identity today
+  (§2.3 8 + §三 17 + §四 6 + §五 1 + §7.2 94). Each needs a slug **chosen on
 purpose**, and a bulk-generated set would be derived from the current text --
 i.e. the failure, spelled differently. One round, 124 decisions, plus the
 uniqueness gate.
@@ -2077,7 +2077,7 @@ forgotten. ⇒ the six that are still open:
 | # | the promise | why it is still open | where the data is |
 |---|---|---|---|
 | 1 | **the consent dialog explains WHY a call is risky** | **CLOSED (R444)** -- the payload now carries `categories` and `matchedRules`, and both LIVE renderers show them (the desktop's chat banner + right-panel list, the TUI's permission card) ⇒ see "B45 #1 · CLOSED (R444)" below | the engine HAD it: `RiskCategorizer` fills `CategoryResult.matchedRules`, and `GrantsAuditLog` writes it into the audit log. ★ **the TUI's `ConsentPrompt` was NOT the renderer** -- it renders a "Matched rules" section, but it is not in the import graph of the entry points (⇒ B49); the card that IS mounted is `Scrollback.tsx`'s `PermissionCard` |
-| 2 | **the user is told when a turn produced no summary** | `SummaryBlock` had no producer; the supervisor path writes a plain-text line into the message body instead | the daemon side (`PostTurnSummaryHook` / `SummaryFallback` in `aethercode-tasks`) |
+| 2 | **the user is told when a turn produced no summary** | **PARTLY CLOSED (R446)** -- the TUI *did* show a line, but it was a **permanently-true promise nobody kept** ("auto-summary pending", waiting for a post-turn hook that is dead code) => it was removed; the real verdict ("this turn produced no summary") still has no decidable source => see "B45 #2 · PARTLY CLOSED (R446)" below | the daemon side (`PostTurnSummaryHook` / `SummaryFallback` in `aethercode-tasks`) -- measured **DEAD**: nothing on the daemon's path reaches them |
 | 3 | **the stall escalates (30s / 2m / 5m)** | the desktop has ONE stale signal: the Header's status pill, with the 60s floor the user chose in R349 | the store has everything (`lastChunkTs`, `isStreaming`, `currentSubTaskId`) |
 | 4 | **a task detail view** (id / created / duration / cancel / status filter) | the live task surface is `KanbanPanel` -- a board of cards with drag-to-change-status | `listTasks` returns `TaskInfo` with `createdAtMs` / `endedAtMs` (duration is computable); `cancelTask` cancels the in-flight run (there is no per-task kill RPC) |
 | 5 | **the theme catalogue, the font family, the font size** | the desktop's theme is a binary light/dark toggle persisted in `localStorage`; the `aethercode-themes` package is not a declared dependency | the package exists at the repository root, but the daemon's `theme/*` RPCs were **withdrawn in R437** ⇒ the wire cannot carry it either |
@@ -2181,6 +2181,119 @@ question ("exactly ONE method may PUBLISH the ask") plus "every wrapper
 delegates" -- so the next wrapper does not silently turn the pin red.
 
 ---
+
+### B45 #2 · PARTLY CLOSED (R446) -- the "auto-summary pending" line was a promise nobody kept
+
+**Shape:** the promise is "the user is told when a turn produced no summary".
+The TUI *did* tell the user -- on **every** assistant turn -- with the line
+`⚠ auto-summary pending`.  Its own documentation said the post-turn hook would
+"populate it within ~1s".
+
+★ **and that hook does not exist.**  The machinery that was supposed to fill it
+in is `aethercode-tasks`'s `engine/summary` package (`PostTurnSummaryHook` /
+`LlmBackedSummaryHook` / `SummaryExtractor` / `SummaryFallback`), wired by
+`engine/core/SupervisorService` -- and **nothing on the daemon's path reaches
+any of them** (measured with `scripts/daemon-reachability.py`; see the table
+below).  ⇒ the line was a **permanently-true warning about something that was
+never going to happen**.
+
+⇒ **measured, not asserted**: the TUI's own `splitAssistantMessage` (compiled
+from the checked-in source, not re-implemented) was run over the assistant
+messages the daemon had actually recorded (`doc/round-notes/results.jsonl`):
+
+| what | count |
+|---|---|
+| real assistant messages found | 9 |
+| of those, a `## Summary` block was found | **0** |
+| of those, the footer took the "no summary" branch | **9** |
+
+⇒ the control (a message that *does* carry the heading) parses fine, so the
+splitter is not broken -- **there is simply no summary to find**.  The daemon's
+system prompt asks for "a one-paragraph summary" (in the planning flow, as
+prose -- `AetherCodeAgent.defaultSystemPromptFragment`); it never asks for a
+`## Summary` block, and no live code emits one into an assistant turn.
+
+**What this wave changed:**
+
+- the TUI's whole `## Summary` convention is **gone** --
+  `components/chat/SummaryFooter.tsx` and `components/chat/TranscriptEnricher.ts`
+  deleted (the second one was an orphan: imported by nothing but its own tests),
+  `components/ChatBlocks.tsx` renders the assistant turn as the markdown
+  document it is, and the three test files that pinned the convention went with
+  them.  ⇒ **no false signal**; the turn reads the way the desktop reads it.
+- two **tracked** leftovers of the pre-R388d test style went too
+  (`src/components/chat/_t6_13_helpers.ts` and `_t7_03_shim.ts`): they were
+  generated one-liners committed into `src/`, existing only so that a test had
+  something inside the checked-in tree to import -- the exact shape the
+  `shim-compile.mjs` comment warns about.
+- the daemon-side census: `scripts/daemon-reachability.py` -- the Java
+  counterpart of the repo's TypeScript reachability gate.  It answers "can the
+  daemon reach this class?" from the daemon's entry points, and it separates
+  three answers that are easy to confuse:
+
+  | set | count | meaning |
+  |---|---|---|
+  | on the daemon's path | 357 | the daemon can reach it |
+  | reachable only from another product | 272 | `aethercode-deepagents` / `aethercode-talon` / `aethercode-acp` use it -- it is NOT dead, it is just not the daemon's |
+  | reachable from no product | 759 | dead in the whole reactor |
+
+  ⇒ the `engine/summary` package is in the **third** row: dead code with its
+  own test suite.
+
+**The gate** `scripts/check-tui-summary-contract.py` (one invariant + a
+self-test + two reverse checks):
+
+★ **a client may DETECT a marker only if the daemon PRODUCES it.**
+
+- a client **detector** is a line that *consumes* the marker (a regex literal,
+  or a string handed to `match` / `startsWith` / `includes` / ...);
+- a client **producer** is a line that *emits* it (the desktop's RPC-diagnostics
+  panel writes its own `## Summary` report heading -- that is a producer, and
+  it is not a defect);
+- a daemon **producer** is a class **on the daemon's path** whose source
+  contains the marker.
+
+⇒ a detector with no daemon producer is the defect.  The gate is
+self-testing (the classifier must agree with six hand-written cases), and its
+two reverse checks (inject a detector / inject the tag detector) both bite.
+
+★ **and the gate found a hole in ITSELF while it was being written**: the
+client-source scanner was accidentally a *generator* (a stray `yield` in its
+"tree missing" branch), so `return out` never handed the files over, the gate
+scanned **nothing**, and it reported **green**.  ⇒ ★ **a gate that measures
+nothing must say so, not pass** -- the missing-tree case is now a plain
+`return None`, which becomes NOT MEASURED (exit 2).  The reverse checks are
+what caught it; a green gate with no reverse check would have shipped a
+vacuum.
+
+**★ WHAT IS STILL OPEN (and why it is a gap, not a bug):**
+
+the promise itself -- "the user is told when a turn produced no summary" -- is
+still unmet, because **"this turn produced no summary" is not a decidable
+fact** on the live path:
+
+1. the daemon asks for the summary as **prose** ("a one-paragraph summary"),
+   and only inside the planning flow -- there is no machine-checkable marker
+   to detect;
+2. the only machine-checkable form that exists (`## Summary` + the
+   `<auto-summary>` tag) was **never asked for by any live prompt** -- it
+   belongs to the dead package;
+3. so a client can only GUESS, and a guess that has no producer is a
+   permanently-true signal -- which is precisely what this wave deleted.
+
+⇒ **to close it, three things have to exist together**:
+① a **decidable** summary contract on the daemon side (a marker the model is
+asked for, or a fact the daemon computes itself -- not a prose instruction);
+② the daemon publishing the verdict **on the wire**;
+③ both renderers showing **the daemon's verdict**, not each guessing.
+
+⇒ the cost is a product decision, not a wiring detail: the two ways to make
+it decidable are (a) a prompt that asks the model for a marker (a shape
+change every client sees, and a shape the model may ignore) or (b) a daemon
+that computes the summary itself (no extra model call, but it is a different
+thing from "the model's closing paragraph").  ⇒ registered as a gap, with the
+measurement above, so the next round picks it up with facts rather than with
+the original promise.
 
 ### B48 -- TWO risk classifiers, and the rule table is the MORE LENIENT one
 
@@ -3155,6 +3268,7 @@ starts from the truth):
 | 63 | **桌面端最后三个「零渲染点」组件：不是删，是接线** —— 波次 64 / R443：判据仍然是「数据背后有没有」，而上一波判的是「组件背后的数据有没有」⇒ 授权过滤器**接进活着的设置页**（`pages/SettingsPage.tsx` 渲染它；它原来只被一个从未被挂载的组件引用，所以活着的设置页列了每一条授权却没有任何窄窄的方法）⇒ 匹配规则搬进控件模块（`matchesGrantFilter`：规则与陈述它的控件是一件事），并且补上了它从来没有过的样式（全仓没有一份样式表样式过它）⇒ 授权列表是活着的 `PermissionsTab` 的重复品，删⇒ 会话行的**那两行搬到了活着的行上**（`SessionSummaryLines.tsx`，由 `SessionList.tsx` 的**两条渲染路径**共用）—— 守护进程从 R270 起就在每一行填 `lastAgentEvent`（它自己都有契约测试），而桌面端从来不绘：数据在，渲染器不在⇒ ⇒ **门禁名单清空**（18 → 11 → 3 → 0）⇒ 规则变成**无条件**：每个 `src/components/**` 文件都必须从入口可达，没有名单可查⇒ ★ **名单就是死代码的藏身处**，每一条都是一句没人兑现的承诺⇒ ★ **两个 pin 跟着代码走**（`smoke.test.tsx` 的 check 5 / 26 改问活问题：行绘不给给摘要行？设置页渲染过滤器？）—— **问「这个文件存在吗」分不出活组件与死组件**，它只认得名字 | 64 | *this round* |
 | 64 | **许可提问现在说得出「为什么」** —— 波次 65 / R444 收 B45 #1：守护进程从 T-233/T-234 起就带着规则表（哪些规则命中、发出哪些类别），而 `permission_request` 的载荷里一个字也没有 ⇒ 用户只被告知「risk: high」，从不知道**哪条规则**让它变高 ⇒ ★ **wire 上新增两个字段**（`categories` / `matchedRules`，**空也发布**）：「已分类且命中规则」/「已分类但没命中规则」（`matchedRules: []` 本身就是答案）/「没分类」（字段**不存在**）—— **三种状态，不是两种** ⇒ 守护进程侧：`RiskExplanation`（新 record，**刻意不含风险等级** —— 渲染器看到的那个等级必须是**决定这次提问**的那个，规则表自己还有一个等级，两者都带上就没法说清是谁决定的；形状由**结构**钉住：record 恰好两个分量）＋ `JsonRpcPermissionPrompter` 查表 ＋ `AetherCodeMethods.askPermissionWithExplanation(...)`（**新包装层，不是新参数** —— `askPermission` 是每个测试桩都覆写的方法，改签名就是改它们实现的契约，而症状只会是一个超时；verdict 走一条**被读取并清空**的字段通道，和 deadline 已有的一套做法一样，所以它不会漏进下一次提问）⇒ ★ **渲染器接在活着的面上**：桌面端 `components/consent/ConsentModal.tsx` **是死的**（`consentRequestId` 只被设成 `null`，渲染条件永远不成立 ⇒ 它从不渲染）⇒ 桌面端活着的是聊天横幅（`PermissionPromptBanner`）与右栏列表（`PermissionList`）⇒ TUI 侧三个同意组件（`ConsentPrompt.tsx` / `PermissionModal.tsx` / `components/consent/ConsentModal.tsx`）**都不在入口的 import 图里** ⇒ TUI 活着的是 `Scrollback.tsx` 的 `PermissionCard` ⇒ ★ **每端的句子只写一份**：桌面端 `components/permissions/RiskWhy.tsx`（横幅与列表共用，只有**措辞**不同 —— 横幅说中文、右栏说英文）；TUI 端 `src/permissionWhy.ts`（纯模块 ⇒ Node 门禁能 import 真正上线的那一份，而不是重写一遍）⇒ 门禁三道：Java 8 例（载荷带规则 / 空是空 / 无是无 / 不带第二个等级 / 不漏进下一次）、桌面端 9 例、TUI 14 例 ⇒ ★ **顺手改对一条 pin**：`r388m-permission-deadline.test.mjs` 数的是 `askPermission*` 入口个数（2）并把 deadline 包装层**按名字**钉住 —— 两个都是**会动的真相的拷贝**（每多一样要随提问走的信息就多一层包装）⇒ 计数改 3，**并**改问真正的问题（「有且只有一个方法可以**发布**这次提问」）＋「每个包装层都要委派」 | 65 | *this round* |
 | 65 | **仓里有 28 个文件的中文被 GBK 解码器咬掉过** —— 波次 66 / R445 收 B46：PowerShell 5.1 的 `Get-Content` / `Set-Content`（不带 `-Encoding UTF8`）按系统 ANSI 代码页读写文件 —— 这台机器上是 cp936 ⇒ 一个 UTF-8 文件被按 GBK 解一遍、再按 GBK 写回去 ⇒ **中文被重新配对**（字还在，字节变了），而落在 ASCII 边界上的那两个字节被 .NET 的解码器**整段吃掉、只吐一个 ASCII `?`** ⇒ **那一处永久丢字**（不是「显示难看」，是**原文没了**）⇒ ★ **损坏是局部的**（cp936 往返对字节流**是恒等的**，只有非法跨度处才丢字节）⇒ **「整篇乱码」那个旧模型是错的** ⇒ 34 个命中文件里排除 3 个第三方数据集与 4 处**故意举例**后，**28 个第一方文件、124 个位点**受损 ⇒ ★ **还原不是猜的**（每个位点三重合议）：**干净祖先**（`AgentRegistry.java` 8 处 + `SettingsPage.css` 1 处，历史版本里原文就在）/**跨文件干净副本**（`GrantsCliTest` 8 处 ⇒ 主源码 `GrantsCli.java`；`docs/R377` 的 3 个 `U+FFFD` ⇒ `AGENTS.md` 同一句的干净版 ⇒ `变体`）/ **前向 oracle**（`T^g(候选) == 观测`，g=1..3：`鈫` + `?` ⇒ **唯一**候选 `→ `；`鈭` + `?` ⇒ **唯一** `∈ `；`鈮` + `?` ⇒ **唯一** `≥ `；用户可见串 `"[R89 重试子任务] "` 与 `"\n\n提示: "` ⇒ **逐字节 EXACT 命中**）⇒ 剩下的靠 **`U+FFFD` 的个数定字数**（1 汉字 ⇒ 2 个，2 汉字 ⇒ 3 个，已在两个已证例上验过）＋上下文 ⇒ ★ 另有一个文件**根本不是文本**：`docs/R361` 里有 **4583 字节的裸 cp936**（中文当年是按 GBK 写的）⇒ **连续解码零丢失**（`net_encode(net_decode(x)) == x`）⇒ 整段无损还原（那是用户原始 bug 报告与整段 R361 修复记录）⇒ ★ **门禁** `scripts/check-repo-encoding.py`（五道检查 + 量具自检 + **精确字符串**放行表（**不按文件放行**）+ **过期自检** ⇒ 放行表不会变成没人兑现的承诺清单）⇒ **六项反向验全咬**：注伤必红且点名文件、过期放行条目必红、干净树必绿、门禁自己没被跟踪 ⇒ 退出码 2（没量到） | 66 | *this round* |
+| 66 | **TUI 的「auto-summary pending」是一条没人兑现的承诺，且每轮都亮** —— 波次 67 / R446 收 B45 #2：★ **先量再判** —— 用 TUI **自己的** `splitAssistantMessage`（从签入源码编译，不重写一遍）跑守护进程真实录到的助手消息（`doc/round-notes/results.jsonl`）：**9 条真实助手消息，0 条含 `## Summary`，9 条都走了「没有摘要」那条分支** ⇒ 也就是说 TUI **每一条**助手消息后面都挂着那行「⚠ auto-summary pending」；对照组（真带 `## Summary` 的消息）解析正常 ⇒ **量具没坏，是真的没有摘要可找** ⇒ ★ **它等的那个 post-turn hook 根本不存在**：`aethercode-tasks` 的 `engine/summary` 整包 + `engine/core/SupervisorService` **在守护进程的可达路径上为零**（用新建的 `scripts/daemon-reachability.py` 量：守护进程路径上 357 个类 / 只在别的产品上 272 个 / 谁都到不了 759 个）⇒ **那条提示永远不会被兑现** ⇒ ⇒ **整条 `## Summary` 约定删掉**（TUI 的 `SummaryFooter.tsx` + 孤儿 `TranscriptEnricher.ts` + 三个钉住它的测试文件 + 两个被提交进 `src/` 的 R388d 旧式 shim 残留），`ChatBlocks.tsx` 改回把助手轮次**当 markdown 文档渲染**（桌面端一直就是那样）⇒ ★ **门禁** `scripts/check-tui-summary-contract.py`（一条不变量：**客户端只有在守护进程真的产出这个标记，才允许探测它** + 量具自检 + 两个反向验）⇒ ★ **门禁写的时候先抓到了它自己的洞**：客户端扫描函数里多了一个 `yield`，变成了生成器 ⇒ 门禁**什么都没扫**却报绿 ⇒ ⇒ **「量不到」必须说「没量到」，不能报绿**（缺树现在是 exit 2） | `aethercode-tui/src/components/chat/SummaryFooter.tsx` / `aethercode-tui/src/components/chat/TranscriptEnricher.ts` / `scripts/check-tui-summary-contract.py` / `scripts/daemon-reachability.py` | 67 | *this round* |
 ★ **the Wave cell is the wave that added the row** -- that is what it is
 for rows 1-40 and for rows 60+. **For rows 41-59 it duplicates the row
 index instead** (those cells were filled in mechanically, and the rounds

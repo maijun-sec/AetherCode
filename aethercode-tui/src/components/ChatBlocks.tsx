@@ -51,7 +51,6 @@ import type { Turn } from "../state.js";
 import { formatDuration } from "../state.js";
 import { t, icon } from "../theme.js";
 import { Markdown } from "./Markdown.js";
-import { SummaryFooter, splitAssistantMessage } from "./chat/SummaryFooter.js";
 import {
   buildEditSnippetFromInput,
   finalThinkIndex,
@@ -193,12 +192,16 @@ const BlockView: React.FC<{
     // answer, and the desktop's rule is that the final reasoning is
     // never folded away.
     //
-    // The `## Summary` footer is the TUI's own convention (T-6-14):
-    // the summary is pulled out of the body and rendered last, so it
-    // is always on screen even when the body is long.
-    const { lead, summary } = splitAssistantMessage(block.md);
-    const body = lead.trim();
-    if (!body && !summary) return null;
+    // R446 (B45 #2): there is NO `## Summary` footer any more.  The
+    // convention had NO producer — the daemon never asks the model for
+    // a `## Summary` block, and no live code emits one into an
+    // assistant turn — so the only thing that footer could ever render
+    // was "⚠ auto-summary pending" on EVERY assistant turn, promising a
+    // post-turn hook that does not exist.  Measured: 9 of 9 recorded
+    // assistant messages took that branch.  The body is rendered as it
+    // arrives.
+    const body = block.md;
+    if (!body.trim()) return null;
     // The user folded it (Tab) — show the one-line preview, the way
     // the old per-turn renderer did.
     if (!open) {
@@ -207,14 +210,12 @@ const BlockView: React.FC<{
           <Text dimColor>
             {truncate(body.replace(/\n+/g, " "), turn?.previewChars ?? 240)} · Tab to expand
           </Text>
-          <SummaryFooter summary={summary} />
         </Box>
       );
     }
     return (
       <Box flexDirection="column">
-        {body ? <Markdown text={body} /> : null}
-        <SummaryFooter summary={summary} />
+        <Markdown text={body} />
       </Box>
     );
   }
