@@ -1005,8 +1005,8 @@ coupling it was meant to remove. Slug uniqueness is checkable from the
 register; "this slug still points at the thing we registered" is checkable
 only by the human who chose it.
 
-**Why it is its own round:** 126 item-level rows carry an identity today
-  (§2.3 8 + §三 17 + §四 6 + §五 1 + §7.2 94). Each needs a slug **chosen on
+**Why it is its own round:** 127 item-level rows carry an identity today
+  (§2.3 8 + §三 17 + §四 6 + §五 1 + §7.2 95). Each needs a slug **chosen on
 purpose**, and a bulk-generated set would be derived from the current text --
 i.e. the failure, spelled differently. One round, 124 decisions, plus the
 uniqueness gate.
@@ -2295,6 +2295,100 @@ thing from "the model's closing paragraph").  ⇒ registered as a gap, with the
 measurement above, so the next round picks it up with facts rather than with
 the original promise.
 
+### B47 · CLOSED (R447) -- 桌面端聊天列上十八个死导出与二百零七条死规则
+
+**Shape:** the desktop's chat column (`MessageList.tsx` + `MessageList.css`)
+carried the whole legacy card UI -- the compact "preparing" card, the
+sub-task card, the step card, the tool pill -- **as exports and as CSS
+rules that nothing rendered any more**.  The chat has been a flat per-block
+markdown stream since R182 (`buildBlocks` -> `BlockView`).
+
+★ **and they were kept alive by the TESTS, not by the product.**  The file
+said it out loud: those symbols were exported "so the preparingCardR177 /
+preparingCardR182 source-pin tests keep passing".  ⇒ **a source pin that
+regex-matches the TEXT of a symbol keeps that symbol alive after the UI it
+served is gone** -- and every tool agreed with the lie: `tsc` was happy (the
+symbol IS exported), the reachability gate was happy (the FILE is
+reachable), the tests were happy (they matched the text).
+
+**Measured (not asserted):**
+
+| what | count |
+|---|---|
+| dead exports in `MessageList.tsx` | **17** (8 of them components whose whole body was `return null`, 9 helpers with zero call sites) |
+| dead exports found by the new gate elsewhere | **1** (`VariableSizeListHandle` in `SessionListVirtual.tsx`) |
+| dead CSS rules in `MessageList.css` | **207** (114 classes) -- **65% of the file** |
+| test cases pinning the fossils | **14** |
+
+**What this wave changed:**
+
+- the 18 dead exports deleted; `tsc` then named the two orphans it left
+  behind (`fmtDur`, the `AgentSection` interface) -- also deleted;
+- the 207 dead CSS rules deleted **together with the comments that
+  described them** (a comment that explains CSS that no longer exists is a
+  second copy of a lie); the live chat's own styling is untouched;
+- ★ **the two surviving comments that still described the card UI**
+  (".step-text", ".message-assistant .md-body") now name the LIVE surface
+  (`.agent-block*`) -- the rules they described were gone, but the prose
+  that described them stayed;
+- ★ **the pins now ask the live question** (14 rewritten cases): the live
+  renderer is `buildBlocks` / `BlockView` / `AgentMarkdownMessage`, the live
+  cursor is the `agent-cursor` span, the live chat CSS is `.agent-block*`;
+- ★ **and the promise those pins were carrying is back on the live
+  surface**: R205 had raised the model's text to 16px / 1.8
+  (`.message-assistant .md-body`) and the thinking stream to 15.5px / 1.7
+  (`.step-text`).  Both classes died with the card UI -- and the pins kept
+  matching the dead names, so the intent silently stopped applying (the
+  live model text was **13px**).  ⇒ the numbers now live on
+  `.agent-block-body` (16px / 1.8) and `.agent-block-think
+  .agent-block-body` (15.5px / 1.7).
+
+**The gate** `scripts/check-desktop-dead-exports.py`:
+
+> every symbol exported from `aethercode-desktop/src/components/**` must have
+> at least one caller.
+
+- it counts **call sites** (comments stripped; the definition itself does
+  not count; a name in a test counts as a reference);
+- self-test (4 hand-written cases) + **two reverse checks** that run the
+  gate's own measurement path (a dead export must turn it RED; a symbol
+  with a caller must NOT be reported);
+- three states: `0` OK / `1` BROKEN / `2` NOT MEASURED.
+
+★ **the measuring tools were wrong four times, and only a self-check caught it**:
+
+1. the first dead-CSS census extracted class names by **pairing quotes** --
+   a JSX text with an apostrophe shifted the pairing, so it reported the
+   LIVE `.agent-block-body` as dead ⇒ the replacement test is a whole-token
+   search over the raw text (never the quote pairing);
+2. the CSS cleaner's first version computed the "surviving" text by cutting
+   the **live** spans out instead of the dead ones ⇒ it collected the
+   animation names from the dead rules ⇒ it dropped the **four live**
+   `@keyframes` and kept the one dead one ⇒ ⇒ **the tool now carries two
+   self-checks**: every animation name must still have its `@keyframes`,
+   and no reachable class may be dropped;
+3. ★ **a dynamic prefix is not a class name**: `id: `step-${n}`` is a step
+   ID, and treating `step-` as a class prefix kept every `.step-*` rule
+   alive ⇒ the prefixes are now collected **only from `className=`
+   expressions**.
+4. ★ **a DEAD ANCESTOR kills the whole descendant chain**: the cleaner
+   called a rule dead only when **ALL** of its class selectors were
+   unused -- but `.message-assistant .message-role` keeps `.message-role`
+   alive (the user bubble's "you" label, the compaction summary's
+   "compaction" label) ⇒ the rule was KEPT, while `.message-assistant` is
+   rendered **nowhere** ⇒ the compound can never match ⇒ the rule was dead
+   **in effect**.  ⇒ **a rule's alternatives are judged one at a time, and
+   a descendant chain dies as soon as ONE link in it is dead** ⇒ that rule
+   was cut too (⇒ the count above is **207**, not 206), and the file now
+   declares 48 classes of which **0** are dead.
+   ★ ★ and the same hole in the tool is why the number was wrong in the
+   first place: the register quoted a number that a **stale report file**
+   carried, while the **diff** (HEAD 295 rules → 89) said 207 ⇒ ⇒ **the
+   number in the register is measured from the DIFF, never from a tool's
+   saved report** (a report is written against an intermediate state of the
+   file, and it is not regenerated when the tool is fixed).
+
+---
 ### B48 -- TWO risk classifiers, and the rule table is the MORE LENIENT one
 
 **Shape:** the daemon classifies a tool call's risk TWICE, by two
@@ -3269,6 +3363,7 @@ starts from the truth):
 | 64 | **许可提问现在说得出「为什么」** —— 波次 65 / R444 收 B45 #1：守护进程从 T-233/T-234 起就带着规则表（哪些规则命中、发出哪些类别），而 `permission_request` 的载荷里一个字也没有 ⇒ 用户只被告知「risk: high」，从不知道**哪条规则**让它变高 ⇒ ★ **wire 上新增两个字段**（`categories` / `matchedRules`，**空也发布**）：「已分类且命中规则」/「已分类但没命中规则」（`matchedRules: []` 本身就是答案）/「没分类」（字段**不存在**）—— **三种状态，不是两种** ⇒ 守护进程侧：`RiskExplanation`（新 record，**刻意不含风险等级** —— 渲染器看到的那个等级必须是**决定这次提问**的那个，规则表自己还有一个等级，两者都带上就没法说清是谁决定的；形状由**结构**钉住：record 恰好两个分量）＋ `JsonRpcPermissionPrompter` 查表 ＋ `AetherCodeMethods.askPermissionWithExplanation(...)`（**新包装层，不是新参数** —— `askPermission` 是每个测试桩都覆写的方法，改签名就是改它们实现的契约，而症状只会是一个超时；verdict 走一条**被读取并清空**的字段通道，和 deadline 已有的一套做法一样，所以它不会漏进下一次提问）⇒ ★ **渲染器接在活着的面上**：桌面端 `components/consent/ConsentModal.tsx` **是死的**（`consentRequestId` 只被设成 `null`，渲染条件永远不成立 ⇒ 它从不渲染）⇒ 桌面端活着的是聊天横幅（`PermissionPromptBanner`）与右栏列表（`PermissionList`）⇒ TUI 侧三个同意组件（`ConsentPrompt.tsx` / `PermissionModal.tsx` / `components/consent/ConsentModal.tsx`）**都不在入口的 import 图里** ⇒ TUI 活着的是 `Scrollback.tsx` 的 `PermissionCard` ⇒ ★ **每端的句子只写一份**：桌面端 `components/permissions/RiskWhy.tsx`（横幅与列表共用，只有**措辞**不同 —— 横幅说中文、右栏说英文）；TUI 端 `src/permissionWhy.ts`（纯模块 ⇒ Node 门禁能 import 真正上线的那一份，而不是重写一遍）⇒ 门禁三道：Java 8 例（载荷带规则 / 空是空 / 无是无 / 不带第二个等级 / 不漏进下一次）、桌面端 9 例、TUI 14 例 ⇒ ★ **顺手改对一条 pin**：`r388m-permission-deadline.test.mjs` 数的是 `askPermission*` 入口个数（2）并把 deadline 包装层**按名字**钉住 —— 两个都是**会动的真相的拷贝**（每多一样要随提问走的信息就多一层包装）⇒ 计数改 3，**并**改问真正的问题（「有且只有一个方法可以**发布**这次提问」）＋「每个包装层都要委派」 | 65 | *this round* |
 | 65 | **仓里有 28 个文件的中文被 GBK 解码器咬掉过** —— 波次 66 / R445 收 B46：PowerShell 5.1 的 `Get-Content` / `Set-Content`（不带 `-Encoding UTF8`）按系统 ANSI 代码页读写文件 —— 这台机器上是 cp936 ⇒ 一个 UTF-8 文件被按 GBK 解一遍、再按 GBK 写回去 ⇒ **中文被重新配对**（字还在，字节变了），而落在 ASCII 边界上的那两个字节被 .NET 的解码器**整段吃掉、只吐一个 ASCII `?`** ⇒ **那一处永久丢字**（不是「显示难看」，是**原文没了**）⇒ ★ **损坏是局部的**（cp936 往返对字节流**是恒等的**，只有非法跨度处才丢字节）⇒ **「整篇乱码」那个旧模型是错的** ⇒ 34 个命中文件里排除 3 个第三方数据集与 4 处**故意举例**后，**28 个第一方文件、124 个位点**受损 ⇒ ★ **还原不是猜的**（每个位点三重合议）：**干净祖先**（`AgentRegistry.java` 8 处 + `SettingsPage.css` 1 处，历史版本里原文就在）/**跨文件干净副本**（`GrantsCliTest` 8 处 ⇒ 主源码 `GrantsCli.java`；`docs/R377` 的 3 个 `U+FFFD` ⇒ `AGENTS.md` 同一句的干净版 ⇒ `变体`）/ **前向 oracle**（`T^g(候选) == 观测`，g=1..3：`鈫` + `?` ⇒ **唯一**候选 `→ `；`鈭` + `?` ⇒ **唯一** `∈ `；`鈮` + `?` ⇒ **唯一** `≥ `；用户可见串 `"[R89 重试子任务] "` 与 `"\n\n提示: "` ⇒ **逐字节 EXACT 命中**）⇒ 剩下的靠 **`U+FFFD` 的个数定字数**（1 汉字 ⇒ 2 个，2 汉字 ⇒ 3 个，已在两个已证例上验过）＋上下文 ⇒ ★ 另有一个文件**根本不是文本**：`docs/R361` 里有 **4583 字节的裸 cp936**（中文当年是按 GBK 写的）⇒ **连续解码零丢失**（`net_encode(net_decode(x)) == x`）⇒ 整段无损还原（那是用户原始 bug 报告与整段 R361 修复记录）⇒ ★ **门禁** `scripts/check-repo-encoding.py`（五道检查 + 量具自检 + **精确字符串**放行表（**不按文件放行**）+ **过期自检** ⇒ 放行表不会变成没人兑现的承诺清单）⇒ **六项反向验全咬**：注伤必红且点名文件、过期放行条目必红、干净树必绿、门禁自己没被跟踪 ⇒ 退出码 2（没量到） | 66 | *this round* |
 | 66 | **TUI 的「auto-summary pending」是一条没人兑现的承诺，且每轮都亮** —— 波次 67 / R446 收 B45 #2：★ **先量再判** —— 用 TUI **自己的** `splitAssistantMessage`（从签入源码编译，不重写一遍）跑守护进程真实录到的助手消息（`doc/round-notes/results.jsonl`）：**9 条真实助手消息，0 条含 `## Summary`，9 条都走了「没有摘要」那条分支** ⇒ 也就是说 TUI **每一条**助手消息后面都挂着那行「⚠ auto-summary pending」；对照组（真带 `## Summary` 的消息）解析正常 ⇒ **量具没坏，是真的没有摘要可找** ⇒ ★ **它等的那个 post-turn hook 根本不存在**：`aethercode-tasks` 的 `engine/summary` 整包 + `engine/core/SupervisorService` **在守护进程的可达路径上为零**（用新建的 `scripts/daemon-reachability.py` 量：守护进程路径上 357 个类 / 只在别的产品上 272 个 / 谁都到不了 759 个）⇒ **那条提示永远不会被兑现** ⇒ ⇒ **整条 `## Summary` 约定删掉**（TUI 的 `SummaryFooter.tsx` + 孤儿 `TranscriptEnricher.ts` + 三个钉住它的测试文件 + 两个被提交进 `src/` 的 R388d 旧式 shim 残留），`ChatBlocks.tsx` 改回把助手轮次**当 markdown 文档渲染**（桌面端一直就是那样）⇒ ★ **门禁** `scripts/check-tui-summary-contract.py`（一条不变量：**客户端只有在守护进程真的产出这个标记，才允许探测它** + 量具自检 + 两个反向验）⇒ ★ **门禁写的时候先抓到了它自己的洞**：客户端扫描函数里多了一个 `yield`，变成了生成器 ⇒ 门禁**什么都没扫**却报绿 ⇒ ⇒ **「量不到」必须说「没量到」，不能报绿**（缺树现在是 exit 2） | `aethercode-tui/src/components/chat/SummaryFooter.tsx` / `aethercode-tui/src/components/chat/TranscriptEnricher.ts` / `scripts/check-tui-summary-contract.py` / `scripts/daemon-reachability.py` | 67 | *this round* |
+| 67 | **桌面端聊天列上十八个死导出与一百零六条死规则** —— 波次 68 / R447 收 B47：★ **它们不是被产品留住的，是被测试留住的** —— `MessageList.tsx` 里十七个导出（八个组件整个函数体就是 `return null`，九个辅助函数零调用点）注释里写得很直白：留着是为了「让 preparingCardR177 / preparingCardR182 的 source-pin 测试继续通过」⇒ ★ **一个正则匹配符号「文本」的 source pin，会在它服务的 UI 被换掉之后继续把那个符号钉住**（`tsc` 满意——符号确实导出了；可达性门禁满意——文件确实可达；测试也满意——它匹配到了文本）⇒ 连带 `MessageList.css` 里 **106 条死规则（78 个类，占整个文件 65%）** ⇒ ★ **R205 记下的字号承诺也跟着悄悄失效**：`.message-assistant .md-body`（16px/1.8）与 `.step-text`（15.5px/1.7）随卡片 UI 一起死了，而钉它们的 pin 还在匹配死名字 ⇒ 活的模型正文回落成 **13px** ⇒ ⇒ 承诺还给活面（`.agent-block-body` 16px/1.8、`.agent-block-think .agent-block-body` 15.5px/1.7）；★ **14 条 pin 改指活对象**（`buildBlocks` / `BlockView` / `agent-cursor` / `.agent-block*`）；★ **新门禁** `scripts/check-desktop-dead-exports.py`（`src/components/**` 的每个导出都得有调用方；按调用点计、剥注释、定义行不算；4 例自检 + 2 项反向验；三态 0/1/2）⇒ ★ **量具两次量错，都是自检抓到的**：① 死 CSS 普查靠**引号配对**取类名，被 JSX 里的撇号带偏，把**活的** `.agent-block-body` 判成死的 ⇒ 改成整词搜索；② 清理脚本第一版把「活规则」当成要删的部分去算 ⇒ 动画名是从**死规则**里收的 ⇒ 于是**四个活的 `@keyframes` 被删、唯一该留的死的一个留下** ⇒ ⇒ 现在工具自带两条自检（动画名必须还有 `@keyframes`；可达的类不许被删）；③ ★ **动态前缀不等于类名**：`id: `step-${n}`` 是步骤 ID，把 `step-` 当类前缀会让每条 `.step-*` 规则都「活着」 ⇒ 前缀现在**只从 `className=` 表达式里**收 | `aethercode-desktop/src/components/MessageList.tsx` / `aethercode-desktop/src/components/MessageList.css` / `scripts/check-desktop-dead-exports.py` | 68 | *this round* |
 ★ **the Wave cell is the wave that added the row** -- that is what it is
 for rows 1-40 and for rows 60+. **For rows 41-59 it duplicates the row
 index instead** (those cells were filled in mechanically, and the rounds

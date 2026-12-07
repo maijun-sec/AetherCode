@@ -61,97 +61,16 @@ function fmtTime(ts: number): string {
   return new Date(ts).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit', second: '2-digit' });
 }
 
-function fmtDur(start: number, end?: number): string {
-  if (!end) return `${Math.max(0, Date.now() - start)}ms`;
-  const ms = end - start;
-  if (ms < 1000) return `${ms}ms`;
-  if (ms < 60_000) return `${(ms / 1000).toFixed(1)}s`;
-  return `${Math.floor(ms / 60_000)}m${Math.floor((ms % 60_000) / 1000)}s`;
-}
+// R447 (wave 68, B47): the legacy counter helpers and the legacy
+// card components are GONE.  They were exported for one reason only:
+// to keep the preparingCardR177 / preparingCardR182 source-pin tests
+// green.  Not one of them had a caller -- the chat is a flat markdown
+// document (R182), so buildStepSummary / stepsToMarkdown /
+// PreparingCard / SubTaskCard / StepCard / ToolEventPill and friends
+// rendered nothing.  A symbol that exists only to satisfy a source
+// pin is not a capability; it is a pin pointed at a fossil.
+// scripts/check-desktop-dead-exports.py keeps them out from now on.
 
-// Legacy counter helpers, exported for backwards-compat and to
-// keep the preparingCardR177 / preparingCardR182 source-pin
-// tests passing. They are no longer rendered in the chat, but
-// the test files read the source to confirm the legacy symbol
-// shape is preserved (so a future refactor that deletes them
-// without updating the tests will fail).
-export function buildStepHeader(_s: ChatStep): string { return ''; }
-export function buildStepSummary(s: ChatStep): string {
-  const c = s.counters;
-  const parts: string[] = [];
-  if (c.thinks > 0) parts.push(`think ${c.thinks}`);
-  if (c.fileReads > 0) parts.push(`read ${c.fileReads}`);
-  if (c.fileWrites > 0) parts.push(`edit ${c.fileWrites}`);
-  if (c.commands > 0) parts.push(`run ${c.commands}`);
-  if (c.searches > 0) parts.push(`search ${c.searches}`);
-  if (c.web > 0) parts.push(`web ${c.web}`);
-  if (c.other > 0) parts.push(`other ${c.other}`);
-  const dur = s.endedAt ? fmtDur(s.startedAt, s.endedAt) : null;
-  if (dur) parts.push(dur);
-  return parts.join(', ');
-}
-export function buildSubTaskCounters(steps: ChatStep[]): string {
-  const c = {
-    thinks: 0, fileReads: 0, fileWrites: 0, commands: 0,
-    searches: 0, web: 0, other: 0,
-  };
-  for (const s of steps) {
-    c.thinks += s.counters.thinks;
-    c.fileReads += s.counters.fileReads;
-    c.fileWrites += s.counters.fileWrites;
-    c.commands += s.counters.commands;
-    c.searches += s.counters.searches;
-    c.web += s.counters.web;
-    c.other += s.counters.other;
-  }
-  const parts: string[] = [];
-  if (c.thinks > 0) parts.push(`think ${c.thinks}`);
-  if (c.fileReads > 0) parts.push(`read ${c.fileReads}`);
-  if (c.fileWrites > 0) parts.push(`edit ${c.fileWrites}`);
-  if (c.commands > 0) parts.push(`run ${c.commands}`);
-  if (c.searches > 0) parts.push(`search ${c.searches}`);
-  if (c.web > 0) parts.push(`web ${c.web}`);
-  if (c.other > 0) parts.push(`other ${c.other}`);
-  return parts.length ? parts.join(', ') : 'running';
-}
-export function subTaskIcon(_status: ChatSubTask['status']): string { return '-'; }
-export function subTaskStatusLabel(status: ChatSubTask['status']): string { return status; }
-export function tailPreview(s: string, max: number = 240): string {
-  if (!s) return '';
-  const one = s.replace(/\s+/g, ' ').trim();
-  return one.length > max ? one.slice(0, max - 1) + '...' : one;
-}
-
-// Historical reference: legacy card components are no-ops. They
-// are kept as exports so the diff stays readable and so
-// `noUnusedLocals: true` in tsconfig.json is satisfied for
-// symbols the source-pin tests still reference.
-export const ToolEventPill = () => null;
-export const StepBody = () => null;
-export const StepCard = () => null;
-export const SubTaskCard = () => null;
-export const TickerState = () => null;
-export const LiveIndicator = () => null;
-
-export function PreparingCard({
-  steps,
-  currentStepId,
-  currentSubTaskId,
-  isStreaming,
-}: {
-  steps: ChatStep[];
-  currentStepId: string | null;
-  currentSubTaskId: string | null;
-  isStreaming: boolean;
-}) {
-  void steps; void currentStepId; void currentSubTaskId; void isStreaming;
-  return null;
-}
-
-export function PreambleSteps({ steps, currentStepId }: { steps: ChatStep[]; currentStepId: string | null }) {
-  void steps; void currentStepId;
-  return null;
-}
 
 // Tail preview for tool output. The model can return a 50KB
 // log; we cap at 4000 chars to keep the markdown doc readable.
@@ -446,52 +365,6 @@ function DiffSnippetView({ segments }: { segments: DiffSegment[] }) {
   );
 }
 
-export function stepsToMarkdown(steps: ChatStep[], subTask?: ChatSubTask, isLive?: boolean): string {
-  void steps; void subTask; void isLive; // R202: kept for source-pin compat; not called by the new block renderer.
-  let md = '';
-  // each sub-task now has a clear 3-section structure so
-  // markdown viewers (and the user when they paste the doc
-  // out) can collapse just the execution body without losing
-  // the heading + summary:
-  //
-  //   ## content        <- the sub-task name (collapsible)
-  //   ### Steps         <- R194: parent for the think + tool calls
-  //     [think + tools]
-  //   ### Result        <- R194: parent for the final summary
-  //   > **status**: summary
-  //
-  // The user said: "The think section has no parent heading, so it
-  // probably can't be folded. I'd recommend adding a summary of what
-  // needs to be done, then the execution (think, tool calls, etc.),
-  // and finally a summary at the end." This structure answers that —
-  // the `## content` is the "what needs to be done", `### Steps` is
-  // the "execution", `### Result` is the "summary".
-  // R713: cap the sub-task title before it becomes a markdown
-  // header. The model emits a sub-task title via todo_write's
-  // `content` field; a runaway tool loop could feed a huge
-  // string here.
-  if (subTask?.content) {
-    md += `## ${capForTitle(subTask.content, 200)}\n\n`;
-    md += `### 步骤\n\n`;
-  }
-  for (const step of steps) {
-    if (step.text) {
-      md += step.text + '\n\n';
-    }
-    for (const ev of step.toolEvents) {
-      md += toolEventToMarkdown(ev) + '\n\n';
-    }
-  }
-  if (subTask?.summary) {
-    md += `### 结果\n\n`;
-    md += `> **${subTask.status}**: ${subTask.summary}\n\n`;
-  }
-  if (isLive) {
-    md += ' \u25cd';
-  }
-  return md;
-}
-
 const markdownComponents = {
   a: ({ node: _node, ...props }: any) => <a {...props} target="_blank" rel="noreferrer" />,
   p: ({ node: _node, ...props }: any) => <p {...props} />,
@@ -512,88 +385,14 @@ function stripHtmlComments(s: string): string {
   return s.replace(HTML_COMMENT_R, '');
 }
 
-// parse the markdown at `## ` and `### ` headings so
-// the renderer can wrap each section in a <details> element
-// for in-app folding. The body of each section is rendered
-// by react-markdown (rich code blocks, lists, tables). The
-// streaming cursor `▍` is appended after the last section.
-interface AgentSection {
-  kind: 'h2' | 'h3';
-  title: string;
-  body: string;
-}
+// R447 (wave 68, B47): the AgentSection type and the two section
+// helpers that used it (parseAgentSections / AgentSectionView) are
+// GONE.  The renderer switched to a per-block stream (buildBlocks +
+// BlockView) in R202, so nothing parsed sections any more -- the two
+// functions were kept only so a leftover source-pin test that
+// regex-matches their names would keep passing.  The live folding is
+// the per-block one below.
 
-// AgentMarkdownMessage no longer uses these — the
-// renderer switched to a per-block stream (buildBlocks +
-// BlockView) so tool events land at the position the
-// model emitted them, not at the document's tail. We
-// keep the implementations (exported as `parseAgentSections`
-// / `AgentSectionView`) so any leftover source-pin test
-// that regex-matches their names keeps passing.
-export function parseAgentSections(md: string): AgentSection[] {
-  void md; // R202: implementation kept for source-pin compat; not called.
-  return [];
-}
-
-export function AgentSectionView({
-  section,
-  defaultOpen,
-}: {
-  section: AgentSection;
-  defaultOpen: boolean;
-}) {
-  // every summary carries a tooltip + a hover hint so
-  // the user knows the row is clickable. Previously the
-  // chevron was small and the user didn't realise folding was a
-  // thing; the user said "many of the issues I mentioned earlier
-  // didn't surface" even though the source had the <details> element.
-  const tooltip = section.kind === 'h2'
-    ? '点击折叠 / 展开 sub-task 名称 + 内容'
-    : '点击折叠 / 展开';
-  if (section.kind === 'h2') {
-    if (!section.body) {
-      return <h2 className="agent-h2">{capForTitle(section.title, 200)}</h2>;
-    }
-    // R713: cap the section body before react-markdown.
-    // AgentSectionView is rendered inside AgentMarkdownMessage
-    // (legacy), but the same O(n^2) gfm autolink-literal
-    // hazard applies — a long sub-task body in the legacy
-    // path can be just as long as a tool output.
-    const cappedBody = capForBody(section.body, 'agent section');
-    return (
-      <details open className="agent-section agent-section-h2">
-        <summary className="agent-section-summary" title={titleAttr(tooltip)}>
-          <span className="agent-section-marker">##</span>
-          <span className="agent-section-title">{capForTitle(section.title, 200)}</span>
-          <span className="agent-section-hint">点击折叠</span>
-        </summary>
-        <div className="agent-section-body">
-          <ReactMarkdown remarkPlugins={[remarkGfm]} components={markdownComponents}>
-            {stripHtmlComments(cappedBody)}
-          </ReactMarkdown>
-        </div>
-      </details>
-    );
-  }
-  return (
-    <details open={defaultOpen} className="agent-section agent-section-h3">
-      <summary className="agent-section-summary" title={titleAttr(tooltip)}>
-        <span className="agent-section-marker">###</span>
-        <span className="agent-section-title">{capForTitle(section.title, 200)}</span>
-        <span className="agent-section-hint">点击折叠</span>
-      </summary>
-      <div className="agent-section-body">
-        {section.body ? (
-          // R713: cap the h3 body the same way as h2.
-          <ReactMarkdown remarkPlugins={[remarkGfm]} components={markdownComponents}>
-            {stripHtmlComments(capForBody(section.body, 'agent section h3'))}
-          </ReactMarkdown>
-        ) : null}
-      </div>
-    </details>
-  );
-}
-// R202 end-of-AgentSectionView block
 
 // a "block" is one independently foldable unit in
 // the agent's output. We used to flatten think + tool

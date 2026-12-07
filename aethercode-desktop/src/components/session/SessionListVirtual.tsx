@@ -288,7 +288,8 @@ export function VariableSizeList<T>({
   );
 }
 
-/** Helper for callers that want a stable imperative API. */
-export interface VariableSizeListHandle {
-  scrollToIndex(index: number): void;
-}
+// R447 (wave 68, B47): the `VariableSizeListHandle` interface is GONE.
+// Its own comment said "helper for callers that want a stable
+// imperative API" -- and there were no callers.  An exported interface
+// nobody imports is a promise nobody keeps; the gate
+// scripts/check-desktop-dead-exports.py found it.

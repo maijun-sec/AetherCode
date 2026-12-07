@@ -78,25 +78,21 @@ describe('对应历史 round: chat is a flat markdown stream', () => {
     expect(mlSrc).not.toMatch(/<PreparingCard\s+/);
   });
 
-  it('each sub-task becomes a single markdown document (## heading + ### 步骤 body + ### 结果 footer)', () => {
-    // the user said "think has no top-level heading, so folding
-    // is unlikely to work. I recommend adding a summary of what needs to be done before,
-    // then the execution of thinking, tool calls, etc., and finally a summary".
-    // We answer that with a 3-section structure: `## content`
-    // (the sub-task name), `### Steps` (wraps think + tool
-    // calls, collapsible), `### Results` (wraps the summary).
-    expect(mlSrc).toMatch(/stepsToMarkdown\(/);
-    // R713: the sub-task title is now wrapped in capForTitle()
-    // (defensive 200-char cap) before becoming a markdown
-    // heading. The source-pin test still verifies the
-    // heading pattern is present, just that the title
-    // value goes through the cap helper first.
-    expect(mlSrc).toMatch(/## \$\{capForTitle\(subTask\.content, 200\)\}/);
-    // explicit sub-headings so markdown viewers (and
-    // the user when they paste the doc out) can collapse
-    // just the execution body.
-    expect(mlSrc).toMatch(/### 步骤/);
-    expect(mlSrc).toMatch(/### 结果/);
+  it('each sub-task becomes a header block + think/tool blocks + a result block', () => {
+    // R447 (wave 68, B47): the three markdown headings are gone --
+    // the chat is a per-block stream (buildBlocks -> BlockView), so
+    // a sub-task is a header block + one block per think/tool + a
+    // result block.  The pin asks the live question: the builder
+    // exists, it emits the four kinds, and the title still goes
+    // through the 200-char cap.
+    expect(mlSrc).toMatch(/function\s+buildBlocks\s*\(/);
+    expect(mlSrc).toMatch(/kind:\s*'header'/);
+    expect(mlSrc).toMatch(/kind:\s*'think'/);
+    expect(mlSrc).toMatch(/kind:\s*'tool'/);
+    expect(mlSrc).toMatch(/kind:\s*'result'/);
+    // R713: the sub-task title goes through capForTitle()
+    // (defensive 200-char cap) before it becomes the header.
+    expect(mlSrc).toMatch(/capForTitle\(subTask\.content,\s*200\)/);
   });
 
   it('tool events become inline code blocks (no bordered pill UI)', () => {
@@ -109,52 +105,63 @@ describe('对应历史 round: chat is a flat markdown stream', () => {
     expect(mlSrc).toMatch(/\$\s\$\{summary\}/);
   });
 
-  it('sub-task summary becomes a blockquote under ### 结果 at the bottom', () => {
-    // legacy had a <div className="subtask-summary"> footer.
-    // R194 puts the blockquote under `### Results` so the
-    // summary has its own collapsible section.
-    expect(mlSrc).toMatch(/>\s*\*\*\$\{subTask\.status\}\*\*:/);
+  it('sub-task summary becomes its own result block at the bottom', () => {
+    // R447 (wave 68, B47): the markdown blockquote is gone -- the
+    // result is a <details className="agent-block
+    // agent-block-result"> block that carries BOTH the status and
+    // the summary, emitted after the think/tool blocks.
+    expect(mlSrc).toMatch(
+      /kind:\s*'result',\s*id:\s*`res-\$\{subTask\.id\}`,\s*status:\s*subTask\.status,\s*summary:\s*subTask\.summary/,
+    );
+    expect(mlSrc).toMatch(/agent-block-result/);
   });
 
-  it('streaming cursor is a literal ▍ at the end of the live document', () => {
-    // the prior round: the legacy "step-live-dot" CSS
-    // animation is gone. The streaming cursor is a literal
-    // `▍` character at the end of the markdown document.
-    // The source file uses the JS escape sequence
-    // '\u25cd' (the editor can't reliably save the raw
-    // char in Windows PowerShell I/O). We match the
-    // `md += ' \u25cd';` line as a literal substring.
-    expect(mlSrc).toContain("md += ' \\u25cd';");
+  it('the streaming cursor is a live span at the tail of the document', () => {
+    // R447 (wave 68, B47): the cursor is no longer appended to a
+    // markdown string (that helper is gone) -- it is a live span
+    // at the tail of the document.  The source file uses the JS
+    // escape sequence '\u25cd' (the editor can't reliably save
+    // the raw char in Windows PowerShell I/O).
+    expect(mlSrc).toContain('className="agent-cursor"');
+    expect(mlSrc).toContain("'\\u25cd'");
   });
 
-  it('PreparingCard / SubTaskCard / StepCard / ToolEventPill are no-ops (legacy kept for diff only)', () => {
-    // The prior round / prior round / R98 components are
-    // still defined (so the diff against the old code is
-    // readable), but they all return null. Some are now
-    // `export const X = () => null;` and some are stub
-    // `export function X({}) { void ...; return null; }` —
-    // we just check that the return value is null and the
-    // main render doesn't reference them.
-    expect(mlSrc).toMatch(/return null/);
-    expect(mlSrc).not.toMatch(/<PreparingCard\s+/);
-    expect(mlSrc).not.toMatch(/<SubTaskCard\s+/);
-    expect(mlSrc).not.toMatch(/<StepCard\s+/);
-    expect(mlSrc).not.toMatch(/<ToolEventPill\s+/);
+  it('the legacy card components are GONE (they had no caller)', () => {
+    // R447 (wave 68, B47): these eight were exported for one
+    // reason only -- to keep THIS test green.  Not one of them
+    // had a caller: the chat is a flat per-block markdown stream,
+    // so PreparingCard / SubTaskCard / StepCard / ToolEventPill /
+    // StepBody / TickerState / LiveIndicator / PreambleSteps all
+    // rendered nothing.  A symbol that exists only to satisfy a
+    // source pin is not a capability; it is a pin pointed at a
+    // fossil.  The pin now asks the live question: the fossils
+    // must be ABSENT.
+    expect(mlSrc).not.toMatch(/export\s+(const|function)\s+PreparingCard/);
+    expect(mlSrc).not.toMatch(/export\s+(const|function)\s+SubTaskCard/);
+    expect(mlSrc).not.toMatch(/export\s+(const|function)\s+StepCard/);
+    expect(mlSrc).not.toMatch(/export\s+(const|function)\s+ToolEventPill/);
+    expect(mlSrc).not.toMatch(/export\s+(const|function)\s+StepBody/);
+    expect(mlSrc).not.toMatch(/export\s+(const|function)\s+TickerState/);
+    expect(mlSrc).not.toMatch(/export\s+(const|function)\s+LiveIndicator/);
+    expect(mlSrc).not.toMatch(/export\s+(const|function)\s+PreambleSteps/);
   });
 
-  it('preparing-card CSS is gone (no bordered card chrome)', () => {
-    // prior round + prior round: the .preparing-card
-    // rules were either removed or made non-clipping; the
-    // new chat has no .preparing-card class anywhere.
-    // We pin that the *body* of the CSS file does not
-    // define a heavy .preparing-card with overflow:
-    // hidden (the prior round fix).
-    const card = cssSrc.match(/\.preparing-card\s*\{[\s\S]*?\n\}/);
-    if (card) {
-      // If the rule still exists, it must not clip.
-      const body = card[0].replace(/\/\*[\s\S]*?\*\//g, '');
-      expect(body).not.toMatch(/overflow:\s*hidden/);
-    }
+  it('the legacy card CSS is gone (the chat has no card chrome)', () => {
+    // R447 (wave 68, B47): the pin used to be CONDITIONAL --
+    // "if the rule is still there, it must not clip".  A
+    // conditional pin is a pin that cannot fail.  The whole
+    // .preparing-* / .step-* / .subtask-* card chrome is dead
+    // (the components that used it are gone), so the pin is now
+    // unconditional: the classes must NOT be in the CSS.
+    // (the comments are stripped first: a comment may NAME the old
+    // class while explaining that it is gone -- the RULE is what the
+    // pin is about.)
+    const cssBody = cssSrc.replace(/\/\*[\s\S]*?\*\//g, '');
+    expect(cssBody).not.toMatch(/\.preparing-card\b/);
+    expect(cssBody).not.toMatch(/\.preparing-body\b/);
+    expect(cssBody).not.toMatch(/\.step-card\b/);
+    expect(cssBody).not.toMatch(/\.step-tool\b/);
+    expect(cssBody).not.toMatch(/\.subtask-card\b/);
   });
 });
 
@@ -195,14 +202,13 @@ describe('R195: in-app folding + file_read suppression + banner-to-bottom', () =
   const appSrc = read('src/App.tsx');
 
   it('MessageList uses <details>/<summary> for collapsible sections (R195 folding)', () => {
-    // The user said "the folding I mentioned earlier isn't there yet" — the
-    // previous turn added `### Steps` / `### Results` markdown
-    // headings for paste-out folding, but the user wants
-    // in-app folding. R195 wraps each H2/H3 section in a
-    // <details> element so clicking the summary folds the
-    // body in the TUI itself.
-    expect(mlSrc).toMatch(/parseAgentSections\s*\(/);
-    expect(mlSrc).toMatch(/AgentSectionView/);
+    // The user said "the folding I mentioned earlier isn't there yet" -- the
+    // previous turn added markdown headings for paste-out folding, but
+    // the user wants in-app folding.
+    // R447 (wave 68, B47): the section parser + section view are gone;
+    // the live folding is the per-block one.
+    expect(mlSrc).toMatch(/function\s+BlockView\s*\(/);
+    expect(mlSrc).toMatch(/buildBlocks\s*\(/);
     expect(mlSrc).toMatch(/<details[^>]*open[^>]*>/);
   });
 

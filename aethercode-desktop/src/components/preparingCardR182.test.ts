@@ -63,14 +63,17 @@ describe('对应历史 round: agent markdown has no hooks-order traps', () => {
     expect(body).not.toMatch(/if\s*\(.*\)\s*return\s+null/);
   });
 
-  it('stepsToMarkdown is a pure function (no React hooks)', () => {
+  it('buildBlocks is a pure function (no React hooks)', () => {
     // Same invariant: the conversion is pure. The chat
     // re-renders on every Zustand state change anyway,
     // so we don't need any internal caching or effects.
+    // R447 (wave 68, B47): stepsToMarkdown is gone -- the live
+    // transform is buildBlocks (steps + subTask -> the block
+    // list the renderer folds).
     const fn = mlSrc.match(
-      /function\s+stepsToMarkdown[\s\S]*?\n\}/,
+      /function\s+buildBlocks[\s\S]*?\n\}/,
     );
-    expect(fn, 'stepsToMarkdown must exist').toBeTruthy();
+    expect(fn, 'buildBlocks must exist').toBeTruthy();
     expect(fn![0]).not.toMatch(/useState\s*\(/);
     expect(fn![0]).not.toMatch(/useEffect\s*\(/);
   });

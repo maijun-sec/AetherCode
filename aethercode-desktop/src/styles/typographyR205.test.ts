@@ -127,31 +127,36 @@ describe('R205: MessageList.css — main chat reading surfaces', () => {
     expect(mlSrc).toMatch(/\.message-content\s*\{[\s\S]*?line-height:\s*1\.75/);
   });
 
-  it('.step-text font-size is 15.5px (was 13.5px 历史)', () => {
-    // .step-text is the model's "thinking" stream.
-    // The user reads it more often than the final
-    // answer, so it gets near-prose size.
-    expect(mlSrc).toMatch(/\.step-text\s*\{[\s\S]*?font-size:\s*15\.5px/);
+  it('the live think body font-size is 15.5px (was 13.5px in the old card)', () => {
+    // .step-text was the model's "thinking" stream. It is gone
+    // (R447, wave 68, B47) -- the live think body is
+    // .agent-block-think .agent-block-body, and it must keep the
+    // near-prose size R205 recorded: the user reads the thinking
+    // more often than the final answer.
+    expect(mlSrc).toMatch(
+      /\.agent-block-think \.agent-block-body\s*\{[\s\S]*?font-size:\s*15\.5px/,
+    );
   });
 
-  it('.step-text line-height is 1.7 (was 1.6 历史)', () => {
-    expect(mlSrc).toMatch(/\.step-text\s*\{[\s\S]*?line-height:\s*1\.7/);
+  it('the live think body line-height is 1.7 (was 1.6 in the old card)', () => {
+    expect(mlSrc).toMatch(
+      /\.agent-block-think \.agent-block-body\s*\{[\s\S]*?line-height:\s*1\.7/,
+    );
   });
 
-  it('.message-assistant .md-body font-size is 16px (was 14.5px 历史)', () => {
-    // The legacy assistant message bubble. Same
-    // scale as .message-content — the two
-    // surfaces are functionally equivalent from
-    // a reading standpoint.
-    expect(mlSrc).toMatch(/\.message-assistant \.md-body\s*\{[\s\S]*?font-size:\s*16px/);
+  it('the live model body font-size is 16px (was 14.5px in the old bubble)', () => {
+    // The model's own prose. Same scale as .message-content -- the two
+    // surfaces are functionally equivalent from a reading standpoint.
+    // R447 (wave 68, B47): the legacy .message-assistant .md-body is
+    // gone; the live surface is .agent-block-body.
+    expect(mlSrc).toMatch(/\.agent-block-body\s*\{[\s\S]*?font-size:\s*16px/);
   });
 
-  it('.message-assistant .md-body line-height is 1.8 (was 1.7 历史)', () => {
-    // The legacy bubble gets 1.8 instead of 1.75
-    // because the markdown body can carry long
-    // bullet lists and code blocks where the
-    // extra space reads as intentional.
-    expect(mlSrc).toMatch(/\.message-assistant \.md-body\s*\{[\s\S]*?line-height:\s*1\.8/);
+  it('the live model body line-height is 1.8 (was 1.7 in the old bubble)', () => {
+    // The model body gets 1.8 instead of 1.75 because the markdown body
+    // can carry long bullet lists and code blocks where the extra space
+    // reads as intentional.
+    expect(mlSrc).toMatch(/\.agent-block-body\s*\{[\s\S]*?line-height:\s*1\.8/);
   });
 });
 

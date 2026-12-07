@@ -170,31 +170,27 @@ describe('R193: tool_output_delta plumbing', () => {
     ).toMatch(/requestAnimationFrame[\s\S]*?scrollHeight/m);
   });
 
-  it('.step-card CSS must fill parent width', () => {
+  it('the live chat body is not capped at 760px', () => {
     const css = readSrc('src/components/MessageList.css');
     // The previous rule was `width: fit-content; max-width: 760px;`
     // which forced the card to hug its content and never fill the
-    // parent .subtask-card / .preparing-body. The user complained:
-    // "I can't see all the content inside, and the frame is a bit narrow — it should fill the available width".
-    // We pin the post-fix shape: width: 100% (or 100% via fill
-    // shorthand) with no fixed max-width cap that would clip the
-    // card to a centred 760px column.
-    const stepCard = css.match(/\.step-card\s*\{[\s\S]*?\n\}/);
-    expect(stepCard, '.step-card block must exist').toBeTruthy();
-    // Strip /* ... */ comments so the regex doesn't match the
-    // explanatory comment that quotes the previous shape (the
-    // R193 rationale block contains "max-width: 760px" verbatim).
-    const body = stepCard![0].replace(/\/\*[\s\S]*?\*\//g, '');
+    // parent. The user complained: "I can't see all the content
+    // inside, and the frame is a bit narrow -- it should fill the
+    // available width".
+    // R447 (wave 68, B47): the card is gone; the live body is
+    // .agent-block-body. The pin now asks the live question.
+    const body = css.match(/\.agent-block-body\s*\{[\s\S]*?\n\}/);
+    expect(body, '.agent-block-body block must exist').toBeTruthy();
+    const rule = body![0].replace(/\/\*[\s\S]*?\*\//g, '');
     expect(
-      body,
-      '.step-card should fill the parent (width: 100% / 100% / fill) ' +
-        'instead of hugging its content',
-    ).toMatch(/width:\s*100%/);
-    expect(
-      body,
-      '.step-card should not be capped at 760px — that was the root ' +
-        'cause of the "narrow box, can\'t see content" complaint',
+      rule,
+      '.agent-block-body must not be capped at 760px -- that was the root '
+        + 'cause of the "narrow box, can\'t see content" complaint',
     ).not.toMatch(/max-width:\s*760px/);
+    expect(
+      rule,
+      '.agent-block-body must fill the available width',
+    ).not.toMatch(/width:\s*fit-content/);
   });
 
   it('agent text + tool events are rendered as a single markdown document', () => {
@@ -211,8 +207,8 @@ describe('R193: tool_output_delta plumbing', () => {
     const src = readSrc('src/components/MessageList.tsx');
     expect(
       src,
-      'stepsToMarkdown helper must exist',
-    ).toMatch(/function\s+stepsToMarkdown/);
+      'buildBlocks helper must exist (R447: it replaces stepsToMarkdown)',
+    ).toMatch(/function\s+buildBlocks/);
     // the renderer no longer flattens
     // think + tool events into a single markdown
     // document. The user complained "the tool calls always
@@ -249,103 +245,72 @@ describe('R193: tool_output_delta plumbing', () => {
     expect(src).toContain('function toolEventToMarkdown');
     expect(src).toContain('trimmed');
     expect(src).toContain('bash');
-    // The streaming cursor is a literal ▍ at the end of
-    // the live document. The source file uses the JS
-    // escape sequence '\u25cd' (the editor can't reliably
-    // save the raw char in Windows PowerShell I/O).
-    expect(src).toContain("md += ' \\u25cd';");
+    // R447 (wave 68, B47): the cursor is no longer appended to a
+    // markdown string; it is a live span at the tail of the
+    // document.
+    expect(src).toContain('className="agent-cursor"');
+    expect(src).toContain("'\\u25cd'");
   });
 
-  it('.step-card CSS must be a flat trace item, no border or background', () => {
-    // prior round-up: the user said "the style doesn't look good" and showed
-    // a clean white-background example with flat trace items
-    // (no border, no background fill). We strip the heavy
-    // bordered-card style from .step-card so the chat reads
-    // as a flat list of trace items. The pre-prior style had
-    // a `border: 1px solid var(--chat-divider)` + a
-    // `background: var(--chat-surface)` — both gone now.
+  it('the live block is flat -- no border, no background fill', () => {
+    // prior round-up: the user said "the style doesn't look good" and
+    // showed a clean white-background example with flat trace items
+    // (no border, no background fill).
+    // R447 (wave 68, B47): .step-card is gone. The live block is
+    // .agent-block (the <details>) -- it must stay flat: no border,
+    // no background fill.
     const css = readSrc('src/components/MessageList.css');
-    const stepCard = css.match(/\.step-card\s*\{[\s\S]*?\n\}/);
-    expect(stepCard, '.step-card block must exist').toBeTruthy();
-    const body = stepCard![0].replace(/\/\*[\s\S]*?\*\//g, '');
-    // The afterward-follow-up shape: border: none (or no
-    // border at all in the rule). The bordered pill is
-    // gone.
+    const block = css.match(/\.agent-block\s*\{[\s\S]*?\n\}/);
+    expect(block, '.agent-block block must exist').toBeTruthy();
+    const body = block![0].replace(/\/\*[\s\S]*?\*\//g, '');
     expect(
       body,
-      '.step-card must drop its border to match the flat-trace style',
-    ).toMatch(/border:\s*none/);
+      '.agent-block must drop its border to match the flat-trace style',
+    ).not.toMatch(/border:/);
     expect(
       body,
-      '.step-card must drop its background fill to match the flat-trace style',
-    ).toMatch(/background:\s*transparent/);
+      '.agent-block must drop its background fill to match the flat-trace style',
+    ).not.toMatch(/background:/);
   });
 
-  it('.step-tool CSS must be a flat single-line trace item', () => {
-    // prior round-up: the .step-tool "terminal pill" had
-    // a `background: var(--chat-code-bg)` + `border: 1px
-    // solid var(--chat-divider)` + `border-radius: 8px`.
-    // The user wanted the flat example style: a single
-    // monospace line with an icon and the command inline,
-    // no background fill, no border, no padding box.
+  it('the live tool block is an accent rail, not a boxed card', () => {
+    // prior round-up: the .step-tool "terminal pill" had a
+    // `background: var(--chat-code-bg)` + a full border + a radius,
+    // and the user wanted the flat example style.
+    // R447 (wave 68, B47): .step-tool is gone. The live
+    // .agent-block-tool is an accent RAIL: a left border, square
+    // left corners, and no other side. A full border would make it
+    // the boxed card the user rejected.
     const css = readSrc('src/components/MessageList.css');
-    const stepTool = css.match(/\.step-tool\s*\{[\s\S]*?\n\}/);
-    expect(stepTool, '.step-tool block must exist').toBeTruthy();
-    const body = stepTool![0].replace(/\/\*[\s\S]*?\*\//g, '');
-    expect(
-      body,
-      '.step-tool must drop its border — flat trace item, not a card',
-    ).toMatch(/border:\s*none/);
-    expect(
-      body,
-      '.step-tool must drop its background — flat trace item, not a card',
-    ).toMatch(/background:\s*transparent/);
+    const tool = css.match(/\.agent-block-tool\s*\{[\s\S]*?\n\}/);
+    expect(tool, '.agent-block-tool block must exist').toBeTruthy();
+    const body = tool![0].replace(/\/\*[\s\S]*?\*\//g, '');
+    expect(body, '.agent-block-tool must carry the accent rail').toMatch(/border-left:/);
+    expect(body, '.agent-block-tool must not have a top border').not.toMatch(/border-top:/);
+    expect(body, '.agent-block-tool must not have a right border').not.toMatch(/border-right:/);
+    expect(body, '.agent-block-tool must not have a bottom border').not.toMatch(/border-bottom:/);
+    expect(body, '.agent-block-tool must keep square left corners').toMatch(/border-radius:\s*0\b/);
   });
 
-  it('.preparing-card and .preparing-body must NOT clip long think text', () => {
+  it('the live think body must NOT clip long text', () => {
     // prior round: the user reported "the content inside the
-    // tiny box is impossible to read" — the preparing card's think text
-    // was being clipped by the viewport. Two root causes:
-    //   (a) `.preparing-card` had `overflow: hidden` so
-    //       the card itself couldn't grow tall enough to
-    //       show the think text below the visible area.
-    //   (b) `.preparing-body` had no max-height or
-    //       overflow rule, so a 1k-char <think> block
-    //       either pushed the chat panel's bottom
-    //       off-screen or got clipped silently.
-    //
-    // Fix: `.preparing-card` becomes `overflow: visible`
-    // (so the card can grow with content), and
-    // `.preparing-body` gets a `max-height: 50vh` +
-    // `overflow-y: auto` so the user can scroll WITHIN
-    // the card when the think text is huge.
+    // tiny box is impossible to read" -- the card clipped the
+    // think text.
+    // R447 (wave 68, B47): the card is gone; the live think body
+    // is .agent-block-body. It must not clip and must not be
+    // capped at a height.
     const css = readSrc('src/components/MessageList.css');
-    const card = css.match(/\.preparing-card\s*\{[\s\S]*?\n\}/);
-    expect(card, '.preparing-card block must exist').toBeTruthy();
-    const cardBody = card![0].replace(/\/\*[\s\S]*?\*\//g, '');
+    const body = css.match(/\.agent-block-body\s*\{[\s\S]*?\n\}/);
+    expect(body, '.agent-block-body block must exist').toBeTruthy();
+    const rule = body![0].replace(/\/\*[\s\S]*?\*\//g, '');
     expect(
-      cardBody,
-      '.preparing-card must NOT clip — overflow: hidden on the card ' +
-        'silently truncates the think text below the viewport',
-    ).toMatch(/overflow:\s*visible/);
-    expect(
-      cardBody,
-      '.preparing-card must NOT have overflow: hidden — that was the ' +
-        'root cause of the "tiny box, content unreadable" complaint',
+      rule,
+      '.agent-block-body must NOT clip -- overflow: hidden on the body '
+        + 'silently truncates the think text',
     ).not.toMatch(/overflow:\s*hidden/);
-
-    const body = css.match(/\.preparing-body\s*\{[\s\S]*?\n\}/);
-    expect(body, '.preparing-body block must exist').toBeTruthy();
-    const bodyText = body![0].replace(/\/\*[\s\S]*?\*\//g, '');
     expect(
-      bodyText,
-      '.preparing-body must have a max-height so a long think text ' +
-        'does not push the entire chat panel off-screen',
-    ).toMatch(/max-height:/);
-    expect(
-      bodyText,
-      '.preparing-body must have overflow-y: auto so the user can ' +
-        'scroll within the card when the think text overflows',
-    ).toMatch(/overflow-y:\s*auto/);
+      rule,
+      '.agent-block-body must not be capped at a max-height',
+    ).not.toMatch(/max-height:/);
   });
 });
