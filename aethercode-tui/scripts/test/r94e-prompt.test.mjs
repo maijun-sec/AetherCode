@@ -215,11 +215,19 @@ test("R94-E: formatSystemPrompt pads section and source columns to widest", () =
 
 test("R94-E: commands.ts has /prompt slash command", () => {
   const cmds = readFileSync(join(root, "src", "commands.ts"), "utf-8");
-  // Slash help mentions /prompt.
-  assert.match(cmds, /\/prompt\s+R94-E/);
-  // Tab-completion knows the command.
-  assert.match(cmds, /"prompt"/);
-  // handleSlash dispatches to getSystemPrompt.
+  // ★ THE PIN FOLLOWS THE CATALOG, NOT THE OLD HELP TEXT ★
+  //
+  // This used to assert `/prompt` followed by the round marker
+  // `R94-E` in the help text. Two rounds killed that shape: R378
+  // stopped putting development notes into user-facing text, and R380
+  // rebuilt the command surface as ONE catalog (`SLASH_COMMANDS`) —
+  // the list the tab completion and the /help renderer both read.
+  // The COMMAND never went away; only the help-text FORMAT it was
+  // pinned to did.
+  //
+  // ⇒ the contract is now: the command is in the catalog, the router
+  // has a case for it, and it reaches the right RPC.
+  assert.match(cmds, /name:\s*"prompt"/);
   assert.match(cmds, /case "prompt":/);
   assert.match(cmds, /rpcMethod: "getSystemPrompt"/);
 });
@@ -394,12 +402,13 @@ test("R95-G: formatSystemPromptSection handles empty text on success", () => {
 
 test("R95-G: commands.ts routes /prompt <name> to getSystemPromptSection", () => {
   const cmds = readFileSync(join(root, "src", "commands.ts"), "utf-8");
-  // Help text mentions the new variant.
-  assert.match(cmds, /\/prompt <name>/);
-  assert.match(cmds, /R95-G/);
-  // handleSlash forwards the section name to the new RPC.
+  // The catalog's arg shape says a section name is accepted — that is
+  // where `/prompt <name>` lives now (it used to be spelled out in the
+  // help text, which R380 replaced with the catalog).
+  assert.match(cmds, /name:\s*"prompt",[\s\S]{0,160}?args:\s*"\[section\]"/);
+  // handleSlash forwards the section name to the drill-down RPC.
   assert.match(cmds, /rpcMethod: "getSystemPromptSection"/);
-  assert.match(cmds, /rpcParams: \{ name \}/);
+  assert.match(cmds, /rpcParams:\s*\{ name \}/);
   // The original no-arg form is preserved (still calls
   // getSystemPrompt for the table view).
   assert.match(cmds, /rpcMethod: "getSystemPrompt"/);
@@ -753,20 +762,28 @@ test("R95-A: tui.tsx dispatches an expiring toast on /prompt", () => {
 // right RPC method, and the help + tab-completion list
 // must mention the new commands.
 
-test("R95-F: commands.ts has /phase and /budget slash commands", () => {
+test("R95-F: commands.ts has /phase and /phase-budget slash commands", () => {
   const cmds = readFileSync(join(root, "src", "commands.ts"), "utf-8");
-  // Help text.
-  assert.match(cmds, /\/phase\s+R95-F/);
-  assert.match(cmds, /\/budget <p> <calls>/);
-  // Tab-completion list.
-  assert.match(cmds, /"phase"/);
-  assert.match(cmds, /"budget"/);
+  // Both are in the ONE catalog (see the R94-E case above for why the
+  // help-text pin is gone).
+  assert.match(cmds, /name:\s*"phase"/);
+  assert.match(cmds, /name:\s*"phase-budget"/);
   // handleSlash dispatches to the right RPC.
   assert.match(cmds, /case "phase":/);
-  assert.match(cmds, /case "budget":/);
+  assert.match(cmds, /case "phase-budget":/);
   assert.match(cmds, /rpcMethod: "getPhaseBudget"/);
   assert.match(cmds, /rpcMethod: "setPhase"/);
   assert.match(cmds, /rpcMethod: "setPhaseBudget"/);
+  // ★ ONE NAME, ONE MEANING ★
+  //
+  // `/budget` is the LOCAL cost bar (R44's `state.costBudget`). The
+  // per-phase cap has its own name — `/phase-budget` — because the
+  // old `/budget <p> <calls>` was a SECOND `case "budget"` label in
+  // the same switch: dead code the router never reached (R388). Two
+  // `case` labels with the same string is not a style question, it is
+  // one of the two arms silently doing nothing.
+  const budgetCases = cmds.match(/case "budget[^"]*":/g) ?? [];
+  assert.deepEqual(budgetCases, ['case "budget":']);
 });
 
 test("R95-F: AetherCodeMethods.java registers the three new phase RPCs + HttpJsonRpcServer switch", () => {
@@ -860,16 +877,12 @@ test("R95-F: AetherCodeEngine.java exposes the PhaseTracker", () => {
 
 test("R95-E: commands.ts has /session* slash commands", () => {
   const cmds = readFileSync(join(root, "src", "commands.ts"), "utf-8");
-  // Help text.
-  assert.match(cmds, /\/sessions-list\s+R95-E/);
-  assert.match(cmds, /\/session <id>\s+R95-E/);
-  assert.match(cmds, /\/session-new <id>\s+R95-E/);
-  assert.match(cmds, /\/session-del <id>\s+R95-E/);
-  // Tab-completion list.
-  assert.match(cmds, /"sessions-list"/);
-  assert.match(cmds, /"session"/);
-  assert.match(cmds, /"session-new"/);
-  assert.match(cmds, /"session-del"/);
+  // All four are in the ONE catalog (see the R94-E case above for why
+  // the help-text pin is gone).
+  assert.match(cmds, /name:\s*"sessions-list"/);
+  assert.match(cmds, /name:\s*"session"/);
+  assert.match(cmds, /name:\s*"session-new"/);
+  assert.match(cmds, /name:\s*"session-del"/);
   // handleSlash dispatches to the right RPC.
   assert.match(cmds, /case "sessions-list":/);
   assert.match(cmds, /case "session":/);
@@ -961,7 +974,19 @@ test("R95-E: AetherCodeEngine.java exposes the SessionManager", () => {
     ),
     "utf-8",
   );
-  assert.match(engine, /private final org\.aethercode\.sdk\.SessionManager sessionManager/);
+  // ★ THE FIELD IS `volatile`, AND THAT IS THE CONTRACT ★
+  //
+  // This pin used to say `private final`. The field has been
+  // `private volatile` since the INITIAL COMMIT — `final` was never
+  // true, so the assertion could not ever hold.
+  //
+  // `volatile` is the right shape here and it is load-bearing: the
+  // field is REPLACED at runtime by `setSessionManager`, and the
+  // reader (`sessionManager()`) may run on another thread than the
+  // writer ⇒ without `volatile` a reader could keep seeing the old
+  // manager. The pin now names the visibility guarantee instead of
+  // the modifier it used to guess at.
+  assert.match(engine, /private volatile org\.aethercode\.sdk\.SessionManager sessionManager/);
   assert.match(engine, /public org\.aethercode\.sdk\.SessionManager sessionManager\(\)/);
   // The Builder exposes the setter.
   assert.match(engine, /public Builder sessionManager\(org\.aethercode\.sdk\.SessionManager m\)/);

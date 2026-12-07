@@ -59,6 +59,13 @@ import { t, formatCost, formatTokens } from "../theme.js";
 // them, so even a mounted meter would have shown a confident 0% against
 // a hard-coded 200_000 window.
 import { ContextMeter, type ContextInfo } from "./ContextMeter.js";
+// ★ R420x: THE TWO COST GAUGES ★ R350 (the PM/UX refactor) deleted
+// both renders from this bar while its OWN commit message claimed it
+// had added a "cost sparkline" ⇒ the producers stayed and the draws
+// went. The desktop still draws its budget pill, so this is the same
+// "one renderer kept it, the other half lost it" shape as R112.
+import { ProgressBar } from "./ProgressBar.js";
+import { TokenChart } from "./TokenChart.js";
 import { SessionControl } from "./session/SessionControl.js";
 // R375: the session-state mapping lives with the rest of the
 // run-control vocabulary, so the status bar, the line renderer and the
@@ -162,6 +169,17 @@ function colorForKind(kind: State["lastStopKind"]): string {
     default:
       return t.dim;
   }
+}
+
+/** pick a color for the cost-budget progress bar based on the
+ *  percentage used. Green = plenty of headroom; yellow = 50% used;
+ *  red = 80%+ used. */
+function costBarColor(value: number, max: number): string {
+  if (max <= 0) return "green";
+  const pct = value / max;
+  if (pct >= 0.8) return "red";
+  if (pct >= 0.5) return "yellow";
+  return "green";
 }
 
 /** Last 2 path segments of a jar path. */
@@ -341,6 +359,54 @@ export const StatusBar: React.FC<Props> = ({
   const barWidth = Math.max(20, width ?? terminalSize().cols);
   // The bar's own horizontal padding (paddingX={1} on the wrapper).
   const innerWidth = Math.max(10, barWidth - 2);
+  // ★ R420x: THE TWO COST GAUGES ★
+  //
+  // R350 (the PM/UX refactor) deleted two renders from this bar while
+  // its OWN commit message claimed it had added a "cost sparkline".
+  // Both producers survived, so the TUI kept RECEIVING the numbers and
+  // had nowhere to show them:
+  //
+  //   1. the BUDGET bar — `/budget <usd>` still writes `costBudget`,
+  //      and the command's own help text still promises "the USD
+  //      figure the StatusBar's progress bar fills towards";
+  //   2. the COST HISTORY sparkline — every finished run still pushes
+  //      its cost into `recentCosts`, and `TokenChart` still knows how
+  //      to draw it.
+  //
+  // The DESKTOP still shows its budget pill ("$spent / $budget"), so
+  // this is the same shape as R112: one renderer kept the capability
+  // and the other half lost it.
+  //
+  // ⇒ draw them here, as ONE conditional row above the status strip —
+  // the shape the run-control row and the stale banner already use: a
+  // row that exists only when there is something to say. The row obeys
+  // the bar's own width rule (items are DROPPED, never squeezed): the
+  // history goes first, then the bar shrinks to its floor, and if even
+  // the floor does not fit the bar is replaced by the plain numbers.
+  const BUDGET_BAR_MAX = 20;
+  const BUDGET_BAR_MIN = 6;
+  const HISTORY_WIDTH = 12;
+  const budgetLabel = " budget ";
+  const budgetLabelCells = cellWidth(budgetLabel);
+  const budgetAmount = `${formatCost(state.totalCostUsd ?? 0)}/${formatCost(state.costBudget)}`;
+  // The amounts are truncated to what is left, so this row can never be
+  // the thing that overflows the terminal (R388o's rule).
+  const budgetAmountText = fitCells(budgetAmount, Math.max(4, innerWidth - budgetLabelCells - 1));
+  const budgetTextCells = budgetLabelCells + 1 + cellWidth(budgetAmountText);
+  const historyCells = cellWidth(" cost ") + HISTORY_WIDTH + 2;
+  // ★ THE HISTORY YIELDS FIRST ★ it is a record of what happened; the
+  // budget is a number the user set right now.
+  const showHistory =
+    state.recentCosts.length > 1 &&
+    budgetTextCells + (state.costBudget > 0 ? BUDGET_BAR_MIN + 2 : 0) + historyCells <= innerWidth;
+  const budgetBarWidth =
+    state.costBudget > 0
+      ? Math.min(
+          BUDGET_BAR_MAX,
+          innerWidth - budgetTextCells - (showHistory ? historyCells : 0) - 2,
+        )
+      : 0;
+  const showBudgetBar = state.costBudget > 0 && budgetBarWidth >= BUDGET_BAR_MIN;
   // ★ THE JAR BUDGET IS MEASURED, NOT ESTIMATED ★
   //
   // An estimate of the right side's fixed width was WRONG by eight
@@ -475,6 +541,34 @@ export const StatusBar: React.FC<Props> = ({
           lastActiveAt={staleSession!.lastActiveAt}
           onReattach={onReattach!}
         />
+      ) : null}
+      {/* ★ R420x: THE COST GAUGES ★ the budget the user set and the
+          sparkline of the per-run cost history. R350 deleted both
+          renders while their producers stayed ⇒ the TUI received the
+          numbers and showed nothing. */}
+      {state.costBudget > 0 || showHistory ? (
+        <Box flexDirection="row">
+          {state.costBudget > 0 ? (
+            <>
+              <Text dimColor>{budgetLabel}</Text>
+              {showBudgetBar ? (
+                <ProgressBar
+                  value={state.totalCostUsd ?? 0}
+                  max={state.costBudget}
+                  width={budgetBarWidth}
+                  color={costBarColor(state.totalCostUsd ?? 0, state.costBudget)}
+                />
+              ) : null}
+              <Text> {budgetAmountText}</Text>
+            </>
+          ) : null}
+          {showHistory ? (
+            <>
+              <Text dimColor> cost </Text>
+              <TokenChart values={state.recentCosts} width={HISTORY_WIDTH} />
+            </>
+          ) : null}
+        </Box>
       ) : null}
       {/* R388o: the rule is the TERMINAL's width, not a fixed 60.
           A fixed 60 overflowed every terminal narrower than 60 and

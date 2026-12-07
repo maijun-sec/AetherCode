@@ -153,9 +153,37 @@ import { Header } from ${JSON.stringify(join(ROOT, "src", "components", "Header.
 import { StatusBar } from ${JSON.stringify(join(ROOT, "src", "components", "StatusBar.tsx"))};
 import { InputBox } from ${JSON.stringify(join(ROOT, "src", "components", "InputBox.tsx"))};
 import { Scrollback } from ${JSON.stringify(join(ROOT, "src", "components", "Scrollback.tsx"))};
+// ★ THE STATE COMES FROM THE PRODUCT ★ The probe used to HAND-WRITE
+// the whole state object — a SECOND copy of the State shape. Every
+// field a component started reading had to be added to that copy by
+// hand, and forgetting one did not fail the gate: it threw INSIDE the
+// render, so Ink painted its crash page and the geometry checks
+// measured a stack trace instead of the frame.
+//
+// R420x found it: the StatusBar started reading the cost budget and
+// the cost history, the probe's copy had neither, and the gate went
+// red for a reason that had nothing to do with geometry.
+//
+// So the base state is the PRODUCT's own INITIAL, and the overrides
+// below are only the things this probe deliberately crafts. A field
+// the product adds is now present BY CONSTRUCTION.
+//
+// → **Lesson 1376 again — a probe that mirrors the product drifts from
+// it, and the drift hides exactly the mutations the probe exists to
+// catch.** A hand-written state object is that mirror.
+import { INITIAL } from ${JSON.stringify(join(ROOT, "src", "state.ts"))};
 
 const state = {
+  ...INITIAL,
   connected: true,
+  // ★ THE PROBE SAYS WHAT IT MEANS ★ The old hand-written state had no
+  // connectionState at all, and the bar fell through to its "else"
+  // branch because the field was MISSING. Now that the base state is
+  // the product's, the field is present — with the product's initial
+  // value ("connecting") — so the probe has to say which connection it
+  // is measuring. A connected session, like the one the gate claims
+  // to measure.
+  connectionState: "connected",
   model: "MiniMax-M3",
   provider: "",
   permissionMode: "DEFAULT",

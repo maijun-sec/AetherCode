@@ -295,6 +295,7 @@ test("R79: TraceRecorder.Span has parentSpanId + isRoot", () => {
   const path = join(
     root,
     "..",
+    "aethercode",
     "aethercode-core",
     "src",
     "main",
@@ -316,6 +317,7 @@ test("R79: TraceRecorder exposes startChildSpan + getTrace", () => {
   const path = join(
     root,
     "..",
+    "aethercode",
     "aethercode-core",
     "src",
     "main",
@@ -339,6 +341,7 @@ test("R79: AetherCodeMethods registers getTrace and uses startChildSpan in query
   const path = join(
     root,
     "..",
+    "aethercode",
     "aethercode-protocol",
     "src",
     "main",
@@ -353,7 +356,8 @@ test("R79: AetherCodeMethods registers getTrace and uses startChildSpan in query
   assert.match(src, /dispatcher\.register\("getTrace",\s+this::getTrace\)/);
   assert.match(src, /public Object getTrace\(Object params\)/);
   // The query() worker must use startChildSpan with the root id.
-  assert.match(src, /engine\.traces\(\)\.startChildSpan\(\s*queryTraceId/);
+  // ★ THE RECEIVER'S NAME IS NOT THE CONTRACT ★ (see r78).
+  assert.match(src, /\w+\.traces\(\)\.startChildSpan\(\s*queryTraceId/);
 });
 
 test("R79: TUI commands.ts routes /trace <tr-id> to getTrace", () => {

@@ -107,6 +107,7 @@ test("R77: backend MetricsCollector.java exists", () => {
   const path = join(
     root,
     "..",
+    "aethercode",
     "aethercode-core",
     "src",
     "main",
@@ -130,6 +131,7 @@ test("R77: AetherCodeMethods registers getMetrics", () => {
   const path = join(
     root,
     "..",
+    "aethercode",
     "aethercode-protocol",
     "src",
     "main",
@@ -150,6 +152,7 @@ test("R77: AetherCodeEngine has a metrics() method", () => {
   const path = join(
     root,
     "..",
+    "aethercode",
     "aethercode-sdk",
     "src",
     "main",

@@ -103,6 +103,7 @@ test("R78: backend TraceRecorder.java exists", () => {
   const path = join(
     root,
     "..",
+    "aethercode",
     "aethercode-core",
     "src",
     "main",
@@ -127,6 +128,7 @@ test("R78: AetherCodeMethods registers getTraces", () => {
   const path = join(
     root,
     "..",
+    "aethercode",
     "aethercode-protocol",
     "src",
     "main",
@@ -147,6 +149,7 @@ test("R78: AetherCodeMethods.query() opens and closes spans", () => {
   const path = join(
     root,
     "..",
+    "aethercode",
     "aethercode-protocol",
     "src",
     "main",
@@ -162,16 +165,21 @@ test("R78: AetherCodeMethods.query() opens and closes spans", () => {
   // closed on RunEnd (or in the catch block). R79: the tool
   // spans are now opened with startChildSpan(queryTraceId, ...)
   // so the parent linkage is recorded.
-  assert.match(src, /engine\.traces\(\)\.startSpan\("query"/);
-  assert.match(src, /engine\.traces\(\)\.startChildSpan\(\s*queryTraceId/);
-  assert.match(src, /engine\.traces\(\)\.endSpan\(toolTraceId/);
-  assert.match(src, /engine\.traces\(\)\.endSpan\(queryTraceId/);
+  // ★ THE RECEIVER'S NAME IS NOT THE CONTRACT ★ the worker used to
+  // call `engine.traces()`; it calls `target.traces()` now ⇒ a pin
+  // that named the receiver was pinning a local variable's name.
+  // ⇒ pin the RESPONSIBILITY (who opens which span), not the name.
+  assert.match(src, /\w+\.traces\(\)\.startSpan\("query"/);
+  assert.match(src, /\w+\.traces\(\)\.startChildSpan\(\s*queryTraceId/);
+  assert.match(src, /\w+\.traces\(\)\.endSpan\(toolTraceId/);
+  assert.match(src, /\w+\.traces\(\)\.endSpan\(queryTraceId/);
 });
 
 test("R78: AetherCodeEngine has a traces() method", () => {
   const path = join(
     root,
     "..",
+    "aethercode",
     "aethercode-sdk",
     "src",
     "main",

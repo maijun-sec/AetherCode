@@ -54,7 +54,7 @@
 import React from "react";
 import { Text } from "ink";
 
-const BARS = ["▁", "▂", "▃", "▄", "�", "▆", "▇", "█"];
+const BARS = ["▁", "▂", "▃", "▄", "▅", "▆", "▇", "█"];
 
 /** T-440: a provider's token-usage cap. Different
  *  providers (anthropic / openai / google / local) ship
