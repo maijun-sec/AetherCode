@@ -130,6 +130,38 @@ def tri_state(labels):
     return fixed, part, unfixed
 
 
+def unknown_labels(labels):
+    """the labels that fall into NONE of the three buckets.
+
+    ★ WHY THIS EXISTS ★ the peer's own label gate had this hole and
+    found it the hard way: it recognised "（部分修好）" but
+    not "（部分修）", so the evaluation article's §4.10
+    item 16 was recorded as UNFIXED (22/8/103 instead of 22/9/102) — a
+    gate that MISREADS a label produces a plausible number, and the
+    number is what the register then quotes.
+
+    ★ OURS READS BOTH SPELLINGS ★ `SPAN_LABEL` takes ANY parenthesised
+    content and `tri_state` tests `startswith("部分修")`, so
+    "（部分修）" and "（部分修好）" both land on
+    "partial".  What ours did NOT have was a way to SAY "this label I did
+    not understand" — so a label outside the three buckets was silently
+    dropped from all three counts, and the sum of the three came out
+    short.  A dropped entry is the same failure as a misread one, one
+    step quieter.
+
+    ⇒ A LABEL THIS GATE CANNOT READ IS REPORTED, NEVER COUNTED.
+    """
+    out = []
+    for l in labels:
+        if l == "":
+            continue
+        if l.startswith("已修") or l.startswith("部分修") \
+                or l.startswith("未修"):
+            continue
+        out.append(l)
+    return out
+
+
 def git(repo, *args):
     p = subprocess.run(["git", "-C", str(repo)] + list(args),
                        capture_output=True, text=True, encoding="utf-8", errors="replace")
@@ -297,10 +329,21 @@ def main():
         labels = [l for l, _ in items]
         got = tri_state(labels)
         measured[art] = (items, shape, got)
-        mark = "OK " if got == (f, p, o) else "X  "
+        unknown = unknown_labels(labels)
+        mark = "OK " if got == (f, p, o) and not unknown else "X  "
         if got != (f, p, o):
             fail.append("%s: the article says %d/%d/%d but §2.1 says %d/%d/%d"
                         % (art, got[0], got[1], got[2], f, p, o))
+        if unknown:
+            # ★ THE BLIND SPOT, MADE LOUD ★ an unreadable label is
+            # dropped from all three counts, so the three numbers can
+            # never add up to the number of entries -- but the FAILURE
+            # has to NAME the spelling, or the next reader has to guess
+            # which entry the gate could not see.
+            fail.append("%s: %d gap entr(y/ies) carry a label this gate cannot "
+                        "read: %s -- an unreadable label is counted as NONE of "
+                        "the three states"
+                        % (art, len(unknown), sorted(set(unknown))))
         print("  %s %-28s shape=%-14s %2d items, article=%d/%d/%d  §2.1=%d/%d/%d"
               % (mark, art, shape, expect, got[0], got[1], got[2], f, p, o))
 
