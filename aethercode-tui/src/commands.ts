@@ -885,7 +885,11 @@ export function routeSlash(input: string): SlashResult | null {
       // The parameter key changes too: `setModel` reads `model`
       // (`stringOrThrow(p, "model")`), the dead `model/*` DTOs used
       // `name`. A name-only fix would still have thrown.
-      if (rest.length === 0) return { local: "usage: /model <name>" };
+      // R458: bare `/model` opens the picker over the DAEMON's
+      // own catalog (`model/list`), the way bare `/mode` opens the
+      // permission-mode picker.  With an argument the direct-RPC
+      // path stays, for scripts / pipelines.
+      if (rest.length === 0) return { local: "__PICK_MODEL__" };
       return { rpcMethod: "setModel", rpcParams: { model: String(rest[0]) } };
     case "mode":
       // R352: bare `/mode` triggers the in-process picker so the

@@ -53,6 +53,9 @@ import type { ContinuationCountdown } from "./continuationCountdown.js";
 // spelled out twice in this file (the field and the action) and in two
 // other files besides.
 import type { TodoItemData } from "./todoSnapshot.js";
+// R458: the model row shape comes from ONE module too -- the
+// daemon's own row (`src/modelRows.ts`), not a client copy.
+import type { ModelRow } from "./modelRows.js";
 // R383: the stop-reason taxonomy lives in `src/stopKind.ts` — the ONE
 // place that knows how a finished run is classified. The VERDICT comes
 // from the daemon (`isError` on the wire, R750d) and the canonical kind
@@ -235,6 +238,7 @@ export type PanelId =
   | "workflows" // R373 — /workflow, the row R365 found line-mode-only
   | "update" // R374 — /update and /update-deps, one panel + a verb flag
   | "mode" // R385 — /mode, the picker only line mode used to have
+  | "model" // R458 — /model, the picker over the daemon's own catalog
   | "help" // R388k — /help as a filterable LIST, not a truncated wall of text
   | "checkpoints" // R388n — /rewind, Claude Code's checkpoint menu
   | "worktrees"; // R388c — /worktree, the git isolation lifecycle
@@ -657,6 +661,16 @@ export interface State {
    * reads this to render the "tasks" section.
    */
   recentTasks: Array<{ id: string; name: string; status: string; ts: number }>;
+  /**
+   * R458: the model catalog the picker shows.  The rows are the
+   * DAEMON's rows (`model/list`), read by `src/modelRows.ts` --
+   * there is no client-shaped copy of them anywhere.
+   */
+  modelRows: ModelRow[];
+  /**
+   * R458: the model the daemon says is in force (`currentModel`).
+   */
+  currentModel: string | null;
   /**
    * whether the search bar is visible. Toggled with Ctrl-F.
    * Default: false (closed). When true, a SearchBar component is
@@ -1372,6 +1386,11 @@ export type Action =
       type: "setRecentTasks";
       tasks: Array<{ id: string; name: string; status: string; ts: number }>;
     } // R37
+  | {
+      type: "setModelRows";
+      rows: ModelRow[];
+      currentModel: string | null;
+    } // R458
   | { type: "showSearch"; show: boolean; query?: string } // R40: Ctrl-F opens/closes the search bar
   | { type: "setSearchQuery"; query: string } // R40: update the query + match list
   | { type: "pushToast"; kind: "info" | "ok" | "warn" | "err" | "rpc"; text: string } // R41
@@ -1534,6 +1553,8 @@ export const INITIAL: State = {
   sidebarVisible: false,
   rightPanelVisible: false,
   recentTasks: [],
+  modelRows: [],
+  currentModel: null,
   showSearch: false,
   searchQuery: "",
   toasts: [],
@@ -2386,6 +2407,15 @@ export function reducer(state: State, action: Action): State {
       // replace the recent-tasks list (called after a
       // listTasks RPC). We cap at 20 to bound the panel height.
       return { ...state, recentTasks: action.tasks.slice(0, 20) };
+    case "setModelRows":
+      // R458: the model catalog the picker shows.  The rows are
+      // the daemon's own, and the current model is the daemon's
+      // `currentModel` -- never a name the TUI remembered.
+      return {
+        ...state,
+        modelRows: action.rows,
+        currentModel: action.currentModel,
+      };
     case "setShowThinking":
       // when true, model <think>...</think> content renders
       // in a dim, collapsible sub-section of the assistant turn.

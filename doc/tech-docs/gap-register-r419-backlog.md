@@ -1005,10 +1005,10 @@ coupling it was meant to remove. Slug uniqueness is checkable from the
 register; "this slug still points at the thing we registered" is checkable
 only by the human who chose it.
 
-**Why it is its own round:** 137 item-level rows carry an identity today
-  (§2.3 8 + §三 17 + §四 6 + §五 1 + §7.2 105). Each needs a slug **chosen on
+**Why it is its own round:** 138 item-level rows carry an identity today
+  (§2.3 8 + §三 17 + §四 6 + §五 1 + §7.2 106). Each needs a slug **chosen on
 purpose**, and a bulk-generated set would be derived from the current text --
-i.e. the failure, spelled differently. One round, 137 decisions, plus the
+i.e. the failure, spelled differently. One round, 138 decisions, plus the
 uniqueness gate.
 
 ★ **R420x: the counts moved because §7.2 grew** (rows 67-74: the two
@@ -2832,10 +2832,78 @@ place the promise was made is only half a registration.**
 
 ★ **and the live surface had to be repaired FIRST** -- see **B56**.
 
-**=> ORDERING:** B52's exemption list is now **four** (16 minus the five of
+**=> ORDERING:** B52's exemption list was **four** (16 minus the five of
 R453, the three of R454 and the four of R457): `ConsentPrompt` /
 `PermissionModal` / `consent/ConsentModal` (B49's) and
-`models/ModelSelector.tsx` (a wiring job, next round).
+`models/ModelSelector.tsx` (a wiring job).  R458 did the wiring job --
+see **B52 #4**.
+
+---
+
+### B52 #4 · CLOSED (R458) -- the LAST component nobody could open: the model picker, and the catalog it showed was a HAND-WRITTEN COPY of the daemon's
+
+**Shape:** B52's exemption list was down to four: the consent trio
+(B49's) and `models/ModelSelector.tsx`.  The picker was the odd one out --
+the daemon PUBLISHES the catalog (`model/list` ->
+`AetherCodeMethods.listAvailableModels`) and SERVES the write
+(`setModel`), so nothing was missing on the daemon side.  The renderer
+simply never drew it.
+
+★ **and the catalog it showed was a second copy**: the component carried
+`MODELS` -- six models, hand-typed, with their context windows, their
+prices and their capability badges.  The daemon's rows say `context`,
+`inputPer1k` and `outputPer1k`; the hand-written rows said
+`contextWindow`, `priceIn` and `priceOut`.  The daemon publishes NO
+capabilities at all, so the `vision` / `tools` / `json` / `reasoning`
+badges were the CLIENT's own invention -- and the tier was GUESSED from
+the model name (`deriveTier`).
+
+=> ★ **a catalog nobody can open is a catalog nobody can check**: the
+hand-written list had never been compared with the daemon's, and the
+`phase-6-t6-12` gate was pinning the COPY (it asserted that the
+component exported `MODELS` with `contextWindow` / `priceIn` /
+`priceOut` / `priceCached` and a `ModelCapabilities` bag).
+
+**What we did:**
+
+* **The hand-written catalog is gone.**  `MODELS`, `ModelProfile`,
+  `ModelCapabilities` and `deriveTier` are deleted; the rows are the
+  DAEMON's rows, in the daemon's words.
+* **New leaf module `src/modelRows.ts`** -- the ONE reader:
+  `MODEL_WIRE_FIELDS` (the wire field names), `MODEL_FIELDS_NOT_SHOWN`
+  (the field the picker does not show -- `id`, because the daemon sets
+  `name` to the same value), `readModelRows`, `currentModelName`, and
+  `pricePerMillion` (the ONE unit conversion: the wire carries dollars
+  per 1K, the picker prints $/M).
+* **Both renderers draw it.**  `/model` with no argument opens the picker
+  (it used to answer "usage: /model <name>"); `/model <name>` still goes
+  straight to `setModel`.  The Ink half is the component; the line half is
+  a numbered picker over the SAME rows.
+* **The badges are things the daemon says**: the provider's default, a
+  missing API key, and where the model compacts.
+* **The gate `scripts/test/r458-model-picker.test.mjs`** compares the
+  reader against the daemon's SOURCE in both directions (a field the
+  daemon publishes and the reader neither reads nor names; a field the
+  reader reads and the daemon does not publish), plus a built-in catalog
+  in the component, a client-shaped price field, a wrong price factor, a
+  renderer dropping the sentinel, `/model` going back to a usage line,
+  and the daemon withdrawing `model/list`.  => **seven reverse checks**,
+  each running the gate's OWN comparison.
+  => ★ **the gate strips the comments before it measures** -- the
+  picker's docstring explains that it USED to carry `contextWindow` /
+  `priceIn` / `priceOut`, and a gate that matched the raw text would
+  report the EXPLANATION as the defect.  (Same rule the repo-root
+  gates use: a javadoc's historical number is not a contract.)
+
+=> ★ **the reusable lesson**: **the client's vocabulary has to be the
+daemon's** -- not because the daemon's names are prettier, but because a
+translation is a SECOND vocabulary, and the second one is the one that
+drifts.  And **a catalog nobody can open is a catalog nobody can
+check**: the copy stayed wrong for as long as the door was shut.
+
+**=> ORDERING:** B52's exemption list is now **three** -- the consent
+trio (B49's), which is a different round's business.
+
 
 ---
 ### B54 -- a TRACKED backup file, and it was the ONLY copy of that guard
@@ -4416,6 +4484,7 @@ starts from the truth):
 | 74 | **七个「让门禁失真」的行 re-export 被删掉，露出两个真死导出；而三个死组件里有两个装着活着的注册表** —— 波次 75 / R454 收 B52 第二批：★ **判据要问对对象** —— `aethercode-tui/src/components/**` 里**六个已跟踪的 `_t*_helpers.ts`**（外加 `src/` 里一个被 `.gitignore` 的 `src/**/_*.ts` 规则挡住、因而**从未入库**的）只是**一行 re-export**，它们唯一的作用是**让 R450 门禁的「有调用方」判据通过**（门禁把 `_` 前缀文件排除在「组件」之外，却**把它们留在「调用方」那张图里**）⇒ ⇒ **只删死组件不删 shim，豁免表看着仍然合理** ⇒ ★ **shim 一删，门禁立刻报出两个真的没有调用方的导出** —— `PresetSelector.tsx` 的 `formatPresetLine` 与 `isValidPreset` ⇒ ⇒ ★ **门禁失真的时候，它报出来的方向是任意的**（可能说「多了」也可能说「少了」）⇒ ⇒ **先量、再删、再处置**：两个导出**当场处置**（`isValidPreset` 删掉 —— **守护进程自己校验**（`GrantHandlers.setPreset` 遇未知 preset 直接抛），客户端只能从自己的表里造出 `PresetId` ⇒ 客户端那一份只是**真正算数的那一份的拷贝**；`formatPresetLine` 删掉 —— 紧凑栏只有 32 字宽，**合一行有 46 字**，而紧凑布局本来就分两行打印）⇒ ★ **三个「重复品」里有两个是另一种病：注册表的宿主死了，注册表还活着** —— `ToolCard.tsx` 的 `CATEGORY_ICON` / `CATEGORY_COLOR` 被活的 `ChatBlocks.tsx` 导入 ⇒ **注册表搬到新叶模块 `src/toolCategories.ts`**，「每类不同 spinner」那条承诺**接进活着的扁平行**（死组件里那个 `CATEGORY_SPINNER` 只有它自己在用 ⇒ 一起走）；`NotificationSettings.tsx` 的 `WARNING_TOGGLES` 被活的 `NotificationCenter.tsx` 导入 ⇒ 搬到 `src/notificationWarnings.ts`；`Pill.tsx` **零导入方**且活面自带本地副本 ⇒ 直接删 ⇒ ★ 顺手改**两句说谎的注释**（`NotificationCenter` 说自己拿到的是 `WARNING_TOGGLES` 注册表 —— 实际宿主给的是 `toggles={[]}`，因为守护进程**根本没有 notification RPC**，开关翻了不起作用；`GrantsManager` 说 `activePreset` 来自 `grants/list` 的 `activePreset` 字段 —— **那个字段不存在**，守护进程也不服务 `grants/getActivePreset` ⇒ 「(current)」徽章永远不会亮 ⇒ **登记成缺口，不编一个 wire**）⇒ ★ **三个同意组件（`ConsentPrompt` / `PermissionModal` / `consent/ConsentModal`）归 B49**，本波不动 —— **一个决定，不是三个** ⇒ ★ 顺带修好 D 表自己的一处事故（第 72 行与第 73 行之间**少了换行**，两行粘成了一行） | `aethercode-tui/src/toolCategories.ts` / `aethercode-tui/src/notificationWarnings.ts` / `aethercode-tui/src/components/ChatBlocks.tsx` / `aethercode-tui/src/components/NotificationCenter.tsx` / `aethercode-tui/src/components/permissions/PresetSelector.tsx` / `aethercode-tui/src/components/permissions/GrantsManager.tsx` | 75 | *this round* |
 | 75 | **技能那组实测数是从一个被上游自己污染过的样本数出来的；而那场「+4 个字符」的争论，结论是：样本没变、文章改过两轮、真正的原因是那条规则被抄成了第二种语言** —— 波次 76 / R455 收 B55：★ **对方第 32 封信说「是样本变了，不是文章变了」⇒ 回源核完，那条不成立** —— ① 文章**自己改过两轮**（第 36 轮 `4e9b6169` 改成 20,742 / 3,117，第 37 轮 `ba4805f9` 改回 20,738 / 3,113，`git log -S'20,742'` 逐个点名）⇒ 「文章没改」不成立；② **样本一个字节都没动** —— 22 个 `SKILL.md` 的 mtime **全部 ≤ 2026-11-06**，两轮重读之间没有任何一次写入 ⇒ 「样本变了」也不成立；③ 真正的成因是**对方自己读错了我们的实现** —— 第 36 轮写「`Frontmatter.parse` 不剥引号」，第 37 轮自己订正为「`parseHeader` 的末支会调 `stripQuotes`」⇒ ★ **「同一个规则写两遍，它迟早会不一样」**（抄成 Python 时**抄漏了一支** ⇒ 同一个样本被读出两个数）⇒ ⇒ **改法不是「再核一遍」，是「让那组数只有一份来源」** —— 新增 `SkillSampleMeasurement`（`aethercode-core` 测试作用域，**用 `SkillRegistry` 与 `Frontmatter` 的真实实现**，含 240 截断与 `escapeXml`，**故意用反射调实现自己那个私有方法**，因为**重写它就是出事的那一步**）+ `SkillSampleMeasurementTest`（把工具自己的算术钉在实现上，含 `41 + 59*N + 名字 + 描述` 的分解）；★ **顺带清掉残留**：样本 22 个里 **12 个是 R234 冒烟脚本用 `addSkill` 写进真实技能目录的测试残留**（脚本后来删了、**残留留下**）⇒ 仓内项目层 **10 个已清**（进回收站）、用户层 2 个（`r234-global-skill` / `user-skill`）**被运行时回收站策略挡住**（不收工作区外目标，永久删除不在允许手段里）⇒ **登记成精确豁免 + 过期自检**（豁免项若已不在活目录里 ⇒ 门禁报「豁免过期」）⇒ ★ **那两个是用户层唯一没有 `<name>.md` 孪生的技能目录**（十个真技能**两种形态都有**）⇒ ⇒ ★ **门禁** `scripts/check-skill-sample-clean.py`（**两节各自独立** ＋ 三态 ＋ 量具自检 ＋ 反向验）：**§1 复发路径**（仓内脚本不得驱动写技能的 RPC；Java 测试调 `addSkill` 必须用 `@TempDir` 且**不得解析出活目录** —— ⇒ ★ **只清残留不堵路径，等于每跑一轮测试就再脏一次**）、**§2 残留数**（活的技能目录里测试残留数必须为 0）；★ **清完之后那组数变了，但核心发现一个数没变** ⇒ **丢掉的那 17,625 个字符在三种状态下完全相同**（被删的技能描述都没到截断线）⇒ 「被截断的描述读不回来」**仍字面成立** ⇒ **仍判未修** | `aethercode/aethercode-core/src/test/java/org/aethercode/core/skill/SkillSampleMeasurement.java` / `aethercode/aethercode-core/src/test/java/org/aethercode/core/skill/SkillSampleMeasurementTest.java` / `scripts/check-skill-sample-clean.py` | 76 | *this round* |
 | 76 | **公开面清单的「通用承诺」与它自己声明的例外分处两个字段，而承诺不指向那个字段 ⇒ 一个认真的读者会把清单读成「这一类就是全部」** —— 波次 77 / R456 收 B14 #1：对方第 33 封一边请我方裁定、一边报出「`metrics_snapshot_keys` 只有 39 个，而 `snapshot()` 发布 41 个，差的正好是那两个保真探针键 ⇒ 按 `scope` 自己那句『闭集就要发布全部』，这一类不是闭集」⇒ ⇒ **回源核完：发现属实，但两个数都不对** —— `snapshot()` 实际发布 **50** 个键（35 个字面量 ＋ 15 个常量键），清单里 **48** 个 ⇒ 差的**确实正好是**那两个 ⇒ ★ **而那个排除早就是声明过的**：它是 **B14 自己那道裁定**（2026-12-07）做的 —— 那两个会话侧保真探针**被有意移出** `metrics_snapshot_keys`，另给一类 `metrics_fidelity_probe_keys`（改名照样抓得到），而 `scope_note_added_after_r420c` **逐字写着**这件事，两道门禁还**双向钉住**它 ⇒ ⇒ ★ **所以这条发现真正的形状是**：读者**无从知道那个 note 存在** —— 承诺在 `scope`，例外在 `scope_note_added_after_r420c`，而承诺**不指向**它 ⇒ ★ **一条认真的读者能读错的承诺，本身就是缺陷**（哪怕背后每个数都是对的）⇒ ⇒ **修法取对方的 ① 不取 ②**：`scope` 改成「闭集发布全部 —— **减去 `scope_note_added_after_r420c` 明确点名的例外**」（承诺把读者送到例外所在的地方）＋ note **点名键名**（`fidelityProbes` / `lastFidelityScore`，而不是只说「那两个会话侧探针」—— **散文里的概念名不是可机核的**，读者 diff 清单时必须能不读裁定就认出例外）＋ note **不再数它们**（数会漂，它自己已经漂过一次：「three categories」）＋ **新门禁** `theScopePointsAtTheNoteWhereTheExceptionsAreNamed`（承诺点名那个 note ＋ note 点名每个被排除的键）⇒ ⇒ ★ **② 不可选**：它与 2026-12-07 的裁定冲突、会让 `metrics_fidelity_probe_keys` 变成某子集的重复、而且**下游在读那个类别**（对方的 `tools/verify_online_claims.py` 与两篇文章按名字引用它）⇒ ⇒ ★ **类别本身一个字没改**（两个探针照样发布、照样另有一类、照样不在那个列表里）⇒ ⇒ ★ **顺带答掉对方挂了两轮的那四个问题**：传输数口径 = **2**（stdio ＋ HTTP/WS，共用同一份注册表）；`METHOD_TAGS` 的差集 = **空**（R437 起覆盖全部 166 个被服务的名字）；`theme/*` 那六个 ＋ `context/info` = **R437 已撤下**（不是「待核」）；`paperCompat.*` 那八个 = **R429 已拉平**到 HTTP+WS（不是「只在 stdio」）⇒ ⇒ ★ **另有一处对方自己的数对不上**：他们那本 §2.1 记 **23 / 11 / 100**，而**他们自己文章里**同批 134 条按同一口径合出来是 **34 / 11 / 89**（我方门禁逐篇逐条对过，exit 0）⇒ 差 11 条 ⇒ **差在他们那本笔记，不在文章** ⇒ 我方 §2.1 跟的是**文章** | `public-surface.json` / `aethercode/aethercode-core/src/test/java/org/aethercode/core/surface/PublicSurfaceManifestR420cTest.java` / `doc/tech-docs/gap-register-r419-backlog.md` | 77 | *this round* |
+| 78 | **模型选择器接上了 —— 而它显示的那份目录，一直是守护进程那份目录的手抄副本** —— 波次 79 / R458 收 B52 第四批：★ **豁免名单里最后那个不是同意类的** —— `models/ModelSelector.tsx` 没人能打开，但守护进程**既发布**目录（`model/list` → `listAvailableModels`）**又服务**写入（`setModel`）⇒ 缺的只是渲染器画它；⇒ ★ **而它显示的那份目录是手抄的** —— 组件里有一份 `MODELS`：六个模型、上下文窗口、价格、能力徽章全是手打 ⇒ 守护进程的行说的是 `context` / `inputPer1k` / `outputPer1k`，手抄那份说的是 `contextWindow` / `priceIn` / `priceOut`；守护进程**根本不发 capabilities** ⇒ 那几个能力徽章是**客户端自己发明的**；tier 更是**从模型名猜出来的** ⇒ ⇒ ★ **一份没人能打开的目录，就是一份没人能核对的目录** —— 手抄那份从来没跟守护进程对过账，而 `phase-6-t6-12` 那道门禁**正在钉着那份拷贝**（它断言组件导出 `MODELS`、带 `contextWindow` / `priceIn` / `priceOut` / `priceCached` 和一个 `ModelCapabilities`）⇒ **修法**：手抄目录、客户端自造的行类型、猜出来的 tier 全删；新叶模块 `src/modelRows.ts` 收口**一份**读者（`MODEL_WIRE_FIELDS` 线上字段名、`MODEL_FIELDS_NOT_SHOWN` 点名被丢掉的那个字段、`readModelRows` / `currentModelName` / `pricePerMillion` —— **唯一的一次单位换算**：线上是 $/1K，面板印 $/M）；两个渲染器都画它（`/model` 不带参数开选择器，带参数仍直接走 `setModel`；徽章改成守护进程真会说的三件事：默认模型、没有 key、在哪压缩）；⇒ ★ **门禁** `aethercode-tui/scripts/test/r458-model-picker.test.mjs`（跨语言对账 + **七项反向验**）⇒ ★ **门禁量代码之前先剥注释** —— 选择器自己的 docstring 解释了它**以前**带 `contextWindow` / `priceIn` / `priceOut`，按原文匹配的门禁会把**那段解释**当成缺陷报出来 | `aethercode-tui/src/modelRows.ts` / `aethercode-tui/src/components/models/ModelSelector.tsx` / `aethercode-tui/scripts/test/r458-model-picker.test.mjs` | 79 | *this round* |
 | 77 | **四个「没人能打开」的组件删掉了，而它们各自承载的规格都有一个活着的对应物 —— 那个活着的对应物本轮先坏了** —— 波次 78 / R457 收 B52 第三批 + 登记 B56：★ **判据仍然是「活着的面上是不是已经有了」** —— `TaskPanel`（活面：`Sidebar` 的 tasks 段）**它自己的注释就写着「用 `task/list` 枚举」「形状照 `task/list`」，而 `task/list` 在 `public-surface.json` 的 `rpc_method_names_not_served` 里** —— 守护进程服务的是 `listTasks`（走 `TaskRegistry`），不是 supervisor 的 `task/*`；它给的四个动作（`task/attach` / `kill` / `resume` / `retry`）**全在同一个不被服务的名单里**；`StaleWarning`（活面：`SessionDetailsPanel` 的 stale 徽章）—— **同一个 30 分钟判据写了两遍**（`shouldWarnStale` 与 `isStale`）；`WelcomeBanner`（活面：`Welcome`）—— **它的注释说「`tutorialOpen` 走新 banner」，而 `tutorialOpen` 走的是旧的 `Welcome`**，另一半说「空滚动区回落到 `Welcome`」—— 那条路 R388h 已经换成了单行 `EmptyState`；它独有的那几行（tracing / replica / thread / mcp）**没有生产者**（守护进程没有 MCP RPC，`state.mcpServers` 没有任何 dispatch 点）；`NotificationDetail`（活面：`NotificationCenter`）—— 它多出来的那点能力是「在一行的动作里**挑一个**」，而每一行只有**一个**动作（`Dismiss`）⇒ **没得挑**；它的 `actionId` 还与 hub 的**不是同一个类型**（`string` vs `ActionId`）⇒ ⇒ ★ **删之前，活着的那个面必须先修好** —— 侧栏的 tasks 段**永远显示不了任何一行**（见下）⇒ ⇒ ★ **它们承载的承诺没有跟着消失**：re-attach 那个动作是 `task/attach`（守护进程不服务）⇒ 守护进程侧缺口；欢迎横幅的 MCP 那几行要守护进程有 MCP RPC；通知详情要守护进程有 notification RPC ⇒ **登记，不编 wire** | `aethercode-tui/src/rpcEnvelope.ts` / `aethercode-tui/scripts/test/r457-rpc-envelope.test.mjs` / `aethercode-tui/src/components/Sidebar.tsx` / `aethercode-tui/src/components/Welcome.tsx` / `aethercode-tui/scripts/test/r37-sidebar.test.mjs` / `scripts/smoke-test.mjs` | 78 | *this round* |
 
 ★ **the Wave cell is the wave that added the row** -- that is what it is

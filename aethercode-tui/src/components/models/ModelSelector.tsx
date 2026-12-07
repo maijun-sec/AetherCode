@@ -19,159 +19,75 @@
 // SOFTWARE.
 
 /**
- * T-6-12 / spec.md §10 / design.md §5.1: the TUI's
- * {@code ModelSelector}.
+ * R458: the model picker -- the Ink half of `/model`.
  *
- * <p>Modal picker, list grouped by provider. Each model shows:
- * <ul>
- *   <li>name (with tier marker — e.g. "haiku" / "sonnet" /
- *       "opus" / "gpt-5")</li>
- *   <li>provider (e.g. "anthropic", "openai")</li>
- *   <li>contextWindow (formatted: "200k")</li>
- *   <li>maxOutput (formatted: "8k")</li>
- *   <li>pricing ($/M input, $/M output, $/M cached)</li>
- *   <li>capability badges (vision, tools, json-mode,
- *       reasoning)</li>
- * </ul>
+ * ## What this component used to be
  *
- * <p>An optional "last used" badge marks the most-recently
- * selected model. Picking a model fires {@code onSelect(model)}
- * (the host wires it to {@code model/set} RPC).
+ * It carried a HAND-WRITTEN catalog (`MODELS`): six models, with their
+ * context windows, their prices and their capability badges, all typed in
+ * by hand.  The daemon publishes the real catalog over `model/list`
+ * (`AetherCodeMethods.listAvailableModels`), so the hand-written one was
+ * a SECOND COPY of a list the daemon already owns -- and a copy that
+ * could not be right: the daemon's rows carry `context`, `inputPer1k`
+ * and `outputPer1k`, while the hand-written rows carried
+ * `contextWindow`, `priceIn` and `priceOut`.
  *
- * <p>Pure-helper exports (testable without React):
- * <ul>
- *   <li>{@link MODELS} — a small built-in catalog. The host
- *       typically replaces this with the result of
- *       {@code model/list}, but the default is useful for
- *       tests and for the first-run UX.</li>
- *   <li>{@link groupModelsByProvider} — bucketed grouping for
- *       the list.</li>
- *   <li>{@link formatPrice} — renders {@code $/M} values.</li>
- *   <li>{@link formatContext} — renders contextWindow
- *       values.</li>
- *   <li>{@link deriveTier} — pulls the "tier" out of a model
- *       name ("claude-haiku-4-5" → "haiku").</li>
- * </ul>
+ * The component was also unreachable: no user could open it (it sat on
+ * the R450 exemption list).  A picker nobody can open is a picker whose
+ * catalog nobody has ever compared with the daemon's.
+ *
+ * ## What it is now
+ *
+ * The rows are the DAEMON'S rows, in the daemon's words -- read by
+ * `src/modelRows.ts`, which is the ONE place that knows the field names.
+ * ★ THE CLIENT'S VOCABULARY IS THE DAEMON'S VOCABULARY ★  there is no
+ * `ModelProfile` here any more: a second shape is a second vocabulary,
+ * and that is where the two sides drift.
+ *
+ * The only arithmetic is the UNIT CONVERSION (dollars per 1K -> per
+ * million), and it lives in the leaf module so a second caller cannot
+ * invent its own factor.
+ *
+ * The capability badges are gone because the daemon does not publish
+ * capabilities.  What it DOES publish is shown instead: whether the row
+ * is the provider's default, whether it has an API key, and where it
+ * compacts.
+ *
+ * The key hint is rendered from `src/componentKeys.ts` (R379/R381), so
+ * the keys this panel advertises are the keys it actually binds.
  */
 
-import React, { useState, useMemo, useEffect } from "react";
+import React, { useEffect, useMemo, useState } from "react";
 import { Box, Text, useInput } from "ink";
 import { t } from "../../theme.js";
-// R388m: ONE width rule — column padding is done in terminal CELLS,
-// not characters. A CJK glyph is twice as wide as its length.
-import { cellWidth, padCells } from "../../cellWidth.js";
-
-// --------------------------------------------------------------------
-//  Types
-// --------------------------------------------------------------------
-
-export interface ModelCapabilities {
-  vision?: boolean;
-  tools?: boolean;
-  jsonMode?: boolean;
-  reasoning?: boolean;
-  /** Free-form: a "fast" / "balanced" / "deep" label. */
-  tier?: string;
-}
-
-export interface ModelProfile {
-  name: string;
-  provider: string;
-  contextWindow: number;
-  maxOutput: number;
-  /** USD per million input tokens. */
-  priceIn: number;
-  /** USD per million output tokens. */
-  priceOut: number;
-  /** USD per million cached input tokens. 0 if N/A. */
-  priceCached: number;
-  capabilities: ModelCapabilities;
-}
+// R388j — the shell draws the frame; the body draws the content.
+import { PanelBody, fitRow, blank } from "../PanelBody.js";
+// R379/R381 — the key hint comes from the ONE registry.
+import { hintFor } from "../../componentKeys.js";
+// R458 — the daemon's rows, in the daemon's words.
+import { pricePerMillion, type ModelRow } from "../../modelRows.js";
 
 export interface ModelSelectorProps {
-  /** The model catalog. Defaults to {@link MODELS} when not
-   *  provided. */
-  models?: ModelProfile[];
-  /** The currently-active model name (drawn from
-   *  {@code model/getCurrent} on the host). */
+  /**
+   * The model catalog -- the daemon's rows, as read by
+   * `src/modelRows.ts`.  There is no default: a picker with no catalog
+   * has nothing to pick, and a built-in one would be a second truth.
+   */
+  models: ModelRow[];
+  /** The model currently in force (the daemon's `currentModel`). */
   current?: string | null;
-  /** The most-recently used model name. Receives a "last
-   *  used" badge. */
-  lastUsed?: string | null;
   /** Fired when the user picks a model (Enter). */
-  onSelect?: (model: ModelProfile) => void;
+  onSelect?: (model: ModelRow) => void;
   /** Fired when the user presses Esc. */
   onCancel?: () => void;
-  /** Optional: filter by provider at mount (substring). */
-  initialProviderFilter?: string;
+  /**
+   * R388j: the CONTENT width -- the cells available between the shell's
+   * border columns.  Every row is laid out to this number.
+   */
+  width?: number;
+  /** Cap visible rows. */
+  maxVisible?: number;
 }
-
-// --------------------------------------------------------------------
-//  Built-in catalog (small; the host usually overrides)
-// --------------------------------------------------------------------
-
-export const MODELS: ReadonlyArray<ModelProfile> = [
-  {
-    name: "claude-opus-4-1",
-    provider: "anthropic",
-    contextWindow: 200_000,
-    maxOutput: 8_192,
-    priceIn: 15,
-    priceOut: 75,
-    priceCached: 1.5,
-    capabilities: { vision: true, tools: true, jsonMode: true, reasoning: true, tier: "opus" },
-  },
-  {
-    name: "claude-sonnet-4-5",
-    provider: "anthropic",
-    contextWindow: 200_000,
-    maxOutput: 8_192,
-    priceIn: 3,
-    priceOut: 15,
-    priceCached: 0.3,
-    capabilities: { vision: true, tools: true, jsonMode: true, reasoning: true, tier: "sonnet" },
-  },
-  {
-    name: "claude-haiku-4-5",
-    provider: "anthropic",
-    contextWindow: 200_000,
-    maxOutput: 8_192,
-    priceIn: 0.8,
-    priceOut: 4,
-    priceCached: 0.08,
-    capabilities: { vision: true, tools: true, jsonMode: true, reasoning: true, tier: "haiku" },
-  },
-  {
-    name: "gpt-5",
-    provider: "openai",
-    contextWindow: 256_000,
-    maxOutput: 16_384,
-    priceIn: 5,
-    priceOut: 20,
-    priceCached: 0.5,
-    capabilities: { vision: true, tools: true, jsonMode: true, reasoning: true, tier: "deep" },
-  },
-  {
-    name: "gpt-5-mini",
-    provider: "openai",
-    contextWindow: 256_000,
-    maxOutput: 16_384,
-    priceIn: 0.5,
-    priceOut: 2,
-    priceCached: 0.05,
-    capabilities: { vision: true, tools: true, jsonMode: true, reasoning: true, tier: "fast" },
-  },
-  {
-    name: "gemini-2-5-pro",
-    provider: "google",
-    contextWindow: 1_000_000,
-    maxOutput: 8_192,
-    priceIn: 1.25,
-    priceOut: 5,
-    priceCached: 0.31,
-    capabilities: { vision: true, tools: true, jsonMode: true, reasoning: true, tier: "deep" },
-  },
-];
 
 // --------------------------------------------------------------------
 //  Pure helpers
@@ -179,15 +95,15 @@ export const MODELS: ReadonlyArray<ModelProfile> = [
 
 /** Group a list of models by provider (sorted). */
 export function groupModelsByProvider(
-  models: ModelProfile[],
-): Array<{ provider: string; items: ModelProfile[] }> {
-  const map = new Map<string, ModelProfile[]>();
+  models: ModelRow[],
+): Array<{ provider: string; items: ModelRow[] }> {
+  const map = new Map<string, ModelRow[]>();
   for (const m of models) {
     const arr = map.get(m.provider) ?? [];
     arr.push(m);
     map.set(m.provider, arr);
   }
-  const out: Array<{ provider: string; items: ModelProfile[] }> = [];
+  const out: Array<{ provider: string; items: ModelRow[] }> = [];
   for (const [provider, items] of map) {
     items.sort((a, b) => a.name.localeCompare(b.name));
     out.push({ provider, items });
@@ -196,17 +112,17 @@ export function groupModelsByProvider(
   return out;
 }
 
-/** Render a $/M value. 0 → "—". < 1 → "$0.50" style. */
+/** Render a $/M value. 0 -> "-". < 1 -> "$0.50" style. */
 export function formatPrice(usd: number): string {
-  if (!Number.isFinite(usd) || usd <= 0) return "—";
+  if (!Number.isFinite(usd) || usd <= 0) return "-";
   if (usd < 1) return `$${usd.toFixed(2)}`;
   if (usd < 10) return `$${usd.toFixed(1)}`;
   return `$${usd.toFixed(0)}`;
 }
 
-/** Render a contextWindow value. 200_000 → "200k". */
+/** Render a context-window value. 200_000 -> "200k". */
 export function formatContext(tokens: number): string {
-  if (!Number.isFinite(tokens) || tokens <= 0) return "—";
+  if (!Number.isFinite(tokens) || tokens <= 0) return "-";
   if (tokens < 1000) return String(tokens);
   if (tokens < 1_000_000) {
     const k = tokens / 1000;
@@ -217,7 +133,7 @@ export function formatContext(tokens: number): string {
 
 /** Render a maxOutput value. */
 export function formatMaxOutput(tokens: number): string {
-  if (!Number.isFinite(tokens) || tokens <= 0) return "—";
+  if (!Number.isFinite(tokens) || tokens <= 0) return "-";
   if (tokens < 1000) return String(tokens);
   if (tokens < 1_000_000) {
     const k = tokens / 1000;
@@ -226,18 +142,22 @@ export function formatMaxOutput(tokens: number): string {
   return `${(tokens / 1_000_000).toFixed(1)}M`;
 }
 
-/** Pull the "tier" out of a model name.
- *  "claude-haiku-4-5" → "haiku"; "gpt-5" → "5"; "opus-4-1" → "opus".
- *  Falls back to the name's tail segment after the first dash. */
-export function deriveTier(name: string): string {
-  if (!name) return "?";
-  const knownTiers = ["haiku", "sonnet", "opus", "mini", "nano", "pro", "deep", "fast", "balanced"];
-  const lower = name.toLowerCase();
-  for (const t of knownTiers) {
-    if (lower.includes(t)) return t;
+/**
+ * The badges a row can carry -- all of them things the DAEMON says.
+ *
+ * <p>R458: the old badges (`vision`, `tools`, `json`, `reasoning`) came
+ * from the hand-written catalog; the daemon publishes no capabilities
+ * at all, so showing them would have been showing the client's own
+ * invention.
+ */
+export function badgesFor(model: ModelRow): string[] {
+  const out: string[] = [];
+  if (model.default) out.push("default");
+  if (!model.hasApiKey) out.push("no key");
+  if (model.compact && model.compact.compactAt > 0) {
+    out.push(`compact@${formatContext(model.compact.compactAt)}`);
   }
-  const parts = name.split(/[-_]/);
-  return parts[1] ?? parts[0] ?? name;
+  return out;
 }
 
 // --------------------------------------------------------------------
@@ -250,55 +170,26 @@ const PROVIDER_COLOR: Record<string, string> = {
   google: "blue",
 };
 
-function CapabilityBadges({ caps }: { caps: ModelCapabilities }) {
-  const items: string[] = [];
-  if (caps.vision) items.push("vision");
-  if (caps.tools) items.push("tools");
-  if (caps.jsonMode) items.push("json");
-  if (caps.reasoning) items.push("reasoning");
-  if (items.length === 0) return null;
-  return (
-    <Text dimColor>
-      {items.map((it, i) => (
-        <Text key={it}>
-          {i > 0 ? " " : "["}
-          {it}
-          {i === items.length - 1 ? "]" : ""}
-        </Text>
-      ))}
-    </Text>
-  );
-}
-
 export const ModelSelector: React.FC<ModelSelectorProps> = ({
   models,
   current = null,
-  lastUsed = null,
   onSelect,
   onCancel,
-  initialProviderFilter = "",
+  width = 76,
+  maxVisible = 12,
 }) => {
-  const list = models ?? MODELS;
   const [highlight, setHighlight] = useState(0);
-  const [providerFilter, setProviderFilter] = useState<string>(initialProviderFilter);
 
-  // Apply provider filter.
-  const filtered = useMemo(() => {
-    if (!providerFilter) return Array.from(list);
-    const f = providerFilter.toLowerCase();
-    return list.filter((m) => m.provider.toLowerCase().includes(f));
-  }, [list, providerFilter]);
-
-  const grouped = useMemo(() => groupModelsByProvider(filtered), [filtered]);
+  const grouped = useMemo(() => groupModelsByProvider(models), [models]);
 
   // Flatten the grouped list for highlight navigation.
-  const flat: ModelProfile[] = useMemo(() => {
-    const out: ModelProfile[] = [];
+  const flat: ModelRow[] = useMemo(() => {
+    const out: ModelRow[] = [];
     for (const g of grouped) for (const m of g.items) out.push(m);
     return out;
   }, [grouped]);
 
-  // Clamp highlight if filter changes.
+  // Clamp the highlight when the catalog changes.
   useEffect(() => {
     if (highlight >= flat.length) {
       setHighlight(Math.max(0, flat.length - 1));
@@ -316,100 +207,69 @@ export const ModelSelector: React.FC<ModelSelectorProps> = ({
       return;
     }
     if (key.upArrow || input === "k") {
-      setHighlight((h) => (h - 1 + flat.length) % flat.length);
+      setHighlight((h) => (h - 1 + flat.length) % Math.max(1, flat.length));
       return;
     }
     if (key.downArrow || input === "j") {
-      setHighlight((h) => (h + 1) % flat.length);
+      setHighlight((h) => (h + 1) % Math.max(1, flat.length));
       return;
     }
   });
 
-  return (
-    <Box
-      flexDirection="column"
-      borderStyle="double"
-      borderColor={t.brand}
-      paddingX={2}
-      paddingY={1}
-    >
-      <Text>
-        <Text color={t.brand} bold>
-          ⌬ Model
-        </Text>
-        <Text dimColor> · {list.length} models available</Text>
-      </Text>
-      <Text> </Text>
-      <Box flexDirection="row">
-        <Text dimColor>filter: </Text>
-        <Text color="cyan">{providerFilter || "(all)"}</Text>
-      </Box>
-      <Text> </Text>
+  const scroll = Math.max(
+    0,
+    Math.min(highlight - Math.floor(maxVisible / 2), Math.max(0, flat.length - maxVisible)),
+  );
+  const visible = flat.slice(scroll, scroll + maxVisible);
+  const hint = hintFor("components/models/ModelSelector.tsx");
 
-      {grouped.map((g) => {
-        const color = PROVIDER_COLOR[g.provider] ?? t.dim;
+  if (flat.length === 0) {
+    return (
+      <PanelBody width={width} title="Model">
+        <Text>{blank(width)}</Text>
+        <Text dimColor>{fitRow("the daemon listed no models", width)}</Text>
+        <Text>{blank(width)}</Text>
+        <Text dimColor>{fitRow(hint, width)}</Text>
+      </PanelBody>
+    );
+  }
+
+  return (
+    <PanelBody width={width} title="Model">
+      <Text>{blank(width)}</Text>
+      {visible.map((m) => {
+        const idx = flat.indexOf(m);
+        const isHi = idx === highlight;
+        const isCurrent = m.name === current;
+        const badges = badgesFor(m);
+        const name = `${m.name} (${m.provider})`;
+        const tail = badges.length ? ` [${badges.join(" ")}]` : "";
+        const marker = isCurrent ? " [current]" : "";
+        const row = `${isHi ? ">" : " "} ${name}${tail}${marker}`;
         return (
-          <Box key={g.provider} flexDirection="column" marginTop={1}>
-            <Text>
-              <Text color={color} bold>
-                ▼ {g.provider}
-              </Text>
-            </Text>
-            {g.items.map((m) => {
-              // The flat list is in the same order as the grouped
-              // output, so the index matches.
-              const idx = flat.indexOf(m);
-              const isHi = idx === highlight;
-              const isCurrent = m.name === current;
-              const isLast = m.name === lastUsed;
-              const tier = m.capabilities.tier ?? deriveTier(m.name);
-              return (
-                <Box key={m.name} flexDirection="row">
-                  <Text color={isHi ? "cyan" : undefined}>{isHi ? "▶" : " "} </Text>
-                  <Text color={isHi ? "white" : undefined} bold={isHi}>
-                    {padCells(m.name, 20)}
-                  </Text>
-                  <Text dimColor> ({tier})</Text>
-                  {isCurrent ? (
-                    <Text color={t.ok} bold>
-                      {" "}
-                      [current]
-                    </Text>
-                  ) : isLast ? (
-                    <Text dimColor> [last used]</Text>
-                  ) : null}
-                </Box>
-              );
-            })}
-            {/* Detail row for the highlighted model in this group. */}
-            {(() => {
-              const hiModel = flat[highlight];
-              if (!hiModel || hiModel.provider !== g.provider) return null;
-              return (
-                <Box flexDirection="column" marginLeft={4} marginTop={1}>
-                  <Text>
-                    <Text dimColor>ctx </Text>
-                    <Text>{formatContext(hiModel.contextWindow)}</Text>
-                    <Text dimColor> · out </Text>
-                    <Text>{formatMaxOutput(hiModel.maxOutput)}</Text>
-                    <Text dimColor> · $/M in </Text>
-                    <Text>{formatPrice(hiModel.priceIn)}</Text>
-                    <Text dimColor> out </Text>
-                    <Text>{formatPrice(hiModel.priceOut)}</Text>
-                    <Text dimColor> cached </Text>
-                    <Text>{formatPrice(hiModel.priceCached)}</Text>
-                  </Text>
-                  <CapabilityBadges caps={hiModel.capabilities} />
-                </Box>
-              );
-            })()}
-          </Box>
+          <Text key={m.id || m.name} color={isHi ? "cyan" : undefined} bold={isHi}>
+            {fitRow(row, width)}
+          </Text>
         );
       })}
-
-      <Text> </Text>
-      <Text dimColor>↑/↓ navigate · Enter select · Esc cancel</Text>
-    </Box>
+      <Text>{blank(width)}</Text>
+      {(() => {
+        const m = flat[highlight];
+        if (!m) return null;
+        const detail =
+          `ctx ${formatContext(m.context)} | out ${formatMaxOutput(m.maxOutput)}` +
+          ` | $/M in ${formatPrice(pricePerMillion(m.inputPer1k))}` +
+          ` out ${formatPrice(pricePerMillion(m.outputPer1k))}` +
+          (m.apiKeyEnv ? ` | key ${m.apiKeyEnv}` : "");
+        return (
+          <>
+            <Text dimColor>{fitRow(detail, width)}</Text>
+            <Text>{blank(width)}</Text>
+          </>
+        );
+      })()}
+      <Text dimColor>{fitRow(hint, width)}</Text>
+    </PanelBody>
   );
 };
 

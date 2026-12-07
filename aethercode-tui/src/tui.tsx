@@ -213,6 +213,11 @@ import { EffortPicker, type EffortEntry } from "./components/EffortPicker.js";
 // cmd.exe line mode; on Ink it fell through to the R362 fallback and
 // told the user the command did not exist.
 import { ModePicker } from "./components/ModePicker.js";
+// R458: the model picker. The rows are the daemon's own (read by
+// `src/modelRows.ts`), so the picker cannot offer a model the
+// daemon does not have.
+import { ModelSelector } from "./components/models/ModelSelector.js";
+import { currentModelName, readModelRows } from "./modelRows.js";
 // R388n — the CHECKPOINT menu (Claude Code's `/rewind` / `Esc Esc`
 // menu). It offers the six actions; two of them ("Restore code",
 // "Summarize from here") had no backend before R388n.
@@ -765,6 +770,8 @@ const PANEL_BY_INTENT: Record<string, PanelId> = {
   "worktree-panel": "worktrees",
   // R388n: the checkpoint menu (Claude Code's `/rewind` menu).
   "checkpoint-menu": "checkpoints",
+  // R458: the model picker.
+  "model-picker": "model",
 };
 
 /** Intents whose panel row list is scoped to the active cwd. Kept as
@@ -777,6 +784,14 @@ const CWD_SCOPED_INTENTS = new Set(["session-picker"]);
  *  `hint`; `loading` names the RPC in flight so the pending row
  *  says WHAT is loading, not just "loading". */
 const PANEL_META: Record<PanelId, { title: string; hint: string; loading: string }> = {
+  model: {
+    title: "Model",
+    // The component prints its own hint (from `componentKeys.ts`),
+    // so the shell's copy stays empty -- two hints would be two
+    // copies of the same truth.
+    hint: "",
+    loading: "listing models",
+  },
   memory: {
     title: "Memory",
     hint: "1/2/3 or ←/→ scope · ↑/↓ select · Enter edit · c compact",
@@ -2383,6 +2398,36 @@ const App: React.FC<{
           else done();
         })
         .catch((e: unknown) => fail("listAgents", e));
+      return () => {
+        cancelled = true;
+      };
+    }
+
+    if (panel === "model") {
+      // R458: the catalog comes from the daemon
+      // (`model/list` -> `AetherCodeMethods.listAvailableModels`).
+      // There is no built-in catalog to fall back on: the hand-
+      // written one this picker used to carry was a SECOND copy of a
+      // list the daemon already owns, and it could not be right.
+      begin();
+      void client
+        .request("model/list", {} as RpcValue)
+        .then((raw) => {
+          if (cancelled) return;
+          const envErr = envelopeError(raw);
+          if (envErr) {
+            dispatch({ type: "setModelRows", rows: [], currentModel: null });
+            fail("model/list", envErr);
+            return;
+          }
+          dispatch({
+            type: "setModelRows",
+            rows: readModelRows(raw),
+            currentModel: currentModelName(raw),
+          });
+          done();
+        })
+        .catch((e: unknown) => fail("model/list", e));
       return () => {
         cancelled = true;
       };
@@ -4005,6 +4050,59 @@ const App: React.FC<{
    * `/mode <name>` slash command — go through here, so the picker and
    * the command cannot describe the same mode differently.
    */
+  /**
+   * R458 — set the model for real.
+   *
+   * <p>The daemon's `setModel` reads the key `model`
+   * (`stringOrThrow(p, "model")`) and answers `{ sessionId,
+   * model }`.  The toast reports the ANSWER, not the request — the
+   * same rule `applyPermissionMode` follows, and for the same
+   * reason: an echo of the request would be a claim the daemon
+   * never made.
+   *
+   * <p>Both routes into this function — the picker's Enter and
+   * the `/model <name>` slash command — go through here, so the
+   * picker and the command cannot describe the same change
+   * differently.
+   *
+   * @returns whether the daemon accepted the model.
+   */
+  async function applyModel(model: string): Promise<boolean> {
+    try {
+      const r = (await client.request("setModel", { model })) as
+        { ok?: boolean; model?: string; error?: string } | null | undefined;
+      if (r && r.ok === false) {
+        dispatch({
+          type: "pushToast",
+          kind: "err",
+          text: `model not changed — ${r.error ?? "the daemon refused it"}`,
+        });
+        return false;
+      }
+      const applied = r?.model ?? model;
+      dispatch({
+        type: "pushToast",
+        kind: "ok",
+        text: `model -> ${applied}`,
+      });
+      // The daemon says which model is in force; we keep THAT, not
+      // the name we asked for.
+      dispatch({
+        type: "setModelRows",
+        rows: state.modelRows,
+        currentModel: applied,
+      });
+      return true;
+    } catch (e) {
+      dispatch({
+        type: "pushToast",
+        kind: "err",
+        text: `model not changed — ${e instanceof Error ? e.message : String(e)}`,
+      });
+      return false;
+    }
+  }
+
   async function applyPermissionMode(mode: string): Promise<void> {
     try {
       const r = (await client.request("setPermissionMode", { mode })) as
@@ -5509,6 +5607,27 @@ const App: React.FC<{
               onClose={closePanel}
               title=""
               maxVisible={8}
+            />
+          </Box>
+        );
+
+      case "model":
+        return (
+          <Box flexDirection="column">
+            {/* R458: bare `/model`. The rows are the DAEMON's own
+                (`model/list`), so the picker cannot offer a model
+                the daemon does not have — and it cannot show a
+                price the daemon does not publish. */}
+            <ModelSelector
+              width={panelContentWidth}
+              models={state.modelRows}
+              current={state.currentModel}
+              onSelect={(m) => {
+                void applyModel(m.name).then((ok) => {
+                  if (ok) closePanel();
+                });
+              }}
+              onCancel={closePanel}
             />
           </Box>
         );

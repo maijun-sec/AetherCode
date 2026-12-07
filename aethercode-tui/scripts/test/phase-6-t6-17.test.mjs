@@ -198,9 +198,13 @@ test("T-6-17: /model <name> → setModel + /workflow [name] → picker or runWor
   const r1 = handleSlash("/model claude-opus-4-1");
   assert.equal(r1.rpcMethod, "setModel");
   assert.deepEqual(r1.rpcParams, { model: "claude-opus-4-1" });
-  // /model without an arg is still a usage hint.
+  // R458: `/model` without an argument now opens the PICKER over the
+  // daemon's own catalog.  It used to answer a usage line -- and the
+  // daemon has published the catalog (`model/list`) and served the
+  // write (`setModel`) all along, so the usage line described a feature
+  // that existed.
   const r2 = handleSlash("/model");
-  assert.match(r2.local, /usage:/);
+  assert.equal(r2.local, "__PICK_MODEL__");
   // /workflow with no args → picker.
   const r3 = handleSlash("/workflow");
   assert.equal(r3.local, "__WORKFLOW_PICKER__");

@@ -79,6 +79,10 @@
 export const ENVELOPE_KEYS = {
   listTasks: "tasks",
   listProjects: "projects",
+  // R458: `model/list` -> `AetherCodeMethods.listAvailableModels`, which
+  // answers `{ ok, models: [...], providers: [...], currentProvider,
+  // currentModel, ... }`.
+  listAvailableModels: "models",
 } as const;
 
 /** The generic try-list, for answers whose envelope key is not pinned. */

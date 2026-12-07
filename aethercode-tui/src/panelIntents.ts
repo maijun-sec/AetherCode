@@ -307,6 +307,26 @@ export const PANEL_INTENTS: PanelIntent[] = [
     line: "rendered",
   },
   {
+    // R458: the model picker.
+    //
+    // The component existed (T-6-12) but NOBODY could open it: it sat on
+    // the R450 exemption list, and the catalog it showed was a HAND-WRITTEN
+    // copy of a list the daemon already publishes over `model/list`.  So
+    // the picker had never been compared with the daemon -- a catalog
+    // nobody can open is a catalog nobody can check.
+    //
+    // Bare `/model` used to answer "usage: /model <name>".  It now opens
+    // this picker, the way bare `/mode` opens the permission-mode picker.
+    id: "model-picker",
+    sentinels: ["__PICK_MODEL__"],
+    command: "/model",
+    title: "Pick the model the daemon should use",
+    group: "config",
+    component: "components/models/ModelSelector.tsx",
+    ink: "mounted",
+    line: "rendered",
+  },
+  {
     // R388c: the git worktree lifecycle. Create an
     // isolated checkout on its own branch, bind the next
     // session to it, merge it back, remove it.

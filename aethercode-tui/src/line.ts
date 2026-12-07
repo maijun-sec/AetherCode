@@ -54,6 +54,9 @@ import { COUNTDOWN_METHOD, countdownLine, parseCountdown } from "./continuationC
 // the Ink renderer uses the same one, so the two surfaces cannot
 // disagree about what a todo row is.
 import { todoSnapshotFromNotification, type TodoItemData } from "./todoSnapshot.js";
+// R458: the model rows come from the daemon, read by the SAME leaf
+// module the Ink picker uses -- one reader, two renderers.
+import { currentModelName, readModelRows } from "./modelRows.js";
 // R457: the envelope readers. The Ink renderer uses the same ones, so the
 // two cannot disagree about how a list-shaped answer unwraps -- and the
 // cwd reconciliation below reads the daemon's answer the same way the
@@ -1819,6 +1822,54 @@ async function pickPermission(
       if (!resolved) cancel();
     }, 300_000);
   });
+}
+
+/**
+ * R458: the model picker, line mode.
+ *
+ * The rows come from the daemon (`model/list` ->
+ * `AetherCodeMethods.listAvailableModels`), read by `src/modelRows.ts`
+ * -- the same reader the Ink picker uses, so the two renderers cannot
+ * disagree about what a model row says.  There is no built-in
+ * catalog: the hand-written one the component used to carry was a
+ * SECOND copy of a list the daemon already owns.
+ */
+async function pickModel(ctx: PanelCtx): Promise<void> {
+  let raw: unknown;
+  try {
+    raw = await ctx.client.request("model/list", {});
+  } catch (e) {
+    ctx.logAbove(`model list unavailable \u2014 ${e instanceof Error ? e.message : String(e)}`);
+    return;
+  }
+  const rows = readModelRows(raw);
+  if (rows.length === 0) {
+    ctx.logAbove("the daemon listed no models");
+    return;
+  }
+  const current = currentModelName(raw);
+  const options = rows.map((m) => ({
+    // R388m: pad in CELLS -- `padEnd` pads by character count, so a
+    // non-ASCII model name made the em-dash column drift right.
+    label: `${padCells(m.name, 28)}\u2014 ${m.provider}`,
+    value: m.name,
+  }));
+  const initialIdx = options.findIndex((o) => o.value === current);
+  const result = await pickFromList(
+    ctx.lineInput,
+    options,
+    initialIdx >= 0 ? initialIdx : 0,
+    "pick a model",
+    "\u2191/\u2193 or 1..N to pick, Enter to confirm, Esc to cancel",
+    ctx.noColor,
+  );
+  if (!result) return;
+  try {
+    await ctx.client.request("setModel", { model: result.value });
+    ctx.logAbove(`model -> ${result.value}`);
+  } catch (e) {
+    ctx.logAbove(`model not changed \u2014 ${e instanceof Error ? e.message : String(e)}`);
+  }
 }
 
 /**
@@ -4106,7 +4157,7 @@ const SENTINEL_SHAPE = /^__[A-Z_0-9]+__(?::|$)/;
  *
  * `handleSlash` overloads `local` for two different things: an
  * internal sentinel (`__MEMORY_PANEL__:project`) AND a
- * user-facing sentence (`usage: /model <name>`). So this only
+ * user-facing sentence (`usage: /skip <N|off>`). So this only
  * rewrites tokens that actually look like sentinels and passes
  * every other string through verbatim — otherwise we would
  * "sanitise" the usage text into noise.
@@ -4205,6 +4256,12 @@ async function renderPanelSentinel(
     // `case "__PICK_MODE__":` anywhere in the file. A sentinel that
     // is claimed in a shape the registry cannot see is a sentinel the
     // registry cannot vouch for.
+    // R458: bare `/model` \u2014 the model picker.  The Ink half is
+    // `components/models/ModelSelector.tsx`; both read the daemon's
+    // own catalog through `src/modelRows.ts`.
+    case "__PICK_MODEL__":
+      await pickModel(ctx);
+      return true;
     case "__PICK_MODE__":
       await pickMode(
         ctx.lineInput,
@@ -5389,7 +5446,7 @@ export async function runLineMode(opts: LineOptions): Promise<number> {
     if (slash?.local) {
       // R362: `handleSlash` returns either an internal sentinel
       // (`__MEMORY_PANEL__:project`) or an already-human sentence
-      // (`usage: /model <name>`). Only the former is sanitised —
+      // (`usage: /skip <N|off>`). Only the former is sanitised —
       // rewriting the latter would turn useful copy into noise.
       if (!SENTINEL_SHAPE.test(slash.local)) {
         logAbove(colorize(slash.local, C.dim, noColor));

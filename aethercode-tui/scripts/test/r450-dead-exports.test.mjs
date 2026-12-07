@@ -126,14 +126,16 @@ const SRC = join(ROOT, "src");
  * <p>★ R457: this list is SHRINKING again ★ -- four of the eight were
  * deleted with the round that found each one's LIVE counterpart
  * (`TaskPanel` / `WelcomeBanner` / `StaleWarning` / `NotificationDetail`).
- * What is left is the consent trio (B49's) and the model picker, which
- * the daemon can back and the renderer simply does not draw yet.
+ * What is left is the consent trio (B49's).  The model picker used to
+ * be on this list too -- it was the one exemption that was not a
+ * consent dialog: the daemon published the catalog (`model/list`) and
+ * served the write (`setModel`), and the renderer simply did not draw
+ * it.  R458 wired it up, so it is gone from here.
  */
 const KNOWN_UNREACHABLE = [
   "components/ConsentPrompt.tsx",
   "components/PermissionModal.tsx",
   "components/consent/ConsentModal.tsx",
-  "components/models/ModelSelector.tsx",
 ];
 
 const EXPORT_DECL =
