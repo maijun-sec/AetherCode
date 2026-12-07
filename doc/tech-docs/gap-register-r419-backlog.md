@@ -3136,9 +3136,21 @@ still holds, and that item stays **not fixed**.
 ⇒ ★ **and the other side's gate agrees with us right now**: run against the
 current HEAD of the blog repository, `tools/check_skill_sample.py` reports
 `SKILL_SAMPLE_PROBLEMS=0` - every number it recomputes matches the article.
-After this cleanup it will go RED, because the sample it measures has
-changed; the fix on their side is to re-measure with
-`SkillSampleMeasurement` rather than with a second port of the parser.
+=> **after the cleanup it goes RED, as predicted, and the values it
+recomputes are exactly the ones our tool reports**: 20,116 / 2,491 / 3,372 /
+27,583 / 17,625 / 1,676.3 / 708 / 132 / 12 user / 0 project / 21.0% /
+12.2% / 87.8% / 87.6%, with **17 mismatches** - while **the characters lost
+to truncation still match at 17,625**, and so do the longest description
+(2,462) and the count over the limit (10).
+
+=> => **that is the disambiguation**: their Python port and our Java
+implementation - two independent ports of the same rules - now produce the
+**same numbers on the same sample** => **the port is not the problem; the
+sample moved**.  And on the OLD sample the port was right too (it reported
+20,738, like our tool) => => **the +4 never came from the port either**; it
+came from the *reading* of our implementation, and the reading is what
+round 37 corrected.  The fix on their side is to re-measure with
+`SkillSampleMeasurement` rather than to keep a second port of the parser.
 
 ### B48 -- TWO risk classifiers, and the rule table is the MORE LENIENT one
 
