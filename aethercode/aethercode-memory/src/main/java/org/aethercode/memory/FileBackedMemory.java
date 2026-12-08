@@ -112,7 +112,14 @@ public class FileBackedMemory {
         return item;
     }
 
-    /** R230 (G3): bump the access counter and last-accessed timestamp for an item. */
+    /**
+     * R230 (G3): bump the access counter and last-accessed timestamp for an item.
+     *
+     * <p>★ R473: the counter's meaning, spelled out where it is bumped ★
+     * this counts SURFACINGS (the item was put in front of the model) and
+     * single-item reads by the user. It does NOT count "the model used
+     * it" — see {@link MemoryItem#accessCount()}.
+     */
     public synchronized Optional<MemoryItem> touch(String id) {
         if (id == null) return Optional.empty();
         lock.writeLock().lock();
@@ -432,6 +439,19 @@ public class FileBackedMemory {
             Instant createdAt,
             Instant updatedAt,
             Sensitivity sensitivity,
+            /**
+             * R473: how many times this item was PUT IN FRONT OF the
+             * model (a "surfacing"), plus how many times the user read
+             * it one item at a time.
+             *
+             * ★ IT IS NOT AN "ADOPTION" COUNT ★ the model may ignore a
+             * surfaced memory entirely; nothing here observes whether
+             * the answer used it. The forgetting policy's frequency term
+             * wants a cheap, deterministic signal — "this keeps coming
+             * up" — and that is what this is. Reading it as "how often
+             * the model used this" would be a different measurement,
+             * and one nothing in this repository makes.
+             */
             long accessCount,
             Instant lastAccessedAt
     ) {

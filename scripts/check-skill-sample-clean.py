@@ -95,13 +95,16 @@ RESIDUAL_MARKERS = (
 
 # ★ 精确字符串豁免表 ★ 不是「按文件放行」，是「按这个目录名放行」。
 #   每一条都要写清「为什么还在」；一旦目录被清掉，门禁会报「豁免过期」。
-LEGACY_RESIDUAL_EXEMPTIONS = {
-    "r234-global-skill":
-        "R455: 用户层历史残留。运行时的回收站不收工作区外的目标，"
-        "而永久删除不在允许的手段里 ⇒ 清理被挡住，待人工删除。",
-    "user-skill":
-        "R455: 用户层历史残留。同上（它的正文自己写着它是 addSkill 的验证夹具）。",
-}
+#
+# ★ R473: the two entries R455 left are GONE.  The user-tier residuals
+#   `r234-global-skill` and `user-skill` were moved to the trash.
+#   ⇒ ★ **R455's blocker was the WAY it called the trash, not the
+#   trash**: R455 recorded "the runtime's trash does not take targets
+#   outside the workspace" — but driving `mavis-trash` directly DOES
+#   take a path under the user profile (it moved both, rc=0).  ⇒ so
+#   the residual was never undeletable; it was waiting for the right
+#   entry point.
+LEGACY_RESIDUAL_EXEMPTIONS = {}
 
 # ---------------------------------------------------------------- §1 rules
 

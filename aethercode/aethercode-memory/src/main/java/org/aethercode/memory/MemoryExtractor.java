@@ -26,10 +26,6 @@ import org.aethercode.core.llm.ChatClient;
 import org.aethercode.core.message.ContentBlock;
 import org.aethercode.core.message.Message;
 import org.aethercode.core.message.Role;
-import org.aethercode.core.permission.PermissionResult;
-import org.aethercode.core.tool.Tool;
-import org.aethercode.core.tool.Tool.ToolResult;
-import org.aethercode.tools.file.FileEditTool;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
@@ -39,22 +35,43 @@ import java.nio.file.Path;
 import java.nio.file.attribute.PosixFilePermissions;
 import java.util.ArrayList;
 import java.util.List;
-import java.util.Map;
-import java.util.concurrent.CompletableFuture;
 import java.util.stream.Stream;
 
 /**
  * Auto-memory extraction. Modelled after the TS
  * {@code services/extractMemories/extractMemories.ts} + the session-memory background
- * subagent. After enough messages accumulate, this class:
+ * subagent. After enough messages accumulate, this class asks a model to
+ * summarise the conversation and writes that summary to the session's
+ * summary file, where the engine reads it back on the next turn.
  *
  * <ol>
- *   <li>Creates a fresh {@code MEMORY.md} file in the session-memory directory
- *       (0o700 dir, 0o600 file, O_EXCL — matches the TS sessionMemory.ts setup)</li>
- *   <li>Forks a subagent with a tightly scoped tool pool (only {@code file_edit} on the
- *       exact memory path; everything else denied)</li>
- *   <li>Asks the subagent to summarise the long-term-relevant parts of the conversation
- *       and write them to the memory file</li>
+ *   <li>Decide whether the transcript has crossed a threshold
+ *       ({@link #shouldExtract})</li>
+ *   <li>Ask a model for a digest of the conversation — the digest is
+ *       returned as TEXT</li>
+ *   <li>Write that text to
+ *       {@code <summaryRoot>/<sessionId>/SESSION_SUMMARY.md}</li>
+ * </ol>
+ *
+ * <p>★ R473 — WHAT CHANGED, AND WHY ★ three defects were in this
+ * class, and each one was invisible from the outside:
+ * <ol>
+ *   <li><b>The file's content was the model's prose, not the
+ *       summary.</b> The subagent was given a sandboxed {@code file_edit}
+ *       tool and asked to write the summary into the file; the parent then
+ *       ran {@code Files.writeString(memoryFile, summary)} with the text the
+ *       model had emitted — overwriting the file with whatever the model
+ *       had last said ("done"). The summary was gone; the file held a
+ *       sentence. Now the model returns the digest and the parent writes
+ *       it, so there is exactly one writer and one content.</li>
+ *   <li><b>The file had no session identity.</b> It lived in
+ *       {@code agent-session-memory/<agentType>}, so every session of that
+ *       agent wrote to the same path and each one overwrote the last. It is
+ *       now keyed by session id ({@link MemoryPaths#sessionSummaryFile}).</li>
+ *   <li><b>Nothing read it back.</b> The engine skipped the SESSION scope
+ *       on the recall path (the session scope's authoritative store is the
+ *       daemon's SQLite), so the digest was written and never used. The
+ *       engine now reads it (see the SDK's session-summary section).</li>
  * </ol>
  *
  * <p>Trigger thresholds (matching the TS sessionMemoryUtils):
@@ -76,19 +93,29 @@ public class MemoryExtractor {
     public static final int TOOL_CALLS_BETWEEN_UPDATES = 3;
 
     private final ChatClient chatClient;
-    private final Path memoryDir;
-    private final Path memoryFile;
+    /** R473: resolves ONE session id to that session's summary file.
+     *  The resolver is injected rather than computed here, because the
+     *  writer and the reader must agree on the path and there must be
+     *  exactly ONE derivation of it: the store owns the memory base, so
+     *  the store owns the answer. */
+    private final java.util.function.Function<String, Path> summaryFileResolver;
     private long lastExtractedTokens = 0;
     private boolean initialized = false;
     private int toolCallsSinceUpdate = 0;
 
-    public MemoryExtractor(ChatClient chatClient, Path sessionMemoryDir) {
+    public MemoryExtractor(ChatClient chatClient,
+                           java.util.function.Function<String, Path> summaryFileResolver) {
         this.chatClient = chatClient;
-        this.memoryDir = sessionMemoryDir;
-        this.memoryFile = sessionMemoryDir.resolve("MEMORY.md");
+        this.summaryFileResolver = summaryFileResolver == null
+                ? sid -> Path.of(".").resolve(String.valueOf(sid))
+                : summaryFileResolver;
     }
 
-    public Path memoryFile() { return memoryFile; }
+    /** R473: the summary file of ONE session. */
+    public Path memoryFile(String sessionId) {
+        return this.summaryFileResolver.apply(sessionId);
+    }
+
     public boolean isInitialized() { return initialized; }
 
     /**
@@ -110,19 +137,29 @@ public class MemoryExtractor {
     public void noteToolCall() { toolCallsSinceUpdate++; }
 
     /**
-     * Run the extraction. Returns true if the memory file was successfully written.
+     * Run the extraction. Returns true if the summary file was
+     * successfully written.
+     *
+     * <p>★ R473: the session id is an ARGUMENT, not a construction-time
+     * constant — the extractor is a daemon-scoped singleton, and the
+     * conversation it digests changes per session.
      */
-    public boolean extract(List<Message> messages) {
+    public boolean extract(List<Message> messages, String sessionId) {
+        Path target = memoryFile(sessionId);
         try {
-            ensureDirAndFile();
+            ensureDirAndFile(target);
         } catch (IOException e) {
-            LOG.warn("failed to set up session memory file: {}", e.getMessage());
+            LOG.warn("failed to set up session summary file: {}", e.getMessage());
             return false;
         }
         try {
-            String summary = runForkedSubagent(messages);
+            String summary = summarise(messages);
             if (summary != null && !summary.isBlank()) {
-                Files.writeString(memoryFile, summary);
+                // R473: the parent's write is the ONLY write. The old code
+                // let a sandboxed subagent write the file and then
+                // overwrote it with the model's prose -- so the file held
+                // "done" instead of the digest.
+                Files.writeString(target, summary.strip());
                 lastExtractedTokens = estimateTokens(messages);
                 toolCallsSinceUpdate = 0;
                 return true;
@@ -133,54 +170,40 @@ public class MemoryExtractor {
         return false;
     }
 
-    private void ensureDirAndFile() throws IOException {
-        Files.createDirectories(memoryDir);
+    private void ensureDirAndFile(Path target) throws IOException {
+        Path dir = target.getParent();
+        Files.createDirectories(dir);
         try {
             // 0o700 on the dir, 0o600 on the file (sensitive session state).
-            Files.setPosixFilePermissions(memoryDir, PosixFilePermissions.fromString("rwx------"));
+            Files.setPosixFilePermissions(dir, PosixFilePermissions.fromString("rwx------"));
         } catch (Exception ignored) {
             // Windows: skip POSIX permission tweak.
         }
-        if (!Files.exists(memoryFile)) {
-            Files.createFile(memoryFile);
+        if (!Files.exists(target)) {
+            Files.createFile(target);
             try {
-                Files.setPosixFilePermissions(memoryFile, PosixFilePermissions.fromString("rw-------"));
+                Files.setPosixFilePermissions(target, PosixFilePermissions.fromString("rw-------"));
             } catch (Exception ignored) {}
         }
     }
 
-    private String runForkedSubagent(List<Message> messages) {
-        // Build a tightly scoped tool: file_edit on the memory file only.
-        final Path memPath = memoryFile.toAbsolutePath();
-        Tool scopedEdit = new Tool() {
-            @Override public String name() { return FileEditTool.NAME; }
-            @Override public String description() { return FileEditTool.NAME + " (memory-scoped)"; }
-            @Override public Map<String, Object> inputSchema() { return FileEditTool.build().inputSchema(); }
-            @Override
-            public CompletableFuture<PermissionResult> checkPermissions(Map<String, Object> input, CallContext ctx) {
-                String path = (String) input.get("file_path");
-                if (path == null || !Path.of(path).toAbsolutePath().equals(memPath)) {
-                    return CompletableFuture.completedFuture(
-                            PermissionResult.Deny.of("memory extraction may only touch " + memPath));
-                }
-                return CompletableFuture.completedFuture(new PermissionResult.Allow(input));
-            }
-            @Override
-            public CompletableFuture<ToolResult> call(Map<String, Object> input, CallContext ctx) {
-                String path = (String) input.get("file_path");
-                if (path == null || !Path.of(path).toAbsolutePath().equals(memPath)) {
-                    return CompletableFuture.completedFuture(
-                            ToolResult.error("only " + memPath + " is allowed"));
-                }
-                return CompletableFuture.completedFuture(FileEditTool.call(input, ctx));
-            }
-        };
-
+    /**
+     * R473: ask the model for the digest and take its TEXT as the
+     * digest.
+     *
+     * <p>★ WHY NO TOOL ★ the subagent used to be handed a
+     * {@code file_edit} sandboxed to the summary path, and the parent's
+     * subsequent {@code writeString} clobbered whatever the subagent had
+     * written. With no tool, there is one writer (the parent) and one
+     * content (the model's text) -- and the "subagent" is still a
+     * restricted call: it sees only the transcript and it can only
+     * answer with text.
+     */
+    private String summarise(List<Message> messages) {
         String systemPrompt = """
                 You are a memory-extraction subagent. Your only job is to write a concise
-                Markdown summary of the conversation to the memory file. The file_edit tool
-                is sandboxed to the exact memory path — do not attempt to read or edit
-                anything else.
+                Markdown summary of the conversation. Reply with the summary itself and
+                nothing else — no preamble, no "done", no commentary.
 
                 Capture only long-term-relevant facts:
                 - user preferences and constraints
@@ -198,18 +221,18 @@ public class MemoryExtractor {
         for (Message m : messages) {
             prompt.append("- [").append(m.role()).append("] ").append(m.textContent().strip()).append('\n');
         }
-        prompt.append("\nUse the file_edit tool with old_string=\"\" and new_string containing the summary, to create the file.");
+        prompt.append("\nReply with the Markdown summary of the conversation above.");
 
         List<Message> req = new ArrayList<>();
         req.add(Message.userText(prompt.toString()));
 
-        // Run the subagent.
+        // Run the model.
         StringBuilder out = new StringBuilder();
         // R746b: close the stream. Synchronous in-process
         // summarisation — close-only, no bounded wait (see
         // docs/R746-consumer-guard-rollout.md).
         try (Stream<org.aethercode.core.stream.StreamEvent> stream = chatClient.stream(
-                req, systemPrompt, List.of(scopedEdit))) {
+                req, systemPrompt, List.of())) {
             for (java.util.Iterator<org.aethercode.core.stream.StreamEvent> it = stream.iterator(); it.hasNext(); ) {
                 org.aethercode.core.stream.StreamEvent ev = it.next();
                 if (ev instanceof org.aethercode.core.stream.StreamEvent.TextDelta td) {

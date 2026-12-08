@@ -1977,16 +1977,20 @@ final class DaemonRunner {
         LOG.info("R430: MemoryLifecycle installed (decayIntervalMs={}, enabled={})",
                 org.aethercode.memory.MemoryLifecycle.DEFAULT_DECAY_INTERVAL_MS,
                 memoryLifecycle.config().enabled());
-        // wire the MemoryExtractor so long conversations get
-        // a subagent-driven summary written to the session's
-        // MEMORY.md. The extractor needs a chat client (the daemon
-        // may or may not have one yet) and a per-session memory dir.
+        // wire the MemoryExtractor so long conversations get a
+        // model-written digest of the conversation. The extractor needs
+        // a chat client (the daemon may or may not have one yet) and a
+        // way to find ONE session's summary file.
         // We pass the engine's chat client resolver (same one the
         // ProjectMemoryCompressor uses) so the extractor can re-use
         // whatever the user has configured.
         try {
-            java.nio.file.Path sessionMemoryDir = org.aethercode.memory.MemoryPaths.agentMemoryDir(
-                    "default", org.aethercode.memory.MemoryScope.SESSION, null);
+            // R473: the path is owned by the STORE -- the store owns the
+            // memory base, and the engine's reader asks the same store,
+            // so the writer and the reader cannot drift onto different
+            // paths. Before, the file was keyed by agent type
+            // ("default"), so every session of the daemon wrote to the
+            // SAME file and each one overwrote the last.
             // Build a thin ChatClient wrapper that resolves the
             // per-session client through the methods' resolver. Falls
             // back to an empty stream if no client is configured.
@@ -2015,7 +2019,7 @@ final class DaemonRunner {
                 }
             };
             org.aethercode.memory.MemoryExtractor memoryExtractor = new org.aethercode.memory.MemoryExtractor(
-                    extractorChat, sessionMemoryDir);
+                    extractorChat, memoryLifecycle.store()::sessionSummaryFile);
             memoryLifecycle.setMemoryExtractor(memoryExtractor);
             methods.setMemoryExtractor(memoryExtractor);
             // wire the same chat client as the strategy
@@ -2029,10 +2033,10 @@ final class DaemonRunner {
             // ACTIVE session id, and spent by the call itself.
             memoryLifecycle.setStrategyChatClient(extractorChat);
             methods.setMemoryChatClient(extractorChat);
-            LOG.info("MemoryExtractor + Strategy chat client installed (sessionDir={})",
-                    sessionMemoryDir);
+            LOG.info("MemoryExtractor + Strategy chat client installed (summaryFile={})",
+                    memoryLifecycle.store().sessionSummaryFile("<sessionId>"));
         } catch (Exception extractorEx) {
-            LOG.warn("R232: could not install MemoryExtractor ({}); session-MEMORY.md auto-write will be skipped",
+            LOG.warn("R232: could not install MemoryExtractor ({}); session summary auto-write will be skipped",
                     extractorEx.getMessage());
         }
     }

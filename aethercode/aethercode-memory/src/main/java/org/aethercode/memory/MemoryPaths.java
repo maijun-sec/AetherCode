@@ -63,12 +63,52 @@ public final class MemoryPaths {
     public static final int MAX_ENTRYPOINT_LINES = 200;
     public static final int MAX_ENTRYPOINT_BYTES = 25_000;
 
+    /**
+     * R473: the file the SESSION-scoped SUMMARY lives in.
+     *
+     * <p>★ WHY IT IS NOT {@link #ENTRYPOINT_NAME} ★ the entrypoint is
+     * the agent-maintained markdown INDEX of a memory directory, and
+     * {@code MemoryRecall} skips it by name on purpose. The session
+     * summary is not an index and not an entry list — it is ONE
+     * machine-written digest of one conversation — so it gets its own
+     * name and its own directory.
+     */
+    public static final String SESSION_SUMMARY_FILENAME = "SESSION_SUMMARY.md";
+
     private static final Pattern COLON = Pattern.compile(":");
+    /** anything that is not a letter, a digit, a dash or an underscore
+     *  becomes a dash. Session ids come from the engine and are opaque
+     *  strings, so they may contain anything. ★ DOTS ARE NOT SAFE ★ a
+     *  segment of ".." is the parent directory, and ".." inside a
+     *  segment is how a path escapes its base -- so the dot is not on
+     *  the safe list. */
+    private static final Pattern UNSAFE_SEGMENT = Pattern.compile("[^A-Za-z0-9_-]");
 
     private MemoryPaths() {}
 
     public static String sanitize(String agentType) {
         return COLON.matcher(agentType).replaceAll("-");
+    }
+
+    /**
+     * R473: make an opaque string (a session id) safe to use as ONE
+     * path segment. Everything outside {@code [A-Za-z0-9_-]} becomes a
+     * dash.
+     *
+     * <p>★ DOTS GO TOO ★ a segment may never be {@code .} or
+     * {@code ..}, and may never contain one — that is how a path
+     * escapes its base. The cost is that a session id is slightly less
+     * recognisable on disk; the benefit is that it cannot address
+     * anything but its own directory.
+     */
+    public static String safeSegment(String raw) {
+        if (raw == null || raw.isBlank()) return "unknown";
+        String s = UNSAFE_SEGMENT.matcher(raw.strip()).replaceAll("-");
+        // a segment of only dashes carries no information
+        if (s.isBlank() || s.chars().allMatch(c -> c == '-')) {
+            return "unknown";
+        }
+        return s;
     }
 
     public static Path memoryBase() {

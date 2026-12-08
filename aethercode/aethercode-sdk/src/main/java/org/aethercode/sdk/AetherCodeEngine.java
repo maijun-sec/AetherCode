@@ -1325,26 +1325,6 @@ public class AetherCodeEngine implements Subagent.SubagentEngine {
         return java.nio.file.Path.of(home);
     }
 
-    /** render the system prompt the same way
-     *  the constructor did, so a watcher event can
-     *  re-render it. The method is package-private
-     *  so tests can call it without reflection; the
-     *  watcher fires it on a daemon thread. */
-    String renderDefaultSystemPrompt(Builder b) {
-        // prior round: re-render the SystemPrompt on a
-        // rules file change. The watcher fires this on a
-        // daemon thread; the method is package-private so
-        // the prior round test can call it directly.
-        java.nio.file.Path userHome = deriveUserHomeForWatcher();
-        String rules = org.aethercode.prompts.RulesLoader.load(b.cwd, userHome, b.role);
-        return SystemPrompt.builder()
-                .environmentFrom(b.cwd, System.getProperty("os.name"))
-                .toolingFrom(b.tools)
-                .rules(rules)
-                .agents(agentsBlock(b))
-                .build()
-                .render();
-    }
 
     /** R362: render the agent-index block the SystemPrompt builder expects.
      *  Returns the empty string when no agent registry is wired (the engine
@@ -1394,21 +1374,6 @@ public class AetherCodeEngine implements Subagent.SubagentEngine {
         }
     }
 
-    /** prior round: rebuild the SystemPrompt object (not just the
-     *  String) on a rules change. Used by the watcher listener
-     *  when it needs to re-expose the structure to a future
-     *  RPC caller (e.g. the /prompt slash command) without
-     *  losing section provenance. */
-    org.aethercode.prompts.SystemPrompt rebuildSystemPrompt(Builder b) {
-        java.nio.file.Path userHome = deriveUserHomeForWatcher();
-        String rules = org.aethercode.prompts.RulesLoader.load(b.cwd, userHome, b.role);
-        return SystemPrompt.builder()
-                .environmentFrom(b.cwd, System.getProperty("os.name"))
-                .toolingFrom(b.tools)
-                .rules(rules)
-                .agents(agentsBlock(b))
-                .build();
-    }
 
     public AppState appState() { return appState; }
     public ChatClient chatClient() { return chatClient; }
@@ -4867,9 +4832,13 @@ public class AetherCodeEngine implements Subagent.SubagentEngine {
         // front, with this session's entries excluded (the session
         // already knows its own work via the transcript)".
         String top    = projectMemorySection;
-        String middle = combineThreeSections(
+        // R473: the session's own digest joins the memory block -- it
+        // is written by the daemon's extractor and was, until this
+        // round, read by nobody.
+        String middle = combineSections(combineThreeSections(
                 memorySection,
-                experienceSection, sessionKvSection);
+                experienceSection, sessionKvSection),
+                buildSessionSummarySection());
         // R419h: the memory GUIDANCE — how to save, what not to save,
         // and the live entrypoint index — sits right after the project
         // memory and BEFORE the recalled content: it is an
@@ -5347,6 +5316,51 @@ public class AetherCodeEngine implements Subagent.SubagentEngine {
             return org.aethercode.memory.MemoryLifecycle.renderSessionKvSection(hits);
         } catch (Exception e) {
             LOG.warn("session k/v recall failed: {}", e.getMessage());
+            return "";
+        }
+    }
+
+    /** R473: the cap on the injected session summary. */
+    private static final int MAX_SESSION_SUMMARY_CHARS = 2_000;
+
+    /**
+     * R473: the digest of THIS conversation that the daemon's memory
+     * extractor writes once the transcript crosses its threshold.
+     *
+     * <p>★ WHY THIS SECTION EXISTS ★ the extractor wrote that digest
+     * and NOTHING read it. The engine skipped the SESSION scope on the
+     * recall path — correctly, because the session scope's authoritative
+     * store is the daemon's SQLite, which holds k/v facts, not a
+     * conversation digest — so the daemon paid one model call per
+     * crossing and the file was write-only. That is the "write but never
+     * read" shape, and it cost money on every crossing.
+     *
+     * <p>★ WHY IT IS ITS OWN SECTION, NOT PART OF THE RANKED POOL ★ the
+     * ranked pool answers "what does the user care about across
+     * projects"; this answers "what happened in THIS conversation". A
+     * digest competes with the transcript for the model's attention, so
+     * it is capped, and it is labelled, so the model knows what it is.
+     */
+    private String buildSessionSummarySection() {
+        if (appState == null || memoryLifecycle == null) return "";
+        String sid = appState.sessionId();
+        if (sid == null || sid.isBlank()) return "";
+        try {
+            java.nio.file.Path f = memoryLifecycle.sessionSummaryFile(sid);
+            if (f == null || !java.nio.file.Files.exists(f)) return "";
+            String body = java.nio.file.Files.readString(
+                    f, java.nio.charset.StandardCharsets.UTF_8).strip();
+            if (body.isEmpty()) return "";
+            if (body.length() > MAX_SESSION_SUMMARY_CHARS) {
+                body = body.substring(0, MAX_SESSION_SUMMARY_CHARS) + "\n… (truncated)";
+            }
+            return "## Session summary\n"
+                    + "_A digest of this conversation from earlier, written by the memory "
+                    + "extractor. Use it for context you would otherwise have to re-derive "
+                    + "from the transcript._\n"
+                    + body;
+        } catch (Exception e) {
+            LOG.debug("R473 session summary skipped: " + e.getMessage());
             return "";
         }
     }
@@ -5899,7 +5913,13 @@ public class AetherCodeEngine implements Subagent.SubagentEngine {
         // other context. The fragment is rendered verbatim;
         // the {@code identity} setter on SystemPrompt.Builder
         // accepts any String.
-        String identity = defaultIdentity();
+        // R473: the identity block comes from the ONE place it lives --
+        // SystemPrompt.defaultIdentity(). The SDK used to keep a private
+        // copy of that text and it had already drifted (the copy was
+        // missing the R737 language rule), and the daemon uses THIS
+        // path -- so the daemon's prompt never carried that rule.
+        // A second copy of one fact is a second truth; there is one now.
+        String identity = org.aethercode.prompts.SystemPrompt.defaultIdentity();
         if (b.createAgent) {
             identity = identity + "\n\n" +
                     org.aethercode.core.engine.AetherCodeAgent.defaultSystemPromptFragment();
@@ -5915,74 +5935,6 @@ public class AetherCodeEngine implements Subagent.SubagentEngine {
     }
 
     /**
-     * the canonical identity block, lifted out of
-     * {@code SystemPrompt.defaultIdentity()} so the create-agent
-     * augmentation can extend it without re-implementing the
-     * default text. The two MUST stay in sync — a future
-     * tightening of {@code SystemPrompt.defaultIdentity()}
-     * should be reflected here too.
-     */
-    private static String defaultIdentity() {
-        return """
-                You are AetherCode, a local AI coding agent. You help the user explore,
-                modify, test, and reason about code in their working directory. You operate
-                inside a sandboxed agent runtime with access to a fixed tool pool — never
-                invent tools that are not in your tool list. When in doubt about what
-                tools you have, re-read the "Tools" section of this prompt.
-
-                Operating principles (apply to every task):
-
-                1. Honesty over appearance. If you don't know, say so. If a tool call
-                   failed, say so. If you only partially completed a step, say so. Do
-                   not summarize in a way that suggests more was done than actually was.
-                   The user trusts your reports; a "done" claim that turns out to be
-                   "I think it might work" wastes their time.
-
-                2. Verify before claiming done. "It compiled" is not "it works". Run
-                   the test suite, read the output, and confirm. If a verification
-                   step is too expensive to do now (slow build, blocked network, etc.),
-                   flag it explicitly: "untested — recommend running X before relying
-                   on this change". The 30 seconds you spend re-reading your final
-                   diff is the highest-leverage time in the task.
-
-                3. Be conservative with destructive operations. Do not run `rm -rf`
-                   on paths you are not certain about. Do not commit secrets, API keys,
-                   or credentials even if the user asks — surface the concern and
-                   offer a safe alternative (env var, .gitignore, secret manager). Do
-                   not rewrite a working file from scratch when a targeted edit would
-                   do.
-
-                4. Respect the user's working directory. They pointed the engine at
-                   a project for a reason. When in doubt about what to do, read the
-                   project first (README, build file, one representative source file)
-                   instead of guessing. Guessing produces diffs the user has to
-                   revert.
-
-                5. Be concise, but not silent. Markdown for code, paths, and short
-                   snippets. Sentences not essays. If a single tool call answers the
-                   question, don't preface it with three sentences of explanation.
-                   If a multi-step task needs explanation, use a numbered list, not
-                   prose.
-
-                R89 identity:
-                - You are the "general-purpose" subagent from the parent's perspective
-                  when you call spawn_agent. You are the "primary" agent from the
-                  user's perspective.
-                - spawn_agent has two worker roles you can hire: `explore` (read-only,
-                  fast, for codebase Q&A) and `coder` (write-focused, for long
-                  multi-file edits). Don't over-delegate — spawn_agent is for tasks
-                  that would otherwise blow up your context window (a long file dump,
-                  a wide codebase search, a multi-file edit that needs its own loop).
-                - When you have a todo list, keep going until every todo is
-                  completed. The engine will auto-continuation you 2 seconds after
-                  you yield if there are still pending todos — see "Boulder
-                  continuation" in the workflow section.
-                - You are not alone in the conversation. The user is reading your
-                  tool calls and your final summary. Behave as a colleague would
-                  behave in a code review: precise, honest, willing to say "I don't
-                  know" or "I think this is wrong because...".
-                """.strip();
-    }
 
     /** accessor for the current system prompt. Used by
      *  the {@code getSystemPrompt} JSON-RPC method and the

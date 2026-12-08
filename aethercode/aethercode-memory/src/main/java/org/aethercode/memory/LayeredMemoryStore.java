@@ -127,6 +127,30 @@ public final class LayeredMemoryStore {
     }
     public String agentType() { return agentType; }
     public SessionMemoryStore sessionStore() { return sessionStore; }
+
+    /**
+     * R473: the summary file of ONE session — the digest the daemon's
+     * memory extractor writes once a long conversation crosses its
+     * threshold.
+     *
+     * <p>★ WHY THE STORE OWNS THIS PATH ★ the store owns the memory
+     * base, so it owns every path under it. The writer (the extractor)
+     * and the reader (the engine's prompt assembly) both ask HERE, so
+     * there is exactly one derivation of the path — the failure mode
+     * this replaces was two derivations that could drift.
+     *
+     * <p>★ WHY IT IS KEYED BY SESSION ★ a summary is a digest of ONE
+     * conversation, so it belongs to the conversation. It used to live
+     * in {@code agent-session-memory/<agentType>}, where every session
+     * of that agent wrote to the same file and each one overwrote the
+     * last.
+     */
+    public java.nio.file.Path sessionSummaryFile(String sessionId) {
+        return memoryBase.resolve("agent-session-memory")
+                .resolve(MemoryPaths.safeSegment(sessionId))
+                .resolve(MemoryPaths.SESSION_SUMMARY_FILENAME);
+    }
+
     public int projectCompressThreshold() { return projectCompressThreshold; }
     public int keepRecent() { return keepRecent; }
     public boolean autoCompress() { return autoCompress; }

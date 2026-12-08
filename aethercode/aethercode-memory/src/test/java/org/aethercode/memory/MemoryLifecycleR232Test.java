@@ -258,7 +258,8 @@ class MemoryLifecycleR232Test {
     void setMemoryExtractorStoresAndRetrieves() {
         var extractor = new org.aethercode.memory.MemoryExtractor(
                 (org.aethercode.core.llm.ChatClient) null,
-                tmp.resolve("session-mem"));
+                sid -> tmp.resolve("session-mem").resolve(sid)
+                        .resolve(org.aethercode.memory.MemoryPaths.SESSION_SUMMARY_FILENAME));
         lifecycle.setMemoryExtractor(extractor);
         assertSame(extractor, lifecycle.memoryExtractor().orElseThrow());
     }
@@ -266,7 +267,9 @@ class MemoryLifecycleR232Test {
     @Test
     void setMemoryExtractorNullIsNoOp() {
         lifecycle.setMemoryExtractor(new org.aethercode.memory.MemoryExtractor(
-                (org.aethercode.core.llm.ChatClient) null, tmp.resolve("x")));
+                (org.aethercode.core.llm.ChatClient) null,
+                sid -> tmp.resolve("x").resolve(sid)
+                        .resolve(org.aethercode.memory.MemoryPaths.SESSION_SUMMARY_FILENAME)));
         // Setting null should be a no-op, not replace with null
         lifecycle.setMemoryExtractor(null);
         assertTrue(lifecycle.memoryExtractor().isPresent(),
@@ -287,7 +290,9 @@ class MemoryLifecycleR232Test {
         // shouldExtract returns false on empty list, extract should
         // not be called, no throw
         var extractor = new org.aethercode.memory.MemoryExtractor(
-                (org.aethercode.core.llm.ChatClient) null, tmp.resolve("session-mem"));
+                (org.aethercode.core.llm.ChatClient) null,
+                sid -> tmp.resolve("session-mem").resolve(sid)
+                        .resolve(org.aethercode.memory.MemoryPaths.SESSION_SUMMARY_FILENAME));
         lifecycle.setMemoryExtractor(extractor);
         lifecycle.onQueryStart("q");
         lifecycle.onQueryEnd(true, List.of(), null);

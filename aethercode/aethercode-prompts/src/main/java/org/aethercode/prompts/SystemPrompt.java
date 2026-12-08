@@ -312,7 +312,24 @@ public class SystemPrompt {
     //  Default sections
     // ----------------------------------------------------------------------------------
 
-    private static String defaultIdentity() {
+    /**
+     * ★ R473: THE ONE IDENTITY BLOCK ★ this is the only place the
+     * canonical identity text lives.
+     *
+     * <p>★ WHY IT IS PUBLIC ★ until R473 the SDK carried a SECOND,
+     * private copy of this text ({@code AetherCodeEngine.defaultIdentity}),
+     * and the two had already drifted: the copy was missing the R737
+     * language rule, and the copy is the one the DAEMON uses
+     * ({@code Main.buildEngine} does not set an explicit prompt, so the
+     * constructor takes the SDK's). The daemon's prompt therefore never
+     * carried the rule this method states. A second copy of one fact is
+     * a second truth, and it drifted.
+     *
+     * <p>⇒ it is public so the SDK path can USE this one instead of
+     * keeping its own. Do not copy this text anywhere else — extend it
+     * here, and let every caller render it from here.
+     */
+    public static String defaultIdentity() {
         return """
                 You are AetherCode, a local AI coding agent. You help the user explore,
                 modify, test, and reason about code in their working directory. You operate

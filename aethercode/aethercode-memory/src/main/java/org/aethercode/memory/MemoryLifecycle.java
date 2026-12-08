@@ -259,6 +259,19 @@ public final class MemoryLifecycle {
     public LayeredMemoryStore store() { return store; }
 
     /**
+     * R473: the summary file of ONE session — the digest this
+     * lifecycle's extractor writes and the engine reads back.
+     *
+     * <p>Both sides ask the store (the store owns the memory base), so
+     * the writer and the reader cannot resolve different paths.
+     */
+    public java.nio.file.Path sessionSummaryFile(String sessionId) {
+        LayeredMemoryStore s = store;
+        if (s == null) return null;
+        return s.sessionSummaryFile(sessionId);
+    }
+
+    /**
      * The policy instance this lifecycle scores with.
      *
      * <p>R419c: the engine picks what to put in front of the model with the
@@ -554,19 +567,26 @@ public final class MemoryLifecycle {
         // and the transcript crosses the threshold (10k tokens for the
         // first pass, 5k between subsequent passes, 3+ tool calls in
         // between — matches the existing MemoryExtractor.shouldExtract
-        // semantics), the LLM-backed subagent writes a long-form
-        // summary to the session's MEMORY.md. Best-effort: failures
-        // are logged but never thrown.
+        // semantics), the LLM-backed digest is written to THIS
+        // session's summary file. Best-effort: failures are logged
+        // but never thrown.
+        //
+        // ★ R473: the summary is written under the ACTIVE session id
+        // (the engine's session id, the same one the reader uses) —
+        // before, the file was keyed by agent type, so every session
+        // overwrote the last one's digest.
         if (memoryExtractor != null && transcript != null && !transcript.isEmpty()) {
             try {
                 if (memoryExtractor.shouldExtract(transcript)) {
-                    boolean wrote = memoryExtractor.extract(transcript);
+                    String sid = activeSessionId();
+                    boolean wrote = memoryExtractor.extract(transcript, sid);
                     if (audit != null) {
+                        java.nio.file.Path summaryFile = memoryExtractor.memoryFile(sid);
                         audit.record(null, MemoryAudit.Action.WRITE,
-                                null, memoryExtractor.memoryFile().toString(),
-                                "session-memory", sessionId,
+                                null, summaryFile.toString(),
+                                "session-summary", sid,
                                 wrote ? MemoryAudit.Decision.ALLOW : MemoryAudit.Decision.DENY,
-                                java.util.Map.of("path", memoryExtractor.memoryFile().toString()));
+                                java.util.Map.of("path", summaryFile.toString()));
                     }
                 }
             } catch (Exception extractEx) {
