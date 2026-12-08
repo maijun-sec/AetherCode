@@ -40,6 +40,7 @@ import java.util.Optional;
 import java.util.Set;
 import java.util.UUID;
 import java.util.concurrent.Executors;
+import java.util.concurrent.RejectedExecutionException;
 import java.util.concurrent.ScheduledExecutorService;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicBoolean;
@@ -80,8 +81,14 @@ import java.util.regex.Pattern;
  *       daemon", not "once per session". The budget is spent by the
  *       CALL, so a failed call cannot be retried forever.</li>
  *   <li><b>Tier 4 — background periodic</b>:
- *       {@link #runPeriodicDecay} runs on a daemon thread every
- *       {@code decayIntervalMs}. Calls
+ *       ★ <b>R484: ONE automatic trigger, and it never runs on the query
+ *       thread</b> — the scheduler tick and the query start BOTH go
+ *       through {@code requestDecayPass}, which CLAIMS the interval and
+ *       hands the work to the daemon thread.  A pass recomputes the
+ *       scores over EVERY item in the store, so the query thread must
+ *       not pay for it.  {@link #runPeriodicDecay} stays the explicit
+ *       "run one now" API and runs on the caller's thread.
+ *       Calls
  *       {@link ForgettingPolicy#runDecayPass} on the user and
  *       project stores (the latter only if a {@code projectCwd} is
  *       set). All passes are throttled by item count. ★ <b>R424:
@@ -221,8 +228,21 @@ public final class MemoryLifecycle {
     private String currentQueryId;
     private String currentUserInput;
     private Instant lastDecayAt = Instant.EPOCH;
+    /** R484: guards the CLAIM of a decay pass. The claim decides WHO runs
+     *  the next pass, so two threads must not claim it at once. */
+    private final Object decayLock = new Object();
+    /** R484: TEST SEAM (package private, like
+     *  {@code MemoryWiring.setMemoryBaseForTesting}) — the thread the last
+     *  decay pass ran on.  The whole point of this round is WHICH THREAD
+     *  does the work, and the answer has to be observable. */
+    private volatile String lastDecayThreadName;
     private final List<String> toolNamesInCurrentQuery = new ArrayList<>();
-    private String currentProjectCwd; // optional; set via setProjectCwd before onQueryStart
+    /** R484: VOLATILE — the decay pass reads this from the scheduler
+     *  thread while the query thread writes it (setProjectCwd).  Before
+     *  this round the pass ran on the query thread, so the field never
+     *  crossed a thread boundary; now it does, and a plain field would
+     *  let the pass decay a stale project's store. */
+    private volatile String currentProjectCwd; // optional; set via setProjectCwd before onQueryStart
 
     // ---------- background ----------
     private final ScheduledExecutorService scheduler;
@@ -374,8 +394,14 @@ public final class MemoryLifecycle {
      * {@code QueryEngine.query} runs.
      *
      * <p>Creates a fresh {@link WorkingMemoryBuffer} for this query,
-     * logs the start to the audit log, and runs the periodic decay
+     * logs the start to the audit log, and ASKS for the periodic decay
      * if its interval is due.
+     *
+     * <p>★ R484: the query asks; it does not do the work ★ the decay
+     * pass recomputes the scores over EVERY item in the store, so it
+     * runs on the scheduler thread (see {@code requestDecayPass}).  The
+     * query thread used to run it inline, which made a query's latency
+     * depend on the size of the memory store.
      */
     public WorkingMemoryBuffer onQueryStart(String userInput) {
         if (!config.enabled) return new WorkingMemoryBuffer(sessionId, "noop");
@@ -388,10 +414,9 @@ public final class MemoryLifecycle {
             audit.record("agent:" + agentType, MemoryAudit.Action.WRITE,
                     null, null, "buffer", sessionId, MemoryAudit.Decision.ALLOW, null);
         }
-        // Throttled decay
-        if (Duration.between(lastDecayAt, Instant.now()).toMillis() >= config.decayIntervalMs) {
-            runPeriodicDecay();
-        }
+        // Throttled decay -- R484: ASK for it; the pass runs on the
+        // scheduler thread, never here.
+        requestDecayPass();
         return currentBuffer;
     }
 
@@ -1386,8 +1411,7 @@ public final class MemoryLifecycle {
     // ----------------------------------------------------------------
 
     /**
-     * Run a single decay pass on the user-scope store + the current
-     * project-scope store (if set). Throttled by item count.
+     * Run a single decay pass NOW, on the caller's thread.
      *
      * <p>★ R424: the throttle is REAL now — each store's pass is
      * given {@code config.decayMaxItems} as its budget, and it forgets
@@ -1395,11 +1419,62 @@ public final class MemoryLifecycle {
      * forgotten, never WHICH ones qualify; the ones that did not fit
      * are still there and the next pass picks them up.
      *
+     * <p>★ R484: this is the EXPLICIT API ("run one now"), and it runs on
+     * the caller's thread.  The AUTOMATIC triggers (the scheduler tick and
+     * the query start) go through {@code requestDecayPass}, which runs the
+     * pass on the daemon thread — a query must not pay for a recompute
+     * over every item in the store.
+     *
      * <p>Safe to call from any thread.
      */
     public void runPeriodicDecay() {
         if (!config.enabled) return;
-        lastDecayAt = Instant.now();
+        synchronized (decayLock) {
+            lastDecayAt = Instant.now();
+        }
+        runDecayPass();
+    }
+
+    /**
+     * ★ R484: the ONE automatic trigger ★
+     *
+     * <p>CLAIM the interval, then hand the work to the scheduler thread.
+     * The claim comes FIRST: two callers that both find the interval due
+     * must not queue two passes — and the claim is what makes the
+     * interval a budget on PASSES, not on requests.
+     *
+     * <p>The work never runs on the caller's thread.  A pass recomputes
+     * the scores over EVERY item in the store, so a query that ran it
+     * inline made its own latency depend on the size of the memory.
+     */
+    private void requestDecayPass() {
+        if (!config.enabled) return;
+        synchronized (decayLock) {
+            if (Duration.between(lastDecayAt, Instant.now()).toMillis() < config.decayIntervalMs) {
+                return;
+            }
+            lastDecayAt = Instant.now();
+        }
+        try {
+            scheduler.execute(this::runDecayPass);
+        } catch (RejectedExecutionException e) {
+            // the lifecycle is shutting down (stop()) -- the pass is skipped
+            // rather than run inline: an inline pass would be the SECOND
+            // execution path this round removes.
+            LOG.debug("memory lifecycle: the scheduler is gone; this decay pass is skipped");
+        }
+    }
+
+    /**
+     * ★ R484: the WORK — one decay pass over the stores. ★
+     *
+     * <p>This is the only place that runs a pass and the only place that
+     * counts one.  It runs on the scheduler thread when the automatic
+     * triggers ask for it, and on the caller's thread when
+     * {@link #runPeriodicDecay()} is called explicitly.
+     */
+    private void runDecayPass() {
+        lastDecayThreadName = Thread.currentThread().getName();
         decayPasses.incrementAndGet();
         try {
             if (store == null) return;
@@ -1432,6 +1507,17 @@ public final class MemoryLifecycle {
         } catch (Exception e) {
             LOG.warn("periodic decay failed: {}", e.getMessage());
         }
+    }
+
+    /**
+     * ★ R484: TEST SEAM — the thread the last decay pass ran on. ★
+     *
+     * <p>Package private on purpose: this round is about WHICH THREAD does
+     * the work, and the answer has to be observable without opening the
+     * class's public surface.
+     */
+    String lastDecayThreadName() {
+        return lastDecayThreadName;
     }
 
     /**
@@ -1555,11 +1641,16 @@ public final class MemoryLifecycle {
         }
     }
 
-    /** Start the periodic decay background task. Idempotent. */
+    /** Start the periodic decay background task. Idempotent.
+     *
+     *  <p>★ R484: the tick goes through {@code requestDecayPass}, the same
+     *  funnel the query start uses ⇒ the interval is a budget on PASSES
+     *  (one per interval, whoever claims it first) and the pass always
+     *  runs on this daemon thread. */
     public void start() {
         if (!config.enabled) return;
         if (!schedulerRunning.compareAndSet(false, true)) return;
-        scheduler.scheduleAtFixedRate(this::runPeriodicDecay,
+        scheduler.scheduleAtFixedRate(this::requestDecayPass,
                 config.decayIntervalMs, config.decayIntervalMs, TimeUnit.MILLISECONDS);
     }
 

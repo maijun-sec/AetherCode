@@ -151,6 +151,8 @@ GATES = [
      "the TUI's own test suite (everything but the mutation batteries)"),
     ("scripts/check-memory-engine-wiring.py", "python",
      "the memory engine is wired into the engine"),
+    ("scripts/check-memory-decay-path.py", "python",
+     "the decay has one trigger, and it never runs on the query thread"),
     ("scripts/check-memory-compress-wiring.py", "python",
      "the memory-side compression reaches the model"),
     ("scripts/check-memory-audit-coverage.py", "python",

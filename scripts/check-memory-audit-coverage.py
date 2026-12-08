@@ -32,7 +32,10 @@ illness in a place nobody thought to look.
      structured entries in front of the model, and every refusal is
      audited as ``filtered-pii``;
   6. the soft delete writes ONE line per entry (a total cannot answer
-     "which entries were forgotten?");
+     "which entries were forgotten?"), and it does so on EVERY soft-delete
+     path --  ★ the anchor is the CALL, not the method name:  R484 moved the
+     implementation and a name-anchored rule went red while the behaviour
+     stayed correct;
   7. the ``memory/setSensitivity`` RPC is registered on BOTH transports
      (stdio's ``registerAll`` and the HTTP switch) — a fix that lands on
      one path only is a half-wired fix;
@@ -40,7 +43,12 @@ illness in a place nobody thought to look.
      really calls the policy's ``prune`` (the irreversible stage) and
      its ``runDecayPass`` (the recoverable one), and the
      ``memory/forget`` RPC that drives it is registered on BOTH
-     transports.
+     transports;
+  9. the GAUGE SEES every value the enum declares.  ★ R484: the wire
+     values used to be parsed with ``[A-Za-z]+``, so ``FILTERED_PII
+     ("filtered-pii")`` was dropped on the floor and rule 2 was quietly
+     measuring two of three decisions.  ⇒ ⇒ A gauge that cannot see a
+     value reports a clean bill of health for it.
 
 ★ WHY THE COMMENTS ARE STRIPPED FIRST ★ every check below asks "does
 this body CALL X" — and a comment that says "call complete(prompt)"
@@ -226,8 +234,75 @@ def method_body(text: str, decl_re: str):
     return body_after(text, m.end() - 1)
 
 
+# ★ R484: A GATE ANCHORED ON A METHOD NAME GOES RED WHEN A REFACTOR
+# MOVES THE IMPLEMENTATION ★ the lifecycle's soft-delete implementation
+# moved from `runPeriodicDecay` into the private `runDecayPass`, and the
+# rule below kept looking at the OLD name -- so it reported a broken
+# invariant while the behaviour was unchanged.  ⇒ ⇒ The judgement is now
+# about the CALL:  every scope that performs a soft delete must write the
+# tombstone lines, and those lines must NAME the entries.
+_SCOPE_RE = re.compile(
+    r"^[ \t]*(?:(?:public|protected|private|static|final|synchronized|abstract|"
+    r"default|native|strictfp)\s+)*[^\n=;{}]*?\b([A-Za-z_]\w*)\s*\(([^;{}]*)\)"
+    r"\s*(?:throws\s+[\w$.,\s]+?)?\{",
+    re.MULTILINE)
+
+# a keyword that opens a block is not a method
+_NOT_A_METHOD = frozenset((
+    "if", "for", "while", "switch", "catch", "try", "else", "do", "new",
+    "return", "synchronized", "assert", "case", "default", "super", "this"))
+
+
+def scopes(text: str):
+    """Every method-like scope in ``text``, as ``(signature, body)``.
+
+    ★ WHY THIS EXISTS ★ the judgement below asks "who performs the soft
+    delete", and the answer must survive a refactor that moves the
+    implementation from one method to another.  ⇒ ⇒ So it is asked of the
+    CALL SITES; the scope is only the container that says which call
+    belongs to which block of work.
+
+    ★ WHY THE PATTERN IS DECLARATION-SHAPED ★ a call is not
+    declaration-shaped: it does not start its line, a field declaration
+    carries ``=`` or ``;`` (both excluded), and the keywords that open a
+    block (``if`` / ``for`` / ``catch`` / ...) are excluded by name.
+    """
+    out = []
+    for m in _SCOPE_RE.finditer(text):
+        name = m.group(1)
+        if name in _NOT_A_METHOD:
+            continue
+        prefix = m.group(0)[:m.start(1) - m.start(0)]
+        if re.search(r"\bnew\s+$", prefix):
+            continue          # an anonymous class is not a method
+        body = body_after(text, m.end() - 1)
+        if body is None:
+            continue
+        out.append(("%s(%s)" % (name, m.group(2).strip()), body))
+    return out
+
+
+def soft_delete_segments(body: str):
+    """``body`` split into one segment per soft-delete call.
+
+    Each segment runs from one soft delete to the next (or to the end of
+    the scope) -- the part of the scope that has to carry the audit.  ⇒ ⇒
+    Deleting ONE of two audit lines is then caught, and not only when BOTH
+    are gone.
+    """
+    return body.split("forgettingPolicy.runDecayPass(")[1:]
+
+
 def enum_values(src: str, name: str):
-    """the (constant, wire) pairs of a nested enum in ``src``."""
+    """the (constant, wire) pairs of a nested enum in ``src``.
+
+    ★ R484: THE WIRE VALUE IS PARSED PERMISSIVELY ★ it used to be
+    ``[A-Za-z]+``, so a value whose wire name contains a hyphen --
+    ``FILTERED_PII("filtered-pii")`` -- was DROPPED, and the rule
+    "every decision has a production producer" was quietly measuring two
+    of three.  ⇒ ⇒ Now every declaration is taken, whatever the wire name
+    looks like, and rule 9 checks that nothing was dropped.
+    """
     m = re.search(r"public enum %s\s*\{" % name, src)
     if not m:
         return None
@@ -236,7 +311,28 @@ def enum_values(src: str, name: str):
     body = body_after(src, m.end() - 1)
     if body is None:
         return None
-    return re.findall(r"\b([A-Z][A-Z_]*)\s*\(\s*\"([A-Za-z]+)\"\s*\)", body)
+    return re.findall(r"\b([A-Z][A-Z_]*)\s*\(\s*\"([^\"]*)\"\s*\)", body)
+
+
+def declared_constants(src: str, name: str):
+    """every SCREAMING_CASE name in the enum's body — a BLUNT count.
+
+    ★ WHY BLUNT ★ the point is to catch a value the PARSER cannot see.
+    A count that parsed the same way as the gauge would be worthless: it
+    would drop exactly what the gauge drops.  ⇒ ⇒ This one just counts
+    the names, so a value the gauge skipped shows up as a difference.
+
+    ``Action`` and ``Decision`` have no other SCREAMING_CASE names, and a
+    new one would make the gauge and the enum disagree — which is the
+    gate telling us to look, not a false alarm about the product.
+    """
+    m = re.search(r"public enum %s\s*\{" % name, src)
+    if not m:
+        return None
+    body = body_after(src, m.end() - 1)
+    if body is None:
+        return None
+    return re.findall(r"\b([A-Z][A-Z_]*)\b", body)
 
 
 def schema_action_names(src: str):
@@ -248,7 +344,9 @@ def schema_action_names(src: str):
     if end < 0:
         return None
     block = src[i:end + 2]
-    names = re.findall(r'"([A-Za-z]+)"', block)
+    # ★ the same alphabet the enum side sees ★ (rule 3 compares two
+    # lists, so both sides must read the same names).
+    names = re.findall(r'"([^"\n]+)"', block)
     return names[1:] if names else None
 
 
@@ -346,7 +444,7 @@ def run_checks(root: Path):
 
     # -- 4. the paper values are GONE -----------------------------------
     for const in PAPER_ACTIONS:
-        if re.search(r"\b%s\s*\(\s*\"[a-zA-Z]+\"\s*\)" % const, audit):
+        if re.search(r"\b%s\s*\(\s*\"[a-zA-Z0-9_.\-]+\"\s*\)" % const, audit):
             problems.append(
                 "4. the action `%s` is still in the enum — it describes an operation "
                 "this codebase does not perform, so it must not advertise itself" % const)
@@ -399,14 +497,46 @@ def run_checks(root: Path):
             "report still only carries the count")
     else:
         checked += 1
-    decay = method_body(lifecycle, r"public\s+void\s+runPeriodicDecay\s*\(")
-    if decay is None:
-        problems.append("6. could not locate `runPeriodicDecay`")
-    elif "auditTombstones" not in decay:
+    # ★ R484: THE ANCHOR IS THE CALL ★ every scope that performs a soft
+    # delete must write the tombstone lines -- and they must NAME the
+    # entries that were just forgotten.  ⇒ ⇒ The judgement asks "who
+    # soft-deletes", not "which method is called what".
+    soft = [(sig, body) for sig, body in scopes(lifecycle)
+            if "forgettingPolicy.runDecayPass(" in body]
+    if not soft:
         problems.append(
-            "6. `runPeriodicDecay` does not write the per-entry tombstone lines")
-    elif "Action.TOMBSTONE" not in lifecycle:
+            "6. no scope in the lifecycle performs a soft delete -- the "
+            "judgement would be vacuous")
+    else:
+        audited = True
+        for sig, body in soft:
+            for segment in soft_delete_segments(body):
+                if "auditTombstones(" not in segment:
+                    problems.append(
+                        "6. `%s` performs a soft delete but does not write the "
+                        "per-entry tombstone lines" % sig)
+                    audited = False
+                    break
+                if ".tombstonedIds()" not in segment:
+                    problems.append(
+                        "6. `%s` writes tombstone lines that do not name the "
+                        "entries it just forgot" % sig)
+                    audited = False
+                    break
+            if not audited:
+                break
+        if audited:
+            checked += 1
+    # ★ AND THE WRITER ITSELF ★ one line PER ENTRY -- a single line for the
+    # whole batch would answer "something was forgotten", not "which".
+    writers = [body for _sig, body in scopes(lifecycle)
+               if "MemoryAudit.Action.TOMBSTONE" in body]
+    if not writers:
         problems.append("6. the `tombstone` action has no producer in the lifecycle")
+    elif not any(re.search(r"for\s*\([^;()]*:\s*ids\s*\)", b) for b in writers):
+        problems.append(
+            "6. the tombstone line is not written per id -- one line per entry "
+            "is the whole point of the row")
     else:
         checked += 1
 
@@ -439,6 +569,21 @@ def run_checks(root: Path):
     else:
         checked += 1
 
+    # -- 9. the GAUGE SEES every value the enum declares ----------------
+    for enum_name in ("Action", "Decision"):
+        declared = declared_constants(audit, enum_name)
+        parsed = enum_values(audit, enum_name)
+        if declared is None or parsed is None:
+            problems.append(
+                "9. could not read the %s enum out of MemoryAudit.java" % enum_name)
+        elif len(declared) != len(parsed):
+            problems.append(
+                "9. the gauge parsed %d of the %d values of the %s enum -- a "
+                "dropped value is a value nobody checks"
+                % (len(parsed), len(declared), enum_name))
+        else:
+            checked += 1
+
     # -- 7. the setSensitivity RPC is on BOTH transports -----------------
     if "METHOD_SET_SENSITIVITY" not in methods or "this::setSensitivity" not in methods:
         problems.append(
@@ -456,28 +601,52 @@ def run_checks(root: Path):
     return checked, problems
 
 
+# ★ R484: EVERY MUTATION CARRIES THE RULE IT TARGETS ★ a mutation that
+# is caught by an UNRELATED rule proves nothing about the rule it names.
+# ⇒ ⇒ The needle is the distinctive text of the expected complaint.
 REVERSE_MUTATIONS = [
     ("1. an action loses its producer",
-     LIFECYCLE, "MemoryAudit.Action.TOMBSTONE", "MemoryAudit.Action.WRITE"),
+     LIFECYCLE, "MemoryAudit.Action.TOMBSTONE", "MemoryAudit.Action.WRITE",
+     "has NO production producer"),
     ("2. a decision loses its producer",
-     LIFECYCLE, "MemoryAudit.Decision.FILTERED_PII", "MemoryAudit.Decision.ALLOW"),
+     LIFECYCLE, "MemoryAudit.Decision.FILTERED_PII", "MemoryAudit.Decision.ALLOW",
+     "has NO production producer"),
     ("3. the schema block drifts from the enum",
      AUDIT, '*               "recall" | "setSensitivity" | "tombstone" | "prune",',
-     '*               "recall" | "setSensitivity" | "tombstone" | "prune" | "share",'),
+     '*               "recall" | "setSensitivity" | "tombstone" | "prune" | "share",',
+     "one truth, one copy"),
     ("4. a paper action comes back",
      AUDIT, '        PRUNE("prune");',
-     '        PRUNE("prune"),\n        SHARE("share");'),
+     '        PRUNE("prune"),\n        SHARE("share");',
+     "is still in the enum"),
     ("5. the sensitivity gate stops reading the label",
-     LIFECYCLE, "it.sensitivity().isHiddenByDefault()", "false"),
-    ("6. the soft delete stops naming the entries",
-     POLICY, "tombstonedIds.add(it.id());", ""),
+     LIFECYCLE, "it.sensitivity().isHiddenByDefault()", "false",
+     "never reads `isHiddenByDefault()`"),
+    ("6a. the soft delete stops collecting the ids",
+     POLICY, "tombstonedIds.add(it.id());", "",
+     "does not COLLECT the ids"),
+    ("6b. one of the two soft deletes stops writing its audit lines",
+     LIFECYCLE, '            auditTombstones("user", userReport.tombstonedIds());\n', "",
+     "does not write the per-entry tombstone lines"),
+    ("6c. the tombstone lines stop naming the entries",
+     LIFECYCLE, 'auditTombstones("user", userReport.tombstonedIds());',
+     'auditTombstones("user", java.util.List.of());',
+     "do not name the entries it just forgot"),
+    ("6d. the tombstone line stops being written per id",
+     LIFECYCLE,
+     '        for (String id : ids) {\n            audit.record(null, MemoryAudit.Action.TOMBSTONE, scope,',
+     '        for (String id : java.util.List.of()) {\n            audit.record(null, MemoryAudit.Action.TOMBSTONE, scope,',
+     "not written per id"),
     ("7. the HTTP transport loses the route",
-     HTTP, '            case "memory/setSensitivity"         -> routeMemory(m -> m.setSensitivity(params)); // R425\n', ""),
+     HTTP, '            case "memory/setSensitivity"         -> routeMemory(m -> m.setSensitivity(params)); // R425\n', "",
+     "HTTP+WS path does not route"),
     ("8a. the stdio path loses the forget RPC",
-     METHODS, '        dispatcher.register(METHOD_FORGET,               this::forget); // R427\n', ""),
+     METHODS, '        dispatcher.register(METHOD_FORGET,               this::forget); // R427\n', "",
+     "does not register `memory/forget`"),
     ("8b. the hard-delete stage stops being reachable",
      LIFECYCLE, "forgettingPolicy.prune(target, at, cut);",
-     "forgettingPolicy.runDecayPass(target, force, at, 0);"),
+     "forgettingPolicy.runDecayPass(target, force, at, 0);",
+     "never calls the policy's `prune`"),
 ]
 
 
@@ -493,22 +662,28 @@ def run_reverse(root: Path):
             dst.parent.mkdir(parents=True, exist_ok=True)
             shutil.copyfile(root / rel, dst)
 
-        for label, rel, old, new in REVERSE_MUTATIONS:
+        for label, rel, old, new, needle in REVERSE_MUTATIONS:
             path = base / rel
             text = path.read_text(encoding="utf-8")
             if old not in text:
                 print("  X SETUP BROKEN: %s -- the mutation anchor is not in the file" % label)
                 missed.append(label)
                 continue
-            path.write_text(text.replace(old, new, 1), encoding="utf-8")
+            # ★ BYTE-EXACT ★ `write_text` would translate the newlines and
+            # the copy would drift away from the file it came from.
+            path.write_bytes(text.replace(old, new, 1).encode("utf-8"))
             _checked, problems = run_checks(base)
-            if problems:
-                print("  OK %-52s -> %d problem(s): %s"
-                      % (label, len(problems), problems[0][:90]))
-            else:
+            if not problems:
                 print("  X %-52s -> NOT CAUGHT (the mutation survived)" % label)
                 missed.append(label)
-            path.write_text(text, encoding="utf-8")
+            elif not any(needle in p for p in problems):
+                print("  X %-52s -> caught, but NOT by the rule it targets: %s"
+                      % (label, problems[0][:90]))
+                missed.append(label)
+            else:
+                print("  OK %-52s -> %d problem(s): %s"
+                      % (label, len(problems), problems[0][:90]))
+            path.write_bytes(text.encode("utf-8"))
 
     print()
     if missed:

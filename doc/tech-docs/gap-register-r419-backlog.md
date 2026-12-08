@@ -1055,6 +1055,93 @@ this row is open. (A gate that said "the whole CLI must be ASCII" would be
 **wrong**: the CLI legitimately prints Chinese category names, and a gate that
 misstates the product's contract is worse than no gate.)
 
+### B64 · CLOSED (R484) -- the decay has ONE automatic trigger, and it never runs on the query thread
+
+**Shape:** the register's row 11 said the memory decay's throttle had a
+second trigger path.  The re-read found the interval itself HONOURED --
+both paths shared `lastDecayAt` -- so the throttle was not broken.  What
+was broken is the OWNERSHIP: `MemoryLifecycle.onQueryStart` ran the pass
+INLINE, on the query thread, and the scheduler ran it too.
+
+⇒ A pass recomputes the scores over EVERY item in the store
+(`basisFor(items)` normalises over the whole set), so a query that ran it
+inline made its own latency depend on the size of the memory store.  And
+two threads could both find the interval due before either updated the
+timer.
+
+⇒ **One funnel, two notifiers.**  The scheduler's tick and the query's
+start both go through `requestDecayPass()`, which CLAIMS the interval
+first (so two callers cannot queue two passes) and then hands the work to
+the scheduler thread.  ⇒ The trigger was MOVED, not deleted: a query still
+triggers a decay, it just no longer runs one.
+
+⇒ **The boundary is now explicit.**  The judgement is "is it due"; the
+execution is "who runs it".  A pass runs on the `memory-lifecycle` daemon
+thread, and the explicit `runPeriodicDecay()` API still runs where it was
+called -- an explicit call is explicit.
+
+⇒ **★ AND A GAP THIS ROUND CREATED, AND CLOSED ★** moving the pass to
+another thread turned every field it reads into a cross-thread field.
+`currentProjectCwd` was a plain field written by the query thread
+(`setProjectCwd`) and read by the pass ⇒ ⇒ the scheduler thread could
+have read a STALE project and decayed the wrong project's store ⇒ ⇒ it is
+`volatile` now.  ⇒ ⇒ **moving an execution position means re-reading every
+field it touches.**
+
+**★ AND A GATE ★** `scripts/check-memory-decay-path.py` -- six invariants,
+six reverse checks, one of which must stay GREEN.  It measures the SHAPE:
+the query path ASKS (it does not run the pass); the request CLAIMS the
+interval and then DISPATCHES to the scheduler thread (the order is part of
+the judgement); the periodic tick goes through the SAME funnel; the pass
+has ONE implementation and ONE counter owner, and the explicit API
+delegates to it.  ⇒ ⇒ **Every anchor is a call expression, and the ORDER
+between the claim and the dispatch is part of the judgement.**
+
+**★ AND THE GATE THAT WENT RED, AND WHY ★** the full gate batch came back
+with one red: `scripts/check-memory-audit-coverage.py` rule 6 -- while the
+BEHAVIOUR was unchanged (the tombstone lines were still written).  R484
+moved the soft-delete implementation out of `runPeriodicDecay` and into
+the private `runDecayPass`, and that rule was anchored on the METHOD
+NAME ==> **one refactor turned a gate red, and it reported a defect that
+did not exist** ==> **a judgement must be anchored on the CALL, not on
+the method's name**.  The rule now asks "which scope performs a soft
+delete" and requires every such scope to write the tombstone lines AND
+to name the entries it just forgot -- one segment per soft-delete call,
+so deleting ONE of two audit lines is caught.
+
+**★ AND THE SAME REPAIR FOUND A SECOND HOLE IN THAT GATE ★** it parsed the
+enum's wire values with `[A-Za-z]+`, so `FILTERED_PII("filtered-pii")` was
+dropped on the floor and the rule "every decision has a production
+producer" was quietly measuring two of three.  ==> **a value the gauge
+cannot see is a value nobody checks** ==> the wire value is parsed
+permissively now, and a new rule 9 counts the enum's SCREAMING_CASE
+names -- a deliberately BLUNT count, because a count that parsed the same
+way as the gauge would drop exactly what the gauge drops.
+
+**★ AND THE REVERSE CHECKS NOW HAVE TO BE CAUGHT BY THE RULE THEY NAME ★**
+they used to be satisfied by "the gate turned red", and the check for rule
+2 was being satisfied by rule 5 (the place it mutated happened to be in
+rule 5's judgement too) ==> **a check that passes for the wrong reason is
+not a check** ==> each mutation now carries the sentence its own rule must
+print.  ==> 9 -> 12 reverse checks, 23 -> 27 invariants.
+
+**★ AND WHAT THIS ROUND DID NOT CLOSE ★** two findings are REGISTERED as
+their own rows (§7.2 rows 140 and 141, both `未修`):
+
+1. **The public `runPeriodicDecay()` lies about the schedule.**  The
+   periodic task calls `requestDecayPass`; the public method has zero
+   production callers and its name says "periodic" while it means "run one
+   now".  Renaming it is a product decision (it is public API).
+2. **Only the CURRENT project's scope ever decays.**  A pass covers the
+   USER scope (one store) and the PROJECT scope of `currentProjectCwd` --
+   and project scopes are per-cwd, so a user with ten projects has nine
+   project scopes that are never forgotten.  Enumerating them needs a
+   registry of projects, which is a product decision, not a refactor.
+
+**What it buys:** a query no longer pays for a full-set recompute, the
+interval is a budget on PASSES with one owner, and the pass reads the
+project it decays with a visible field.
+
 ### B63 · CLOSED (R483) -- the second tool-execution path is gated too, and it carries the real session id
 
 **Shape:** the register's row 6 said the spring-ai `ToolAdapter`
@@ -1456,8 +1543,8 @@ coupling it was meant to remove. Slug uniqueness is checkable from the
 register; "this slug still points at the thing we registered" is checkable
 only by the human who chose it.
 
-**Why it is its own round:** 171 item-level rows carry an identity today
-  (§2.3 8 + §三 17 + §四 6 + §五 1 + §7.2 139). Each needs a slug **chosen on
+**Why it is its own round:** 174 item-level rows carry an identity today
+  (§2.3 8 + §三 17 + §四 6 + §五 1 + §7.2 142). Each needs a slug **chosen on
 purpose**, and a bulk-generated set would be derived from the current text --
 i.e. the failure, spelled differently. One round, one decision for every row
 that does not have one yet, plus the uniqueness gate.
@@ -5451,6 +5538,7 @@ starts from the truth):
 | 101 | **权限裁决终于留痕：每一次工具调用的许可/拒绝都写进一条轨迹，而「是谁决定的」由知道答案的那一层来写** —— 波次 102 / R481（收 **B61**）：① ★ **缺陷**：`PermissionAuditLog` 整类零生产调用方 ⇒ 守护进程对每一次工具调用都做了裁决（规则 / 模式 / 矩阵 / skip-confirmation / 风险自动放行 / 人的回答），而**任何地方都没有一个字记下这些裁决** ⇒ ⇒ ★ **类在、机制没接上**；② ★ **裁定：接线，不退役** —— 退役只删症状 ⇒ ★ **谁知道答案，谁写**：策略自己做的裁决由 `ProjectPermissionPolicy` 与 `MatrixPermissionPolicy` 写（`system`），问询那一段只有 prompter 知道（风险自动放行 = `system`、人真的回答了 = `user`、超时没人回答 = `system` —— **那不是任何人的决定**）⇒ ⇒ **一条轨迹、一个主人**（进程级 `PermissionAuditLog.current()` ⇒ 策略被复制时丢不掉它，也永远不会有第二个文件讲略微不同的故事）；③ ★ **覆盖面是量出来的**：`MatrixPermissionPolicy.check` 有**四条早退路径**根本不经过父类的 `check()` ⇒ 只在父类接线会漏掉矩阵裁决 ⇒ ⇒ **只接一半的线比不接更坏**；④ ★ **顺带修掉审计类自己的三个洞**（落盘没有 0600 · 一行坏行会清空整份历史 · `Map.copyOf` 会在权限判定里 NPE）；⑤ ★ **门禁** `scripts/check-permission-audit-wiring.py`（**7 条不变量 + 10 项反向验**，含一条**必须保持绿**）⇒ ⇒ **Java 模块的测试不在门禁清单里** ⇒ 只被 Java 测试守着的接线，是快门禁看不见的接线；⑥ ★ **两个新发现登记为未修**（§7.2 第 131 / 132 行：同意答案记住的范围不留痕 / 轨迹没有产品读者）⇒ ⇒ **关门与登记是同一件事**；⑦ ★ **登记**：§7.2 第 7 行标已修（R481）、新增第 131 / 132 / 133 行、头部轴跟到 R481（波次 102）、B17 行数按门禁重算成 165、AGENTS.md 加 Lesson 1841；★ 本轮不发信（用户指令：不再给其他任务发消息、不再理会任何新的消息）| `PermissionAuditLog` / `ProjectPermissionPolicy.auditDecision` / `JsonRpcPermissionPrompter.audit` | 102 | *this round* |
 | 102 | **TUI 侧补上了档案覆盖入口：一条读者、两个渲染器、守护进程自己的清单** —— 波次 103 / R482（收 **B62**）：① ★ **缺陷**：`setProfile` 在整个 TUI 源码树里**零命中** —— 守护进程在 stdio 与 HTTP 两个传输上都注册它、`getState` 也发布着档案清单与生效中的覆盖，而 TUI 一个读者都没有 ⇒ ⇒ ★ **一个渲染器有、另一个没有的功能不是产品功能，是那个渲染器的功能**；② ★ **修法**：**一条读者、两个渲染器** —— `src/profileRows.ts` 读守护进程的答案（行字段沿用守护进程自己的 `name` / `label` / `description`），`src/components/ProfilePicker.tsx` 只负责画；`/profile` 走面板入口（带参数时仍走直连 RPC）；③ ★ **「auto」这一行是守护进程的话**（它不是一个档案，它是「没有覆盖」这件事本身，而 `setProfile` 自己认这个词）⇒ 文案写在**唯一一处**；④ ★ **顺带量到一处真陷阱**：**同一个事实，守护进程用两个名字发布**（`getState` 说 `profileOverride`，`setProfile` 的回答说 `profile`）⇒ 只读一个名字的读者会让**一半的回答看起来像「没有覆盖」**；⑤ ★ **一个被拒绝的覆盖不能本地生效** ⇒ TUI 把 `ok: false` 摊成错误提示；⑥ ★ **门禁** `aethercode-tui/scripts/test/r482-profile-picker.test.mjs`（**6 条不变量 + 10 项反向验 + 1 条必须保持绿**）⇒ ⇒ **它当场抓到四处「突变没落在它要测的那一处」** ⇒ ⇒ **判据要锚在「真的调用」上，不是锚在「提到过」上**；⑦ ★ **两个新发现登记为第 134 / 135 行（未修）**（能改不能看 / 从不显示判定）；★ **Java 侧一个字节都没动**（服务端早就服务这个能力，缺的是客户端）；★ 本轮不发信（用户指令：不再给其他任务发消息、不再理会任何新的消息） | `src/profileRows.ts` / `src/components/ProfilePicker.tsx` / `scripts/test/r482-profile-picker.test.mjs` | 103 | *this round* |
 | 103 | **the second tool-execution path is gated too** (the spring-ai `ToolAdapter` ran the tool with nobody's permission, never consulted the tool's own `checkPermissions`, and built its `CallContext` with a literal session id while the permission policy keys its skip registry by `ctx.sessionId()`) | `ToolAdapter.call` / `SpringAiChatClient.policySupplier` | 104 | *this round* |
+| 104 | **the memory decay has one automatic trigger, and it never runs on the query thread** (the query path ran the full-set recompute inline, so a query's latency depended on the size of the memory store, and two triggers could race) **★ and the full gate batch caught a red in `scripts/check-memory-audit-coverage.py` -- the behaviour was fine, the rule was anchored on a METHOD NAME ==> it is anchored on the CALL now, its enum parser no longer drops a hyphenated wire value, and every reverse check has to be caught by the rule it names** | `MemoryLifecycle.onQueryStart` / `MemoryLifecycle.requestDecayPass` / `scripts/check-memory-audit-coverage.py` | 105 | *this round* |
 
 ★ **the Wave cell is the wave that added the row** -- that is what it is
 for rows 1-40 and for rows 60+. **For rows 41-59 it duplicates the row
