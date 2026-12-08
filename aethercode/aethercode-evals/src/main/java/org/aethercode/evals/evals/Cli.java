@@ -172,11 +172,45 @@ public final class Cli {
     /**
      * Entry point for the {@code deepagents-evals} console script.
      *
+     * <p>★ R476 / B16: THE TEXT OUTPUT IS UTF-8, WHATEVER THE HOST'S NATIVE
+     * CHARSET IS ★ the JVM builds {@code System.out} in the platform's
+     * native charset ({@code stdout.encoding} -- on this Windows host
+     * GBK, while {@code file.encoding} is UTF-8, and
+     * {@code -Dfile.encoding=UTF-8} does <b>not</b> change stdout). This
+     * CLI prints localized content -- the capability category names are
+     * Chinese -- so those bytes went out as GBK and a UTF-8 consumer (a
+     * pipe, a log, a CI step, a desktop renderer) read mojibake, with
+     * nothing in the output saying which encoding it was.
+     *
+     * <p>⇒ The fix is one place: an explicit UTF-8 {@link PrintStream} over
+     * the same byte sink. ★ The source encoding was never the problem (the
+     * class file holds the right bytes) -- the PRINT step was.
+     *
      * @param args command-line arguments
      * @return one of the {@code EXIT_*} constants
      */
     public static int main(String[] args) {
-        return main(args, System.out, DEFAULT_SHELL);
+        PrintStream out = utf8(System.out);
+        // ★ THE PARSER CAPTURES System.err AT CONSTRUCTION TIME ★ so the
+        // replacement has to happen BEFORE the parser is built -- and it
+        // is built inside the overload below.
+        System.setErr(utf8(System.err));
+        return main(args, out, DEFAULT_SHELL);
+    }
+
+    /**
+     * Wrap a stream so that everything written to it is encoded as UTF-8.
+     *
+     * <p>★ WHY A WRAPPER AND NOT A NEW FILE-DESCRIPTOR STREAM ★ the bytes
+     * have to reach the same sink the caller replaced, or a test that
+     * captures {@code System.out} would capture nothing. Wrapping keeps
+     * the sink and changes only the encoding.
+     *
+     * @param stream the stream to wrap
+     * @return a UTF-8 stream over the same sink
+     */
+    private static PrintStream utf8(PrintStream stream) {
+        return new PrintStream(stream, true, StandardCharsets.UTF_8);
     }
 
     /**

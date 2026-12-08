@@ -978,7 +978,7 @@ closing it means re-running the rollouts (upstream harness + a real model
 time, which is exactly why the fix was to make the provenance comparable
 and the staleness visible, not to re-run once more.
 
-### B16 · The eval CLI writes its text output in the platform's native charset -- its localized content is mojibake for a UTF-8 consumer
+### B16 · CLOSED (R476) -- The eval CLI wrote its text output in the platform's native charset -- its localized content was mojibake for a UTF-8 consumer
 
 **Shape:** R420k added a reader surface (`list tau3`) and the end-to-end run
 came back with **two replacement characters** where a dash should have been.
@@ -1002,15 +1002,50 @@ became ASCII, and a gate pins that this surface -- which carries ids, tiers,
 model names and counts and **nothing localized** -- is pure ASCII. Reverse
 verification: put the em dash back and exactly that one gate turns red.
 
-**What stays open:** the CLI's text output is still written in the platform's
-charset, so its localized content is still at the mercy of the consumer's
-decoder. Two candidate fixes, and they are different work:
+**What stayed open until wave 97 / R476:** the CLI's text output was still
+written in the platform's charset, so its localized content was still at the
+mercy of the consumer's decoder. Two candidate fixes, and they were different
+work:
 1. **force UTF-8 on the CLI's output stream** (an explicit UTF-8 `PrintStream`
    in `Cli.main`, or a launcher flag) -- one place, but it changes the bytes
    of every surface, including the ones that work today on a GBK console;
 2. **keep the text surface ASCII-only** and let the localized names travel on
    the JSON surface -- which means the text surface has to stop printing them,
    and the category names have to be transliterated or referenced by id.
+
+★ **what wave 97 / R476 did**: option 1.  `Cli.main` now wraps stdout (and
+stderr) in an explicit UTF-8 `PrintStream` ⇒ the bytes on the wire are UTF-8
+whatever the host's native charset is ⇒ a pipe / a log / a CI step can decode
+them without guessing.  ⇒ option 2 was NOT taken, and the reason is the one
+this row already gives: the CLI legitimately prints Chinese category names,
+so a rule that says "the whole CLI must be ASCII" would be **a rule the
+product does not follow and should not be made to**.
+
+★ **the cost, stated plainly**: on a GBK console (cmd's code page 936) the
+Chinese output now reads as mojibake unless the console itself is UTF-8
+(`chcp 65001`, Windows Terminal).  ⇒ this trades "the consumer guesses the
+encoding" for "the producer declares it" -- it is not free, and the
+alternative (option 2) costs more: it means the text surface stops printing
+content the product is supposed to print.
+
+★ **how the test bites on every host**: the capture stream is created with an
+explicit `ISO-8859-1` charset -- a byte sink that cannot represent a Chinese
+character.  ⇒ an unfixed CLI (which writes through the stream it was handed,
+in that stream's own charset) turns the category name into `?` bytes, and the
+assertion "the UTF-8 bytes are on the wire" fails.  ⇒ the test does not depend
+on the machine it runs on.  ⇒ and it drives `Cli.main(String[])` -- the seam
+that DECIDES the encoding -- because driving a command directly would measure
+the caller's stream instead of the CLI's choice.
+
+★ **and the assertion semantics bit**: AssertJ's `contains(byte[])` means
+"contains each of these bytes somewhere", not "contains this byte sequence"
+⇒ the first version of the test used it, and the "must not contain the GBK
+bytes" assertion FAILED for the wrong reason (the GBK sequence was
+demonstrably absent; two of its bytes were present individually) ⇒ ⇒ the
+sequence form is `containsSequence` (the negative form does not exist in this
+AssertJ version, so the search is written out) ⇒ ⇒ ★ **a false failure is
+the good kind of noise**: it made the instrument's semantics visible instead
+of letting a vacuous assertion pass.
 
 **=> ORDERING:** this is a hole in **our own** surface, found by our own
 end-to-end run -- not one of the blog's items => it does not displace the
@@ -1064,8 +1099,8 @@ coupling it was meant to remove. Slug uniqueness is checkable from the
 register; "this slug still points at the thing we registered" is checkable
 only by the human who chose it.
 
-**Why it is its own round:** 156 item-level rows carry an identity today
-  (§2.3 8 + §三 17 + §四 6 + §五 1 + §7.2 124). Each needs a slug **chosen on
+**Why it is its own round:** 157 item-level rows carry an identity today
+  (§2.3 8 + §三 17 + §四 6 + §五 1 + §7.2 125). Each needs a slug **chosen on
 purpose**, and a bulk-generated set would be derived from the current text --
 i.e. the failure, spelled differently. One round, one decision for every row
 that does not have one yet, plus the uniqueness gate.
@@ -4945,6 +4980,7 @@ starts from the truth):
 | 93 | **三个待裁定项自裁并落地：提示词的身份块归一（R737 那条语言规则**第一次**到达守护进程的提示词）＋ 两个零调用方渲染器删除；会话级摘要**读回来了**（B12）；`accessCount` 的语义**钉死**为「被送到模型面前」而不是「模型采用了它」** —— 波次 94 / R473：① ★ **B58（已关）**：`SystemPrompt.defaultIdentity()` 成为**唯一一份**（SDK 那份第二拷贝**删掉** ⇒ 守护进程的提示词第一次带上 R737 的语言规则）；`renderDefaultSystemPrompt` 与 `rebuildSystemPrompt` 两个**零调用方**渲染器**删除**（后者的 javadoc 写着「watcher 会调它」，而 watcher 调的是 `defaultSystemPrompt` ⇒ **一个 javadoc 点名了不存在的调用方**）⇒ 活的渲染路径只剩两条（`defaultSystemPrompt` 与 `renderForTurn`）；② ★ **B12（已关）**：会话级摘要**读回来了** —— 写侧还有两个真缺陷（父进程用模型散文**覆写**了子代理写进文件的内容 ⇒ 文件里躺的是「done」不是摘要；文件按 **agentType** 分 ⇒ **每个会话覆盖上一个**，压根没有会话归属）⇒ 现在：模型直接返回摘要、父进程写、**按会话分文件**、路径由 `LayeredMemoryStore` 拥有（写读两侧同一份推导）、引擎作为**独立小段**注入提示词（限长 2000 字符、**不混进排序池**）⇒ 顺带修掉 `safeSegment` 允许 `..` 留在路径段里的**安全洞**；③ ★ **`accessCount` 的语义裁定**：三个候选（被召回即算 / 模型真采用才算 / 两个都记）⇒ **取「被召回即算」**，「模型真采用」**明确记为不度量**（本仓**没有任何东西**度量它 ⇒ 而一个猜出来的计数器比没有更坏：读者会把它当测量）⇒ 字段 javadoc 写准 ＋ 一条测试钉住「模型忽略它时计数照样动」 | `SystemPrompt.defaultIdentity` / `AetherCodeEngine.defaultIdentity`（已删） / `AetherCodeEngine.renderDefaultSystemPrompt`（已删） / `AetherCodeEngine.rebuildSystemPrompt`（已删） / `MemoryExtractor` / `LayeredMemoryStore.sessionSummaryFile` / `AetherCodeEngine.buildSessionSummarySection` / `FileBackedMemory.MemoryItem.accessCount` | 94 | *this round* |
 | 94 | **那条没有消费者的判决程序退役了：两个 RPC ＋ 四个类整体下线，而规则表本身留在活路径上当解释面；顺带量出门禁自己的一个洞 —— 它盯的是「第二个**等级**实现」，而退役的那条是第二个**判决**实现，比等级高一层，它看不见** —— 波次 95 / R474（收 **B48** 剩下那半）：① ★ **裁定：退役，不接线** —— B48 段给了三个选项（接线 / 退役 / 保持分离）⇒ 自裁选**退役**，依据是三条实测硬事实：**零消费者**（TUI 只调 `permission/list` 与 `permission/revoke`，桌面端一个 `permission/*` 都不调）／**它的判决比活路径宽松**（表 medium/high vs 活路径 high/critical ⇒ 留着就是两份真相、外部接上去会拿到**不同的答案**）／**活路径根本不用它**（`JsonRpcPermissionPrompter` 自己问 `ToolRisk` 要等级，规则表只出 `RiskExplanation`）⇒ ⇒ **退役不改变任何活行为**；② ★ **退役的范围**：两个 RPC（stdio 的 `dispatcher.register` 与 HTTP 的 `case` **两处都删**）＋ `ConsentChecker` / `ConsentDecision` / `GrantResolver` / permission 的 `SessionMemory` 四个类 ⇒ **规则表本身保留**（`RiskCategorizer` + `DefaultRules` 仍是活路径的解释面）＋ 公开面清单 `rpc_method_names` 少两个名字（`permission/list` / `permission/revoke` / `permission/clear` 三个还在）；③ ★ **顺带量出门禁自己的一个洞**：R470 那道门禁盯的是「permission 模块里**从（工具名, 参数）算出等级的方法**有且只有一个」⇒ 而退役的 `ConsentChecker` **不是那个形状** —— 它**消费**规则表的 `CategoryResult.risk()`、返回 `ConsentDecision` ⇒ 是比等级**高一层**的**判决**实现 ⇒ ⇒ **那道门禁看不见它** ⇒ ⇒ 补第 5 条不变量「permission 模块里**没有返回 `*Decision` 的方法**」（判据是**返回类型**的形状，不是名字 ⇒ 命中面**先量过**：全模块只有 `GrantDecision.fromWire` 一处，是解码器不是判决，作为唯一的点名例外）＋ 配一条反向验（把一个 `ConsentDecision decide(ToolCall)` 塞回规则表引擎 ⇒ 必须变红）⇒ ★ **「量到「没人调它」之后，下一步不是「统一它」，是「它要不要存在」** —— 这次是「它要不要存在」的答案；④ ★ **留下的那一半**：规则表自己的**每条规则的严重度**现在**零生产读者**（`CategoryResult.risk()` 的唯一读者就是刚退役的 `ConsentChecker`）⇒ 博客那条「那套分类规则和授权语义在生产里没有被验证过」**仍然成立** ⇒ 这半条记在 gap register（§7.2 第 123 行 ＋ agent-permission 那节），**不在 B48 里** | `PermissionMethods` / `JsonRpcPermissionPrompter` / `ToolRisk` / `CategoryResult.risk` / `scripts/check-permission-risk-level.py` / `public-surface.json` | 95 | *this round* |
 | 95 | **Header 的并发药丸接上了：那粒 CSS 逐字承诺「点击 → `setConcurrencyProfile('low')`」的背压药丸现在真的渲染、真的可点；只读那粒连同它的 CSS 规则一起删** —— 波次 96 / R475（收 **B50**）：① ★ **三处承诺、零处渲染**：`Header.css` 的 `.header-backpressure` 规则注释逐字写着「The button is clickable → calls setConcurrencyProfile('low') so the user has a one-click 调低并发 affordance」，store 里 `requestConcurrencyProfile` 的 javadoc 写着「the Header's backpressure pill calls this」，SettingsPanel 的注释写着那两个药丸在「the StatusBar / Header」⇒ ⇒ **三处都在承诺同一粒药丸，而它一个渲染点都没有**（那两粒药丸当时只是 CSS 的死规则，被死 CSS 门禁的豁免表按**缺口编号**登记着）⇒ ⇒ **CSS 的注释不是装饰，是一份契约** —— 它逐字写下了「可点」这件事，而代码里没有那个可点的东西；② ★ **裁定：接上「一键调低并发」那粒，删掉只读那粒** —— StatusBar **已经有**同一个状态的内存徽章 ⇒ 再加一粒只读的只是把同一个信息摆两遍；而 StatusBar 那粒徽章**只打开设置面板、不提供动作** ⇒ ⇒ **Header 这粒只做别处没有的那件事**：守护进程报 `engineStats.backpressured` 时渲染一个 `<button>`，点一下调 `requestConcurrencyProfile('low')` ⇒ **只读的 `.header-throttle` 连同它的 CSS 规则一起删**（状态在 StatusBar 徽章上）；③ ★ **豁免表那一条随之删除** —— 它登记的是一条**活**规则 ⇒ 那是真相的第二份拷贝，而且**无声地过期**（那正是这道门禁的过期自检要抓的东西）⇒ 另有两处注释改成现在为真（store 的 javadoc 与 SettingsPanel 的注释）；④ ★ **测试** `HeaderR475BackpressurePill.test.tsx`（8 例：渲染 / 不渲染 / 无数据不渲染 / 点击调 `low` ＋ 四条源码钉） | `Header` / `Header.css` / `store.requestConcurrencyProfile` / `scripts/check-desktop-dead-css.py` | 96 | *this round* |
+| 96 | **eval CLI 的文本输出强制 UTF-8：JVM 把 stdout 建成平台原生字符集，而 CLI 合法地打印中文类目名 ⇒ 那些字节以 GBK 出货，UTF-8 消费者读到乱码，且输出里没有任何地方说明编码** —— 波次 97 / R476（收 **B16**）：① ★ **根因不在源编码**（class 文件里的字节是对的，`project.build.sourceEncoding=UTF-8` 也设了）⇒ 是 **print 这一步**（本机 `stdout.encoding=GBK`；`-Dfile.encoding=UTF-8` **只改 file.encoding，不改 stdout**）；② ★ **修法选「强制 UTF-8」而不是「文本面纯 ASCII」** —— 后者会**误述产品契约**（CLI 合法地打印中文类目名 ⇒ 「整个 CLI 必须 ASCII」是**错的规则**，而**误述契约的门禁比没有门禁更坏**）⇒ `Cli.main` 把 stdout（与 stderr）显式包成 UTF-8 `PrintStream`；③ ★ **代价如实写**：GBK 控制台（cmd 的 936 代码页）上中文会变乱码，除非控制台本身是 UTF-8（`chcp 65001` / Windows Terminal）⇒ **把猜测从消费者挪到生产者**，不是零成本；④ ★ **测试在**任何**主机上都咬**：捕获流用**显式 ISO-8859-1**（一个装不下中文的字节坑）⇒ 未修的 CLI 会把类目名写成 `?` 字节 ⇒ 且走 `Cli.main(String[])` 那个**决定编码**的入口（直接调命令只量到调用方的流）⇒ **反向验实测**：摘掉修法 ⇒ 3 条里 2 条变红；⑤ ★ **顺带量到自己断言的语义坑**：AssertJ 的 `contains(byte[])` 是「**这些字节逐个都出现过**」，不是「这段字节序列在里面」⇒ 第一版用它写 ⇒ 「不含 GBK 字节」那条**假失败**（GBK 那段明明不在输出里，只是其中两个字节单独出现过）⇒ 改用序列语义（`containsSequence`；负向版本本仓没有 ⇒ 自己按序列找）⇒ ★ **假失败是好的噪音**：它把量具的语义**显形**了 | `Cli.main` / `Cli.utf8` / `CliUtf8OutputR476Test` / `EvalCategories` | 97 | *this round* |
 
 ★ **the Wave cell is the wave that added the row** -- that is what it is
 for rows 1-40 and for rows 60+. **For rows 41-59 it duplicates the row
