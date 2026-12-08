@@ -26,6 +26,8 @@ import org.aethercode.core.engine.PermissionPolicy;
 import org.aethercode.core.permission.PermissionMode;
 import org.aethercode.core.permission.PermissionResult;
 import org.aethercode.core.tool.Tool;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
 
 import java.util.Map;
 import java.util.concurrent.CompletableFuture;
@@ -37,13 +39,28 @@ import java.util.concurrent.CompletableFuture;
  */
 public class ProjectPermissionPolicy implements PermissionPolicy {
 
+    private static final Logger LOG = LoggerFactory.getLogger(ProjectPermissionPolicy.class);
+
     private final SettingsPermissions rules;
     private final PermissionMode mode;
     /** volatile so a daemon can swap the prompter after
      *  construction (the JSON-RPC daemon replaces the JLine
      *  prompter with a JsonRpcPermissionPrompter once the
-     *  dispatcher is wired). */
-    private volatile ToolPermissionPrompter prompter; // may be null -> ask is auto-denied
+     *  dispatcher is wired).
+     *
+     *  ★ NO PROMPTER ⇒ EVERY CALL IS ALLOWED ★ when this is null there
+     *  is nobody to ask, so the ask path returns Allow -- read-only and
+     *  mutating tools alike (see resolveAsk). This used to be described
+     *  the other way round ("ask is auto-denied"), which is the opposite
+     *  of what the code does: a reader who believes it makes a safety
+     *  decision on a false premise. */
+    private volatile ToolPermissionPrompter prompter; // may be null -> every ask is ALLOWED
+
+    /** ★ R466: the "nobody is asking" warning is emitted once per policy
+     *  instance -- a swap (a mode change) rebuilds the policy, so a fresh
+     *  instance warns again, and a prompter that arrives later silences
+     *  it. */
+    private volatile boolean warnedNoPrompter;
 
     public ProjectPermissionPolicy(SettingsPermissions rules, PermissionMode mode, ToolPermissionPrompter prompter) {
         this.rules = rules == null ? SettingsPermissions.empty() : rules;
@@ -148,7 +165,7 @@ public class ProjectPermissionPolicy implements PermissionPolicy {
         // 2. ask rules
         for (Rule r : rules.ask) {
             if (r.matchesTool(tool.name()) && r.matchesPrompt(prompt)) {
-                return resolveAsk(tool, input, "ask rule: " + tool.name());
+                return resolveAsk(tool, input, "ask rule: " + tool.name(), ctx);
             }
         }
         // 3. allow rules
@@ -179,7 +196,7 @@ public class ProjectPermissionPolicy implements PermissionPolicy {
             // which defeated the mode. Now the user can
             // switch to ACCEPT_EDITS and stop being asked
             // for `ls` and `cat`.
-            case ACCEPT_EDITS -> resolveSmart(tool, input);
+            case ACCEPT_EDITS -> resolveSmart(tool, input, ctx);
             // ASK_BEFORE_TOOL is the explicit "interrupt me before
             // every non-read-only tool call" mode. It routes through the
             // same resolveAsk path as DEFAULT / PLAN but the name is
@@ -187,7 +204,7 @@ public class ProjectPermissionPolicy implements PermissionPolicy {
             // "ASK_BEFORE_TOOL" and immediately know they will be
             // prompted) and is the value the suggester now recommends
             // for empty / exploration projects (was DEFAULT).
-            case DEFAULT, ASK_BEFORE_TOOL, PLAN -> resolveAsk(tool, input, tool.name() + " requires approval");
+            case DEFAULT, ASK_BEFORE_TOOL, PLAN -> resolveAsk(tool, input, tool.name() + " requires approval", ctx);
             // ACCEPT_TASK auto-allows everything within the
             // current sub-task. The orchestrator tags every call
             // with the current sub-task id (in ctx.extras); if the
@@ -220,7 +237,8 @@ public class ProjectPermissionPolicy implements PermissionPolicy {
      * {@link #check(Tool, Map, Tool.CallContext)} for the
      * full mental model.
      */
-    private CompletableFuture<PermissionResult> resolveSmart(Tool tool, Map<String, Object> input) {
+    private CompletableFuture<PermissionResult> resolveSmart(
+            Tool tool, Map<String, Object> input, Tool.CallContext ctx) {
         // The Tool interface's isReadOnly(input) is the
         // canonical signal. BashTool overrides it to
         // classify the command against a documented
@@ -242,7 +260,7 @@ public class ProjectPermissionPolicy implements PermissionPolicy {
         }
         // Everything else (file_write, file_edit,
         // mutating bash, web write, etc.) — ask.
-        return resolveAsk(tool, input, tool.name() + " requires approval (智能授权模式)");
+        return resolveAsk(tool, input, tool.name() + " requires approval (智能授权模式)", ctx);
     }
 
     private CompletableFuture<PermissionResult> resolveAcceptTask(
@@ -261,7 +279,7 @@ public class ProjectPermissionPolicy implements PermissionPolicy {
         // Different sub-task (or the first call in a new one).
         // Ask the user. If they allow, the engine updates
         // currentSubTaskId to the new value via setCurrentSubTaskId.
-        return resolveAsk(tool, input, "new sub-task boundary: " + tool.name() + " requires approval");
+        return resolveAsk(tool, input, "new sub-task boundary: " + tool.name() + " requires approval", ctx);
     }
 
     /**
@@ -277,12 +295,56 @@ public class ProjectPermissionPolicy implements PermissionPolicy {
      */
     private volatile java.util.concurrent.atomic.AtomicReference<String> currentSubTaskId;
 
-    private CompletableFuture<PermissionResult> resolveAsk(Tool tool, Map<String, Object> input, String question) {
-        if (prompter == null || tool.isReadOnly(input)) {
+    private CompletableFuture<PermissionResult> resolveAsk(
+            Tool tool, Map<String, Object> input, String question, Tool.CallContext ctx) {
+        if (prompter == null) {
+            // ★ R466: THE DANGEROUS DEFAULT, MADE VISIBLE ★ there is nobody
+            // to ask, so the call is ALLOWED -- read-only and mutating alike.
+            // This is what the code has always done; what changed is that
+            // the description now says it, and an operator learns about it
+            // instead of discovering it by accident.
+            warnNoPrompterOnce(tool);
+            return CompletableFuture.completedFuture(new PermissionResult.Allow(input));
+        }
+        if (tool.isReadOnly(input)) {
             // Read-only tools never need a prompt — auto-allow.
             return CompletableFuture.completedFuture(new PermissionResult.Allow(input));
         }
+        // ★ R466: THIS IS THE ONE PLACE THE POLICY ASKS THE USER ★ every
+        // ask route ends here (an ask rule, the DEFAULT / ASK_BEFORE_TOOL /
+        // PLAN modes, ACCEPT_EDITS on a mutating tool, an ACCEPT_TASK
+        // boundary), so this is the only place where "an ask happened" is a
+        // fact rather than an inference. The tool executor cannot count it:
+        // by the time the result reaches the executor the question has
+        // already been asked and answered, so the executor only ever sees
+        // Allow or Deny.
+        countAsk(ctx);
         return prompter.ask(tool, input, question);
+    }
+
+    /**
+     * ★ R466: COUNT THE ASK WHERE THE ASK HAPPENS ★ the collector
+     * arrives through the call context's extras -- the same seam the
+     * sub-agent spawn counter uses. Absent (tests, the legacy path) it
+     * counts nothing, and the tool call still proceeds exactly as before.
+     */
+    private static void countAsk(Tool.CallContext ctx) {
+        if (ctx == null) return;
+        org.aethercode.core.metrics.MetricsCollector mc =
+                ctx.extra(org.aethercode.core.metrics.MetricsCollector.EXTRAS_KEY);
+        if (mc != null) mc.incPermissionAsk();
+    }
+
+    /**
+     * ★ R466: MAKE THE SILENT DEFAULT VISIBLE ★ warned once per policy
+     * instance. Before this, "no prompter installed" meant "every mutating
+     * tool call runs unconfirmed", and nothing in the logs said so.
+     */
+    private void warnNoPrompterOnce(Tool tool) {
+        if (warnedNoPrompter) return;
+        warnedNoPrompter = true;
+        LOG.warn("permission: no prompter installed => allowing {} without asking the user",
+                tool == null ? "?" : tool.name());
     }
 
     private static String extractPrompt(Tool tool, Map<String, Object> input) {

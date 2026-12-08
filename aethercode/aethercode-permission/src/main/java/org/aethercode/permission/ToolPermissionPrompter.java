@@ -31,9 +31,13 @@ import java.util.concurrent.CompletableFuture;
 /**
  * Hook the TUI / CLI implements to surface a permission ask to the user. The prompter
  * resolves with either an {@link PermissionResult.Allow} (possibly with rewritten input)
- * or a {@link PermissionResult.Deny}. If the prompter is {@code null}, the policy auto-allows
- * read-only tools and surfaces a deny to the orchestrator for everything else (which the
- * orchestrator surfaces to the model as a tool_result error).
+ * or a {@link PermissionResult.Deny}.
+ *
+ * <p>★ IF THE PROMPTER IS NULL, EVERY CALL IS ALLOWED ★ the policy's ask path has
+ * nobody to ask, so it returns {@code Allow} -- read-only tools and mutating tools
+ * alike. (This used to be described the other way round: that a missing prompter
+ * denies the mutating calls. The code is what it is, and a reader told otherwise
+ * makes a safety decision on a false premise.)
  */
 @FunctionalInterface
 public interface ToolPermissionPrompter {

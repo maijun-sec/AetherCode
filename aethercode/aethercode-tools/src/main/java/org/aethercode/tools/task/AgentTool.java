@@ -597,9 +597,26 @@ public class AgentTool {
         // success-with-retry (so the marker prefix is
         // computed against the right value).
         final String[] lastOut = { "" };
+        // ★ R466: COUNT THE RE-ATTEMPTS ★ the first invocation is the
+        // original attempt; every later one is a retry of the same tool
+        // call. Counting them here (instead of deriving the number from
+        // the helper's result) means the counter moves exactly once per
+        // attempt that actually happened.
+        final java.util.concurrent.atomic.AtomicInteger attemptNo =
+                new java.util.concurrent.atomic.AtomicInteger();
         org.aethercode.core.util.RetryHelper.Result<String> rr;
         try {
             rr = org.aethercode.core.util.RetryHelper.run(() -> {
+                if (attemptNo.incrementAndGet() > 1) {
+                    // ★ R466: THIS INVOCATION IS A RE-ATTEMPT ★ the
+                    // collector arrives through the call context's extras
+                    // -- the same seam the spawn counter uses. Absent
+                    // (tests, the legacy path) it counts nothing and the
+                    // retry still happens.
+                    org.aethercode.core.metrics.MetricsCollector mc =
+                            ctx.extra(org.aethercode.core.metrics.MetricsCollector.EXTRAS_KEY);
+                    if (mc != null) mc.incToolRetry();
+                }
                 StringBuilder attemptOut = new StringBuilder();
                 // The query() call's events are
                 // consumed inline; we treat a thrown

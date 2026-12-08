@@ -822,9 +822,23 @@ public class StreamingToolExecutor {
                             + cached.get();
                     if (metricsCollector != null) {
                         metricsCollector.incL3DedupHit();
+                        // ★ R466: THE SAME EVENT, COUNTED UNDER BOTH NAMES ★
+                        // the compression family reads it as l3DedupHits and
+                        // the cache-usage family reads it as cacheHits (the
+                        // published cacheHitRate is computed from the
+                        // latter). Both are bumped HERE, at the one lookup
+                        // site, so the two numbers cannot drift apart.
+                        metricsCollector.incCacheHit();
                     }
                     queue.offer(new Event.Completed(call.id(), wrapped, false));
                     return;
+                }
+                // ★ R466: A LOOKUP THAT FOUND NOTHING IS A MISS ★ the
+                // tool now runs for real. The miss branch never reported
+                // it, so the published cacheHitRate had no denominator and
+                // could only ever be 0.
+                if (metricsCollector != null) {
+                    metricsCollector.incCacheMiss();
                 }
             }
         }
@@ -904,6 +918,14 @@ public class StreamingToolExecutor {
             }
         }
         if (pr instanceof PermissionResult.Deny d) {
+            // ★ R466: A REFUSAL IS A FACT THE SNAPSHOT MUST CARRY ★ the
+            // permission policy refused this call, so the tool did not run.
+            // Bumped at the layer that CONSUMES the policy result -- the
+            // same layer that bumps permissionAutoApprovals, so the two
+            // counters are complements of each other.
+            if (metricsCollector != null) {
+                metricsCollector.incPermissionDeny();
+            }
             queue.offer(new Event.Completed(call.id(), d.message(), true));
             return;
         }
@@ -1242,6 +1264,11 @@ public class StreamingToolExecutor {
             }
         }
         if (pr instanceof org.aethercode.core.permission.PermissionResult.Deny d) {
+            // ★ R466: same refusal, same counter ★ the sink-based path is
+            // the newer observation model, so both paths feed the metric.
+            if (metricsCollector != null) {
+                metricsCollector.incPermissionDeny();
+            }
             sink.accept(new Event.Completed(call.id(), d.message(), true));
             return;
         }

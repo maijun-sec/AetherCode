@@ -67,6 +67,7 @@ _HERE = Path(__file__).resolve().parent
 _ROOT = _HERE.parent
 
 COLLECTOR = "aethercode/aethercode-core/src/main/java/org/aethercode/core/metrics/MetricsCollector.java"
+EXECUTOR = "aethercode/aethercode-core/src/main/java/org/aethercode/core/engine/StreamingToolExecutor.java"
 
 # the batch marker: the round that introduced the counter
 MARKER = re.compile(r"\b(R\d+[a-z]?)\b")
@@ -77,6 +78,13 @@ NOT_WIRED = "NOT WIRED"
 FIELD = re.compile(r"private final AtomicLong\s+(\w+)\s*=\s*new\s+AtomicLong\(\)")
 METHOD = re.compile(r"public\s+(?:void|long|double|int|boolean|String)\s+(\w+)\s*\(")
 BUMP = re.compile(r"\b(\w+)\s*\.\s*(?:incrementAndGet|decrementAndGet|addAndGet|accumulateAndGet|getAndSet|set)\s*\(")
+
+# ★ a published gauge: a snapshot key whose value is a ratio() of counters ★
+# The key is either a literal or one of the collector's own constants, and
+# the ratio() call sits on ONE line -- so the expression is captured whole.
+GAUGE = re.compile(
+    r'put\(\s*(?:"([^"]+)"|([A-Z][A-Z0-9_]*))\s*,\s*(ratio\(.*\))\s*\)')
+GETTER = re.compile(r"\b(\w+)\s*\.\s*get\s*\(\s*\)")
 
 
 # ------------------------------------------------------------------ helpers
@@ -189,6 +197,35 @@ def parse_collector(text):
     return fields, methods
 
 
+def published_gauges(text):
+    """The published gauges and the counters each one is computed from.
+
+    ★ ONLY THE ratio() FORM ★ a gauge that divides two live counters can
+    be structurally constant.  A raw counter is already covered by rule 2
+    (a dead counter has to declare itself).
+
+    Returns ``None`` when the snapshot's body cannot be located -- that is
+    "NOT MEASURED", not "no gauge".
+    """
+    m = re.search(r"public\s+Map<String,\s*Object>\s+snapshot\s*\(", text)
+    if not m:
+        return None
+    body = method_body(text, m.end())[0]
+    consts = {c.group(1): c.group(2)
+              for c in re.finditer(r'\bString\s+([A-Z][A-Z0-9_]*)\s*=\s*"([^"]*)"', text)}
+    out = []
+    for g in GAUGE.finditer(body):
+        key = g.group(1) or consts.get(g.group(2))
+        if key is None:
+            continue
+        fields = []
+        for f in GETTER.finditer(g.group(3)):
+            if f.group(1) not in fields:
+                fields.append(f.group(1))
+        out.append((key, fields))
+    return out
+
+
 def called_outside(root: Path, collector_rel: str, method_names):
     """Which of ``method_names`` are called from PRODUCTION code outside the
     collector itself.
@@ -282,12 +319,14 @@ def check(root: Path):
 
     called = called_outside(root, rel, set(methods.keys()))
 
+    live = {}
     for f in fields:
         checked += 1
         name = f["name"]
         jd = f["javadoc"] or ""
         own = bumps.get(name, set())
         wired = any(m in called for m in own)
+        live[name] = wired
         if wired:
             if NOT_WIRED in jd:
                 problems.append(
@@ -305,6 +344,38 @@ def check(root: Path):
                     % (rel, f["line"], name,
                        (", ".join(sorted(own)) if own else "any of its methods"),
                        NOT_WIRED))
+
+    # -- 3) a published gauge must not be structurally constant -----------
+    #     ★ A RATIO WHOSE COUNTERS NEVER MOVE IS A CONSTANT ★ a gauge
+    #     whose numerator or denominator is never incremented by
+    #     production code can only ever be 0.0 -- it looks like a
+    #     measurement and it is a constant.  Rule 2 does NOT catch this:
+    #     a counter is allowed to declare itself dead, and a declared-dead
+    #     counter inside a published gauge still leaves the gauge at 0.
+    gauges = published_gauges(text)
+    if gauges is None:
+        problems.append(
+            "NOT MEASURED: the snapshot's body could not be located in %s -- the "
+            "gauge rule cannot measure, so it cannot pass" % rel)
+    else:
+        for key, gauge_fields in gauges:
+            checked += 1
+            dead = [f for f in gauge_fields if f in field_names and not live.get(f, False)]
+            unknown = [f for f in gauge_fields if f not in field_names]
+            if unknown:
+                problems.append(
+                    "%s -- the published gauge %r is computed from %s, which is not a "
+                    "counter of this collector => the gauge cannot be measured"
+                    % (rel, key, ", ".join(unknown)))
+            if dead:
+                problems.append(
+                    "%s -- the published gauge %r is STRUCTURALLY CONSTANT: it is "
+                    "computed from %s, and %s %s never incremented by production code "
+                    "=> the gauge can only ever be 0.0, and declaring the counter "
+                    "dead does not make the gauge move (a constant that looks like "
+                    "a measurement is worse than no gauge at all)"
+                    % (rel, key, ", ".join(gauge_fields), ", ".join(dead),
+                       "is" if len(dead) == 1 else "are"))
 
     return checked, problems, len(fields)
 
@@ -359,41 +430,85 @@ def self_check():
     if [f["name"] for f in fields] != ["a", "b"]:
         problems.append("the field scanner miscounts the counters")
 
+    # -- the gauge scanner --
+    src = ('public Map<String, Object> snapshot() {\n'
+           '  m.put("errorRate", ratio(toolErrors.get(), toolCalls.get()));\n'
+           '  m.put("cacheHitRate", ratio(cacheHits.get(), cacheHits.get() '
+           '+ cacheMisses.get()));\n'
+           '  return m;\n'
+           '}\n')
+    gauges = published_gauges(src)
+    if gauges is None:
+        problems.append("the gauge scanner cannot find the snapshot body")
+    else:
+        got = dict(gauges)
+        if got.get("errorRate") != ["toolErrors", "toolCalls"]:
+            problems.append("the gauge scanner misreads the counters of a gauge")
+        if got.get("cacheHitRate") != ["cacheHits", "cacheMisses"]:
+            problems.append("the gauge scanner drops a counter from a compound gauge")
+
+    # a gauge whose key is a constant resolves to the constant's value
+    src = ('public Map<String, Object> snapshot() {\n'
+           '  m.put(SUB_TASK_FAILURE_RATE, ratio(subTaskFailures.get(), '
+           'subTasksEnded.get()));\n'
+           '  return m;\n'
+           '}\n'
+           'public static final String SUB_TASK_FAILURE_RATE = "subTaskFailureRate";\n')
+    gauges = published_gauges(src)
+    if gauges is None or dict(gauges).get("subTaskFailureRate") != ["subTaskFailures", "subTasksEnded"]:
+        problems.append("the gauge scanner does not resolve a constant key")
+
     return problems
 
 
 # ------------------------------------------------------------------- reverse
 # ★ each mutation must turn the gate RED, and be caught by the rule it
 #   claims to test (matched by the marker, not "anything red will do") ★
+# ★ ONE MUTATION MAY TOUCH SEVERAL FILES ★ a state that only one rule
+#   can catch is often a COMBINATION of two states (a counter that is
+#   dead AND declares itself dead) -- and that combination is exactly
+#   what rule 3 exists for, so the mutation has to build it. ★
 REVERSE_MUTATIONS = [
     ("1. a counter loses its batch marker",
-     COLLECTOR,
-     "/** R77: how many turns the engine started. Bumped once per query",
-     "/** how many turns the engine started. Bumped once per query",
+     [(COLLECTOR,
+       "/** R77: how many turns the engine started. Bumped once per query",
+       "/** how many turns the engine started. Bumped once per query")],
      "NO batch marker"),
     ("2. a new counter arrives with no javadoc",
-     COLLECTOR,
-     "    private final AtomicLong turnsStarted   = new AtomicLong();",
-     "    private final AtomicLong brandNewCounter = new AtomicLong();\n"
-     "    private final AtomicLong turnsStarted   = new AtomicLong();",
+     [(COLLECTOR,
+       "    private final AtomicLong turnsStarted   = new AtomicLong();",
+       "    private final AtomicLong brandNewCounter = new AtomicLong();\n"
+       "    private final AtomicLong turnsStarted   = new AtomicLong();")],
      "NO javadoc of its own"),
-    ("3. a dead counter keeps a stale NOT WIRED declaration",
-     "aethercode/aethercode-core/src/main/java/org/aethercode/core/engine/QueryEngine.java",
-     "metricsCollector.addTokens(u.inputTokens(), u.outputTokens());",
-     "metricsCollector.addTokens(u.inputTokens(), u.outputTokens());\n"
-     "                    metricsCollector.incCacheHit();",
+    ("3. a live counter declares itself dead",
+     [(COLLECTOR,
+       "/** R77: how many turns the engine started. Bumped once per query",
+       "/** R77: how many turns the engine started. NOT WIRED. Bumped once per query")],
      "STALE"),
-    ("4. a dead counter stops declaring itself",
-     COLLECTOR,
-     "     *  ★ NOT WIRED ★ nothing in the production sources increments this\n"
-     "     *  counter, and nothing counts a cache MISS anywhere: the executor's",
-     "     *  nothing counts a cache MISS anywhere: the executor's",
+    ("4. a counter loses its bumper",
+     [(COLLECTOR,
+       "    public void incToolCall()      { toolCalls.incrementAndGet(); }",
+       "    public void incToolCall()      { }")],
      "NEVER incremented by production code"),
-    ("5. a live counter declares itself dead",
-     COLLECTOR,
-     "/** R77: how many turns the engine started. Bumped once per query",
-     "/** R77: how many turns the engine started. NOT WIRED. Bumped once per query",
-     "STALE"),
+    ("5. the gauge's denominator stops moving",
+     [(EXECUTOR,
+       "                if (metricsCollector != null) {\n"
+       "                    metricsCollector.incCacheMiss();\n"
+       "                }",
+       "")],
+     "STRUCTURALLY CONSTANT"),
+    ("6. a dead counter inside a gauge declares itself dead",
+     [(EXECUTOR,
+       "                if (metricsCollector != null) {\n"
+       "                    metricsCollector.incCacheMiss();\n"
+       "                }",
+       ""),
+      (COLLECTOR,
+       "    /** R77: how many tool-result cache lookups MISSED.",
+       "    /** R77: how many tool-result cache lookups MISSED.\n"
+       "     *\n"
+       "     *  ★ NOT WIRED ★ declared dead on purpose.")],
+     "STRUCTURALLY CONSTANT"),
 ]
 
 
@@ -409,21 +524,30 @@ def run_reverse(root: Path):
             dst.parent.mkdir(parents=True, exist_ok=True)
             shutil.copyfile(path, dst)
 
-        for label, rel, old, new, expect in REVERSE_MUTATIONS:
-            path = base / rel
-            if not path.exists():
-                print("  X SETUP BROKEN: %s does not exist" % rel)
-                missed.append(label)
-                continue
-            original = path.read_bytes()
-            try:
+        for label, edits, expect in REVERSE_MUTATIONS:
+            touched = []
+            broken = False
+            for rel, old, new in edits:
+                path = base / rel
+                if not path.exists():
+                    print("  X SETUP BROKEN: %s does not exist" % rel)
+                    broken = True
+                    break
+                original = path.read_bytes()
+                touched.append((path, original))
                 text = original.decode("utf-8")
                 if old not in text:
                     print("  X SETUP BROKEN: %s -- the mutation anchor is not in %s"
                           % (label, rel))
-                    missed.append(label)
-                    continue
+                    broken = True
+                    break
                 path.write_bytes(text.replace(old, new, 1).encode("utf-8"))
+            if broken:
+                missed.append(label)
+                for path, original in touched:
+                    path.write_bytes(original)
+                continue
+            try:
                 _checked, problems, _n = check(base)
                 if not problems:
                     print("  X %-52s -> NOT CAUGHT (the mutation survived)" % label)
@@ -436,7 +560,8 @@ def run_reverse(root: Path):
                     print("  OK %-52s -> %d problem(s): %s"
                           % (label, len(problems), problems[0][:100]))
             finally:
-                path.write_bytes(original)
+                for path, original in touched:
+                    path.write_bytes(original)
     print()
     if missed:
         print("REVERSE BROKEN: %d mutation(s) survived" % len(missed))

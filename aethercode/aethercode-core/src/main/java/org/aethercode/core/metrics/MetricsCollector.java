@@ -64,14 +64,20 @@ public final class MetricsCollector {
     /** R77: how many tool calls came back as an error. Bumped once per
      *  {@code ToolResult} whose {@code isError()} is true. */
     private final AtomicLong toolErrors     = new AtomicLong();
-    /** R77: how many tool calls were RETRIED.
+    /** R77: how many times a tool call was ATTEMPTED AGAIN after a failed
+     *  attempt.
      *
-     *  ★ NOT WIRED ★ nothing in the production sources increments this
-     *  counter. The retry paths that exist -- the sub-agent dispatch
-     *  wrapper in {@code AgentTool} and the SDK's retry helper -- never
-     *  reported here, so the snapshot publishes this key as 0. The key
-     *  stays in the published snapshot, so the declaration has to stay
-     *  with it. */
+     *  <p>★ WHAT COUNTS ★ a re-attempt of the same work after it failed.
+     *  The engine itself never re-dispatches a failed tool call, so the
+     *  only tool that retries is {@code spawn_agent}: its sub-agent query
+     *  is attempted again (3 attempts max) when the attempt throws or
+     *  produces no output. A plan STEP's own retry (the SDK's plan
+     *  executor) is a step retry, not a tool call, and is not counted
+     *  here.
+     *
+     *  <p>★ WHERE IT IS BUMPED ★ at the retry site itself, once per
+     *  re-attempt -- so a tool that succeeded on the first attempt
+     *  counts 0, and a tool that was attempted three times counts 2. */
     private final AtomicLong toolRetries    = new AtomicLong();
     /** R77: how many turns ended in a DETERMINISTIC HARD STOP (the loop
      *  family: loop_detected, same_error_hard_stop, ...). Bumped when
@@ -79,40 +85,57 @@ public final class MetricsCollector {
     private final AtomicLong loopStops      = new AtomicLong();
     /** R77: how many times the permission policy ASKED the user.
      *
-     *  ★ NOT WIRED ★ nothing in the production sources increments this
-     *  counter. The streaming executor's "Ask" branch does not ask the
-     *  user -- it refuses the call ("ask not supported in streaming
-     *  executor") -- and the policy that actually prompts the user lives
-     *  in another module and never reported here. The snapshot publishes
-     *  this key as 0. */
-    private final AtomicLong permissionAsks = new AtomicLong();
-    /** R77: how many times the permission policy DENIED a tool call.
+     *  <p>★ WHERE IT IS BUMPED ★ in the permission policy, at the one
+     *  place where the prompter is called -- every ask route ends
+     *  there (an ask rule, the DEFAULT / ASK_BEFORE_TOOL / PLAN modes,
+     *  ACCEPT_EDITS on a mutating tool, an ACCEPT_TASK boundary).
+     *  The tool executor cannot count it: by the time the result
+     *  reaches the executor the question has already been asked and
+     *  answered, so the executor only ever sees Allow or Deny.
      *
-     *  ★ NOT WIRED ★ nothing in the production sources increments this
-     *  counter: the executor's deny branch returns the refusal without
-     *  reporting it. The sibling counter {@code permissionAutoApprovals}
-     *  IS wired, and it covers the auto-approved branch only. The
-     *  snapshot publishes this key as 0. */
+     *  <p>★ WHAT DOES NOT COUNT ★ a tool call that never reached the
+     *  prompter: read-only tools are auto-allowed, and with no prompter
+     *  installed at all the policy ALLOWS the call instead of asking
+     *  (see the policy's own description -- that default is the
+     *  dangerous one, and it is why the counter is not a count of
+     *  "calls that were not confirmed"). */
+    private final AtomicLong permissionAsks = new AtomicLong();
+    /** R77: how many tool calls the permission policy REFUSED.
+     *
+     *  <p>★ WHERE IT IS BUMPED ★ in the tool executor, where the
+     *  policy's result is consumed -- the same layer that bumps
+     *  {@code permissionAutoApprovals}, so the two are complements:
+     *  a call that ran without a confirmation prompt is an
+     *  auto-approval, a call that did not run because permission was
+     *  not granted is a denial. A denial is a deny rule, a
+     *  permission-matrix row, the user answering "no" at the prompt,
+     *  or the tool's own permission check refusing the call. */
     private final AtomicLong permissionDenies = new AtomicLong();
     /** R77: how many tool-result cache lookups HIT.
      *
-     *  ★ NOT WIRED ★ nothing in the production sources increments this
-     *  counter. The executor's tool-result cache hits ARE counted -- by
-     *  {@code l3DedupHits}, which is the same cache under a later name --
-     *  so the real number lives under that spelling and this key is
-     *  published as 0.
+     *  <p>★ THE SAME EVENT AS l3DedupHits ★ one cache lookup that found
+     *  an entry is counted under two names: this one (the cache-usage
+     *  view -- it is what the published {@code cacheHitRate} is
+     *  computed from) and {@code l3DedupHits} (the compression-family
+     *  view). Both are bumped at the one lookup site in the tool
+     *  executor, so they carry the same number, and a test pins that
+     *  they agree.
      *
-     *  ★ THIS JAVADOC NAMES NO OTHER ROUND ★ the field's own batch
-     *  marker is the only round mentioned here on purpose: a citation of
-     *  another round would make the compression-family gate read this
-     *  field as a member of the L1-L5 batch, and the two independent
-     *  derivations of that family would then disagree. ★ */
+     *  <p>★ THIS JAVADOC NAMES NO OTHER ROUND ★ on purpose: a citation
+     *  of another round here would make the compression-family gate
+     *  read this field as a member of the L1-L5 batch, and the two
+     *  independent derivations of that family would then disagree. */
     private final AtomicLong cacheHits      = new AtomicLong();
     /** R77: how many tool-result cache lookups MISSED.
      *
-     *  ★ NOT WIRED ★ nothing in the production sources increments this
-     *  counter, and nothing counts a cache MISS anywhere: the executor's
-     *  cache-miss branch re-runs the tool without reporting. */
+     *  <p>★ WHERE IT IS BUMPED ★ at the one lookup site in the tool
+     *  executor: a lookup that found no entry (or found an expired
+     *  one) is a miss, and the tool then runs for real. Together with
+     *  {@code cacheHits} it is the census of what the cache was asked,
+     *  and the ratio of the two is the published {@code cacheHitRate}.
+     *
+     *  <p>★ WHAT IS NOT A MISS ★ a call that never consulted the cache
+     *  (no cache installed) is not a miss -- it is not a lookup at all. */
     private final AtomicLong cacheMisses    = new AtomicLong();
     /** R250+7 baseline: cumulative input tokens (across all LLM calls).
      *  Populated by {@link #addTokens(int, int)} when the chat
@@ -157,7 +180,13 @@ public final class MetricsCollector {
     /** R718-L2: chars saved by L2 microcompact. */
     private final AtomicLong l2CharsSaved          = new AtomicLong();
     /** R718-L3: how many tool calls were deduped at the executor
-     *  level (same tool + same args hit within TTL). */
+     *  level (same tool + same args hit within TTL).
+     *
+     *  <p>★ THE SAME EVENT AS cacheHits ★ the one cache-lookup site
+     *  bumps both, so the two names carry the same number (a test pins
+     *  that they agree). This field is the compression-family view of
+     *  the event; the cache-usage view is the counter that feeds the
+     *  published hit rate. */
     private final AtomicLong l3DedupHits           = new AtomicLong();
     /** R718-L3: how many duplicate tool_results were collapsed
      *  inside the transcript by the transcript-level dedup pass. */
@@ -357,6 +386,24 @@ public final class MetricsCollector {
     public void incPermissionDeny() { permissionDenies.incrementAndGet(); }
     public void incCacheHit()      { cacheHits.incrementAndGet(); }
     public void incCacheMiss()     { cacheMisses.incrementAndGet(); }
+
+    /* R466: the read side of the five counters that used to be published as a
+     * constant 0.  A test reads the VALUE through these accessors instead of
+     * copying the snapshot key into the test -- a key spelled twice is two
+     * keys that drift, and a test that reads a renamed key would keep
+     * asserting about a number nobody publishes any more. */
+    /** R77: how many times a tool call was attempted again. */
+    public long toolRetries()      { return toolRetries.get(); }
+    /** R77: how many times the policy asked the user. */
+    public long permissionAsks()   { return permissionAsks.get(); }
+    /** R77: how many tool calls the policy refused. */
+    public long permissionDenies() { return permissionDenies.get(); }
+    /** R77: how many tool-result cache lookups hit. */
+    public long cacheHits()        { return cacheHits.get(); }
+    /** R77: how many tool-result cache lookups missed. */
+    public long cacheMisses()      { return cacheMisses.get(); }
+    /** R718-L3: how many tool calls the executor deduped. */
+    public long l3DedupHits()      { return l3DedupHits.get(); }
 
     // R718: 5-layer compression telemetry. The UI's
     // "transcript compression events" log reads these from

@@ -92,6 +92,9 @@ PLAN_CLASSIFIER = SDK + "/PlanClassifier.java"
 PLAN_EXECUTOR = SDK + "/PlanExecutor.java"
 DAG_PLAN = SDK + "/DagPlan.java"
 WORKFLOW_EVAL = ORCH + "/verifier/WorkflowEval.java"
+PERMISSION = "aethercode/aethercode-permission/src/main/java/org/aethercode/permission"
+PERMISSION_POLICY = PERMISSION + "/ProjectPermissionPolicy.java"
+PERMISSION_PROMPTER = PERMISSION + "/ToolPermissionPrompter.java"
 
 # ---------------------------------------------------------------- section 1
 # A chronology marker inside a STRING LITERAL.  Comments are stripped first,
@@ -244,6 +247,14 @@ FORBIDDEN = [
     (WORKFLOW_EVAL, "produces plan graphs",
      "it credits the planning layer with producing graphs; the planning layer "
      "produces a flat step list and the graph is this evaluator's own value"),
+    (PERMISSION_POLICY, "may be null -> ask is auto-denied",
+     "the policy ALLOWS the call when there is no prompter (see resolveAsk) -- a "
+     "comment that claims the opposite sends the reader into a safety decision on a "
+     "false premise"),
+    (PERMISSION_PROMPTER, "surfaces a deny to the orchestrator for everything else",
+     "the policy ALLOWS the call when there is no prompter (see resolveAsk) -- the "
+     "claim that a missing prompter denies the mutating calls is the opposite of what "
+     "the code does"),
 ]
 
 # (file, phrase the authoritative description must contain)
@@ -256,6 +267,12 @@ REQUIRED = [
      "the plan type it used to contrast with is gone, and the description has to say so"),
     (WORKFLOW_EVAL, "DOES NOT PRODUCE PLAN GRAPHS",
      "the planning layer produces a flat step list, and the description has to say so"),
+    (PERMISSION_POLICY, "NO PROMPTER",
+     "what happens when there is nobody to ask is the one thing a reader of this "
+     "class cannot guess -- the description has to say it"),
+    (PERMISSION_PROMPTER, "EVERY CALL IS ALLOWED",
+     "the no-prompter default is the dangerous one, so the description has to state "
+     "it instead of implying the opposite"),
 ]
 
 # ---------------------------------------------------------------- section 3
@@ -982,6 +999,11 @@ REVERSE_MUTATIONS = [
      '"attempt {} of {} failed: {}"',
      '"attempt {} of {} failed: {} 对应历史 round"',
      "carries development history"),
+    ("9. the no-prompter default is described the other way round again",
+     PERMISSION_PROMPTER,
+     "the policy's ask path has\n * nobody to ask",
+     "the policy's ask path has\n * nobody to ask, so it surfaces a deny to the orchestrator for everything else",
+     "states something the code does not do"),
 ]
 
 
