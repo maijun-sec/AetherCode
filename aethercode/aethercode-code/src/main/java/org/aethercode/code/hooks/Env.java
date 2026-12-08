@@ -40,8 +40,9 @@ import java.util.Map;
  * ({@code MYTOKEN}, {@code MYAPIKEY} and {@code MYSECRET} were stripped for
  * the shell and kept for the hook subprocess). ⇒ both paths now ask
  * {@link org.aethercode.core.security.CredentialNames}, which holds the one
- * rule (the union of the two historical ones, so no path keeps what another
- * path strips).</p>
+ * rule (a <b>superset of every historical rule</b> — the union of their
+ * markers, plus the hook path's own bare-{@code KEY} rule, applied on every
+ * path — so no path keeps what another path strips).</p>
  */
 public final class Env {
 

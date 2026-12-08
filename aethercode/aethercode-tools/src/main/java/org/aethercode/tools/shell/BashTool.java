@@ -1030,10 +1030,11 @@ public class BashTool {
      * variable had two fates depending on which path it travelled
      * ({@code MYTOKEN} and {@code MYSECRET} were stripped for the shell and
      * kept for the hook subprocess). The single answer now lives
-     * in {@link org.aethercode.core.security.CredentialNames}, which is the
-     * union of both historical rules ⇒ no path keeps what another path
-     * strips. The rule is by NAME and not by value, so it never has to look
-     * at a secret to decide.
+     * in {@link org.aethercode.core.security.CredentialNames}, which is a
+     * <b>superset of every historical rule</b> (the union of their markers,
+     * plus the hook path's own bare-{@code KEY} rule, applied on every
+     * path) ⇒ no path keeps what another path strips. The rule is by NAME
+     * and not by value, so it never has to look at a secret to decide.
      */
     static java.util.Map<String, String> sanitizedEnv(java.util.Map<String, String> env) {
         return org.aethercode.core.security.CredentialNames.sanitize(env);
@@ -1445,11 +1446,19 @@ public class BashTool {
      *
      *  <p>The set targets the most common
      *  "I-trust-the-model-but-the-user-would-prevent-this"
-     *  mistakes. False positives are accepted — a user
-     *  who genuinely needs to {@code sudo apt update} can
-     *  set {@code AETHERCODE_BASH_DENYLIST=""} to disable
-     *  the built-in set. The env-var path is appended to
-     *  the built-in set, never replaces it. */
+     *  mistakes. False positives are accepted.
+     *
+     *  <p>★ R463: THERE IS NO WAY TO TURN THE BUILT-IN SET OFF ★ an earlier
+     *  version of this comment promised one — "set
+     *  {@code AETHERCODE_BASH_DENYLIST=""} to disable the built-in set" —
+     *  and the code never had it: {@link #buildDenylist} adds every built-in
+     *  rule first, and the env var only <b>appends</b> rules (the R130 test
+     *  pins that: the user path "layers on top of the built-in set, never
+     *  replace it"). ⇒ ⇒ <b>that was a documentation defect</b>, not a
+     *  feature that regressed ⇒ ⇒ so it is corrected here rather than
+     *  implemented: making the built-in set optional would let one
+     *  environment variable switch off every protection, and the honest
+     *  thing is to say what the tool actually does. */
     private static final java.util.List<Object[]> BUILTIN_DENY = List.of(
             new Object[]{"\\brm\\s+-rf?\\s+/(?!tmp|var/tmp|home/[^/]+/tmp)(?:\\s|$)",
                     "rm -rf / deletes the root filesystem"},
@@ -1524,8 +1533,33 @@ public class BashTool {
      * reasons the model can act on — and the user's
      * {@code AETHERCODE_BASH_DENYLIST} extensions are appended, never
      * substituted.
+     *
+     * <p>★ R463: THE TABLE IS BUILT ONCE, AND THAT IS SAFE ★ this used to
+     * build a fresh table for <b>every command</b>. The peer session's 38th
+     * letter read that as "the env var can change mid-session, so the table
+     * is rebuilt to see the new value" — but that premise is false:
+     * {@code System.getenv} is the process environment, and the process
+     * environment is fixed when the JVM starts ⇒ ⇒ rebuilding re-read the
+     * same string and re-created every rule for nothing ⇒ ⇒ the table is
+     * built once and kept.
+     *
+     * <p>★ AND THE FOOTGUN IS GONE ★ the worry that motivated the rebuild
+     * ("if somebody caches this, an env-var change stops taking effect")
+     * cannot happen: there is no env-var change to take effect. Changing the
+     * variable needs a new daemon, and a new daemon builds a new table.
+     *
+     * <p>★ THE RETURNED INSTANCE IS SHARED ★ {@code CommandAllowlist} has
+     * mutators ({@code deny}, {@code clear}, …) ⇒ ⇒ nothing outside this
+     * class may mutate what this method returns.
      */
     static org.aethercode.permission.CommandAllowlist buildDenylist() {
+        return DENYLIST;
+    }
+
+    /** ★ R463: the deny table, built ONCE (see {@link #buildDenylist}). */
+    private static final org.aethercode.permission.CommandAllowlist DENYLIST = newDenylist();
+
+    private static org.aethercode.permission.CommandAllowlist newDenylist() {
         org.aethercode.permission.CommandAllowlist list = new org.aethercode.permission.CommandAllowlist();
         list.defaultVerdict(org.aethercode.permission.CommandAllowlist.Verdict.ALLOW);
         for (Object[] entry : BUILTIN_DENY) {

@@ -16,6 +16,7 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertNull;
+import static org.junit.jupiter.api.Assertions.assertSame;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 /**
@@ -118,6 +119,25 @@ class BashToolSandboxR420sTest {
         assertTrue(dr.reason().contains("root filesystem"), dr.reason());
         // ★ THE PATTERN IS THE RULE'S PATTERN, not a re-spelling of it
         assertTrue(dr.pattern().contains("rm"), dr.pattern());
+    }
+
+    @Test
+    @DisplayName("R463: the deny table is built ONCE — the process environment cannot change under it")
+    void theDenyTableIsBuiltOnce() {
+        // ★ WHY THIS IS A CONTRACT, NOT AN OPTIMISATION ★ the table reads
+        // AETHERCODE_BASH_DENYLIST from the process environment, and the
+        // process environment is fixed when the JVM starts ⇒ ⇒ rebuilding
+        // the table per command re-read the same string and re-created every
+        // rule for nothing ⇒ ⇒ and the footgun the peer session's 38th
+        // letter worried about ("somebody will cache this and an env-var
+        // change will stop taking effect") cannot happen, because there is
+        // no env-var change to take effect.
+        assertSame(BashTool.buildDenylist(), BashTool.buildDenylist(),
+                "the deny table must be built once, not per command");
+        // ★ AND THE DECISIONS ARE UNCHANGED ★ the cached table still
+        //   refuses what the built-in set refuses.
+        assertNotNull(BashTool.checkDenylist("rm -rf /"));
+        assertNull(BashTool.checkDenylist("ls -la"));
     }
 
     @Test

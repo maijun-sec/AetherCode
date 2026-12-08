@@ -41,7 +41,9 @@ regress into "there is one rule" being a claim rather than a fact:
      its own regexes;
  10. the deny list is built as deny rules with an ALLOW default (so a
      command that matches nothing is allowed);
- 11. the output cap is a CONSTANT and the drain path uses it;
+ 11. the output cap is a CONSTANT and the drain path ENFORCES the cap with
+     that constant (a notice that merely quotes the number is not
+     enforcement);
  12. the cap's VALUE is spelled exactly once in the shell's source, and the
      tool description quotes the constant (the model reads the description);
  13. the talon backend's public marker constant is DERIVED from the one
@@ -67,6 +69,12 @@ observed to go red is a gate that might not be able to.  ``--reverse``
 mutates a COPY of the tree once per invariant and asserts the mutation is
 caught — so "this gate bites" is a measurement, not a claim, and it is
 reproducible from the repository instead of living in a throwaway script.
+
+★ AND CAUGHT BY THE RIGHT RULE ★ a mutation that trips some OTHER invariant
+still counts as "caught" unless somebody checks which message came back ⇒ ⇒
+so every reverse entry carries a MARKER — a substring the INTENDED rule's
+message must contain — and a mutation caught without it is reported as
+"caught for the wrong reason", which is a failure, not a pass.
 
 Usage:
 
@@ -115,6 +123,16 @@ ALL_FILES = (CREDENTIALS, BASH, ENV, RUNTIME_ENV, ALLOWLIST)
 # is NOT the owner of the rule must not mention them.
 MARKER_LITERALS = ('"API_KEY"', '"APIKEY"', '"TOKEN"', '"SECRET"',
                    '"PASSWORD"', '"CREDENTIAL"', '"PRIVATE_KEY"', '"PASSWD"')
+
+# ★ ENFORCEMENT, NOT MENTION ★ the output cap must be used to COMPUTE the
+# room that is left, not merely quoted in a human-readable notice. The first
+# alternative is the shape the shell uses (`CAP - captured`); the second
+# accepts a counter compared against the cap in the other order, so a
+# refactor of the enforcement point does not silently turn the gate red for
+# a reason nobody looks at.
+CAP_ENFORCEMENT = re.compile(
+    r"MAX_CAPTURED_OUTPUT_CHARS\s*-\s*captured"
+    r"|captured[^\n;]{0,40}[<>=!]{1,2}\s*MAX_CAPTURED_OUTPUT_CHARS")
 
 
 # --------------------------------------------------------------- comment strip
@@ -329,32 +347,55 @@ def run_checks(root: Path):
 
     # -- 9. the deny check goes through the engine ---------------------
     deny_body = method_body(bash, re.compile(r"static\s+DenyReason\s+checkDenylist\s*\("))
+    # ★ ORDER MATTERS ★ the two failures are INDEPENDENT facts, and an
+    #   `elif` chain reports only the first ⇒ ⇒ so the "compiles its own
+    #   regexes" half has to be asked FIRST: a body that both drops the
+    #   delegation AND compiles a regex would otherwise always be reported
+    #   as "does not go through", and the "own regexes" message would be
+    #   unreachable ⇒ ⇒ (and a reverse check for it would then be caught
+    #   for the WRONG reason — see `run_reverse`).
     if deny_body is None:
         problems.append("9. could not locate `BashTool.checkDenylist`")
-    elif "buildDenylist()" not in deny_body:
-        problems.append("9. `BashTool.checkDenylist` does not go through `buildDenylist()` — "
-                        "the shell runs its own loop and the permission engine stays unused")
     elif "Pattern.compile" in deny_body or ".matcher(" in deny_body:
         problems.append("9. `BashTool.checkDenylist` compiles its OWN regexes — that is the "
                         "second engine this round removed")
+    elif "buildDenylist()" not in deny_body:
+        problems.append("9. `BashTool.checkDenylist` does not go through `buildDenylist()` — "
+                        "the shell runs its own loop and the permission engine stays unused")
     else:
         checked += 1
 
     # -- 10. the deny list is built as deny rules, default ALLOW -------
-    build_body = method_body(bash, re.compile(r"static\s+org\.aethercode\.permission\.CommandAllowlist\s+buildDenylist\s*\("))
+    # ★ WHERE THE CONSTRUCTION LIVES IS NOT THE POINT ★ R463 moved the
+    #   construction into a helper — the table is built ONCE now, because the
+    #   process environment cannot change under it — and asking "does the
+    #   method NAMED `buildDenylist` contain `new CommandAllowlist`" would
+    #   measure the NAME, not the rule ⇒ ⇒ so the gate looks for the method
+    #   that actually constructs the table and checks THAT one.
+    build_body = None
+    builder = None
+    for m in re.finditer(
+            r"static\s+org\.aethercode\.permission\.CommandAllowlist\s+(\w+)\s*\(", bash):
+        b = body_after(bash, m.end())
+        if b and "new org.aethercode.permission.CommandAllowlist()" in b:
+            build_body = b
+            builder = m.group(1)
+            break
     if build_body is None:
-        problems.append("10. could not locate `BashTool.buildDenylist`")
-    elif "new org.aethercode.permission.CommandAllowlist()" not in build_body:
-        problems.append("10. `buildDenylist` does not build a `CommandAllowlist`")
+        problems.append("10. could not locate the method that builds the deny list "
+                        "(no method constructs a `CommandAllowlist`)")
     elif "Verdict.ALLOW" not in build_body:
-        problems.append("10. `buildDenylist` does not set the default verdict to ALLOW — "
-                        "a command that matches nothing would be refused")
-    elif ".deny(" not in build_body:
-        problems.append("10. `buildDenylist` adds no DENY rule — the table would not be enforced")
+        problems.append("10. the deny list builder (%s) does not set the default verdict "
+                        "to ALLOW — a command that matches nothing would be refused"
+                        % builder)
+    elif not re.search(r"for\s*\(Object\[\]\s+entry\s*:\s*BUILTIN_DENY\)\s*\{[^}]*list\.deny\(",
+                       build_body):
+        problems.append("10. the deny list builder (%s) does not add the BUILT-IN table "
+                        "as DENY rules — the table would not be enforced" % builder)
     else:
         checked += 1
 
-    # -- 11. the cap is a constant and the drain uses it ---------------
+    # -- 11. the cap is a constant and the drain ENFORCES it ----------
     if not re.search(r"static\s+final\s+int\s+MAX_CAPTURED_OUTPUT_CHARS\s*=", bash):
         problems.append("11. `BashTool` has no `MAX_CAPTURED_OUTPUT_CHARS` constant — "
                         "the captured output is unbounded again")
@@ -369,11 +410,19 @@ def run_checks(root: Path):
             b = body_after(bash, m.end())
             if b:
                 drain_bodies.append(b)
+        # ★ ENFORCEMENT, NOT MENTION ★ the constant appears TWICE in that
+        #   body: once where the room left is computed (that is the
+        #   enforcement) and once in the "[output truncated at N]" notice
+        #   (that is only prose) ⇒ ⇒ asking "does a drain body MENTION the
+        #   constant" would still pass when the enforcement point stopped
+        #   using it ⇒ ⇒ so the check looks for the constant in an
+        #   arithmetic relation with the running counter.
         if not drain_bodies:
             problems.append("11. could not locate the drain method that captures the output")
-        elif not any("MAX_CAPTURED_OUTPUT_CHARS" in b for b in drain_bodies):
-            problems.append("11. no drain overload uses `MAX_CAPTURED_OUTPUT_CHARS` — "
-                            "the constant exists but nothing enforces it")
+        elif not any(CAP_ENFORCEMENT.search(b) for b in drain_bodies):
+            problems.append("11. no drain overload enforces the cap with "
+                            "`MAX_CAPTURED_OUTPUT_CHARS` — the constant exists but "
+                            "nothing enforces it")
         else:
             checked += 1
 
@@ -414,44 +463,74 @@ def run_checks(root: Path):
 
 
 # ------------------------------------------------------------------ reverse
+# ★ EVERY ENTRY CARRIES A MARKER ★ the fifth element is a substring that the
+#   PROBLEM MESSAGE of the intended invariant must contain.  Without it, a
+#   mutation that trips some OTHER rule would still count as "caught" ⇒ ⇒ and
+#   "caught for the wrong reason" is not caught at all ⇒ ⇒ (this bit the gate
+#   twice already: the "own regexes" half of invariant 9 was unreachable
+#   because the `elif` chain reported the delegation half first).
 REVERSE_MUTATIONS = [
     ("3. the shell's delegation", BASH,
      "return org.aethercode.core.security.CredentialNames.isCredentialName(name);",
-     "return false;"),
+     "return false;",
+     "3. `BashTool.isCredentialName`"),
     ("4. a second marker list in the shell", BASH,
      "return org.aethercode.core.security.CredentialNames.isCredentialName(name);",
-     "return name != null && name.contains(\"API_KEY\");"),
+     "return name != null && name.contains(\"API_KEY\");",
+     "4. `BashTool` mentions"),
     ("5. the hook path's delegation", ENV,
      "return org.aethercode.core.security.CredentialNames.isCredentialName(name);",
-     "return false;"),
+     "return false;",
+     "5. `hooks.Env.isSecretEnv`"),
     ("6. a second marker list in the hook path", ENV,
      "return org.aethercode.core.security.CredentialNames.isCredentialName(name);",
-     "return name != null && name.contains(\"TOKEN\");"),
+     "return name != null && name.contains(\"TOKEN\");",
+     "6. `hooks.Env` mentions"),
     ("7. the shell's sanitizer", BASH,
      "return org.aethercode.core.security.CredentialNames.sanitize(env);",
-     "return env;"),
+     "return env;",
+     "7. `BashTool.sanitizedEnv`"),
     ("8. the verdict's matched pattern", ALLOWLIST,
      "public record Decision(Verdict verdict, String reason, String pattern) {",
-     "public record Decision(Verdict verdict, String reason) {"),
+     "public record Decision(Verdict verdict, String reason) {",
+     "8. `CommandAllowlist.Decision`"),
     ("9. the deny check goes through the engine", BASH,
      "buildDenylist().check(cmd)",
-     "null"),
+     "null",
+     "9. `BashTool.checkDenylist` does not go through"),
     ("9b. the deny check compiles its own regexes", BASH,
      "org.aethercode.permission.CommandAllowlist.Decision d = buildDenylist().check(cmd);",
      "org.aethercode.permission.CommandAllowlist.Decision d = "
-     "java.util.regex.Pattern.compile(\"x\").matcher(cmd).find() ? null : null;"),
-    ("11. the drain uses the constant", BASH,
+     "java.util.regex.Pattern.compile(\"x\").matcher(cmd).find() ? null : null;",
+     "9. `BashTool.checkDenylist` compiles its OWN regexes"),
+    ("10a. the deny list defaults to ALLOW", BASH,
+     "list.defaultVerdict(org.aethercode.permission.CommandAllowlist.Verdict.ALLOW);",
+     "list.defaultVerdict(org.aethercode.permission.CommandAllowlist.Verdict.DENY);",
+     "does not set the default verdict to ALLOW"),
+    ("10b. the built-in table is added as DENY rules", BASH,
+     "list.deny(new org.aethercode.permission.CommandAllowlist.Rule(",
+     "list.allow(new org.aethercode.permission.CommandAllowlist.Rule(",
+     "does not add the BUILT-IN table"),
+    ("11. the drain enforces the constant", BASH,
      "int room = MAX_CAPTURED_OUTPUT_CHARS - captured.get();",
-     "int room = 100000 - captured.get();"),
-    ("12. the description quotes the constant", BASH,
+     "int room = 100000 - captured.get();",
+     "11. no drain overload enforces the cap"),
+    ("12a. the cap's value is spelled once", BASH,
      "+ MAX_CAPTURED_OUTPUT_CHARS +",
-     "+ 100000 +"),
+     "+ 100000 +",
+     "12. the output cap's value is spelled"),
+    ("12b. the description quotes the constant", BASH,
+     "+ MAX_CAPTURED_OUTPUT_CHARS +",
+     "+ \"cap\" +",
+     "12. the tool description does not quote the cap"),
     ("13. the talon marker list is derived", RUNTIME_ENV,
      "org.aethercode.core.security.CredentialNames.MARKERS.toArray(new String[0])",
-     "new String[] {\"TOKEN\"}"),
+     "new String[] {\"TOKEN\"}",
+     "13. `RuntimeEnv.BACKEND_ENV_SECRET_MARKERS`"),
     ("14. the talon backend asks the one rule", RUNTIME_ENV,
      "return org.aethercode.core.security.CredentialNames.isCredentialName(key);",
-     "return false;"),
+     "return false;",
+     "14. `RuntimeEnv.isScrubbedBackendEnvKey`"),
 ]
 
 
@@ -467,7 +546,9 @@ def run_reverse(root: Path):
             dst.parent.mkdir(parents=True, exist_ok=True)
             shutil.copyfile(root / rel, dst)
 
-        for label, rel, old, new in REVERSE_MUTATIONS:
+        for entry in REVERSE_MUTATIONS:
+            label, rel, old, new = entry[0], entry[1], entry[2], entry[3]
+            marker = entry[4] if len(entry) > 4 else None
             path = base / rel
             text = path.read_text(encoding="utf-8")
             if old not in text:
@@ -476,12 +557,16 @@ def run_reverse(root: Path):
                 continue
             path.write_text(text.replace(old, new, 1), encoding="utf-8")
             _checked, problems = run_checks(base)
-            if problems:
-                print("  OK %-52s -> %d problem(s): %s"
-                      % (label, len(problems), problems[0][:90]))
-            else:
+            if not problems:
                 print("  X %-52s -> NOT CAUGHT (the mutation survived)" % label)
                 missed.append(label)
+            elif marker and not any(marker in p for p in problems):
+                print("  X %-52s -> CAUGHT FOR THE WRONG REASON (no problem mentions %r)"
+                      % (label, marker))
+                missed.append(label)
+            else:
+                print("  OK %-52s -> %d problem(s): %s"
+                      % (label, len(problems), problems[0][:90]))
             path.write_text(text, encoding="utf-8")
 
     print()

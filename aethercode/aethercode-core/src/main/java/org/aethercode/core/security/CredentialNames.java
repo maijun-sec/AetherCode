@@ -60,14 +60,35 @@ import java.util.Map;
  *       and not on the other.</li>
  * </ul>
  *
- * <p>★ THE RULE HERE IS THE <b>UNION</b> OF THE HISTORICAL RULES ★ so
- * that <b>no path keeps what another path strips</b>. The union is the
- * safe direction: a rule that is stricter than all of them is a behaviour
- * change on every path at once, whereas a rule that is looser than one of
- * them is a leak. The price is known false positives — a name that merely
- * <i>contains</i> {@code TOKEN} (e.g. {@code TOKENIZERS_PARALLELISM}) is
- * treated as credential-shaped; the bash path already treated it that way,
- * so this is not a new behaviour for it.
+ * <p>★ THE RULE HERE IS A <b>SUPERSET OF EVERY HISTORICAL RULE</b> ★ so
+ * that <b>no path keeps what another path strips</b>. Being stricter is
+ * the safe direction: a rule that is looser than one of them is a leak.
+ *
+ * <p>★ AND "SUPERSET" IS NOT THE SAME WORD AS "UNION" ★ the rule has two
+ * parts, and the second one is why: {@link #MARKERS} <b>is</b> the union of
+ * the three historical marker sets, and {@code BARE_KEY} is the hook path's
+ * own bare-{@code KEY} rule — which that union does <b>not</b> contain
+ * (neither the shell's nor the talon's marker list ever had a bare
+ * {@code KEY}). The rule applies <b>both</b> parts on <b>every</b> path
+ * ⇒ ⇒ <b>the rule is strictly stricter than the union</b>, and that
+ * difference is deliberate (it is what stops the shell from keeping a name
+ * the hook path strips).
+ *
+ * <p>★ THE PRICE, NAMED ★ two groups of names are newly stripped, and a
+ * reader deserves to know which:
+ * <ul>
+ *   <li><b>on the hook path</b>: a name that merely <i>contains</i> a marker
+ *       with no word boundary — {@code TOKENIZERS_PARALLELISM} — used to be
+ *       <b>kept</b> there (the hook rule wanted a boundary) and is now
+ *       stripped;</li>
+ *   <li><b>on the shell path</b>: a bare-{@code KEY} name at a word boundary
+ *       — {@code SSH_KEY}, {@code GPG_KEY}, {@code HOST_KEY} — used to be
+ *       <b>kept</b> there (the shell's marker list had no bare
+ *       {@code KEY}) and is now stripped.</li>
+ * </ul>
+ * ⇒ ⇒ both are false positives <b>on purpose</b>: the alternative is the
+ * shape this class exists to kill — one path keeping what another path
+ * strips.
  *
  * <p>★ AND ONE MORE THING THE UNION FIXES ★ the talon's rule was
  * <b>case-sensitive</b> ({@code key.contains(marker)}), so a lower-case
@@ -91,6 +112,11 @@ public final class CredentialNames {
      * these. They are the union of the THREE historical rule sets, minus the
      * bare {@code KEY} (which needs a word boundary — see
      * {@link #isCredentialName}).
+     *
+     * <p>★ AND THE RULE IS NOT ONLY THESE ★ the rule is <b>these markers
+     * PLUS the bare-{@code KEY} rule below</b>, applied on every path ⇒ ⇒
+     * <b>the rule is strictly stricter than this union</b> — see the class
+     * javadoc for the two groups of names that are stripped because of it.
      */
     public static final List<String> MARKERS = List.of(
             "API_KEY",
@@ -112,6 +138,12 @@ public final class CredentialNames {
      * The bare {@code KEY} marker only counts at a word boundary, so
      * {@code MONKEY} and {@code KEYRING} stay ordinary variables while
      * {@code SSH_KEY} and {@code KEY} do not.
+     *
+     * <p>★ IT IS THE HOOK PATH'S OWN RULE, AND THE ONE RULE APPLIES IT
+     * EVERYWHERE ★ it is <b>not</b> part of the marker union (the shell's
+     * and the talon's marker lists never had a bare {@code KEY}) ⇒ ⇒ the
+     * shell therefore strips {@code SSH_KEY} now, where it used to keep it
+     * ⇒ ⇒ that is a false positive, on purpose.
      */
     private static final String BARE_KEY = "KEY";
 

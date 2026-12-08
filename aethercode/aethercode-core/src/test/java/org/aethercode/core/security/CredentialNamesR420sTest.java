@@ -17,10 +17,21 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
  *
  * <h2>★ WHY THE HISTORICAL RULES ARE RE-IMPLEMENTED HERE ★</h2>
  * <p>The point of this test is not "the rule is what I wrote a minute ago".
- * It is that <b>the new rule is a superset of BOTH historical rules</b>:
- * the bash path's substring rule and the hook path's suffix rule. If it
- * were not, one of the two paths would again keep a variable the other
- * path strips — which is the defect this round removes.
+ * It is that <b>the new rule is a superset of EVERY historical rule</b>:
+ * the bash path's substring rule, the hook path's suffix rule, and the
+ * talon's case-sensitive substring rule. If it were not, one of the paths
+ * would again keep a variable another path strips — which is the defect
+ * this round removes.
+ *
+ * <p>★ R463: "A SUPERSET", NOT "THE UNION" ★ the rule is the union of the
+ * three marker sets <b>plus</b> the hook path's own bare-{@code KEY} rule,
+ * applied on every path ⇒ ⇒ it is <b>strictly stricter</b> than that union,
+ * and two groups of names are stripped because of it: names that merely
+ * contain a marker with no word boundary (the hook path used to keep
+ * those), and bare-{@code KEY} names at a word boundary (the shell path
+ * used to keep those).  The last test below pins that difference as
+ * deliberate — without it, "narrow the rule back to exactly the union"
+ * would look like a harmless cleanup.
  *
  * <p>⇒ the two historical rules are re-implemented here as REFERENCE
  * implementations (copied from the code as it was), and the property is
@@ -129,6 +140,43 @@ class CredentialNamesR420sTest {
         // ★ and it was case-sensitive ⇒ a lower-case name slipped past it:
         assertFalse(oldTalonRule("my_api_key"), "★ the talon rule was case-sensitive ⇒ it missed it");
         assertTrue(oldBashRule("my_api_key"), "the shell rule uppercased first ⇒ it caught it");
+    }
+
+    @Test
+    @DisplayName("R463: the rule is STRICTLY stricter than the union — the bare KEY rule, applied everywhere")
+    void theRuleIsStrictlyStricterThanTheUnionOfTheMarkers() {
+        // ★ THE MARKER UNION, SPELLED OUT ★ these eleven markers are the
+        // union of the three historical marker sets -- and nothing more.
+        List<String> union = List.of("API_KEY", "APIKEY", "PRIVATE_KEY", "PASSWD",
+                "PASSWORD", "CREDENTIAL", "SECRET", "TOKEN", "AUTHORIZATION",
+                "BEARER", "OAUTH");
+        for (String marker : union) {
+            assertTrue(CredentialNames.isCredentialName(marker),
+                    marker + " is in the union, so the rule must catch it");
+        }
+
+        // ★ THE DIFFERENCE, PINNED ★ the union misses a bare-KEY name; the
+        //   rule catches it.  If this ever stops holding, the rule has been
+        //   narrowed back to exactly the union -- and then the shell and the
+        //   hook path can disagree again, which is the whole defect.
+        assertFalse(oldBashRule("SSH_KEY"),
+                "★ the bash rule did NOT catch SSH_KEY ⇒ the union misses it");
+        assertTrue(CredentialNames.isCredentialName("SSH_KEY"),
+                "★ the one rule catches SSH_KEY on every path");
+
+        // ★ AND THE OTHER SIDE OF THE SAME DIFFERENCE ★ the hook path used
+        //   to KEEP a name that merely contains a marker with no word
+        //   boundary; the one rule strips it.
+        assertFalse(oldHookRule("TOKENIZERS_PARALLELISM"),
+                "★ the hook rule kept it (it wanted a word boundary)");
+        assertTrue(CredentialNames.isCredentialName("TOKENIZERS_PARALLELISM"),
+                "★ the one rule strips it on every path");
+
+        // ★ AND THE BOUNDARY IS STILL THERE ★ the bare-KEY rule is a
+        //   word-boundary rule, not a substring rule: MONKEY and KEYRING
+        //   are ordinary variables.
+        assertFalse(CredentialNames.isCredentialName("MONKEY"));
+        assertFalse(CredentialNames.isCredentialName("KEYRING"));
     }
 
     @Test
