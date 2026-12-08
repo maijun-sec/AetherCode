@@ -57,6 +57,12 @@ import { todoSnapshotFromNotification, type TodoItemData } from "./todoSnapshot.
 // R458: the model rows come from the daemon, read by the SAME leaf
 // module the Ink picker uses -- one reader, two renderers.
 import { currentModelName, readModelRows } from "./modelRows.js";
+// R482: the profile rows come from the daemon, read by the SAME leaf
+// module the Ink picker uses -- one reader, two renderers.  Before this
+// the line renderer had no profile surface at all, and neither did the
+// Ink one: `setProfile` had zero occurrences in the whole TUI source
+// tree, so the profile override was a desktop-only feature.
+import { AUTO_PROFILE, readProfileOverride, readProfilePickerRows } from "./profileRows.js";
 // R459: the permission-preset catalogue comes from the daemon, read by
 // the SAME leaf module the Ink panel uses -- one reader, two renderers.
 // Before this the line renderer had no preset surface at all, while the
@@ -1875,6 +1881,63 @@ async function pickModel(ctx: PanelCtx): Promise<void> {
     ctx.logAbove(`model -> ${result.value}`);
   } catch (e) {
     ctx.logAbove(`model not changed \u2014 ${e instanceof Error ? e.message : String(e)}`);
+  }
+}
+
+/**
+ * R482: the intent-profile picker, line mode.
+ *
+ * The rows come from the daemon (`getState` -> `profiles`, read by
+ * `src/profileRows.ts`) -- the same reader the Ink picker uses, so the
+ * two renderers cannot disagree about what a profile row says.  There is
+ * no built-in catalogue: the registry in the daemon is the truth, and a
+ * client-side copy of it would be exactly the drift this reader exists
+ * to prevent.
+ *
+ * The first row is "auto" -- the daemon's own word for "no override",
+ * meaning the intent classifier decides.  It is added by
+ * `readProfilePickerRows`, so both renderers show it in the same words.
+ */
+async function pickProfile(ctx: PanelCtx): Promise<void> {
+  let raw: unknown;
+  try {
+    raw = await ctx.client.request("getState", {});
+  } catch (e) {
+    ctx.logAbove(`profile list unavailable \u2014 ${e instanceof Error ? e.message : String(e)}`);
+    return;
+  }
+  const rows = readProfilePickerRows(raw);
+  const current = readProfileOverride(raw);
+  const options = rows.map((p) => ({
+    // R388m: pad in CELLS -- the daemon's profile labels are Chinese, so
+    // a character-count gutter would make the column drift right.
+    label: `${padCells(p.label, 28)}\u2014 ${p.name}`,
+    value: p.name,
+  }));
+  // A null override means "auto", so the "auto" row is the current one.
+  const initialIdx = options.findIndex((o) => o.value === (current ?? AUTO_PROFILE));
+  const result = await pickFromList(
+    ctx.lineInput,
+    options,
+    initialIdx >= 0 ? initialIdx : 0,
+    "pick an intent profile",
+    "\u2191/\u2193 or 1..N to pick, Enter to confirm, Esc to cancel",
+    ctx.noColor,
+  );
+  if (!result) return;
+  try {
+    const r = (await ctx.client.request("setProfile", { profile: result.value })) as
+      { ok?: boolean; profile?: string | null; error?: string } | null | undefined;
+    if (r && r.ok === false) {
+      ctx.logAbove(`profile not changed \u2014 ${r.error ?? "the daemon refused it"}`);
+      return;
+    }
+    // The daemon says which profile is in force -- not the name we asked
+    // for.
+    const applied = readProfileOverride(r) ?? AUTO_PROFILE;
+    ctx.logAbove(`profile -> ${applied}`);
+  } catch (e) {
+    ctx.logAbove(`profile not changed \u2014 ${e instanceof Error ? e.message : String(e)}`);
   }
 }
 
@@ -4306,6 +4369,12 @@ async function renderPanelSentinel(
     // own catalog through `src/modelRows.ts`.
     case "__PICK_MODEL__":
       await pickModel(ctx);
+      return true;
+    // R482: bare `/profile` — the intent-profile picker.  The Ink half
+    // is `components/ProfilePicker.tsx`; both read the daemon's own
+    // catalogue through `src/profileRows.ts`.
+    case "__PICK_PROFILE__":
+      await pickProfile(ctx);
       return true;
     case "__PICK_MODE__":
       await pickMode(

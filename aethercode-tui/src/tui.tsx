@@ -226,6 +226,13 @@ import { readActivePreset, readPresetRows, type PresetRow } from "./presetRows.j
 // R459: the preset picker itself -- the narrow-terminal fallback draws
 // it too, so narrowing the terminal does not take the capability away.
 import { PresetSelector } from "./components/permissions/PresetSelector.js";
+// R482: the intent-profile catalogue. The rows are the daemon's own (read by
+// `src/profileRows.ts`), so the picker cannot offer a profile the daemon
+// does not publish -- and the "(current)" badge lights up on the daemon's
+// word.
+import { readProfileOverride, readProfilePickerRows, readProfileRows } from "./profileRows.js";
+// R482: the profile picker itself.
+import { ProfilePicker } from "./components/ProfilePicker.js";
 // R388n — the CHECKPOINT menu (Claude Code's `/rewind` / `Esc Esc`
 // menu). It offers the six actions; two of them ("Restore code",
 // "Summarize from here") had no backend before R388n.
@@ -759,6 +766,8 @@ const PANEL_BY_INTENT: Record<string, PanelId> = {
   "checkpoint-menu": "checkpoints",
   // R458: the model picker.
   "model-picker": "model",
+  // R482: the intent-profile picker.
+  "profile-picker": "profile",
 };
 
 /** Intents whose panel row list is scoped to the active cwd. Kept as
@@ -778,6 +787,13 @@ const PANEL_META: Record<PanelId, { title: string; hint: string; loading: string
     // copies of the same truth.
     hint: "",
     loading: "listing models",
+  },
+  profile: {
+    title: "Profile",
+    // R482: same rule as the model picker -- the component prints its
+    // own hint.
+    hint: "",
+    loading: "listing profiles",
   },
   memory: {
     title: "Memory",
@@ -1935,6 +1951,17 @@ const App: React.FC<{
           // filter. Absent when the cwd is not a repository (or HEAD
           // is detached) — an absent branch, not an empty one.
           gitBranch: typeof stObj.gitBranch === "string" ? stObj.gitBranch : undefined,
+        });
+
+        // R482: the profile catalogue and the override in force.  Both
+        // are the daemon's (`getState` publishes `profiles` beside
+        // `profileOverride`), so the picker cannot offer a profile the
+        // daemon does not have, and the "(current)" badge lights up on
+        // the daemon's word.
+        dispatch({
+          type: "setProfileRows",
+          rows: readProfilePickerRows(stObj),
+          override: readProfileOverride(stObj),
         });
 
         // R364 — reconcile the launch directory against the DAEMON's.
@@ -4126,6 +4153,70 @@ const App: React.FC<{
     }
   }
 
+  /**
+   * R482: set the intent-profile override.
+   *
+   * <p>The daemon's `setProfile` reads the key `profile` and answers
+   * `{ ok, sessionId, profile, profiles }` — where `profile` is the
+   * override it applied (null for "auto") and `profiles` is the same
+   * catalogue `getState` publishes.  The toast reports the ANSWER, not
+   * the request: the daemon REJECTS an unknown name instead of falling
+   * back, so a request echoed back would be a claim the daemon never
+   * made.
+   *
+   * <p>Both routes into this function — the picker's Enter and the
+   * `/profile <name>` slash command — go through here, so the picker
+   * and the command cannot describe the same change differently.
+   *
+   * @returns whether the daemon accepted the profile.
+   */
+  async function applyProfile(profile: string): Promise<boolean> {
+    try {
+      const r = (await client.request("setProfile", { profile })) as
+        | {
+            ok?: boolean;
+            profile?: string | null;
+            profiles?: unknown;
+            error?: string;
+          }
+        | null
+        | undefined;
+      if (r && r.ok === false) {
+        dispatch({
+          type: "pushToast",
+          kind: "err",
+          text: `profile not changed — ${r.error ?? "the daemon refused it"}`,
+        });
+        return false;
+      }
+      // The daemon says which profile is in force; we keep THAT, not
+      // the name we asked for.  A null profile means "auto" -- the
+      // intent classifier decides.
+      const applied = readProfileOverride(r) ?? "auto";
+      dispatch({
+        type: "pushToast",
+        kind: "ok",
+        text: `profile -> ${applied}`,
+      });
+      dispatch({
+        type: "setProfileRows",
+        // The answer carries the catalogue too.  If it did not (an older
+        // daemon, or a transport that dropped it), keep what we already
+        // have rather than blanking the picker.
+        rows: readProfileRows(r).length > 0 ? readProfilePickerRows(r) : state.profileRows,
+        override: readProfileOverride(r),
+      });
+      return true;
+    } catch (e) {
+      dispatch({
+        type: "pushToast",
+        kind: "err",
+        text: `profile not changed — ${e instanceof Error ? e.message : String(e)}`,
+      });
+      return false;
+    }
+  }
+
   async function applyPermissionMode(mode: string): Promise<void> {
     try {
       const r = (await client.request("setPermissionMode", { mode })) as
@@ -5674,6 +5765,29 @@ const App: React.FC<{
                 });
               }}
               onCancel={closePanel}
+            />
+          </Box>
+        );
+
+      case "profile":
+        return (
+          <Box flexDirection="column">
+            {/* R482: bare `/profile`. The rows are the DAEMON's own
+                (`getState` -> `profiles`), so the picker cannot offer a
+                profile the daemon does not publish — and the first row
+                is "auto", the daemon's own word for "no override". */}
+            <ProfilePicker
+              width={panelContentWidth}
+              profiles={state.profileRows}
+              current={state.profileOverride}
+              onSelect={(name) => {
+                void applyProfile(name).then((ok) => {
+                  if (ok) closePanel();
+                });
+              }}
+              onClose={closePanel}
+              title=""
+              maxVisible={10}
             />
           </Box>
         );

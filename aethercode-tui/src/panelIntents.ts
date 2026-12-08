@@ -327,6 +327,29 @@ export const PANEL_INTENTS: PanelIntent[] = [
     line: "rendered",
   },
   {
+    // R482: the intent-profile picker.
+    //
+    // The daemon serves `setProfile` on BOTH transports and publishes the
+    // profile catalogue over `getState` (`profiles`) -- but the TUI had
+    // NEITHER: `setProfile` had zero occurrences in the whole TUI source
+    // tree, so the profile override was a feature only the desktop had.
+    //
+    // The rows are the daemon's own (`src/profileRows.ts`), so the picker
+    // cannot offer a profile the daemon does not have, and it cannot
+    // show a label the daemon did not publish.
+    //
+    // Bare `/profile` opens this picker; `/profile <name>` stays on the
+    // direct-RPC path for scripts / pipelines.
+    id: "profile-picker",
+    sentinels: ["__PICK_PROFILE__"],
+    command: "/profile",
+    title: "Pick the intent profile (or auto — let the classifier decide)",
+    group: "config",
+    component: "components/ProfilePicker.tsx",
+    ink: "mounted",
+    line: "rendered",
+  },
+  {
     // R388c: the git worktree lifecycle. Create an
     // isolated checkout on its own branch, bind the next
     // session to it, merge it back, remove it.

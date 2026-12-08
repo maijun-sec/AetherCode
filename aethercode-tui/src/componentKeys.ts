@@ -436,6 +436,17 @@ export const COMPONENT_KEYS: readonly ComponentKeyTable[] = [
     ],
   },
   {
+    // R482: the profile picker. Same keys as the effort picker — it is
+    // the same shape of control (a list, one Enter, one Esc).
+    component: "components/ProfilePicker.tsx",
+    separator: " ",
+    keys: [
+      { id: "nav", label: "↑/↓ (j/k): navigate", tokens: ["up", "down", "j", "k"], via: "handler" },
+      { id: "select", label: "Enter: select", tokens: ["return"], via: "handler" },
+      { id: "close", label: "Esc: close", tokens: ["esc"], via: "handler" },
+    ],
+  },
+  {
     component: "components/SearchBar.tsx",
     separator: " ",
     // The search bar has no handler of its own — the APPLICATION binds

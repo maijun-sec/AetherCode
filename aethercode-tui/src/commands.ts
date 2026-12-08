@@ -240,6 +240,18 @@ export const SLASH_COMMANDS_DETAILED: ReadonlyArray<{
   { name: "noconfirm", group: "config", aliasOf: "mode", description: "alias for /mode" },
   { name: "yes-do-it", group: "config", aliasOf: "mode", description: "alias for /mode" },
 
+  {
+    // R482: the intent-profile override.  The daemon serves `setProfile`
+    // on BOTH transports and `getState` publishes the catalogue
+    // (`profiles`) beside the override in force (`profileOverride`) --
+    // but the TUI had NEITHER: `setProfile` had zero occurrences in the
+    // whole TUI source tree, so this was a desktop-only feature.
+    name: "profile",
+    group: "config",
+    args: "<name>",
+    description: "show or switch the intent profile (auto = let the classifier decide)",
+  },
+
   { name: "tool-actions", group: "config", description: "list recent tool actions" },
 
   {
@@ -908,6 +920,32 @@ export function routeSlash(input: string): SlashResult | null {
         rpcMethod: "setPermissionMode",
         rpcParams: { mode: normalisePermissionMode(String(rest[0])) },
       };
+    case "profile":
+      // R482: the intent-profile override.
+      //
+      // The daemon serves `setProfile` on BOTH transports (it is in
+      // `AetherCodeMethods.registerAll` AND in the HTTP dispatch
+      // switch), and `getState` publishes the catalogue (`profiles`)
+      // beside the override in force (`profileOverride`).  The TUI had
+      // NEITHER -- `setProfile` had ZERO occurrences in the whole TUI
+      // source tree -- so the profile override was a feature only the
+      // desktop had.
+      //
+      // Bare `/profile` opens the picker over the DAEMON's catalogue,
+      // the way bare `/model` opens the model picker.  With an argument
+      // the direct-RPC path stays, for scripts / pipelines.
+      //
+      // The argument is NOT normalised, and it does not need to be:
+      // `ProfileRegistry.lookup` trims and lower-cases the name, and
+      // the daemon REJECTS an unknown one (`unknown profile: ...`)
+      // instead of silently falling back -- so a typo is visible here
+      // rather than becoming a mis-classified turn.
+      //
+      // "auto" is the daemon's own word for "no override" (it treats
+      // "auto", a blank value and a missing value alike), so
+      // `/profile auto` hands the decision back to the classifier.
+      if (rest.length === 0) return { local: "__PICK_PROFILE__" };
+      return { rpcMethod: "setProfile", rpcParams: { profile: String(rest[0]) } };
     case "no-confirm":
     case "noconfirm":
     case "yes-do-it":

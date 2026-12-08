@@ -61,6 +61,11 @@ import type { ModelRow } from "./modelRows.js";
 // `grants/list`.  The client used to keep a hand-written catalogue
 // whose tool names the product does not have.
 import type { PresetRow } from "./presetRows.js";
+// R482: the profile row shape comes from ONE module too -- the daemon's
+// own catalogue (`src/profileRows.ts`), published over `getState`.  The
+// TUI had no reader for it at all, so the profile override was a feature
+// only the desktop had.
+import type { ProfileRow } from "./profileRows.js";
 // R383: the stop-reason taxonomy lives in `src/stopKind.ts` — the ONE
 // place that knows how a finished run is classified. The VERDICT comes
 // from the daemon (`isError` on the wire, R750d) and the canonical kind
@@ -248,6 +253,7 @@ export type PanelId =
   | "update" // R374 — /update and /update-deps, one panel + a verb flag
   | "mode" // R385 — /mode, the picker only line mode used to have
   | "model" // R458 — /model, the picker over the daemon's own catalog
+  | "profile" // R482 — /profile, the picker over the daemon's own profile catalog
   | "help" // R388k — /help as a filterable LIST, not a truncated wall of text
   | "checkpoints" // R388n — /rewind, Claude Code's checkpoint menu
   | "worktrees"; // R388c — /worktree, the git isolation lifecycle
@@ -680,6 +686,20 @@ export interface State {
    * R458: the model the daemon says is in force (`currentModel`).
    */
   currentModel: string | null;
+  /**
+   * R482: the profile catalog the picker shows.  The rows are the
+   * DAEMON's rows (`getState` -> `profiles`), read by
+   * `src/profileRows.ts` -- there is no client-shaped copy of them
+   * anywhere, and there was no reader at all before this round.
+   */
+  profileRows: ProfileRow[];
+  /**
+   * R482: the profile override in force.  `null` means "auto" -- the
+   * intent classifier decides.  The daemon's word, never the TUI's
+   * guess: the daemon publishes it as `profileOverride` (in `getState`)
+   * and as `profile` (in `setProfile`'s answer).
+   */
+  profileOverride: string | null;
   /**
    * whether the search bar is visible. Toggled with Ctrl-F.
    * Default: false (closed). When true, a SearchBar component is
@@ -1427,6 +1447,11 @@ export type Action =
       rows: PresetRow[];
       active: string | null;
     } // R459
+  | {
+      type: "setProfileRows";
+      rows: ProfileRow[];
+      override: string | null;
+    } // R482
   | { type: "showSearch"; show: boolean; query?: string } // R40: Ctrl-F opens/closes the search bar
   | { type: "setSearchQuery"; query: string } // R40: update the query + match list
   | { type: "pushToast"; kind: "info" | "ok" | "warn" | "err" | "rpc"; text: string } // R41
@@ -1591,6 +1616,11 @@ export const INITIAL: State = {
   recentTasks: [],
   modelRows: [],
   currentModel: null,
+  // R482: the profile catalogue starts EMPTY -- the daemon has not
+  // answered yet, and an empty list is a fact the picker can show.  A
+  // guess at a default profile would be a lie about what is in force.
+  profileRows: [],
+  profileOverride: null,
   presetRows: [],
   activePreset: null,
   showSearch: false,
@@ -2453,6 +2483,17 @@ export function reducer(state: State, action: Action): State {
         ...state,
         modelRows: action.rows,
         currentModel: action.currentModel,
+      };
+    case "setProfileRows":
+      // R482: the profile catalogue and the override in force.  Both
+      // come from the daemon -- the catalogue from `getState`, the
+      // override from whatever the daemon last answered.  A rejected
+      // override is NOT applied locally: the daemon is the authority on
+      // what is actually in force.
+      return {
+        ...state,
+        profileRows: action.rows,
+        profileOverride: action.override,
       };
     case "setShowThinking":
       // when true, model <think>...</think> content renders

@@ -340,14 +340,26 @@ test("SLASH_COMMANDS (the flat array) is unchanged in size", () => {
   // then ran for another nine minutes; the daemon published `maxTurns`
   // read-only, so before R417 no client could bound a turn at all. The
   // count went up by one on purpose.
+  //
+  // R482: 91. The catalogue gained `/profile` — the intent-profile
+  // override. The daemon has served `setProfile` on BOTH transports
+  // since R401 and publishes the profile catalogue over `getState`, but
+  // the TUI had no NAME for it (`setProfile` had zero occurrences in the
+  // whole TUI source tree) ⇒ the override was a desktop-only feature.
+  // The count went up by one on purpose.
   assert.equal(
     SLASH_COMMANDS.length,
-    90,
+    91,
     "SLASH_COMMANDS length changed — update this baseline deliberately, not by accident",
   );
   assert.ok(
     SLASH_COMMANDS.includes("context"),
     "R371 added /context; the completion array must know about it or it " +
+      "is unreachable by tab-completion",
+  );
+  assert.ok(
+    SLASH_COMMANDS.includes("profile"),
+    "R482 added /profile; the completion array must know about it or it " +
       "is unreachable by tab-completion",
   );
 });
