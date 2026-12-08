@@ -73,14 +73,22 @@ SESSION_SIDE_FIDELITY_KEYS = {"fidelityProbes", "lastFidelityScore"}
 
 
 def published_keys_all(root: Path):
-    """Every key the metrics snapshot actually PUBLISHES (probes included)."""
+    """Every key the metrics snapshot actually PUBLISHES (probes included).
+
+    ★ ALSO REPORTS WHAT IT COULD NOT READ ★ a `put(CONST, ...)` whose
+    constant is not a plain literal cannot be resolved -- and a key that is
+    resolved by NOTHING on both sides is the worst failure mode there is:
+    the manifest does not list it and the comparison does not see it, so the
+    assertion stays green while measuring nothing.  So the unresolved
+    references are returned, not swallowed.
+    """
     path = root / METRICS
     if not path.exists():
-        return None
+        return None, None
     code = path.read_text(encoding="utf-8", errors="replace")
     m = re.search(r"public\s+Map<String,\s*Object>\s+snapshot\s*\(", code)
     if not m:
-        return None
+        return None, None
     i = code.index("{", m.end() - 1)
     depth = 0
     j = i
@@ -95,17 +103,25 @@ def published_keys_all(root: Path):
         j += 1
     body = code[i:j]
     # `put("key", ...)` calls, plus the constant references they use
+    # ★ the value must be ONE plain literal, the whole assignment ★
+    #   `"memory" + "Compressions"` must NOT count as the value
+    #   "memoryCompressions" -- that is a value the extractor cannot read,
+    #   and reading half of it is worse than reading none of it.
     consts = {m2.group(1): m2.group(2)
-              for m2 in re.finditer(r'\bString\s+([A-Z][A-Z0-9_]*)\s*=\s*"([^"]*)"', code)}
+              for m2 in re.finditer(
+                  r'\bString\s+([A-Z][A-Z0-9_]*)\s*=\s*"([^"]*)"\s*;', code)}
     out = set()
+    unresolved = []
     for m2 in re.finditer(r'put\(\s*([A-Za-z_"][^,)]*?)\s*,', body):
         a = m2.group(1).strip()
         if a.startswith('"'):
             out.add(a[1:-1])
+        elif a in consts:
+            out.add(consts[a])
         else:
-            if a in consts:
-                out.add(consts[a])
-    return out
+            # ★ a reference this extractor cannot read ★
+            unresolved.append(a)
+    return out, unresolved
 
 
 def published_keys(root: Path):
@@ -124,7 +140,7 @@ def published_keys(root: Path):
     out = published_keys_all(root)
     if out is None:
         return None
-    return out - SESSION_SIDE_FIDELITY_KEYS
+    return out[0] - SESSION_SIDE_FIDELITY_KEYS
 
 
 def run_checks(root: Path):
@@ -177,7 +193,7 @@ def run_checks(root: Path):
         checked += 1
 
     # -- ②b the probes really ARE published (the category is not empty air) --
-    src_all = published_keys_all(root)
+    src_all, unresolved = published_keys_all(root)
     if src_all is None:
         problems.append("NOT MEASURED: the metrics snapshot's published keys could "
                         "not be extracted from the source -- the relation was NOT "
@@ -191,6 +207,27 @@ def run_checks(root: Path):
                             "not published makes the category a promise the "
                             "snapshot does not keep"
                             % (len(not_published), ", ".join(not_published)))
+        else:
+            checked += 1
+
+        # -- ②c EVERY constant reference must be RESOLVABLE ----------------
+        # ★ the peer session's 35th letter named the real failure mode:
+        #   "if the extractor only recognises put(\"...\") literals, the key is
+        #   in neither the manifest nor the comparison -- the assertion looks
+        #   green while measuring nothing".  Since R420l the extractor DOES
+        #   resolve constant references, so that particular hole is closed --
+        #   but the hole itself is still open for a constant whose value is
+        #   not a plain literal: there the extractor would silently skip it,
+        #   and the manifest and the comparison would miss it TOGETHER.
+        #   ⇒ so an unresolved reference is NOT MEASURED, never green.
+        if unresolved:
+            problems.append(
+                "the snapshot publishes %d key(s) through a reference this "
+                "extractor CANNOT resolve (%s) -- a key that is invisible to the "
+                "manifest AND to the comparison is invisible to the gate as "
+                "well, so the published set is being measured only in part "
+                "(this is 'not measured', not 'no problem')"
+                % (len(unresolved), ", ".join(sorted(set(unresolved)))))
         else:
             checked += 1
 
@@ -256,6 +293,15 @@ REVERSE_MUTATIONS = [
      "MUST NOT be ADDED",
      "may be added",
      "scope note does not say"),
+    # ★ the mutation the peer session's 35th letter pointed at ★ a constant
+    #   whose value is not a plain literal: the extractor cannot resolve it,
+    #   so the key vanishes from the published set AND from the manifest --
+    #   the assertion would stay green while measuring nothing.
+    ("4. a constant reference the extractor cannot resolve",
+     METRICS,
+     'public static final String MEMORY_COMPRESSIONS      = "memoryCompressions";',
+     'public static final String MEMORY_COMPRESSIONS      = "memory" + "Compressions";',
+     "CANNOT resolve"),
 ]
 
 
@@ -263,23 +309,24 @@ def run_reverse(root: Path):
     print("reverse checks: each mutation must turn the gate RED")
     print()
 
-    mpath = root / MANIFEST
-    if not mpath.exists():
-        print("NOT MEASURED: %s does not exist" % mpath)
-        return 2
-
-    original = mpath.read_bytes()
     missed = []
-    try:
-        for label, rel, old, new, expect in REVERSE_MUTATIONS:
+    for label, rel, old, new, expect in REVERSE_MUTATIONS:
+        path = root / rel
+        if not path.exists():
+            print("  X SETUP BROKEN: %s does not exist" % rel)
+            missed.append(label)
+            continue
+        original = path.read_bytes()
+        try:
             text = original.decode("utf-8")
             if old not in text:
-                print("  X SETUP BROKEN: %s -- the mutation anchor is not in %s" % (label, rel))
+                print("  X SETUP BROKEN: %s -- the mutation anchor is not in %s"
+                      % (label, rel))
                 missed.append(label)
                 continue
-            mpath.write_bytes(text.replace(old, new, 1).encode("utf-8"))
+            path.write_bytes(text.replace(old, new, 1).encode("utf-8"))
             _checked, problems = run_checks(root)
-            # ★ 报出的问题必须对应本条 ★
+            # ★ the reported problem must correspond to THIS one ★
             if not problems:
                 print("  X %-52s -> NOT CAUGHT (the mutation survived)" % label)
                 missed.append(label)
@@ -290,15 +337,14 @@ def run_reverse(root: Path):
             else:
                 print("  OK %-52s -> %d problem(s): %s"
                       % (label, len(problems), problems[0][:100]))
-            mpath.write_bytes(original)
-    finally:
-        mpath.write_bytes(original)
-
+        finally:
+            path.write_bytes(original)
     print()
     if missed:
         print("REVERSE BROKEN: %d mutation(s) survived" % len(missed))
         return 1
-    print("OK: every mutation was caught (%d reverse check(s))" % len(REVERSE_MUTATIONS))
+    print("OK: every mutation was caught (%d reverse check(s))"
+          % len(REVERSE_MUTATIONS))
     return 0
 
 

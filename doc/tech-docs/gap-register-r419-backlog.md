@@ -847,15 +847,28 @@ optional constant)", split across two categories:
 
 | category | what it holds | size |
 |---|---|---|
-| `metrics_snapshot_keys` | the published keys, EXCEPT the two the upstream ruled out of this list | 39 (was 36 at R420l) |
-| `metrics_snapshot_key_symbols` | the published keys that DO have a constant, mapped to the constant's symbol | 6 (was 3 at R420l) |
+| `metrics_snapshot_keys` | the published keys, EXCEPT the two the upstream ruled out of this list | 48 |
+| `metrics_snapshot_key_symbols` | the published keys that DO have a constant, mapped to the constant's symbol | 15 |
 | `metrics_fidelity_probe_keys` | the two SESSION-SIDE compression-fidelity gauges | 2 |
 | `metrics_extras_container_keys` | the key the metrics collector is STORED under in the context extras | 1 |
+
+★ **The table above is the ONE copy of these sizes** -- they are recomputed
+from `public-surface.json` (and from `MetricsCollector.snapshot()`) by
+`scripts/check-register-public-surface-readings.py`, which also fails when a
+size quoted anywhere in these two documents has no owner. The history, each
+reading with its round (the size of `metrics_snapshot_keys` /
+`metrics_snapshot_key_symbols` / the published face):
+**R420l** 36 / 3 / 38 -- **R420r** 39 / 6 / 41 -- **R420t** 46 / 13 / 48 --
+**R420u** 48 / 15 / 50. ★ **Why the history cannot live in the table**: a cell
+that reads "39 (was 36 at R420l)" holds two numbers, and the reader cannot tell
+which one is the truth today -- that is how this table's size rotted in the
+first place (the peer's 35th letter read 39 / 6 there, which was true at the
+revision it read, and wrong at ours).
 
 ★ **R420r grew the surface (2026-12-07):** the memory side got three snapshot
 keys of its own (`memoryCompressions` / `memoryModelSummaries` /
 `memoryTagOnlyFallbacks`), so the published face went **38 -> 41** and the two
-counts above went **36 -> 39** and **3 -> 6**. The manifest and the source
+counts went **36 -> 39** and **3 -> 6**. The manifest and the source
 changed in the SAME commit -- that is the point of the manifest: a downstream
 document diffs it and learns about the three new keys without being told.
 
@@ -1005,8 +1018,8 @@ coupling it was meant to remove. Slug uniqueness is checkable from the
 register; "this slug still points at the thing we registered" is checkable
 only by the human who chose it.
 
-**Why it is its own round:** 141 item-level rows carry an identity today
-  (§2.3 8 + §三 17 + §四 6 + §五 1 + §7.2 109). Each needs a slug **chosen on
+**Why it is its own round:** 142 item-level rows carry an identity today
+  (§2.3 8 + §三 17 + §四 6 + §五 1 + §7.2 110). Each needs a slug **chosen on
 purpose**, and a bulk-generated set would be derived from the current text --
 i.e. the failure, spelled differently. One round, 141 decisions, plus the
 uniqueness gate.
@@ -1075,6 +1088,32 @@ follows the article at the commit we can read, and it says which baseline it
 used.**  (Measured, unchanged: the compression post's §4.11 item 8 already
 reads "（部分修好）" at `d90fca802237`, and our row for that article is
 4 / 3 / 10 - the two agree, item by item.)
+
+★ **R462: THE PEER HAS ALREADY CHOSEN TWO OF THE SLUGS -- and we adopt them.**
+Their 35th letter handed over the identifiers for two items, chosen on purpose
+(the rule is "assigned once, never re-derived"):
+
+* `desktop-buttons-not-mounted` -- the interop post's §4.8 item 15, the
+  desktop's Continue / Pause / Stop buttons (our register's §7.2 row 55, B20);
+* `memory-side-noop-fallback` -- the compression post's §4.11 item 8, the
+  memory side's NOOP fallback that keeps only a placeholder line (our
+  register's §7.2 row 2, B21).
+
+★ **why these two are worth recording before the other 140**: the whole point
+of a slug is that the two axes can key on the same string, and these two are
+the ones where **both sides have already written the item down** -- one side
+in the article, one side in the register.  ★ **and note the shape**: the peer
+names a slug after the *claim* (`<claim>`), while this section's own proposal
+was `<article>-<nn>-<claim>` ⇒ ⇒ **the two shapes can coexist** -- a slug is
+an opaque key; what matters is that it is chosen once and never re-derived
+⇒ ⇒ **and the remaining 140 rows still need 140 decisions.**
+
+★ **and the two slugs are also the two items where "the peer has caught up"
+was measured, not assumed** -- the interop post's §4.8 item 15 now reads
+"（已修）" and describes the three halves and their three different root
+causes, and the compression post's §4.11 item 8 reads "（部分修好）" with the
+remaining half named (the memory side still has no fidelity gauge of its own)
+⇒ ⇒ **the labels on our side and theirs agree on both.**
 
 
 ---
@@ -1355,6 +1394,39 @@ module under `rpc/` must have a production importer** (the mock is
 exempt -- it is a test double); and **the list itself must be imported by
 production code**. It also prints how many of each it measured -- "could
 not measure" is exit code 2, not green.
+
+★ **THE FOURTH HALF -- THE MOUNT -- WAS THE LAST ONE AND THE WORST ONE (R420w).**
+The three fixes above make the verbs *correct*: they name methods the daemon
+really serves, they travel over a transport that exists, and the mock no
+longer supplies the product's missing half.  **None of that puts a button on
+the screen.**  `SessionControl` was still rendered nowhere in production --
+only its own unit test and `full-session.e2e.test.tsx` referenced it -- so a
+user could not have found Continue / Pause / Stop at all.  The peer noticed
+this as its own third half ("the buttons were not mounted"), which is why
+this section had three halves and the surface really had four.
+
+The fix was a new shell row: `App.tsx` renders `<RunControlBar />`, and
+`RunControlBar.tsx` renders `<SessionControl ... />` -- the chain is
+`main.tsx` -> `App.tsx` -> `RunControlBar.tsx` -> `SessionControl.tsx`.  Its
+state is derived from the store (run state / the pause flag / the failure
+outcome) and the row appears only when there is an action to take.
+
+★ **AND THE GATE NOW MEASURES THE FOURTH LAYER.**  `scripts/check-desktop-rpc-surface.py`
+grew a layer L4 ("can a human get to it?"): L1 has a construction site, L2 the
+construction site has a caller, L3 the import closure from the entry point --
+**three layers that all pass while the user still cannot see the thing**,
+because the component is imported and rendered but hangs off a screen nobody
+opens.  The gate's own comment names this case: "the third half of the
+interop post's §4.8 item 15: `SessionControl` had no rendering point in
+production code".  ★ **and it strips comments before it scans** -- the first
+version of that scanner counted the string `<RunControlBar />` *inside a
+comment* as a rendering point, so "the buttons were removed" was invisible to
+the gate.
+
+★ **THE PEER'S SIDE HAS CAUGHT UP.**  The interop post's §4.8 item 15 now
+reads "（已修）" and describes the three halves and their three different root
+causes ⇒ ⇒ **the two axes agree on this item; the label no longer has to
+move.**  Its slug is `desktop-buttons-not-mounted` (see B17).
 
 Wiring `TaskMethods` into the daemon remains the alternative, but it needs a
 supervisor process the daemon does not start, and it still would not provide
@@ -4648,6 +4720,7 @@ starts from the truth):
 | 79 | **权限预设终于是个真的东西了 —— 而它此前是「文件里没人读的一行」，且选一次就把用户的「always allow」规则抹掉** —— 波次 80 / R459 收 B57（兑现 B52 #2 登记的两条承诺）：★ **三个缺陷必须一起修** —— ① `grants/setPreset` 往策略文档写 `{"version":1,"preset":"strict"}`，而**没有任何地方读回这个键** ⇒ 用户的选择只是文件里的一行；② 那次写是**整份覆盖**，而文档的另一半**就是**用户的「always allow」列表（`AetherCodeMethods.savePersistedRules` 写 `{"version":1,"rules":[...]}`）⇒ ⇒ **文件保住了名字和 `version`，丢了 `rules` 数组** ⇒ ⇒ ★ **另一个写手同病反过来**：加一条「always allow」规则时写一份全新文档 ⇒ ⇒ 它把 `preset` 键丢了 ⇒ ⇒ ★ **一个文件、三个写手（其中一个零调用方），各丢对方那一半**；③ **目录是手抄的，而且点名的工具名一个都不存在** —— TUI 的 `PresetSelector.tsx` 里 `PRESETS` 的 `toolCategories` 写的是 `fs.read` / `fs.glob` / `search.*` / `shell.command.*` / `fs.write`（产品真名是 `file_read` / `glob` / `grep` / `bash` / `file_write` / `file_edit` / `notebook_edit`），桌面端 `rpc/types.ts` 还有第二份 ⇒ ⇒ ⇒ **与 R458 的模型目录同病，隔一轮、隔一个面板** ⇒ ⇒ **⇒ 修法是「守护进程拥有这个预设」**：新叶 `PermissionPresets`（唯一目录，用真工具名）+ 新叶 `PermissionDocument`（策略文档的**唯一**读写口 ⇒ `writeRules` 保留 preset、`writePreset` 保留 rules ⇒ ★ **两个写手从此不可能互相抹掉，因为只有一处知道格式**）+ **预设的规则是「模板」**（每次应用时按 id 现算，**从不写进文档的 rules 数组** ⇒ ★ 这才让「用户的规则」与「选中的预设」成为同一份文档里的两个事实，而不是两个写手抢一个文件 ⇒ 换预设也不会留下旧预设的规则 —— 它们带标记 `PermissionPresets.RULE_REASON_PREFIX`）+ `AetherCodeEngine.applyPermissionPreset` 把模板装进**活策略**（`swapPolicy` ⇒ **预设有了效果，不只是记录**）+ `grants/list` 发布 `activePreset` 与 `presets` ⇒ ⇒ **徽章与卡片内容都是守护进程的答案**；⇒ ★ **客户端的拷贝全部删掉**（TUI 的 `PRESETS`、桌面端的 `rpc/types.ts` 目录、以及桌面端 app state 里那个存进 `localStorage` 的 `permissionPreset` —— **守护进程从不知道它存在**）⇒ ⇒ ★ **留着一份守护进程事实的拷贝，就是一个徽章可能说错的客户端**；⇒ ★ **顺带订正一句假注释**：`GrantHandlers` 的 javadoc 说「aethercode-tasks 依赖 aethercode-protocol」⇒ **方向正好相反**（protocol 依赖 tasks）⇒ ⇒ 信它的读者会把本类「简化」成 reactor 环 ⇒ ⇒ ★ **方向写错不是排版问题**：这正是本类用回调而不是用类型的原因，而本轮又加了第三个回调（预设源）；⇒ ⇒ **测试**：`PermissionPresetsR459Test` + `ApplyPermissionPresetR459Test` + `GrantMethodsT118Test`，外加一道**把目录与工具模块的真名对账**的门禁 —— **那正是能抓住 `fs.read` 的检查** ⇒ ⇒ ★ **而本轮还查出一条真缺陷：同一个面板里两处绑了同一批数字键** —— 预设卡片的「1/2/3 快速选第 n 个」与授权面板的「1-4 范围过滤」**是同一批键**，而 Ink 把每次按键发给**每一个**挂载的 hook ⇒ ⇒ **按一次范围过滤，同时就把一个权限预设应用了** ⇒ ⇒ ⇒ **一个过滤键改了权限姿态** ⇒ ⇒ ★ **而那个数字快捷键本身就是在客户端声称「目录有几项」** —— 目录归守护进程之后，客户端没有依据再声称 ⇒ ⇒ R458 的模型选择器（另一份归守护进程的目录）**根本没有数字快捷键** ⇒ ⇒ 数字键删掉：卡片用 ←/→ 导航、Enter 应用，范围过滤独占「1-4」；⇒ ⇒ ★ **还有两份拷贝跟着走**：TUI 自己的 mock 里 `presets: Set<"permissive"\|"cautious"\|"strict">` —— **第三份**，在客户端包里，在一条**零调用方**的路径上 ⇒ ⇒ **删掉，不是打补丁**（死路径上的一份拷贝，就是 somebody 哪天会调的那份）；`src/rpc.ts` 的 `GrantsSetPresetParams` 把同样三个 id 写成**类型联合** ⇒ ⇒ 现在是不透明的 `string`（校验预设名的是守护进程，`grants/setPreset` 答 `unknown preset: …`）；⇒ ⇒ ★ **连门禁自己的量具也换了** —— 第一版用 Java 味的「剥注释」扫描器去量 TypeScript：**它不认识正则字面量** ⇒ ⇒ `line.ts` 里围栏正则的反引号被当成模板串开头 ⇒ ⇒ **吞掉两千行代码** ⇒ ⇒ 门禁报「line 渲染器没有调用 grants/setPreset」，而**那段代码就在那儿** ⇒ ⇒ ⇒ **量错的门禁报错方向是任意的**（可能说多了，也可能说少了）⇒ ⇒ **只看红绿会把它读成产品的问题** ⇒ ⇒ 客户端改用 **TypeScript 编译器自己的 AST** 量 ⇒ ⇒ 量具配两条自检（正则里的反引号、散文里的撇号）—— **它们不许改变量到的结果**；⇒ ⇒ ★ **TUI 侧收口到一个叶模块** —— 新叶 `src/presetRows.ts` 是唯一的读者（`readPresetRows` / `readActivePreset`），**两个渲染器都用它**：Ink 面板先问 `grants/list`，只对老守护进程回落 `permission/list`（老守护进程不发布预设 ⇒ 面板就显示没有，**不猜**）；而 **line 渲染器此前压根没有预设面**，现在也会用守护进程的目录并调 `grants/setPreset` ⇒ ⇒ ★ **两个渲染器在这里差得最远**：一个画着手抄目录，另一个什么都没有。 | `aethercode/aethercode-permission/src/main/java/org/aethercode/permission/preset/PermissionPresets.java` / `aethercode/aethercode-permission/src/main/java/org/aethercode/permission/policy/PermissionDocument.java` / `aethercode/aethercode-sdk/src/main/java/org/aethercode/sdk/AetherCodeEngine.java` / `aethercode/aethercode-tasks/src/main/java/org/aethercode/tasks/rpc/GrantHandlers.java` / `aethercode/aethercode-protocol/src/main/java/org/aethercode/protocol/methods/GrantMethods.java` / `aethercode/aethercode-cli/src/main/java/org/aethercode/cli/DaemonRunner.java` | 80 | *this round* |
 | 80 | **登记表的「读数」自己会漂 —— 而这一条是对方第 34 封那句话逼出来的：「引用门禁输出还不够，还要写明取自哪一次输出」** —— 波次 81 / R460：★ 我方先照在**自己的登记表**上 ⇒ ⇒ **同一个基准被抄了三处**（§2.1 表头 / §2.4 当前状态行 / §十 那一行，各抄一遍文档头部已有的基准哈希）⇒ ⇒ **两份拷贝必然漂** ⇒ ⇒ 三处读数处全部改成**指向 §2.1 表头的两条轴**（文章轴 = 文档头部「博客基准」；产品轴 = 文档头部「产品源码当前形态」）⇒ ⇒ ★ **「已修」这一列同时依赖两轴**（标签来自对方的文章，判定对着我方的源码）⇒ ⇒ **只带一条基准就是半个坐标**；⇒ ★ **产品轴落后了四十轮**（文档头部写着 R420x（波次 39），而同一行后面已经记到 R455）⇒ ⇒ 改成 R460（波次 81），并让它**不许再落后于 §7.2 记到的最新一轮**；⇒ ★ **两处手写计数互相打架**（§2.1 表头「第三十六次重读」vs R455 补记「第四十七次重读」，而链上只记到三十六）⇒ ⇒ 「第四十七次」**不可核** ⇒ 按它自己指的那一段（第十八次重读，基线 `4e9b6169`）订正并换成**可跳转的锚点**；⇒ ⇒ **新门禁** `scripts/check-blog-register-baseline.py`（**五条不变量 + 五条反向验 + 量具自检 + 三态**）；⇒ ★ 顺带修掉 **D 表第 79 行被拆成四个物理行**（markdown 表格渲染到那儿就断了 ⇒ 最后一条登记根本不是表格行）⇒ ⇒ **表格的一行被拆开，读的人看到的是两段散文** | `doc/tech-docs/blog-gap-status-2026-12-05.md` / `doc/tech-docs/gap-register-r419-backlog.md` / `scripts/check-blog-register-baseline.py` | 81 | *this round* |
 | 81 | **「差 11 条」这个差距从来不存在 —— 它是我方自己的一段历史读数，被我方归到了对方名下** —— 波次 82 / R461：对方第 34 封报「你们那本 §2.1 记 23 / 11 / 100，而你们自己文章里同批 134 条按同一口径合出来是 34 / 11 / 89 ⇒ 差 11 条 ⇒ 文章那一侧是对的，笔记落在后面」⇒ ⇒ ★ **回源核实：对方那句事实陈述为真，我方那句归属是错的** —— ① 我方仓里确实有一处写着「23 / 11 / 100」（backlog 那段英文注记，R456 写的）；② **那个数是「我方」§2.1 在第二十六次重读（基线 `e613a98f`）时的值** —— 它在**我方自己的重读链上**，被我方归成了「他们那本 §2.1」⇒ ⇒ ⇒ **对方照着读回来没有读错，错的是我方的归属** ⇒ ⇒ ⇒ **那个「差 11 条」从来不存在**：我方 §2.1 在对方所读的基线 `7e81e4fd` 上**就已经是 134 / 34 / 11 / 89**（逐字可查），R460 之后仍是 ⇒ ⇒ ⇒ **两轴此刻逐条相等** ⇒ 对方的 §2.1 一个数都不用动 ⇒ ⇒ ★ **同一段的另一处也栽在同一个病上**：我方去**对方仓**（`d90fca802237`）里找「对方信里描述的那一轮」⇒ ⇒ ⇒ **那一轮在我方仓里**（我方 R455/R456）⇒ ⇒ ⇒ 而对方第 34 封犯了镜像的错（「你们仓 HEAD 是 `d90fca802237`」—— 那个哈希是**对方自己仓**的提交，提交信息自己写着「把评测篇那张表里过期的方法名个数跟上上游」）⇒ ⇒ ⇒ ⇒ **两处是同一种病：一个读数或一个哈希没有主人** ⇒ ⇒ ⇒ 而「读数要带取数时点」「说清是哪个仓」这两条，正是对方第 34 封自己提的规矩 ⇒ ⇒ ⇒ **修法（本轮）**：① 我方那两段英文注记按事实订正（不再把「我方的历史值」说成「对方那本笔记」；不再去对方仓里找我方的那一轮）；② §2.1 的重读链**每一轮单独成段**（空行隔开）⇒ 「这一处读数属于哪一轮」**一眼可答**；③ §2.1 表头写明「除表内小计以外的每一个三元读数都是点时值，引用要连它那一轮的日期与基线一起引用」；④ **门禁** `scripts/check-blog-register-baseline.py` 加两条不变量：**§2.1 里每一个含三元读数的段落必须以带日期的轮次头开头**（表内除外），**两份文档里每一个含三元读数的段落必须能说出它的基线**（段首带基线或轮次标记）⇒ ⇒ ⇒ **一条不带时点的读数从此没有落脚处** ⇒ ⇒ ★ **顺带订正我方 R456 的那条结论**（D 表 row 76）—— 那一格记的是「差在他们那本笔记」，**方向错了** ⇒ ⇒ ⇒ **证伪对方之后，顺手测出来的东西往往比对方说的那件事更重要** | `doc/tech-docs/blog-gap-status-2026-12-05.md` / `doc/tech-docs/gap-register-r419-backlog.md` / `scripts/check-blog-register-baseline.py` | 82 | *this round* |
+| 82 | **会动的数没有主人 —— 而「清单与源码一起漏掉一个键」的真触发条件，是抽取器把解析不了的常量引用静默跳过** —— 波次 83 / R462：对方第 35 / 36 / 37 封回源核 ⇒ ★ **① 几个哈希的归属核清了**：`git cat-file` 逐个核 ⇒ `33ccd889` 与 `554edbb9` 是**我方仓**的提交（前者是「第二十五次重读」，后者是 R420l），而 `7ec50dd6` / `f552a980` / `43864324` / `e613a98f` 才是**对方仓**的提交 ⇒ ⇒ **与 R461 那一次是同一种病：一个哈希没有主人**；② ★ **「公开面那几个数」的归属也核清了**：对方报的 39 / 6 **为真**，但那是 `33ccd889` 那一刻（我方 R420r）的真值；我方登记里写的 36 / 3 同样为真（R420l 那一刻）⇒ ⇒ **两个都不是当前真值**，当前真值是 48 / 15 / 2 / 1（发布面 50）⇒ ⇒ ⇒ **两边都是「历史值当现值」，不是「一个数错了」**（各修订点的读数逐个从 git 里取出来核过：R420l 36 / 3 / 38、R420r 39 / 6 / 41、R420t 46 / 13 / 48、R420u 48 / 15 / 50）；③ ★ **对方担心的「清单漏了三个记忆侧键」不成立**：那三个键在 R420r 就已入清单（36 → 39 与 3 → 6 正是那三个）⇒ 反向验实测：从清单删掉它们 ⇒ 门禁红（`source-only: memoryCompressions, memoryModelSummaries, memoryTagOnlyFallbacks`），两个类别同时删也红，改名一个也红 ⇒ **那套机制的前提不成立**（R420l 起抽取器就解析常量引用）；④ ★ **但真触发条件被核出来了**：抽取器解析不了的常量引用此前是**静默跳过** ⇒ 那才是「两边一起漏」的真入口 ⇒ 现在解析不了就是「NOT MEASURED」，不是绿（产品门禁 `scripts/check-public-surface-metrics-keys.py` 加一条不变量，反向验从三项扩到四项，第四项把源码里的 `MEMORY_COMPRESSIONS = "memoryCompressions"` 改成拼接表达式，由「CANNOT resolve」那条规则抓住）；⑤ **修法**：规范表（当前值的唯一一份）每格只留一个整数，历史一律进散文并各自带轮次 ⇒ ⇒ **新门禁** `scripts/check-register-public-surface-readings.py`（两份登记里凡是提到那四类的数，要么说清是当前值且等于清单现值，要么带同行的 `R###` 主人，否则「没主人的数」⇒ 红；三态 0 / 1 / 2 ＋ 四项反向验全咬）⇒ ⇒ ★ **这道门禁在开发中暴露了它自己的三处量具缺陷**（条件写反只查表格行、`round_before()` 写了却从没被调用、反向验第三项的锚点无效）—— **尺子坏了先怀疑尺子**；⑥ ★ **B20 的第四半补记进册**：挂载那一半（R420w：`App.tsx` → `RunControlBar` → `SessionControl`）与对方给的两个 slug 一并入册 ⇒ **B20 至此四半齐了** | `public-surface.json` / `MetricsCollector.snapshot` / `scripts/check-register-public-surface-readings.py` / `scripts/check-public-surface-metrics-keys.py` / `doc/tech-docs/blog-gap-status-2026-12-05.md` | 83 | *this round* |
 
 ★ **the Wave cell is the wave that added the row** -- that is what it is
 for rows 1-40 and for rows 60+. **For rows 41-59 it duplicates the row
