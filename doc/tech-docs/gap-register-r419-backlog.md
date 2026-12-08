@@ -1055,6 +1055,74 @@ this row is open. (A gate that said "the whole CLI must be ASCII" would be
 **wrong**: the CLI legitimately prints Chinese category names, and a gate that
 misstates the product's contract is worse than no gate.)
 
+### B65 · CLOSED (R485) -- the deliverable's FORM is a second signal, and it stays one
+
+**Shape:** the register's row 12 said the capability axis's escape hatch
+demands that the user spell out WHERE the result goes.  The re-read
+confirmed it: `IntentClassifier.PERSIST_MARKERS` held 27 markers and every
+one of them was a LANDING-POINT word ("save to", "写入", "落盘"), and
+`requestsWorkspaceChange` had exactly one escape hatch -- hitting that
+table.  So "帮我写一份 X 的设计稿" ("write me a design doc for X") named no
+destination, fell through to `Kind.UNCERTAIN`, and the read-only
+`navigator` profile was chosen => the write tool was pruned and the user
+got the document in the chat instead of on disk.
+
+=> Measured, not assumed: "写一份" is not in the domain axis's verb table
+(that one holds "写一个 / 写个 / 写一段"), and a bare "写" is not a
+standalone Chinese word either (the character after it is an ideograph),
+so the DOMAIN axis never sees it.  The capability axis is where the
+answer belongs.
+
+=> **Two questions, two tables.**  The landing point answers "WHERE does
+the result go?"; the deliverable's form answers "WHAT is the result?".
+They are independent, so they are independent tables:
+`DELIVERABLE_ARTIFACTS` sits NEXT TO `PERSIST_MARKERS`, never inside it.
+Merging them would either lose the direction requirement that keeps
+"保存" from firing on "保存当前进度", or lose the form requirement that
+keeps a poem in the chat.
+
+=> **Both halves are required.**  The noun alone would grant the write
+channel to "帮我解释一下设计稿的结构" (the user asked for an
+EXPLANATION), and the verb alone would grant it to "帮我写个函数" (the
+artefact is code, not a document).  ⇒ ⇒ two tables, and the question
+mirror stays.
+
+=> **★ AND THE CHINESE VERBS ARE COMPOUNDS ★** a bare "写" reads "这个
+文档是谁写的" (who wrote this document) as a request to write one; a bare
+"起草" reads "这个方案是谁起草的" the same way.  ⇒ ⇒ the MEASURE WORD is
+what makes the verb a request for a DOCUMENT (写一份 / 起草一份 /
+生成一份), and the attributive form (…的) never carries one.
+
+=> **★ THE HIT SURFACE WAS MEASURED BEFORE THE CODE WAS TOUCHED ★** a
+candidate rule was run over a corpus of 49 prompts (every prompt the
+intent tests pin, plus the new cases): it flipped 6 -- all of them the
+new scenarios -- and moved NONE of the 35 pinned ones.  A bare-verb
+candidate flipped "这个文档是谁写的" and "这个方案是谁起草的"; that is why
+the verbs are compounds.  ⇒ ⇒ **a judgement's width is measured, not
+chosen.**
+
+**★ AND A GATE ★** `scripts/check-intent-capability-axis.py` -- eight
+invariants, eight reverse checks, one of which must stay GREEN.  It
+measures the SHAPE: the two tables do not overlap; the rule needs BOTH
+halves; the question mirror is still there; the chat-sized artefact (the
+poem R411 measured) may not join the table; the DOMAIN axis must not read
+the deliverable table (the capability axis is additive); the
+production-verb table may not be empty.  ⇒ ⇒ every reverse check names
+the sentence its own rule must print (R484's Lesson 1846).
+
+**★ AND WHAT THIS ROUND DID NOT CLOSE ★** one finding is REGISTERED as
+its own row (§7.2 row 143, `未修`): the verdict's REASON names only the
+domain axis, so a turn that got the write channel through the capability
+axis publishes "no intent signal" -- and both the reason and the posture
+are on the wire.  ⇒ ⇒ that is the R413 family again (the text says one
+thing, the structure says another), only this time the text that lies is
+the verdict's own reason; fixing it means giving `Intent` a second
+reason, which is a contract change and therefore its own round.
+
+**What it buys:** a request for a document now reaches the producer
+posture, so the user gets a file instead of a chat message -- and the
+landing-point path is untouched.
+
 ### B64 · CLOSED (R484) -- the decay has ONE automatic trigger, and it never runs on the query thread
 
 **Shape:** the register's row 11 said the memory decay's throttle had a
@@ -1543,8 +1611,8 @@ coupling it was meant to remove. Slug uniqueness is checkable from the
 register; "this slug still points at the thing we registered" is checkable
 only by the human who chose it.
 
-**Why it is its own round:** 174 item-level rows carry an identity today
-  (§2.3 8 + §三 17 + §四 6 + §五 1 + §7.2 142). Each needs a slug **chosen on
+**Why it is its own round:** 176 item-level rows carry an identity today
+  (§2.3 8 + §三 17 + §四 6 + §五 1 + §7.2 144). Each needs a slug **chosen on
 purpose**, and a bulk-generated set would be derived from the current text --
 i.e. the failure, spelled differently. One round, one decision for every row
 that does not have one yet, plus the uniqueness gate.
@@ -5539,6 +5607,7 @@ starts from the truth):
 | 102 | **TUI 侧补上了档案覆盖入口：一条读者、两个渲染器、守护进程自己的清单** —— 波次 103 / R482（收 **B62**）：① ★ **缺陷**：`setProfile` 在整个 TUI 源码树里**零命中** —— 守护进程在 stdio 与 HTTP 两个传输上都注册它、`getState` 也发布着档案清单与生效中的覆盖，而 TUI 一个读者都没有 ⇒ ⇒ ★ **一个渲染器有、另一个没有的功能不是产品功能，是那个渲染器的功能**；② ★ **修法**：**一条读者、两个渲染器** —— `src/profileRows.ts` 读守护进程的答案（行字段沿用守护进程自己的 `name` / `label` / `description`），`src/components/ProfilePicker.tsx` 只负责画；`/profile` 走面板入口（带参数时仍走直连 RPC）；③ ★ **「auto」这一行是守护进程的话**（它不是一个档案，它是「没有覆盖」这件事本身，而 `setProfile` 自己认这个词）⇒ 文案写在**唯一一处**；④ ★ **顺带量到一处真陷阱**：**同一个事实，守护进程用两个名字发布**（`getState` 说 `profileOverride`，`setProfile` 的回答说 `profile`）⇒ 只读一个名字的读者会让**一半的回答看起来像「没有覆盖」**；⑤ ★ **一个被拒绝的覆盖不能本地生效** ⇒ TUI 把 `ok: false` 摊成错误提示；⑥ ★ **门禁** `aethercode-tui/scripts/test/r482-profile-picker.test.mjs`（**6 条不变量 + 10 项反向验 + 1 条必须保持绿**）⇒ ⇒ **它当场抓到四处「突变没落在它要测的那一处」** ⇒ ⇒ **判据要锚在「真的调用」上，不是锚在「提到过」上**；⑦ ★ **两个新发现登记为第 134 / 135 行（未修）**（能改不能看 / 从不显示判定）；★ **Java 侧一个字节都没动**（服务端早就服务这个能力，缺的是客户端）；★ 本轮不发信（用户指令：不再给其他任务发消息、不再理会任何新的消息） | `src/profileRows.ts` / `src/components/ProfilePicker.tsx` / `scripts/test/r482-profile-picker.test.mjs` | 103 | *this round* |
 | 103 | **the second tool-execution path is gated too** (the spring-ai `ToolAdapter` ran the tool with nobody's permission, never consulted the tool's own `checkPermissions`, and built its `CallContext` with a literal session id while the permission policy keys its skip registry by `ctx.sessionId()`) | `ToolAdapter.call` / `SpringAiChatClient.policySupplier` | 104 | *this round* |
 | 104 | **the memory decay has one automatic trigger, and it never runs on the query thread** (the query path ran the full-set recompute inline, so a query's latency depended on the size of the memory store, and two triggers could race) **★ and the full gate batch caught a red in `scripts/check-memory-audit-coverage.py` -- the behaviour was fine, the rule was anchored on a METHOD NAME ==> it is anchored on the CALL now, its enum parser no longer drops a hyphenated wire value, and every reverse check has to be caught by the rule it names** | `MemoryLifecycle.onQueryStart` / `MemoryLifecycle.requestDecayPass` / `scripts/check-memory-audit-coverage.py` | 105 | *this round* |
+| 105 | **the deliverable's form is a second signal, and it stays one** (the capability axis's escape hatch demanded that the user spell out WHERE the result goes, so "帮我写一份 X 的设计稿" got no write channel at all) | `IntentClassifier.DELIVERABLE_ARTIFACTS` / `IntentClassifier.DELIVERABLE_VERBS` / `IntentClassifier.requestsWorkspaceChange` | 106 | *this round* |
 
 ★ **the Wave cell is the wave that added the row** -- that is what it is
 for rows 1-40 and for rows 60+. **For rows 41-59 it duplicates the row

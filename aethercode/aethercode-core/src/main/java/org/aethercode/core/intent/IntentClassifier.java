@@ -492,6 +492,73 @@ public final class IntentClassifier {
             "export to", "output to", "dump to", "persist to", "store in");
 
     /**
+     * ★ R485: THE DELIVERABLE'S FORM — the SECOND, INDEPENDENT signal.
+     *
+     * <p>★ WHY A SECOND TABLE ★ {@link #PERSIST_MARKERS} answers "WHERE does
+     * the result go?" — every entry there carries a direction (到 / 成 / 为 /
+     * 进 / 盘 / 文件) or an English preposition, so the marker only fires
+     * when a DESTINATION is named.  This table answers a different
+     * question: "WHAT is the result?" — the artefact's FORM.
+     *
+     * <p>★ WHY THEY MUST NOT BE ONE TABLE ★ a landing point says nothing
+     * about the artefact ("save it to poem.txt" could be a poem, a diff or
+     * a report), and a form says nothing about the landing point ("write me
+     * a design doc" names no file).  Merging them would either lose the
+     * direction requirement that keeps "保存" from firing on "保存当前进度",
+     * or lose the form requirement that keeps a poem in the chat.
+     *
+     * <p>★ WHAT DOES NOT BELONG HERE ★ an artefact that fits in the chat.
+     * R411 measured the poem: "写一首关于秋天的打油诗" needs NO write
+     * channel unless a destination is named, because the poem IS the
+     * answer.  ⇒ ⇒ A short creative output is not a deliverable.
+     */
+    private static final List<String> DELIVERABLE_ARTIFACTS = List.of(
+            // Chinese — the file-shaped artefacts
+            "设计稿", "设计文档", "需求文档", "接口文档", "架构文档", "文档",
+            "报告", "方案", "说明书", "手册", "笔记", "清单", "大纲", "提纲",
+            "白皮书", "幻灯片", "讲稿", "会议纪要", "计划", "路线图",
+            // English
+            "readme", "doc", "spec", "proposal", "checklist", "notes", "guide",
+            "tutorial", "changelog", "adr", "rfc", "roadmap", "report", "plan",
+            "manual", "slides", "deck", "memo");
+
+    /**
+     * ★ R485: the PRODUCTION verbs — "the user asks for this artefact to be
+     * PRODUCED", not "the user mentions one".
+     *
+     * <p>★ WHY THE CHINESE FORMS ARE COMPOUNDS ★ a bare "写" would read
+     * "这个文档是谁写的" (who wrote this document) as a request to write
+     * one; a bare "起草" would read "这个方案是谁起草的" the same way.
+     * ⇒ ⇒ The measure word is what makes the verb a request for a
+     * DOCUMENT (写一份 / 起草一份 / 生成一份), and the attributive form
+     * (…的) never carries one.
+     *
+     * <p>★ WHY THE ENGLISH FORMS CARRY AN ARTICLE ★ "write a design doc" is
+     * a request; "who wrote this document" is a question about a document
+     * that already exists, and it has no article.
+     */
+    private static final List<String> DELIVERABLE_VERBS = deliverableVerbs();
+
+    /** the production verbs, in their compound form. */
+    private static List<String> deliverableVerbs() {
+        java.util.ArrayList<String> out = new java.util.ArrayList<>();
+        for (String verb : List.of("写", "起草", "撰写", "拟", "生成", "产出", "出", "做", "整理", "编制")) {
+            for (String measure : List.of("份", "个", "篇", "部", "本", "套", "张")) {
+                out.add(verb + measure);
+                out.add(verb + "一" + measure);
+            }
+        }
+        out.addAll(List.of(
+                "write a", "write an", "write the",
+                "draft a", "draft an", "draft the",
+                "produce a", "produce an",
+                "generate a", "generate an",
+                "create a", "create an", "create the",
+                "make a", "put together"));
+        return List.copyOf(out);
+    }
+
+    /**
      * R411 — the CAPABILITY axis, part 2: the request asks for an existing
      * thing to CHANGE.
      *
@@ -818,6 +885,20 @@ public final class IntentClassifier {
         //     artefact.
         if (question && requestHint && hasLocalAnchor(p, lower)
                 && firstHit(lower, CHANGE_VERBS) != null) {
+            return true;
+        }
+
+        // (4) ★ R485: THE DELIVERABLE'S FORM ★ the user asks for a
+        //     file-shaped artefact to be PRODUCED.  This is the second,
+        //     independent signal: PERSIST_MARKERS answers "WHERE does the
+        //     result go?", this one answers "WHAT is the result?".
+        //     ★ BOTH HALVES ARE REQUIRED ★ the noun alone would grant the
+        //     write channel to "帮我解释一下设计稿的结构" (the user asked
+        //     for an EXPLANATION), and the verb alone would grant it to
+        //     "帮我写个函数" (the artefact is code, not a document).
+        if (firstHit(lower, DELIVERABLE_ARTIFACTS) != null
+                && firstHit(lower, DELIVERABLE_VERBS) != null
+                && (!question || requestHint)) {
             return true;
         }
         return false;
