@@ -46,21 +46,96 @@ import java.util.concurrent.atomic.AtomicLong;
 public final class MetricsCollector {
 
     // Per-process counters.
+    // ★ EVERY COUNTER CARRIES ITS OWN BATCH MARKER ★ the marker is the
+    // round that introduced the counter, and it is the ONLY way a third
+    // party can group the counters mechanically -- so a counter without
+    // one cannot be grouped at all, and the reader has to guess from the
+    // prose above the group. Pinned by
+    // scripts/check-metrics-counter-batches.py.
+    /** R77: how many turns the engine started. Bumped once per query
+     *  dispatch, before the turn's event stream is consumed. */
     private final AtomicLong turnsStarted   = new AtomicLong();
+    /** R77: how many turns reached a terminal event. Bumped when the
+     *  turn's {@code RunEnd} event arrives. */
     private final AtomicLong turnsCompleted = new AtomicLong();
+    /** R77: how many tool calls were started. Bumped once per
+     *  {@code ToolUseStart} event. */
     private final AtomicLong toolCalls      = new AtomicLong();
+    /** R77: how many tool calls came back as an error. Bumped once per
+     *  {@code ToolResult} whose {@code isError()} is true. */
     private final AtomicLong toolErrors     = new AtomicLong();
+    /** R77: how many tool calls were RETRIED.
+     *
+     *  ★ NOT WIRED ★ nothing in the production sources increments this
+     *  counter. The retry paths that exist -- the sub-agent dispatch
+     *  wrapper in {@code AgentTool} and the SDK's retry helper -- never
+     *  reported here, so the snapshot publishes this key as 0. The key
+     *  stays in the published snapshot, so the declaration has to stay
+     *  with it. */
     private final AtomicLong toolRetries    = new AtomicLong();
+    /** R77: how many turns ended in a DETERMINISTIC HARD STOP (the loop
+     *  family: loop_detected, same_error_hard_stop, ...). Bumped when
+     *  the terminal event's stop reason is one of them. */
     private final AtomicLong loopStops      = new AtomicLong();
+    /** R77: how many times the permission policy ASKED the user.
+     *
+     *  ★ NOT WIRED ★ nothing in the production sources increments this
+     *  counter. The streaming executor's "Ask" branch does not ask the
+     *  user -- it refuses the call ("ask not supported in streaming
+     *  executor") -- and the policy that actually prompts the user lives
+     *  in another module and never reported here. The snapshot publishes
+     *  this key as 0. */
     private final AtomicLong permissionAsks = new AtomicLong();
+    /** R77: how many times the permission policy DENIED a tool call.
+     *
+     *  ★ NOT WIRED ★ nothing in the production sources increments this
+     *  counter: the executor's deny branch returns the refusal without
+     *  reporting it. The sibling counter {@code permissionAutoApprovals}
+     *  IS wired, and it covers the auto-approved branch only. The
+     *  snapshot publishes this key as 0. */
     private final AtomicLong permissionDenies = new AtomicLong();
+    /** R77: how many tool-result cache lookups HIT.
+     *
+     *  ★ NOT WIRED ★ nothing in the production sources increments this
+     *  counter. The executor's tool-result cache hits ARE counted -- by
+     *  {@code l3DedupHits}, which is the same cache under a later name --
+     *  so the real number lives under that spelling and this key is
+     *  published as 0.
+     *
+     *  ★ THIS JAVADOC NAMES NO OTHER ROUND ★ the field's own batch
+     *  marker is the only round mentioned here on purpose: a citation of
+     *  another round would make the compression-family gate read this
+     *  field as a member of the L1-L5 batch, and the two independent
+     *  derivations of that family would then disagree. ★ */
     private final AtomicLong cacheHits      = new AtomicLong();
+    /** R77: how many tool-result cache lookups MISSED.
+     *
+     *  ★ NOT WIRED ★ nothing in the production sources increments this
+     *  counter, and nothing counts a cache MISS anywhere: the executor's
+     *  cache-miss branch re-runs the tool without reporting. */
     private final AtomicLong cacheMisses    = new AtomicLong();
-    /** cumulative input tokens (across all LLM calls).
+    /** R250+7 baseline: cumulative input tokens (across all LLM calls).
      *  Populated by {@link #addTokens(int, int)} when the chat
-     *  client emits a {@code StreamEvent.Usage} event. */
+     *  client emits a {@code StreamEvent.Usage} event.
+     *
+     *  ★ WHY THIS MARKER IS A BASELINE AND NOT A ROUND ★ the round that
+     *  added this counter is NOT recorded in this repository: it is
+     *  absent from R77's counter list (that round named ten counters and
+     *  this is not one of them), and it is already present in this
+     *  repository's first commit ("Initial commit: AetherCode v0.2.65
+     *  (R250+7 complete)"). So the honest marker is the earliest round
+     *  this repository can PROVE the counter existed in. A third party
+     *  that groups by the first {@code R<round>} in this comment reads
+     *  "R250" -- which is exactly the claim, and not a guess. */
     private final AtomicLong inputTokens    = new AtomicLong();
-    /** cumulative output tokens. */
+    /** R250+7 baseline: cumulative output tokens (across all LLM calls).
+     *  Populated by {@link #addTokens(int, int)} from the same usage
+     *  event as {@code inputTokens}.
+     *
+     *  ★ WHY THIS MARKER IS A BASELINE AND NOT A ROUND ★ see the note on
+     *  {@code inputTokens}: the round that added this counter is not
+     *  recorded in this repository, so the marker names the baseline
+     *  snapshot the counter arrived with. */
     private final AtomicLong outputTokens   = new AtomicLong();
 
     // R718: 5-layer transcript-pruning pipeline telemetry.

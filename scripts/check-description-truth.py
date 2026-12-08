@@ -72,6 +72,7 @@ Exit code: 0 / 1 / 2
 # SOFTWARE.
 
 import argparse
+import bisect
 import os
 import re
 import shutil
@@ -115,6 +116,118 @@ CHRONOLOGY_MARKERS = [
     "历史 round",
 ]
 
+# ---------------------------------------------------------------- section 1b
+# A description that OPENS with an internal round number is the same defect
+# as a chronology marker in a different costume: the reader -- the model
+# that reads a tool schema, a user reading --help -- cannot look up R362,
+# and a leading "R362: ..." reads as if the round number were part of the
+# behaviour ("R80a: number of identical high-risk tool calls").
+#
+# ★ A LOG LINE IS A DIFFERENT THING ★ a log line's reader is a
+# developer with the repository in front of them, and "R271: pgid group-kill
+# unavailable" is a POINTER -- it says which change is responsible.  The
+# marker "Prior round" was information-free, which is why it went
+# everywhere; "R271" is information, so it stays in the log.  The
+# difference is measured, not assumed: a literal is a log line when the
+# statement it belongs to opens a logger call.
+#
+# ★ AND AN INTERNAL ENGINEERING NOTE IS A DIFFERENT THING AGAIN
+# ★ this repository declares the panel-intent registry's `gapNote`
+# to be internal: aethercode-tui/scripts/test/r362-panel-intents.test.mjs
+# asserts that a gapNote SHOULD cite the round that found the gap (it is
+# the audit trail) while a panel title may not.  Those literals are
+# exempt, and the exemption is the repository's own declaration -- not
+# this gate's taste.
+ROUND_OPENING = re.compile(r"^\s*R\d+[a-z]?\s*[:\uff1a]")
+
+# ★ THE DESCRIPTION FACES ★ every face where a reader (the
+# model, or a user) reads the string.  A face that never matches is a face
+# that measures nothing while looking like it measured everything -- so
+# the prefix carries no leading slash: the repo-relative path of a file at
+# the repository root starts with its first path segment.
+MODEL_FACES = (
+    "aethercode/aethercode-tools/src/main/",
+    "aethercode/aethercode-prompts/src/main/",
+)
+USER_FACES = (
+    "aethercode/aethercode-cli/src/main/",
+    "aethercode-tui/src/",
+    "aethercode-desktop/src/",
+    "aethercode-desktop/src-tauri/src/",
+    "aethercode-memory/src/",
+)
+
+# the logger shapes this repository actually uses
+JAVA_LOG_CALL = re.compile(r"\b(?:LOG|logger|LOGGER)\s*\.\s*(?:trace|debug|info|warn|error)\s*\(")
+RUST_LOG_CALL = re.compile(r"\blog::(?:trace|debug|info|warn|error)!\s*\(")
+TS_LOG_CALL = re.compile(r"\bconsole\s*\.\s*(?:log|info|warn|error|debug)\s*\(")
+
+# a `key:` / `key =` line -- how the internal-note exemption is found
+KEY_LINE = re.compile(r"^\s*([A-Za-z_$][\w$]*)\s*[:=]")
+
+
+def face_of(rel):
+    """The face a production file belongs to, or None (not a description face)."""
+    for f in MODEL_FACES:
+        if f in rel:
+            return "model"
+    for f in USER_FACES:
+        if f in rel:
+            return "user"
+    return None
+
+
+def statement_segment(src, off, spans):
+    """The text of the statement the literal at ``off`` belongs to.
+
+    Walks backwards over the source, stepping over whole literals (so a
+    ';' inside a string is not mistaken for a statement boundary), and
+    stops at the previous ';', '{' or '}'.
+
+    ★ THE SPAN LOOKUP IS A BINARY SEARCH ★ a linear scan
+    per step would be quadratic in the file size, and this gate runs on
+    every production source in the repository.
+    """
+    starts = [s for s, _e in spans]
+    ends = [e for _s, e in spans]
+    i = off - 1
+    while i >= 0:
+        k = bisect.bisect_right(starts, i) - 1
+        if k >= 0 and i < ends[k]:
+            i = starts[k] - 1
+            continue
+        if src[i] in ";{}":
+            break
+        i -= 1
+    return src[i + 1:off]
+
+
+def is_log_literal(src, off, spans, lang):
+    """True when the literal at ``off`` is an argument of a logger call."""
+    seg = statement_segment(src, off, spans)
+    if lang == "rust":
+        return bool(RUST_LOG_CALL.search(seg))
+    if lang == "ts":
+        return bool(TS_LOG_CALL.search(seg))
+    return bool(JAVA_LOG_CALL.search(seg))
+
+
+def is_internal_note(lines, line_no):
+    """True when the literal on ``line_no`` is the value of an internal field.
+
+    The nearest `key:` / `key =` line above the literal decides.  This
+    repository's declared internal field is `gapNote` (see above).
+    """
+    for ln in range(line_no, max(-1, line_no - 80), -1):
+        m = KEY_LINE.match(lines[ln])
+        if m:
+            return m.group(1) in INTERNAL_NOTE_KEYS
+        stripped = lines[ln].strip()
+        if stripped.endswith(";") or stripped.endswith("}"):
+            return False
+    return False
+
+
 # ---------------------------------------------------------------- section 2
 # (file, exact string that must not appear anywhere in that file -- not even
 # as a quotation, because a gate that lets the false sentence be quoted is
@@ -155,8 +268,13 @@ NO_CALLER_CLAIMS = [
 # Exemptions: exact strings allowed to stay, with the reason.  An exemption
 # that no longer applies is STALE and turns the gate red.
 EXEMPTIONS = {
-    # "": "",
+    # "": ""
 }
+
+# ★ THE INTERNAL-NOTE FIELDS ★ the object fields this
+# repository declares INTERNAL: their text is an engineering record, not
+# user-facing copy, so it may cite the round that produced it.
+INTERNAL_NOTE_KEYS = ("gapNote",)
 
 
 # ------------------------------------------------------------------ helpers
@@ -235,7 +353,15 @@ def strip_comments(src: str) -> str:
 
 
 def string_literals(src: str):
-    """Yield (offset, literal_text) for every string literal in ``src``."""
+    """Yield (offset, literal_text, end_offset) for every string literal.
+
+    ★ WHY THE END OFFSET IS PART OF THE YIELD ★ the caller
+    has to know where the literal STOPS, not only where it starts: to
+    tell a log line from a description it walks backwards over the
+    statement, and must not mistake a ';' inside a string for a
+    statement boundary.  One scanner, one truth -- a second scanner that
+    computed only the start would be a second copy of this one. ★
+    """
     i = 0
     n = len(src)
     while i < n:
@@ -251,7 +377,7 @@ def string_literals(src: str):
                     break
                 buf.append(src[j])
                 j += 1
-            yield i, "".join(buf)
+            yield i, "".join(buf), j + 1
             i = j + 1
             continue
         i += 1
@@ -385,15 +511,16 @@ def tsrs_literals(src, lang):
                 close = '"' + m.group(1)
                 end = src.find(close, m.end())
                 lit = src[m.end(): n if end < 0 else end]
-                yield i, lit
-                i = n if end < 0 else end + len(close)
+                lit_end = n if end < 0 else end + len(close)
+                yield i, lit, lit_end
+                i = lit_end
                 prev_significant = '"'
                 continue
 
         if c == '"' or c == "`":
             end, lit, closed = _read_quoted(src, i, c)
             if closed:
-                yield i, lit
+                yield i, lit, end
             i = end
             prev_significant = c
             continue
@@ -404,13 +531,13 @@ def tsrs_literals(src, lang):
                 if not m:
                     i += 1          # a lifetime, not a literal
                     continue
-                yield i, m.group(1)
+                yield i, m.group(1), m.end()
                 i = m.end()
                 prev_significant = "'"
                 continue
             end, lit, closed = _read_quoted(src, i, "'")
             if closed:
-                yield i, lit
+                yield i, lit, end
             i = end
             prev_significant = "'"
             continue
@@ -514,9 +641,18 @@ def other_production_sources(root: Path):
 
 
 # ------------------------------------------------------------------- checks
+# ★ WHAT THE LAST RUN MEASURED ★ per face, the number of
+# description literals the round-opening rule actually looked at.  Filled
+# by check(); printed by main().  A face that is missing from this table
+# was never reached -- which is exactly the failure the table exists to
+# make visible.
+LAST_FACE_COUNTS = {}
+
+
 def check(root: Path):
     problems = []
     checked = 0
+    LAST_FACE_COUNTS.clear()
 
     texts = {}
     for rel, path in main_java_files(root):
@@ -535,7 +671,7 @@ def check(root: Path):
     literals_scanned = 0
     for rel, text in texts.items():
         stripped = strip_comments(text)
-        for off, lit in string_literals(stripped):
+        for off, lit, _end in string_literals(stripped):
             literals_scanned += 1
             for marker in CHRONOLOGY_MARKERS:
                 if marker in lit:
@@ -561,7 +697,7 @@ def check(root: Path):
             continue
         if lang == "rust":
             text = blank_rust_test_modules(text)
-        for off, lit in tsrs_literals(text, lang):
+        for off, lit, _end in tsrs_literals(text, lang):
             literals_scanned += 1
             for marker in CHRONOLOGY_MARKERS:
                 if marker in lit:
@@ -574,6 +710,63 @@ def check(root: Path):
                         % (rel, line, lang, marker))
                     checked += 1
                     break
+
+    # -- 1c) a description must not OPEN with an internal round id -------
+    #     ★ THE MODEL- AND USER-VISIBLE FACES ONLY ★ a log
+    #     line keeps its round breadcrumb (the developer reading the log
+    #     CAN look the round up), and an internal engineering note keeps
+    #     its citation (the repository declares `gapNote` to be internal).
+    for rel, text in texts.items():
+        face = face_of(rel)
+        if face is None:
+            continue
+        stripped = strip_comments(text)
+        lits = list(string_literals(stripped))
+        spans = [(off, end) for off, _t, end in lits]
+        LAST_FACE_COUNTS[face] = LAST_FACE_COUNTS.get(face, 0) + len(lits)
+        for off, lit, _end in lits:
+            if not ROUND_OPENING.search(lit):
+                continue
+            if is_log_literal(stripped, off, spans, "java"):
+                continue
+            line = stripped.count("\n", 0, off) + 1
+            problems.append(
+                "%s:%d -- this %s description OPENS with an internal round id "
+                "(%r) => the reader (the model, or a user) cannot look that round "
+                "up, and a leading round id reads as if it were part of the "
+                "behaviour; the history belongs in a comment"
+                % (rel, line, face, lit[:70]))
+            checked += 1
+
+    for rel, path, lang in other_production_sources(root):
+        face = face_of(rel)
+        if face is None:
+            continue
+        text, err = read(path)
+        if text is None:
+            problems.append("NOT MEASURED: %s could not be read: %s" % (rel, err))
+            continue
+        if lang == "rust":
+            text = blank_rust_test_modules(text)
+        lits = list(tsrs_literals(text, lang))
+        spans = [(off, end) for off, _t, end in lits]
+        lines = text.splitlines()
+        LAST_FACE_COUNTS[face] = LAST_FACE_COUNTS.get(face, 0) + len(lits)
+        for off, lit, _end in lits:
+            if not ROUND_OPENING.search(lit):
+                continue
+            if is_log_literal(text, off, spans, lang):
+                continue
+            line_no = text.count("\n", 0, off)
+            if lang == "ts" and is_internal_note(lines, line_no):
+                continue
+            problems.append(
+                "%s:%d -- this %s description OPENS with an internal round id "
+                "(%r) => the reader (the model, or a user) cannot look that round "
+                "up, and a leading round id reads as if it were part of the "
+                "behaviour; the history belongs in a comment"
+                % (rel, line_no + 1, face, lit[:70]))
+            checked += 1
 
     # -- 2) the known-false claims are gone, the truth is stated ---------
     for rel, claim, why in FORBIDDEN:
@@ -655,13 +848,17 @@ def self_check():
     problems = []
 
     def lits(src, lang="ts"):
-        return [t for _, t in tsrs_literals(src, lang)]
+        return [t for _, t, _e in tsrs_literals(src, lang)]
 
     # -- the Java scanner --
-    if [t for _, t in string_literals('"a" + "b"')] != ["a", "b"]:
+    if [t for _, t, _e in string_literals('"a" + "b"')] != ["a", "b"]:
         problems.append("the Java literal scanner miscounts two literals")
-    if [t for _, t in string_literals('"a\\"b"')] != ['a"b']:
+    if [t for _, t, _e in string_literals('"a\\"b"')] != ['a"b']:
         problems.append("the Java literal scanner mishandles an escaped quote")
+    # the end offset is what lets a caller walk back over a statement
+    spans = [(o, e) for o, _t, e in string_literals('"a" + "b"')]
+    if spans != [(0, 3), (6, 9)]:
+        problems.append("the Java literal scanner reports the wrong end offsets")
 
     # -- the TypeScript scanner --
     if lits('const a = "x";') != ["x"]:
@@ -694,6 +891,38 @@ def self_check():
         problems.append("the Rust scanner cuts a literal at a comment marker")
     if lits("let s = \"a/*b\";", "rust") != ["a/*b"]:
         problems.append("the Rust scanner cuts a literal at a block-comment marker")
+
+    # -- the round-opening rule --
+    if not ROUND_OPENING.search("R362: name of an agent"):
+        problems.append("the round-opening scanner misses a round id at the front")
+    if not ROUND_OPENING.search("  R80a: threshold"):
+        problems.append("the round-opening scanner misses a leading indent")
+    if ROUND_OPENING.search("the daemon has NO update RPC at all"):
+        problems.append("the round-opening scanner fires on ordinary prose")
+
+    # -- the log-line test --
+    src = 'LOG.warn("x");'
+    lit_list = list(string_literals(src))
+    spans = [(o, e) for o, _t, e in lit_list]
+    if not is_log_literal(src, lit_list[0][0], spans, "java"):
+        problems.append("the log-literal test does not see a logger call")
+    src = 'int x = "y";'
+    lit_list = list(string_literals(src))
+    spans = [(o, e) for o, _t, e in lit_list]
+    if is_log_literal(src, lit_list[0][0], spans, "java"):
+        problems.append("the log-literal test calls a plain literal a log line")
+    # a ';' inside a string must not end the statement early
+    src = 'LOG.warn("a;b"); int x = "c";'
+    lit_list = list(string_literals(src))
+    spans = [(o, e) for o, _t, e in lit_list]
+    if not is_log_literal(src, lit_list[0][0], spans, "java"):
+        problems.append("the log-literal test is defeated by a ';' inside a string")
+
+    # -- the internal-note test --
+    if not is_internal_note(['  gapNote:', '    "R374: x",'], 1):
+        problems.append("the internal-note test does not recognise a gapNote")
+    if is_internal_note(['  title:', '    "Update",'], 1):
+        problems.append("the internal-note test exempts a user-facing title")
 
     # -- the Rust test-module blanking --
     sample = "#[cfg(test)]\nmod t {\n  let s = \"x\";\n}\nlet p = \"y\";\n"
@@ -743,6 +972,11 @@ REVERSE_MUTATIONS = [
      '"NEEDS_CWD"',
      '"NEEDS_CWD prior round"',
      "carries development history"),
+    ("8. a description opens with a round id",
+     "aethercode/aethercode-tools/src/main/java/org/aethercode/tools/task/AgentTool.java",
+     '"Name of an agent from AgentRegistry',
+     '"R362: name of an agent from AgentRegistry',
+     "OPENS with an internal round id"),
     ("7. a Chinese development-history marker comes back",
      "aethercode/aethercode-sdk/src/main/java/org/aethercode/sdk/RetryHelper.java",
      '"attempt {} of {} failed: {}"',
@@ -839,6 +1073,13 @@ def main():
     print()
     print("checked %d invariant(s), over %d description literal(s) in the "
           "production sources (java + typescript + rust)" % (checked, literals))
+    print("the round-opening rule looked at %d literal(s) on the model face "
+          "and %d on the user face"
+          % (LAST_FACE_COUNTS.get("model", 0), LAST_FACE_COUNTS.get("user", 0)))
+    for face in sorted(LAST_FACE_COUNTS):
+        if LAST_FACE_COUNTS[face] == 0:
+            print("  X the %s face was reached but held no literal -- the rule "
+                  "measured nothing there" % face)
     if problems:
         print("BROKEN: %d problem(s)" % len(problems))
         return 1

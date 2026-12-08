@@ -181,12 +181,12 @@ public class Main implements Callable<Integer> {
     @Option(names = {"--loop-detect-threshold"}, description = "Number of identical tool calls in the window that triggers a stop (default 3). Must be <= window.")
     int loopDetectThreshold = 3;
 
-    /** threshold for the high-risk tool pattern. Default 4 (was 2
-     *  in the prior round). The prior round's default of 2 fired whenever any high-risk
-     *  tool was called twice in 8 turns, regardless of input. Bumped
-     *  to 4 + full-fingerprint matching so legitimate exploration
+    /** R80a: threshold for the high-risk tool pattern. Default 4 (it
+     *  was 2 before R80a). The old default of 2 fired whenever any high-risk
+     *  tool was called twice in 8 turns, regardless of input. R80a bumped
+     *  it to 4 + full-fingerprint matching so legitimate exploration
      *  (e.g. `ls` then `cat`) is no longer killed as a "loop". */
-    @Option(names = {"--loop-detect-high-risk-threshold"}, description = "R80a: number of identical high-risk tool calls (same tool name + same input) that triggers a stop (default 4). Set to 0 to disable the high-risk pattern.")
+    @Option(names = {"--loop-detect-high-risk-threshold"}, description = "Number of identical high-risk tool calls (same tool name + same input) that triggers a stop (default 4). Set to 0 to disable the high-risk pattern.")
     int loopDetectHighRiskThreshold = 4;
 
     @Option(names = {"--no-color"}, description = "Disable ANSI colours in the TUI.")
@@ -206,7 +206,7 @@ public class Main implements Callable<Integer> {
      * the daemon uses the R343 cascade (install-dir yaml →
      * cwd yaml → bundled yaml → bundledDefaults()).
      */
-    @Option(names = {"--providers-yaml"}, description = "R343: explicit path to a single providers.yaml file. Overrides the install-dir + cwd cascade. Same as AETHERCODE_PROVIDERS_YAML env var (flag wins).")
+    @Option(names = {"--providers-yaml"}, description = "Explicit path to a single providers.yaml file. Overrides the install-dir + cwd cascade. Same as AETHERCODE_PROVIDERS_YAML env var (flag wins).")
     Path providersYamlOverride;
 
     /**
@@ -217,13 +217,16 @@ public class Main implements Callable<Integer> {
      * launched from a build / target dir and the operator
      * wants to point at a separate "installed as if" tree.
      */
-    @Option(names = {"--install-dir"}, description = "R343: install directory whose providers.yaml is the global catalogue. Default: parent dir of the daemon jar.")
+    @Option(names = {"--install-dir"}, description = "Install directory whose providers.yaml is the global catalogue. Default: parent dir of the daemon jar.")
     Path installDirOverride;
 
     @Option(names = {"--mcp-config"}, description = "Path to mcp.json. Default: .aethercode/mcp.json in cwd.")
     Path mcpConfig;
 
-    @Option(names = {"--sessions-dir"}, description = "R6: multi-session transcript directory. Default: .aethercode/sessions in cwd.")
+    /** R6: multi-session transcript directory. Where the daemon keeps one
+     *  transcript file per session, so a second client -- or a restart --
+     *  can pick the session back up. */
+    @Option(names = {"--sessions-dir"}, description = "Multi-session transcript directory. Default: .aethercode/sessions in cwd.")
     Path sessionsDir;
 
     /** R388: the git repo new worktrees are attached
@@ -242,7 +245,7 @@ public class Main implements Callable<Integer> {
      *  ran in plain-directory mode while the RPCs
      *  looked like they were doing git isolation. */
     @Option(names = {"--worktree-source-repo"},
-            description = "R388: git repo that new worktrees attach to. Enables real `git worktree` isolation. "
+            description = "Git repo that new worktrees attach to. Enables real `git worktree` isolation. "
                     + "Falls back to AETHERCODE_WORKTREE_SOURCE_REPO, then to plain-directory mode.")
     String worktreeSourceRepo;
 
@@ -260,7 +263,7 @@ public class Main implements Callable<Integer> {
     boolean noAgents = false;
 
     /**
-     * disable the AetherCodeAgent create-agent
+     * R173: disable the AetherCodeAgent create-agent
      * system-prompt fragment. The fragment adds explicit
      * "call todo_write first", "batch related tool calls",
      * and "do not stop after the first tool call" rules
@@ -270,7 +273,7 @@ public class Main implements Callable<Integer> {
      * set {@code AETHERCODE_CREATE_AGENT=false}.
      */
     @Option(names = {"--no-create-agent"},
-            description = "R173: disable the AetherCodeAgent create-agent system-prompt fragment.")
+            description = "Disable the AetherCodeAgent create-agent system-prompt fragment.")
     boolean noCreateAgent = false;
 
     /** opt-out helper. Reads the CLI flag and the
@@ -287,12 +290,12 @@ public class Main implements Callable<Integer> {
         return !noCreateAgent;
     }
 
-    /** headless daemon mode. The process reads JSON-RPC 2.0
+    /** R29: headless daemon mode. The process reads JSON-RPC 2.0
      *  messages from stdin and writes them to stdout. Tools (TUI,
      *  multica, custom orchestrators) spawn this process and
      *  pipe requests through it. Mutually exclusive with the
      *  REPL. */
-    @Option(names = {"--daemon"}, description = "R29: run as a headless JSON-RPC daemon. Reads requests from stdin, writes responses / notifications to stdout. Logging goes to stderr.")
+    @Option(names = {"--daemon"}, description = "Run as a headless JSON-RPC daemon. Reads requests from stdin, writes responses / notifications to stdout. Logging goes to stderr.")
     boolean daemon;
 
     /** HTTP listener port. When > 0 (and {@link #daemon} is set),
@@ -301,7 +304,7 @@ public class Main implements Callable<Integer> {
     @Option(names = {"--daemon-port"}, description = "If > 0, expose the JSON-RPC interface over HTTP on the given port. Works alongside --daemon stdio.")
     int daemonPort = 0;
 
-    /** HTTP+WebSocket listener port. When > 0, the daemon runs
+    /** R80: HTTP+WebSocket listener port. When > 0, the daemon runs
      *  in HTTP mode (no stdio) and accepts multiple WebSocket clients
      *  at ws://localhost:N/ws. Set to 0 to disable (default).
      *
@@ -309,7 +312,7 @@ public class Main implements Callable<Integer> {
      *  desktop-app frontends (Tauri, Electron, native, …) because
      *  each client gets its own connection and the engine state is
      *  shared across all of them. */
-    @Option(names = {"--http-port"}, description = "R80: if > 0, run the daemon in HTTP+WebSocket mode on the given port. The JSON-RPC 2.0 surface is exposed at ws://localhost:N/ws. Multiple clients share the same engine. Mutually exclusive with --daemon.")
+    @Option(names = {"--http-port"}, description = "If > 0, run the daemon in HTTP+WebSocket mode on the given port. The JSON-RPC 2.0 surface is exposed at ws://localhost:N/ws. Multiple clients share the same engine. Mutually exclusive with --daemon.")
     int httpPort = 0;
 
     public static void main(String[] args) {
@@ -493,7 +496,8 @@ public class Main implements Callable<Integer> {
                 sb.append(line);
             }
         } catch (Exception e) {
-            System.err.println("R747: failed to read prompt from stdin: " + e);
+            // R747: the stream-json stdin path.
+            System.err.println("failed to read prompt from stdin: " + e);
             return null;
         }
         String raw = sb.toString().trim();

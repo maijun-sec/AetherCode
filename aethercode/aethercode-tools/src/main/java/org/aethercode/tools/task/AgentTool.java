@@ -116,7 +116,7 @@ public class AgentTool {
         // tool-policy filter still applies (R362 does not
         // introduce per-agent tool whitelists yet).
         props.put("agent_name", Tools.stringProp(
-                "R362: name of an agent from AgentRegistry (~/.aethercode/agents/<name>). " +
+                "Name of an agent from AgentRegistry (~/.aethercode/agents/<name>). " +
                 "Use list_agents to discover. Takes priority over 'role' when both are supplied."));
         // background mode. If true, the call returns
         // immediately with a subagent job id; the subagent
