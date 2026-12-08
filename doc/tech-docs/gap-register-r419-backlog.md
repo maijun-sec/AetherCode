@@ -1055,7 +1055,7 @@ this row is open. (A gate that said "the whole CLI must be ASCII" would be
 **wrong**: the CLI legitimately prints Chinese category names, and a gate that
 misstates the product's contract is worse than no gate.)
 
-### B17 · Every item-level row of the gap register needs a stable identifier -- today a row's identity lives in the ARTICLE's text
+### B17 · CLOSED (R478) -- every item-level row of the gap register now carries its own stable identifier
 
 **Shape:** the register addresses a gap by **where the article puts it**, not
 by anything that belongs to the register itself:
@@ -1099,8 +1099,8 @@ coupling it was meant to remove. Slug uniqueness is checkable from the
 register; "this slug still points at the thing we registered" is checkable
 only by the human who chose it.
 
-**Why it is its own round:** 158 item-level rows carry an identity today
-  (§2.3 8 + §三 17 + §四 6 + §五 1 + §7.2 126). Each needs a slug **chosen on
+**Why it is its own round:** 159 item-level rows carry an identity today
+  (§2.3 8 + §三 17 + §四 6 + §五 1 + §7.2 127). Each needs a slug **chosen on
 purpose**, and a bulk-generated set would be derived from the current text --
 i.e. the failure, spelled differently. One round, one decision for every row
 that does not have one yet, plus the uniqueness gate.
@@ -1198,6 +1198,38 @@ remaining half named (the memory side still has no fidelity gauge of its own)
 
 
 ---
+
+★ **R478: closed by giving every item-level row its own slug -- 159 of them.**
+`★ **R478: closed by giving every item-level row its own slug -- 159 of them.**
+The register had 159 item-level rows (§2.3 8 + §三 17 + §四 6 + §五 1 +
+§7.2 127).  Each one now carries a short ASCII slug, assigned once, from
+the SUBSTANCE of the claim, and never re-derived.
+
+The shape is `<scope>-<nn>-<claim>`, and ★ **both the scope and the number
+are OURS**:
+
+- the blog rows (§2.3 / §三 / §四 / §五): the scope is the article slug,
+and the number is that article's own ordinal in this register;
+§2.3 keeps the backlog's own tag (A3..A10) because that label is ours;
+- §7.2 (the register's OWN findings): the scope is the subsystem, and the
+number is that subsystem's ordinal in this register;
+
+★ **no blog section number, ordinal or title is in any slug** -- that is
+the coupling this closes.
+
+The gate is `scripts/check-item-slug-uniqueness.py` (6 invariants + 6
+reverse checks, wave 99 / R478).  It reads the REGISTER ONLY: a gate that
+resolves a slug by looking the article's text up would put the coupling
+back.  What it measures: every row has a slug; every slug is lower-case
+ASCII kebab-case; no two rows share one; a blog row's slug starts with
+ITS OWN article; the number is the register's own sequence (recomputed by
+the gate); the row count and the slug count agree.
+
+★ **ONE of its six reverse checks must STAY GREEN**: renaming a slug to
+another unique, well-formed slug must not turn it red -- because "does
+this slug still point at the thing it was chosen for" is a question only
+the person who chose it can answer.  ⇒ the wording half is the human's;
+the gate owns the shape and the uniqueness.
 
 ### B18 - CLOSED (R437) - `/api/methods` hid a third of the RPC surface: 62 served methods were invisible, and the map that called itself "canonical" was never compared with anything
 
@@ -5056,6 +5088,7 @@ starts from the truth):
 | 95 | **Header 的并发药丸接上了：那粒 CSS 逐字承诺「点击 → `setConcurrencyProfile('low')`」的背压药丸现在真的渲染、真的可点；只读那粒连同它的 CSS 规则一起删** —— 波次 96 / R475（收 **B50**）：① ★ **三处承诺、零处渲染**：`Header.css` 的 `.header-backpressure` 规则注释逐字写着「The button is clickable → calls setConcurrencyProfile('low') so the user has a one-click 调低并发 affordance」，store 里 `requestConcurrencyProfile` 的 javadoc 写着「the Header's backpressure pill calls this」，SettingsPanel 的注释写着那两个药丸在「the StatusBar / Header」⇒ ⇒ **三处都在承诺同一粒药丸，而它一个渲染点都没有**（那两粒药丸当时只是 CSS 的死规则，被死 CSS 门禁的豁免表按**缺口编号**登记着）⇒ ⇒ **CSS 的注释不是装饰，是一份契约** —— 它逐字写下了「可点」这件事，而代码里没有那个可点的东西；② ★ **裁定：接上「一键调低并发」那粒，删掉只读那粒** —— StatusBar **已经有**同一个状态的内存徽章 ⇒ 再加一粒只读的只是把同一个信息摆两遍；而 StatusBar 那粒徽章**只打开设置面板、不提供动作** ⇒ ⇒ **Header 这粒只做别处没有的那件事**：守护进程报 `engineStats.backpressured` 时渲染一个 `<button>`，点一下调 `requestConcurrencyProfile('low')` ⇒ **只读的 `.header-throttle` 连同它的 CSS 规则一起删**（状态在 StatusBar 徽章上）；③ ★ **豁免表那一条随之删除** —— 它登记的是一条**活**规则 ⇒ 那是真相的第二份拷贝，而且**无声地过期**（那正是这道门禁的过期自检要抓的东西）⇒ 另有两处注释改成现在为真（store 的 javadoc 与 SettingsPanel 的注释）；④ ★ **测试** `HeaderR475BackpressurePill.test.tsx`（8 例：渲染 / 不渲染 / 无数据不渲染 / 点击调 `low` ＋ 四条源码钉） | `Header` / `Header.css` / `store.requestConcurrencyProfile` / `scripts/check-desktop-dead-css.py` | 96 | *this round* |
 | 96 | **eval CLI 的文本输出强制 UTF-8：JVM 把 stdout 建成平台原生字符集，而 CLI 合法地打印中文类目名 ⇒ 那些字节以 GBK 出货，UTF-8 消费者读到乱码，且输出里没有任何地方说明编码** —— 波次 97 / R476（收 **B16**）：① ★ **根因不在源编码**（class 文件里的字节是对的，`project.build.sourceEncoding=UTF-8` 也设了）⇒ 是 **print 这一步**（本机 `stdout.encoding=GBK`；`-Dfile.encoding=UTF-8` **只改 file.encoding，不改 stdout**）；② ★ **修法选「强制 UTF-8」而不是「文本面纯 ASCII」** —— 后者会**误述产品契约**（CLI 合法地打印中文类目名 ⇒ 「整个 CLI 必须 ASCII」是**错的规则**，而**误述契约的门禁比没有门禁更坏**）⇒ `Cli.main` 把 stdout（与 stderr）显式包成 UTF-8 `PrintStream`；③ ★ **代价如实写**：GBK 控制台（cmd 的 936 代码页）上中文会变乱码，除非控制台本身是 UTF-8（`chcp 65001` / Windows Terminal）⇒ **把猜测从消费者挪到生产者**，不是零成本；④ ★ **测试在**任何**主机上都咬**：捕获流用**显式 ISO-8859-1**（一个装不下中文的字节坑）⇒ 未修的 CLI 会把类目名写成 `?` 字节 ⇒ 且走 `Cli.main(String[])` 那个**决定编码**的入口（直接调命令只量到调用方的流）⇒ **反向验实测**：摘掉修法 ⇒ 3 条里 2 条变红；⑤ ★ **顺带量到自己断言的语义坑**：AssertJ 的 `contains(byte[])` 是「**这些字节逐个都出现过**」，不是「这段字节序列在里面」⇒ 第一版用它写 ⇒ 「不含 GBK 字节」那条**假失败**（GBK 那段明明不在输出里，只是其中两个字节单独出现过）⇒ 改用序列语义（`containsSequence`；负向版本本仓没有 ⇒ 自己按序列找）⇒ ★ **假失败是好的噪音**：它把量具的语义**显形**了 | `Cli.main` / `Cli.utf8` / `CliUtf8OutputR476Test` / `EvalCategories` | 97 | *this round* |
 | 97 | **十项同意矩阵接上了：守护进程成为答案的唯一主人并发布它，两个渲染面各画一份「已发布的答案」；三个 TUI 死组件与一个桌面死组件连同钉着它们的测试一起删掉** —— 波次 98 / R477（收 **B49**）：① ★ **缺陷属实**：那份十项矩阵**修前零调用方**，而两个渲染面各自维护了一份**自己的答案清单** ⇒ **两份拷贝已经漂了**（桌面活面四个按钮、TUI 活面八个键位，**两边都没有按范围区分的 deny，也没有那对通配**）；② ★ **裁定：接线** —— 守护进程在 `permission_request` 载荷里**发布**矩阵，渲染器只提供**措辞**；答案**按 `optionIndex` 回**、**scope 随答案上 wire** ⇒ 守护进程**自己装规则**（标准答案 ⇒ 工具规则；通配答案 ⇒ **类别规则**）⇒ **一扇门**而不是两扇；③ ★ **顺带修掉五个真 bug**：热键查表**大小写不敏感** ⇒ 全部「记住」类选项**不可达**；`permissionResponseParams` **收了 scope 却从不发** ⇒ 「从今以后」那一半**从来没到过运行时**；**通配主体取的是第一个类别**（＝「允许所有 bash 命令」）⇒ 现在取最具体那个（真实规则表的约定是「宽在前、窄在后」）；**守护进程注册日志里的「方法数」已经漂了三次**（写着 9 / 5 / 5，实际 11 / 3 / 7）⇒ 那是注册表的**第二份拷贝** ⇒ **数删掉、名字留下**（同一轮订正了 `DaemonRunner` 注释里那份**已删行为**的清单）；**客户端允许两个答案共用一个热键** ⇒ 第二个答案**永远选不到** ⇒ 这样的矩阵现在按**读不出来**处理；④ ★ **死组件删除而不是保留** ⇒ 桌面那条**只被设成 `null`** 的 `consentRequestId` 全套管线一并下线；⑤ ★ **新门禁** `scripts/check-consent-options.py`（**9 条不变量 + 12 条反向验**）—— 判据是「渲染面真的画了它」，不是「文件里提到矩阵」（第一版按 token 判 ⇒ **它自己的两条反向验活了下来**）；⑥ **代价**：那十项答案现在**真的摆在用户面前**了，而其中一粒是「允许全部 `shell.package_install`」⇒ 类别规则仍宽于单条规则；⑦ ★★ **顺带关掉一个测量洞**：TUI 那套门禁**既不在清单里也不在排除表里** ⇒ **R474 就带着一套红着的 TUI 提交**（十道断言红在两个文件里）⇒ ⇒ **「清单里的门禁全绿」是关于清单的证据，不是关于那套门禁的证据** ⇒ ⇒ TUI 套件（除变异电池外）现在**自己就是一道门禁**（`scripts/check-tui-suite.py`），变异电池进**排除表并写明为什么慢**，包内运行器按**自己的位置**解析包目录 ⇒ 「必须在包目录跑」变成**构造上不可能搞错** | `ConsentOptionMatrix` / `CategoryMatcher` / `AetherCodeMethods` / `PermissionPromptBanner` / `permissionOptions` / `check-consent-options.py` / `check-tui-suite.py` / `run-suite.mjs` | 98 | *this round* |
+| 98 | **登记册的每一行 item-level 缺口现在都有自己的稳定 slug，而键不再住在文章的文字里** —— 波次 99 / R478（收 **B17**）：① ★ **缺陷**：行的身份是 `<文章> <节> <序>` 与文章自己的标题 ⇒ 对方改一次文章，**键就失联**，而登记册的行数与计数**一个都不动** ⇒ ⇒ **什么都不会红** —— 这不是「过期」，是「键解析不出来了」；② ★ **修法**：159 行各给一个**短 ASCII slug**（`<scope>-<nn>-<claim>`），**取自该行的实质**、**只分配一次**、**永不重新推导** ⇒ 文章的节号 / 序 / 标题降级为**被记录的属性**；★ **scope 与 nn 全是我方自己的编号**（博客的编号一个都不进 slug —— 那正是要摆脱的耦合）；③ ★ **门禁** `scripts/check-item-slug-uniqueness.py`（**6 条不变量 + 6 项反向验**）—— **只读登记册**（★ 一道去文章里解析 slug 的门禁会把耦合又装回来）⇒ 它核「每一行都有 slug」「slug 是小写 ASCII kebab-case」「没有两行共用一个」「博客行的 slug 前缀是它自己的文章」「编号是登记册自己的序列」「行数与 slug 数相等」⇒ ⇒ ★ **其中一条反向验必须保持绿**：把 slug 改成另一个唯一的、形状正确的 slug，门禁**不许红** —— 「这个 slug 还指着当初那条缺口吗」**只有当初挑它的那个人能回答** ⇒ ⇒ ⇒ **★ 「措辞」那一半是人的，门禁只管「形状与唯一性」**；④ ★ **代价**：每张 item-level 表多一列；**slug 是冻结的**（行的措辞以后可以改，slug 不改）⇒ ⇒ 而这正是它要的：键不再随措辞漂 | `check-item-slug-uniqueness.py` / `blog-gap-status` / `gap-register-r419-backlog` | 99 | *this round* |
 
 ★ **the Wave cell is the wave that added the row** -- that is what it is
 for rows 1-40 and for rows 60+. **For rows 41-59 it duplicates the row

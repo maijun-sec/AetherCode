@@ -109,6 +109,8 @@ GATES = [
      "the risk level has one owner and one vocabulary"),
     ("scripts/check-consent-options.py", "python",
      "the consent matrix has one owner and both renderers render it"),
+    ("scripts/check-item-slug-uniqueness.py", "python",
+     "every item-level row of the gap register carries its own stable slug"),
     ("scripts/check-register-public-surface-readings.py", "python",
      "every published-surface reading has an owner (a round)"),
     ("scripts/check-rpc-published-surface.py", "python",
