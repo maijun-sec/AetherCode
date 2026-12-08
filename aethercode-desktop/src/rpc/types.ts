@@ -308,43 +308,38 @@ export interface TodoUpdate {
 }
 
 /**
- * ★ THIS IS NOT THE DAEMON'S WIRE SHAPE ★ (R444)
+ * ★ R477: THE CONSENT MATRIX, AS THE DAEMON PUBLISHED IT ★
  *
- * The daemon's `permission_request` payload is
- * `{requestId, runId, tool, input, reason, riskLevel, categories,
- * matchedRules}` — this type renames three of those fields (`tool` →
- * `toolName`, `input` → `args`) and INVENTS a fourth (`category`, which
- * no daemon has ever sent: the desktop passed the TOOL NAME in that slot).
+ * <p>This IS the daemon's wire shape. The daemon's `permission_request`
+ * payload carries an `options` field — the ANSWERS the user may pick —
+ * and this type is exactly that field's shape:
  *
- * ⇒ it is a RENDERER-side DTO for `components/consent/ConsentModal.tsx`,
- * and that component is DEAD: `consentRequestId` is only ever set to
- * `null`, so its render condition never becomes true and it never
- * renders (⇒ gap B49).
+ * <pre>
+ *   { index: 1, kind: "once", label: "Allow (this once)", hotkey: "a",
+ *     scope: "session", decision: "allow", wildcardSubCategory: null }
+ * </pre>
  *
- * The LIVE permission path does not use this type at all: the store's
- * `PermissionRequest` carries the daemon's own field names, and the
- * renderers that actually show a pending ask are `PermissionPromptBanner`
- * (chat) and `PermissionList` (right panel).
+ * ⇒ The daemon OWNS the list of answers. A renderer may choose the WORDS
+ * it shows for an answer (this desktop speaks Chinese), but it may not
+ * keep its own list of answers — that is the shape R477 removed: the
+ * desktop used to hard-code eight English labels plus a hand-written
+ * wildcard pair, and the TUI kept a key map of its own, so the two sides
+ * had already drifted from the matrix they were both imitating.
+ *
+ * ⇒ The answer goes back by INDEX (`optionIndex`), not by a name the
+ * client invented: the daemon looks the option up in its own list, so a
+ * client cannot ask for an answer that was never offered.
  */
-export interface ConsentRequest {
-  requestId: string;
-  toolName: string;
-  category: string;
-  args: unknown;
-  riskLevel: 'low' | 'medium' | 'high' | 'critical';
+export interface ConsentOption {
+  index: number;
+  kind: 'once' | 'standard' | 'wildcard';
+  label: string;
+  hotkey: string;
+  scope: 'session' | 'project' | 'user';
+  decision: 'allow' | 'deny';
+  /** The category the wildcard pair covers; null for the standard answers. */
+  wildcardSubCategory?: string | null;
 }
-
-export type ConsentChoice =
-  | 'allow-once'
-  | 'deny-once'
-  | 'allow-session'
-  | 'deny-session'
-  | 'allow-project'
-  | 'deny-project'
-  | 'allow-user'
-  | 'deny-user'
-  | 'allow-category-project'
-  | 'deny-category-project';
 
 /** ★ THE DESKTOP'S OWN METHOD LIST ★
  *

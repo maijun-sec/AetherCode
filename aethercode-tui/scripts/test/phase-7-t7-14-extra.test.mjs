@@ -18,162 +18,247 @@
 // OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 // SOFTWARE.
 
-// T-7-14 (Phase 7): the other 5 of 10 consent flow tests.
-// TS-T2 wrote 5 in `phase-7-t7-14.test.mjs` (10-option flow
-// paths, wildcard pair, etc.). This file adds the 5 that
-// focus on the **non-React / no-IO** surface of the consent
-// flow:
+// T-7-14-extra (Phase 7) -- the published matrix is a SET.
 //
-//   1. Option 3/4 (session scope allow/deny) carry the
-//      right labels + scopes.
-//   2. Option 5/6 (project scope allow/deny) carry the
-//      right labels + scopes.
-//   3. Option 7/8 (user scope allow/deny) carry the right
-//      labels + scopes.
-//   4. Hotkey letters are mapped 1:1 across all 8 standard
-//      options (a/A, t/T, p/P, u/U, d/D) — the wildcard
-//      pair (options 9/10) reuses `p`/`P` from option 5/6
-//      and gets a distinct sub-category label so the
-//      caller can disambiguate.
-//   5. Pure-helper: buildOptions() is deterministic —
-//      same input always returns the same option order
-//      + index values.
+// ## WHAT THIS FILE PINS NOW
+//
+// This file used to test the TUI's own option list: that options 3/4
+// were session scope, 5/6 project, 7/8 user, that the eight standard
+// hotkeys were distinct, and that `buildOptions` was deterministic.
+//
+// All of that is the daemon's business now.  What is LEFT on the client
+// side -- and what this file pins -- is the one thing a client can get
+// wrong about a set it was handed:
+//
+//   1. a set with a HOLE in it is not the daemon's set.  Two answers on
+//      one hotkey leave the second unreachable; a matrix that is present
+//      but unreadable must be treated as ABSENT, not as a shorter list;
+//   2. the ORDER is the daemon's.  The hotkey a user presses has to
+//      point at the answer the daemon meant, so the client must not sort
+//      or re-rank;
+//   3. the card shows EXACTLY the published answers -- never a merge with
+//      the client's own legacy list.  A merge would show eighteen
+//      answers for a ten-answer matrix, and the extra eight are ones
+//      the daemon never published.
+//
+// ★ WHY "EITHER/OR" MATTERS ★ a client that shows the published matrix
+// AND its legacy list would offer every answer twice, with two
+// different keys for the same meaning.  The user would press one and
+// get the other.
 
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { existsSync, mkdirSync, writeFileSync } from "node:fs";
-import { spawnSync } from "node:child_process";
+import { readFileSync } from "node:fs";
 import { dirname, join } from "node:path";
-import { fileURLToPath } from "node:url";
-import { compileShim, importCompiled } from "./shim-compile.mjs";
+import { fileURLToPath, pathToFileURL } from "node:url";
 
 const here = dirname(fileURLToPath(import.meta.url));
 const root = join(here, "..", "..");
 
-// Compile a shim that re-exports the pure helpers (no React
-// dep at test time).
-// R388d: the shim is compiled in a TEMP MIRROR of `src/`, not
-// in the checked-in tree. See `./shim-compile.mjs` — fifteen gates
-// used to overwrite a TRACKED source file with a generated one-liner
-// and never restored it, so every run of this suite silently
-// stripped the licence header from it.
-const shimRel = ["components", "consent", "_t7_14_extra_helpers.ts"];
-const shim = [
-  `export { buildOptions, shouldShowWildcard, deriveWildcardSubCategory } from "./ConsentModal.js";`,
-  "",
-].join("\n");
-const compiledShim = compileShim({
-  root,
-  tmp: join(root, "tmp-t7-14-extra-tsc"),
-  shimRel: shimRel.join("/"),
-  body: shim,
-  extraArgs: [],
-});
-const helpers = await importCompiled(compiledShim);
-
-const { buildOptions, shouldShowWildcard, deriveWildcardSubCategory } = helpers;
-
-// ----- 1. Session-scope options (3/4) carry the right scope/decision --
-
-test("T-7-14: option 3/4 are 'session' scope; option 3 is allow, option 4 is deny", () => {
-  const opts = buildOptions("fs.write");
-  // Options 1-8 are always present.
-  assert.equal(opts.length, 8);
-  const opt3 = opts[2];
-  const opt4 = opts[3];
-  assert.equal(opt3.index, 3);
-  assert.equal(opt3.scope, "session");
-  assert.equal(opt3.decision, "allow");
-  assert.match(opt3.label, /session/i);
-  const opt4b = opts[3];
-  assert.equal(opt4b.index, 4);
-  assert.equal(opt4b.scope, "session");
-  assert.equal(opt4b.decision, "deny");
-  assert.match(opt4b.label, /session/i);
-});
-
-// ----- 2. Project-scope options (5/6) carry the right scope/decision --
-
-test("T-7-14: option 5/6 are 'project' scope; option 5 is allow, option 6 is deny", () => {
-  const opts = buildOptions("fs.write");
-  const opt5 = opts[4];
-  const opt6 = opts[5];
-  assert.equal(opt5.index, 5);
-  assert.equal(opt5.scope, "project");
-  assert.equal(opt5.decision, "allow");
-  assert.match(opt5.label, /project/i);
-  assert.equal(opt6.index, 6);
-  assert.equal(opt6.scope, "project");
-  assert.equal(opt6.decision, "deny");
-  assert.match(opt6.label, /project/i);
-});
-
-// ----- 3. User-scope options (7/8) carry the right scope/decision -----
-
-test("T-7-14: option 7/8 are 'user' scope; option 7 is allow, option 8 is deny", () => {
-  const opts = buildOptions("fs.write");
-  const opt7 = opts[6];
-  const opt8 = opts[7];
-  assert.equal(opt7.index, 7);
-  assert.equal(opt7.scope, "user");
-  assert.equal(opt7.decision, "allow");
-  assert.match(opt7.label, /user|me|all projects/i);
-  assert.equal(opt8.index, 8);
-  assert.equal(opt8.scope, "user");
-  assert.equal(opt8.decision, "deny");
-  assert.match(opt8.label, /user|me|all projects/i);
-});
-
-// ----- 4. Hotkey mapping across the 8 standard options ---------------
-
-test("T-7-14: the 8 standard options each have a unique hotkey (1..8)", () => {
-  const opts = buildOptions("fs.write");
-  assert.equal(opts.length, 8);
-  const seen = new Set();
-  for (const o of opts) {
-    assert.ok(o.hotkey && o.hotkey.length === 1, `option ${o.index} hotkey missing: ${o.hotkey}`);
-    assert.ok(
-      !seen.has(o.hotkey),
-      `duplicate hotkey '${o.hotkey}' on options ${o.index} and an earlier option`,
-    );
-    seen.add(o.hotkey);
-  }
-  // The 8 standard options are 1..8. (The wildcard
-  // pair would be 9 and 0, but `fs.write` doesn't
-  // produce them.)
-  const expected = new Set(["1", "2", "3", "4", "5", "6", "7", "8"]);
-  for (const k of seen) {
-    assert.ok(expected.has(k), `unexpected hotkey ${k} (expected one of: 1..8)`);
-  }
-  // And `index` matches `hotkey` for 1..8.
-  for (const o of opts) {
-    if (o.index >= 1 && o.index <= 8) {
-      assert.equal(o.hotkey, String(o.index));
+/** Load a REAL module out of `src/` (the gate must not re-implement it). */
+const loadTs = async (name) => {
+  const { build } = await import("esbuild");
+  const { mkdtempSync, rmSync } = await import("node:fs");
+  const { tmpdir } = await import("node:os");
+  const dir = mkdtempSync(join(tmpdir(), `t7-14x-${name}-`));
+  const outfile = join(dir, `${name}.mjs`);
+  try {
+    await build({
+      entryPoints: [join(root, "src", `${name}.ts`)],
+      bundle: true,
+      outfile,
+      platform: "node",
+      format: "esm",
+      loader: { ".ts": "ts" },
+    });
+    return await import(pathToFileURL(outfile).href);
+  } finally {
+    try {
+      rmSync(outfile, { force: true });
+    } catch {
+      /* best effort */
     }
   }
+};
+
+const options = await loadTs("permissionOptions");
+
+/** A ten-answer matrix, as the daemon publishes it. */
+const MATRIX = [
+  {
+    index: 1,
+    kind: "once",
+    label: "Allow (this once)",
+    hotkey: "a",
+    scope: "session",
+    decision: "allow",
+    wildcardSubCategory: null,
+  },
+  {
+    index: 2,
+    kind: "once",
+    label: "Deny (this once)",
+    hotkey: "d",
+    scope: "session",
+    decision: "deny",
+    wildcardSubCategory: null,
+  },
+  {
+    index: 3,
+    kind: "standard",
+    label: "Allow for the rest of this session",
+    hotkey: "A",
+    scope: "session",
+    decision: "allow",
+    wildcardSubCategory: null,
+  },
+  {
+    index: 4,
+    kind: "standard",
+    label: "Deny for the rest of this session",
+    hotkey: "D",
+    scope: "session",
+    decision: "deny",
+    wildcardSubCategory: null,
+  },
+  {
+    index: 5,
+    kind: "standard",
+    label: "Allow for this project, future sessions",
+    hotkey: "p",
+    scope: "project",
+    decision: "allow",
+    wildcardSubCategory: null,
+  },
+  {
+    index: 6,
+    kind: "standard",
+    label: "Deny for this project, future sessions",
+    hotkey: "P",
+    scope: "project",
+    decision: "deny",
+    wildcardSubCategory: null,
+  },
+  {
+    index: 7,
+    kind: "standard",
+    label: "Allow for me, in all projects",
+    hotkey: "u",
+    scope: "user",
+    decision: "allow",
+    wildcardSubCategory: null,
+  },
+  {
+    index: 8,
+    kind: "standard",
+    label: "Deny for me, in all projects",
+    hotkey: "U",
+    scope: "user",
+    decision: "deny",
+    wildcardSubCategory: null,
+  },
+  {
+    index: 9,
+    kind: "wildcard",
+    label: "Allow all shell.package_install (this project)",
+    hotkey: "w",
+    scope: "project",
+    decision: "allow",
+    wildcardSubCategory: "shell.package_install",
+  },
+  {
+    index: 10,
+    kind: "wildcard",
+    label: "Deny all shell.package_install (this project)",
+    hotkey: "W",
+    scope: "project",
+    decision: "deny",
+    wildcardSubCategory: "shell.package_install",
+  },
+];
+
+// ----- 1. The set has no holes ----------------------------------------
+
+test("T-7-14: TWO answers on one hotkey make the whole matrix unreadable", () => {
+  // ★ THE HOLE ★ the hotkey is how the user PICKS an answer, so two
+  // answers sharing one leaves the second unreachable — a key that looks
+  // alive and is dead.  The daemon never publishes such a matrix, and a
+  // client that accepted one would offer an answer nobody can pick.
+  const clash = MATRIX.map((o) => (o.index === 7 ? { ...o, hotkey: "p" } : o));
+  assert.equal(
+    options.readPermissionOptions({ options: clash }),
+    undefined,
+    "a matrix with two answers on one key must read as ABSENT, not as a " +
+      "shorter list — half of it is not the daemon's set",
+  );
 });
 
-// ----- 5. Pure-helper: buildOptions is deterministic ----------------
+test("T-7-14: the ten published answers read back WHOLE, with their scopes", () => {
+  const got = options.readPermissionOptions({ options: MATRIX });
+  assert.equal(got.length, 10);
+  // the scopes the daemon assigned, unchanged
+  assert.deepEqual(
+    got.map((o) => o.scope),
+    [
+      "session",
+      "session",
+      "session",
+      "session",
+      "project",
+      "project",
+      "user",
+      "user",
+      "project",
+      "project",
+    ],
+    "the client must not re-scope the daemon's answers",
+  );
+  assert.deepEqual(
+    got.map((o) => o.decision),
+    ["allow", "deny", "allow", "deny", "allow", "deny", "allow", "deny", "allow", "deny"],
+    "the client must not re-decide the daemon's answers",
+  );
+});
 
-test("T-7-14: buildOptions is deterministic — same input → same output", () => {
-  for (let i = 0; i < 5; i++) {
-    const a = buildOptions("shell.command.npm");
-    const b = buildOptions("shell.command.npm");
-    assert.equal(a.length, b.length);
-    for (let j = 0; j < a.length; j++) {
-      assert.equal(a[j].index, b[j].index);
-      assert.equal(a[j].decision, b[j].decision);
-      assert.equal(a[j].scope, b[j].scope);
-      assert.equal(a[j].hotkey, b[j].hotkey);
-      assert.equal(a[j].label, b[j].label);
-      assert.equal(a[j].wildcardSubCategory, b[j].wildcardSubCategory);
-    }
-  }
-  // And it doesn't depend on Date.now() or any other
-  // non-deterministic source.
-  const a = buildOptions("fs.read");
-  const b = buildOptions("fs.read");
-  for (let j = 0; j < a.length; j++) {
-    assert.equal(a[j].label, b[j].label);
-  }
+// ----- 2. The ORDER is the daemon's ------------------------------------
+
+test("T-7-14: the client preserves the daemon's ORDER", () => {
+  // The hotkey a user presses has to point at the answer the daemon
+  // meant.  Sorting the matrix by index would silently re-pair the
+  // labels with the keys.
+  const got = options.readPermissionOptions({ options: MATRIX });
+  assert.deepEqual(
+    got.map((o) => o.index),
+    [1, 2, 3, 4, 5, 6, 7, 8, 9, 10],
+    "the client must not re-order the published matrix",
+  );
+  // and a matrix published in ANOTHER order stays in that order
+  const shuffled = [MATRIX[4], MATRIX[0], MATRIX[9], MATRIX[2]];
+  const gotShuffled = options.readPermissionOptions({ options: shuffled });
+  assert.deepEqual(
+    gotShuffled.map((o) => o.index),
+    [5, 1, 10, 3],
+    "the client's order must be the daemon's order, not the client's idea of it",
+  );
+});
+
+// ----- 3. The card shows EXACTLY the published answers ------------------
+
+test("T-7-14: the card shows the published answers INSTEAD OF the legacy list", () => {
+  // ★ EITHER/OR, NEVER BOTH ★ a merge would show eighteen answers for
+  // a ten-answer matrix, and the extra eight are ones the daemon never
+  // published.  Two keys for the same meaning is worse than one key
+  // that is missing.
+  const card = readFileSync(join(root, "src", "components", "Scrollback.tsx"), "utf-8");
+  assert.match(
+    card,
+    /published\s*\?\s*\(/,
+    "the card must render the published matrix through a branch, not add to it",
+  );
+  assert.match(card, /published\.map\(/, "the card renders the published answers one by one");
+  // the legacy list is the ELSE branch — the fallback for a daemon that
+  // publishes no matrix
+  assert.match(card, /\)\s*:\s*\(/, "the legacy list must be the fallback branch");
+  const hint = card.indexOf("permissionOptionLine(ask.options)");
+  assert.ok(hint > 0, "the collapsed card must show the published key hint");
 });

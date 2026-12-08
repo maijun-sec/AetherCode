@@ -167,3 +167,16 @@
    user found it visually noisy). The legacy banner
    styles below stay — they still render whenever
    a permission request is pending. */
+
+/* ★ R477: the consent matrix's buttons ★ the daemon publishes up to
+   ten answers (once / session / project / user, each with an allow and
+   a deny, plus the category wildcard pair).  Ten buttons do not fit on
+   one line, so the action row WRAPS: each answer keeps its own button
+   and the row flows onto the next line instead of overflowing the
+   banner.  The width cap keeps the answer row from crowding out the
+   "why am I being asked" text on the left. */
+.perm-banner-actions {
+  flex-wrap: wrap;
+  justify-content: flex-end;
+  max-width: 55%;
+}

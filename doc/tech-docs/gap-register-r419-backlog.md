@@ -1099,8 +1099,8 @@ coupling it was meant to remove. Slug uniqueness is checkable from the
 register; "this slug still points at the thing we registered" is checkable
 only by the human who chose it.
 
-**Why it is its own round:** 157 item-level rows carry an identity today
-  (§2.3 8 + §三 17 + §四 6 + §五 1 + §7.2 125). Each needs a slug **chosen on
+**Why it is its own round:** 158 item-level rows carry an identity today
+  (§2.3 8 + §三 17 + §四 6 + §五 1 + §7.2 126). Each needs a slug **chosen on
 purpose**, and a bulk-generated set would be derived from the current text --
 i.e. the failure, spelled differently. One round, one decision for every row
 that does not have one yet, plus the uniqueness gate.
@@ -3842,19 +3842,24 @@ either what the user sees or what an allow grant means.
 
 ---
 
-### B49 -- the consent dialogs: three dead components on the TUI, one on the desktop
+### B49 · CLOSED (R477) -- the consent dialogs: three dead components on the TUI, one on the desktop
 
-**Shape:** the "10-option consent matrix" (T-5-05 / T-250..T-255) exists
-as CODE on both sides, and on neither side does it RENDER.
+**Shape (as first written):** the "10-option consent matrix" (T-5-05 /
+T-250..T-255) existed as CODE on both sides, and on neither side did it
+RENDER.
 
-| side | file | who mounts it |
+⇒ ★ **closed in R477 (wave 98) by WIRING it -- and by making the daemon
+the ONE owner of the answers.**  What was measured, what was decided, what
+changed, and what it cost:
+
+| side | file | who mounted it (before R477) |
 |---|---|---|
 | TUI | `src/components/ConsentPrompt.tsx` | **nobody** -- not in the import graph of `src/tui.tsx` / `src/line.ts` |
 | TUI | `src/components/PermissionModal.tsx` | **nobody** |
 | TUI | `src/components/consent/ConsentModal.tsx` | **nobody** (only two `_t7_14_*` tsc-shim helpers import it, and those are test helpers) |
-| desktop | `src/components/consent/ConsentModal.tsx` | **nobody** -- `consentRequestId` is only ever set to `null`, so its render condition never becomes true |
+| desktop | `src/components/consent/ConsentModal.tsx` | **nobody** -- `consentRequestId` was only ever set to `null`, so its render condition never became true |
 
-⇒ what the user actually gets on each side:
+⇒ what the user actually got on each side:
 
 - desktop: `PermissionPromptBanner` (chat) + `PermissionList` (right
   panel) -- allow / always-session / always-project / deny; no scope-aware
@@ -3862,20 +3867,89 @@ as CODE on both sides, and on neither side does it RENDER.
 - TUI: `Scrollback.tsx`'s `PermissionCard` -- A / T / P / U / M / D / N; no
   wildcard pair.
 
-⇒ ★ **and the pins protect the dead ones**: `t433-components.test.mjs` has
-**eight** cases pinning `ConsentPrompt.tsx`'s exports, its keyboard map and
-its "Matched rules" help view -- a component no user can open.  They are
-green, and they would stay green if the component were deleted.
+⇒ ⇒ **the promise was NOT satisfied by the dead code**: "a 10-option
+consent matrix with scope-aware denies and a wildcard pair" was a product
+gap on both sides.
 
-⇒ ⇒ **the promise is NOT satisfied by the dead code**: "a 10-option
-consent matrix with scope-aware denies and a wildcard pair" is a product
-gap on both sides.  It is registered here rather than claimed as done.
+★ **THE DECISION (R477):** the daemon OWNS the answers; a renderer owns
+only the WORDS it shows for them.
 
-⇒ what closing it would take: pick ONE surface per side, give it the
-options the spec lists, and make the answer reach the daemon with its
-scope (`permissionResponse` already carries `rememberScope` -- the TUI's
-`permissionComment.ts` builds those params).  The dead copies and their
-pins go with it.
+- the daemon publishes the matrix in the `permission_request` payload
+  (`ConsentOptionMatrix.toWire`);
+- the desktop's live surface (`PermissionPromptBanner`) and the TUI's live
+  surface (`Scrollback.tsx`'s `PermissionCard`) each render ONE BUTTON PER
+  PUBLISHED ANSWER and answer by `optionIndex` -- the daemon looks the
+  option up in its OWN list, so a client cannot pick an answer that was
+  never offered;
+- the answer's SCOPE travels with it, so the daemon installs the rule
+  ITSELF: a standard answer becomes a TOOL rule, the wildcard answer
+  becomes a CATEGORY rule (a new `category` dimension on `Rule`) --
+  ONE door, not two;
+- the dead copies and the pins that protected them went with it: the four
+  desktop consent files and the three TUI ones are deleted, and so is the
+  desktop's `consentRequestId` pipeline (state field / `STATE_KEYS` /
+  action / reducer / mount component).
+
+★ **FIVE REAL BUGS FOUND ON THE WAY (not in the original shape):**
+① the TUI's hotkey lookup was CASE-INSENSITIVE while the daemon's hotkeys
+are `a/A d/D p/P u/U w/W` -- every UPPERCASE key (that is: every
+"remember this" option) was unreachable; ② `permissionResponseParams`
+ACCEPTED a scope and never put it on the wire, so the "from now on" half
+of an answer never reached the runtime -- ★ **and this line of the
+original backlog was WRONG**: it said "`permissionResponse` already
+carries `rememberScope`", and the TUI's `permissionComment.ts` built
+those params but **never sent the scope**; ③ the wildcard's subject was the
+FIRST category (`shell.command` -- "allow every bash command"), while the
+real rule table's convention is "wide first, narrow last" -- it now takes
+the most specific one, and the one rule that broke the convention
+(`code.python_run.dangerous`) was fixed too; ④ ★ **the daemon's
+registration logs carried METHOD COUNTS, and they had already drifted
+three times** -- they said "memory 9 / permission 5 / compact 5" while the
+registrations are **11 / 3 / 7** (the permission one went stale in R474,
+the memory one went stale after R720 added two) ==> the count is a SECOND
+COPY of the registration table, so the counts are **removed** (the surface
+NAME is the fact; the number was a derived quantity nobody recomputed) --
+and the same round fixed `DaemonRunner`'s comment, which still listed the
+retired `permission/{check,prompt}`; ⑤ ★ **the client read a matrix in
+which two answers share one hotkey** ==> the second answer is
+**unreachable** ("a key that looks alive and is dead") ==> a matrix like
+that now reads as **absent**, like any other unreadable matrix -- a set
+with a hole in it is not the daemon's set.
+
+★ ★ **AND ONE MEASUREMENT HOLE -- WHICH IS WHY THE TUI SUITE WAS RED WHEN
+THIS ROUND STARTED** ==> the TUI suite was **in NEITHER** the gate
+manifest **nor** its exclusion list ==> ⇒ ⇒ **R474 shipped a RED TUI
+suite with the manifest reporting every gate green** (ten assertions
+across two files: the R275 gate still pinned the deleted
+`permissionRpc.ts`, the R366 gate still expected five `permission/*`
+methods) ==> ⇒ ⇒ ★ **"every gate in the manifest is green" is evidence
+about the MANIFEST, not about that gate set** ==> ⇒ ⇒ ⇒ **the fix is not
+"run it more often", it is "make the manifest know it"**: the TUI suite
+(except the mutation batteries) is now a gate of its own
+(`scripts/check-tui-suite.py`), the mutation batteries are in the
+EXCLUDED list **with the reason they are slow** (each bundles and renders
+the whole app once, 2-5 min), and the package-internal runner
+`run-suite.mjs` resolves the package directory **from its own location**
+-- so "run it from the package directory" stops being a rule a reader has
+to remember. ★ ⇒ ⇒ **⇒ the four TUI gates that pinned deleted or renamed
+things were rewritten to pin INVARIANTS instead** (the R388m entry-point
+count, the R388n fixed-length window, the R275 wrapper module, the three
+`phase-*` files' deleted component) -- and **two of them were R474's
+leftovers, not this round's**.
+
+★ **THE COST, STATED PLAINLY:** the ten answers are now really in front of
+the user, and one of them is "allow everything in `shell.package_install`"
+-- a wide button.  A category rule is still wider than a single rule.
+
+★ **THE GATE:** `scripts/check-consent-options.py` -- 9 invariants + 12
+reverse checks (wave 98 / R477).  Its judgements are about the SHAPE of
+the render (it MAPS the published options, it ANSWERS by index, and the
+branch is GUARDED by a test on those options), not about whether the file
+mentions the matrix: the first version asked "is the token `p.options` in
+the banner" and TWO of its own reverse mutations survived it.  The gate's
+blind spot is written down in the script -- a static rule measures a
+render's shape, not a branch's reachability -- and the two R477 unit
+suites cover the reachability side.
 
 ---
 
@@ -4981,6 +5055,7 @@ starts from the truth):
 | 94 | **那条没有消费者的判决程序退役了：两个 RPC ＋ 四个类整体下线，而规则表本身留在活路径上当解释面；顺带量出门禁自己的一个洞 —— 它盯的是「第二个**等级**实现」，而退役的那条是第二个**判决**实现，比等级高一层，它看不见** —— 波次 95 / R474（收 **B48** 剩下那半）：① ★ **裁定：退役，不接线** —— B48 段给了三个选项（接线 / 退役 / 保持分离）⇒ 自裁选**退役**，依据是三条实测硬事实：**零消费者**（TUI 只调 `permission/list` 与 `permission/revoke`，桌面端一个 `permission/*` 都不调）／**它的判决比活路径宽松**（表 medium/high vs 活路径 high/critical ⇒ 留着就是两份真相、外部接上去会拿到**不同的答案**）／**活路径根本不用它**（`JsonRpcPermissionPrompter` 自己问 `ToolRisk` 要等级，规则表只出 `RiskExplanation`）⇒ ⇒ **退役不改变任何活行为**；② ★ **退役的范围**：两个 RPC（stdio 的 `dispatcher.register` 与 HTTP 的 `case` **两处都删**）＋ `ConsentChecker` / `ConsentDecision` / `GrantResolver` / permission 的 `SessionMemory` 四个类 ⇒ **规则表本身保留**（`RiskCategorizer` + `DefaultRules` 仍是活路径的解释面）＋ 公开面清单 `rpc_method_names` 少两个名字（`permission/list` / `permission/revoke` / `permission/clear` 三个还在）；③ ★ **顺带量出门禁自己的一个洞**：R470 那道门禁盯的是「permission 模块里**从（工具名, 参数）算出等级的方法**有且只有一个」⇒ 而退役的 `ConsentChecker` **不是那个形状** —— 它**消费**规则表的 `CategoryResult.risk()`、返回 `ConsentDecision` ⇒ 是比等级**高一层**的**判决**实现 ⇒ ⇒ **那道门禁看不见它** ⇒ ⇒ 补第 5 条不变量「permission 模块里**没有返回 `*Decision` 的方法**」（判据是**返回类型**的形状，不是名字 ⇒ 命中面**先量过**：全模块只有 `GrantDecision.fromWire` 一处，是解码器不是判决，作为唯一的点名例外）＋ 配一条反向验（把一个 `ConsentDecision decide(ToolCall)` 塞回规则表引擎 ⇒ 必须变红）⇒ ★ **「量到「没人调它」之后，下一步不是「统一它」，是「它要不要存在」** —— 这次是「它要不要存在」的答案；④ ★ **留下的那一半**：规则表自己的**每条规则的严重度**现在**零生产读者**（`CategoryResult.risk()` 的唯一读者就是刚退役的 `ConsentChecker`）⇒ 博客那条「那套分类规则和授权语义在生产里没有被验证过」**仍然成立** ⇒ 这半条记在 gap register（§7.2 第 123 行 ＋ agent-permission 那节），**不在 B48 里** | `PermissionMethods` / `JsonRpcPermissionPrompter` / `ToolRisk` / `CategoryResult.risk` / `scripts/check-permission-risk-level.py` / `public-surface.json` | 95 | *this round* |
 | 95 | **Header 的并发药丸接上了：那粒 CSS 逐字承诺「点击 → `setConcurrencyProfile('low')`」的背压药丸现在真的渲染、真的可点；只读那粒连同它的 CSS 规则一起删** —— 波次 96 / R475（收 **B50**）：① ★ **三处承诺、零处渲染**：`Header.css` 的 `.header-backpressure` 规则注释逐字写着「The button is clickable → calls setConcurrencyProfile('low') so the user has a one-click 调低并发 affordance」，store 里 `requestConcurrencyProfile` 的 javadoc 写着「the Header's backpressure pill calls this」，SettingsPanel 的注释写着那两个药丸在「the StatusBar / Header」⇒ ⇒ **三处都在承诺同一粒药丸，而它一个渲染点都没有**（那两粒药丸当时只是 CSS 的死规则，被死 CSS 门禁的豁免表按**缺口编号**登记着）⇒ ⇒ **CSS 的注释不是装饰，是一份契约** —— 它逐字写下了「可点」这件事，而代码里没有那个可点的东西；② ★ **裁定：接上「一键调低并发」那粒，删掉只读那粒** —— StatusBar **已经有**同一个状态的内存徽章 ⇒ 再加一粒只读的只是把同一个信息摆两遍；而 StatusBar 那粒徽章**只打开设置面板、不提供动作** ⇒ ⇒ **Header 这粒只做别处没有的那件事**：守护进程报 `engineStats.backpressured` 时渲染一个 `<button>`，点一下调 `requestConcurrencyProfile('low')` ⇒ **只读的 `.header-throttle` 连同它的 CSS 规则一起删**（状态在 StatusBar 徽章上）；③ ★ **豁免表那一条随之删除** —— 它登记的是一条**活**规则 ⇒ 那是真相的第二份拷贝，而且**无声地过期**（那正是这道门禁的过期自检要抓的东西）⇒ 另有两处注释改成现在为真（store 的 javadoc 与 SettingsPanel 的注释）；④ ★ **测试** `HeaderR475BackpressurePill.test.tsx`（8 例：渲染 / 不渲染 / 无数据不渲染 / 点击调 `low` ＋ 四条源码钉） | `Header` / `Header.css` / `store.requestConcurrencyProfile` / `scripts/check-desktop-dead-css.py` | 96 | *this round* |
 | 96 | **eval CLI 的文本输出强制 UTF-8：JVM 把 stdout 建成平台原生字符集，而 CLI 合法地打印中文类目名 ⇒ 那些字节以 GBK 出货，UTF-8 消费者读到乱码，且输出里没有任何地方说明编码** —— 波次 97 / R476（收 **B16**）：① ★ **根因不在源编码**（class 文件里的字节是对的，`project.build.sourceEncoding=UTF-8` 也设了）⇒ 是 **print 这一步**（本机 `stdout.encoding=GBK`；`-Dfile.encoding=UTF-8` **只改 file.encoding，不改 stdout**）；② ★ **修法选「强制 UTF-8」而不是「文本面纯 ASCII」** —— 后者会**误述产品契约**（CLI 合法地打印中文类目名 ⇒ 「整个 CLI 必须 ASCII」是**错的规则**，而**误述契约的门禁比没有门禁更坏**）⇒ `Cli.main` 把 stdout（与 stderr）显式包成 UTF-8 `PrintStream`；③ ★ **代价如实写**：GBK 控制台（cmd 的 936 代码页）上中文会变乱码，除非控制台本身是 UTF-8（`chcp 65001` / Windows Terminal）⇒ **把猜测从消费者挪到生产者**，不是零成本；④ ★ **测试在**任何**主机上都咬**：捕获流用**显式 ISO-8859-1**（一个装不下中文的字节坑）⇒ 未修的 CLI 会把类目名写成 `?` 字节 ⇒ 且走 `Cli.main(String[])` 那个**决定编码**的入口（直接调命令只量到调用方的流）⇒ **反向验实测**：摘掉修法 ⇒ 3 条里 2 条变红；⑤ ★ **顺带量到自己断言的语义坑**：AssertJ 的 `contains(byte[])` 是「**这些字节逐个都出现过**」，不是「这段字节序列在里面」⇒ 第一版用它写 ⇒ 「不含 GBK 字节」那条**假失败**（GBK 那段明明不在输出里，只是其中两个字节单独出现过）⇒ 改用序列语义（`containsSequence`；负向版本本仓没有 ⇒ 自己按序列找）⇒ ★ **假失败是好的噪音**：它把量具的语义**显形**了 | `Cli.main` / `Cli.utf8` / `CliUtf8OutputR476Test` / `EvalCategories` | 97 | *this round* |
+| 97 | **十项同意矩阵接上了：守护进程成为答案的唯一主人并发布它，两个渲染面各画一份「已发布的答案」；三个 TUI 死组件与一个桌面死组件连同钉着它们的测试一起删掉** —— 波次 98 / R477（收 **B49**）：① ★ **缺陷属实**：那份十项矩阵**修前零调用方**，而两个渲染面各自维护了一份**自己的答案清单** ⇒ **两份拷贝已经漂了**（桌面活面四个按钮、TUI 活面八个键位，**两边都没有按范围区分的 deny，也没有那对通配**）；② ★ **裁定：接线** —— 守护进程在 `permission_request` 载荷里**发布**矩阵，渲染器只提供**措辞**；答案**按 `optionIndex` 回**、**scope 随答案上 wire** ⇒ 守护进程**自己装规则**（标准答案 ⇒ 工具规则；通配答案 ⇒ **类别规则**）⇒ **一扇门**而不是两扇；③ ★ **顺带修掉五个真 bug**：热键查表**大小写不敏感** ⇒ 全部「记住」类选项**不可达**；`permissionResponseParams` **收了 scope 却从不发** ⇒ 「从今以后」那一半**从来没到过运行时**；**通配主体取的是第一个类别**（＝「允许所有 bash 命令」）⇒ 现在取最具体那个（真实规则表的约定是「宽在前、窄在后」）；**守护进程注册日志里的「方法数」已经漂了三次**（写着 9 / 5 / 5，实际 11 / 3 / 7）⇒ 那是注册表的**第二份拷贝** ⇒ **数删掉、名字留下**（同一轮订正了 `DaemonRunner` 注释里那份**已删行为**的清单）；**客户端允许两个答案共用一个热键** ⇒ 第二个答案**永远选不到** ⇒ 这样的矩阵现在按**读不出来**处理；④ ★ **死组件删除而不是保留** ⇒ 桌面那条**只被设成 `null`** 的 `consentRequestId` 全套管线一并下线；⑤ ★ **新门禁** `scripts/check-consent-options.py`（**9 条不变量 + 12 条反向验**）—— 判据是「渲染面真的画了它」，不是「文件里提到矩阵」（第一版按 token 判 ⇒ **它自己的两条反向验活了下来**）；⑥ **代价**：那十项答案现在**真的摆在用户面前**了，而其中一粒是「允许全部 `shell.package_install`」⇒ 类别规则仍宽于单条规则；⑦ ★★ **顺带关掉一个测量洞**：TUI 那套门禁**既不在清单里也不在排除表里** ⇒ **R474 就带着一套红着的 TUI 提交**（十道断言红在两个文件里）⇒ ⇒ **「清单里的门禁全绿」是关于清单的证据，不是关于那套门禁的证据** ⇒ ⇒ TUI 套件（除变异电池外）现在**自己就是一道门禁**（`scripts/check-tui-suite.py`），变异电池进**排除表并写明为什么慢**，包内运行器按**自己的位置**解析包目录 ⇒ 「必须在包目录跑」变成**构造上不可能搞错** | `ConsentOptionMatrix` / `CategoryMatcher` / `AetherCodeMethods` / `PermissionPromptBanner` / `permissionOptions` / `check-consent-options.py` / `check-tui-suite.py` / `run-suite.mjs` | 98 | *this round* |
 
 ★ **the Wave cell is the wave that added the row** -- that is what it is
 for rows 1-40 and for rows 60+. **For rows 41-59 it duplicates the row

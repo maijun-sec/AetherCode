@@ -175,7 +175,6 @@ test("T-457: state reducer / INITIAL / Action / State types compile (shim tsc)",
 
 test("T-457: every §5.3 component file exists in src/components/", () => {
   for (const f of [
-    "ConsentPrompt.tsx", // T-420 / T-250..T-253
     "AgentSelector.tsx", // T-421
     "EffortPicker.tsx", // T-422
     "CwdSwitcher.tsx", // T-423

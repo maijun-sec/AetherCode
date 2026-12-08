@@ -1295,8 +1295,27 @@ export class AetherCodeRpc {
   // healthy.
   listProjects(): Promise<{ projects: ProjectInfo[]; current?: string | null }> { return this.call('listProjects'); }
   switchProject(projectId: string): Promise<{ ok: true; project: ProjectInfo }> { return this.call('switchProject', { projectId }); }
-  permissionResponse(requestId: string, allow: boolean): Promise<{ ok: true }> {
-    return this.call('permissionResponse', { requestId, decision: allow ? 'allow' : 'deny' });
+  /**
+   * ★ R477: answer a permission ask.
+   *
+   * <p>`opts.optionIndex` names the option the user picked from the
+   * matrix the daemon published; the daemon looks it up in ITS OWN
+   * list, so the answer cannot name an option that was never offered.
+   * `opts.scope` is the fallback for a client that does not send an
+   * index ("remember this decision at this scope").
+   *
+   * <p>Both fields are OMITTED when absent, so an answer to a daemon
+   * that predates R477 is byte-identical to the pre-R477 answer.
+   */
+  permissionResponse(
+    requestId: string,
+    allow: boolean,
+    opts?: { scope?: 'session' | 'project' | 'user'; optionIndex?: number },
+  ): Promise<{ ok: boolean }> {
+    const params: Record<string, unknown> = { requestId, decision: allow ? 'allow' : 'deny' };
+    if (opts?.optionIndex !== undefined) params.optionIndex = opts.optionIndex;
+    if (opts?.scope) params.scope = opts.scope;
+    return this.call('permissionResponse', params);
   }
   getMetrics(): Promise<MetricsSnapshot> { return this.call('getMetrics'); }
   getTraces(limit?: number): Promise<{ traces: TraceSummary[]; inFlight: number; completed: number }> { return this.call('getTraces', { limit: limit ?? 10 }); }

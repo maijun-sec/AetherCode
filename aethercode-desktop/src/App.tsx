@@ -73,7 +73,6 @@ import { TrashPage } from './pages/TrashPage';
 import { SessionPage } from './pages/SessionPage';
 import { SessionDetailsDrawer } from './components/session/SessionDetailsDrawer';
 import { RunControlBar } from './components/session/RunControlBar';
-import { ConsentModal } from './components/consent/ConsentModal';
 import { ModelPicker } from './components/models/ModelPicker';
 import { useStore } from './store';
 import './App.css';
@@ -132,8 +131,6 @@ function Shell() {
     currentSessionId,
     detailsDrawerOpen,
     setDetailsDrawerOpen,
-    consentRequestId,
-    setConsentRequestId,
   } = useApp();
 
   useEffect(() => {
@@ -341,8 +338,6 @@ function Shell() {
               initialize={initialize}
               currentSessionId={currentSessionId}
               detailsDrawerOpen={detailsDrawerOpen}
-              consentRequestId={consentRequestId}
-              setConsentRequestId={setConsentRequestId}
               setDetailsDrawerOpen={setDetailsDrawerOpen}
             />
           } />
@@ -370,8 +365,6 @@ function Shell() {
         initialize={initialize}
         currentSessionId={currentSessionId}
         detailsDrawerOpen={detailsDrawerOpen}
-        consentRequestId={consentRequestId}
-        setConsentRequestId={setConsentRequestId}
         setDetailsDrawerOpen={setDetailsDrawerOpen}
       />
     </div>
@@ -409,8 +402,6 @@ interface MainLayoutProps {
   initError: string | null;
   initialize: () => Promise<void> | void;
   currentSessionId: string | null;
-  consentRequestId: string | null;
-  setConsentRequestId: (id: string | null) => void;
   setDetailsDrawerOpen: (open: boolean) => void;
 }
 
@@ -512,7 +503,6 @@ function MainLayout(p: MainLayoutProps) {
         onClose={() => p.setDetailsDrawerOpen(false)}
         onOpenEvents={(id) => window.dispatchEvent(new CustomEvent('aethercode:open-events', { detail: { id } }))}
       />
-      <ConsentModalMount consentRequestId={p.consentRequestId} setConsentRequestId={p.setConsentRequestId} />
       <WorkflowEditorModal />
       <StepDetailModal />
       <SubagentToast />
@@ -556,31 +546,6 @@ function MainLayout(p: MainLayoutProps) {
 
 function ModelPickerMount({ open, onClose }: { open: boolean; onClose: () => void }) {
   return <ModelPicker open={open} onClose={onClose} />;
-}
-
-function ConsentModalMount({
-  consentRequestId,
-  setConsentRequestId,
-}: {
-  consentRequestId: string | null;
-  setConsentRequestId: (id: string | null) => void;
-}) {
-  const pending = useStore((s) => s.pendingPermissions);
-  const request = pending.find((p) => p.requestId === consentRequestId) ?? null;
-  if (!request) return null;
-  return (
-    <ConsentModal
-      request={{
-        requestId: request.requestId,
-        toolName: request.tool,
-        category: request.tool,
-        args: request.input,
-        riskLevel: (request.riskLevel ?? 'medium') as 'low' | 'medium' | 'high' | 'critical',
-      }}
-      onResolve={() => setConsentRequestId(null)}
-      onCancel={() => setConsentRequestId(null)}
-    />
-  );
 }
 
 function App() {

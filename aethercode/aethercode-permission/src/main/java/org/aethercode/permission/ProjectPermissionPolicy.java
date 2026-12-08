@@ -26,9 +26,11 @@ import org.aethercode.core.engine.PermissionPolicy;
 import org.aethercode.core.permission.PermissionMode;
 import org.aethercode.core.permission.PermissionResult;
 import org.aethercode.core.tool.Tool;
+import org.aethercode.permission.categorize.CategoryResult;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
+import java.util.List;
 import java.util.Map;
 import java.util.concurrent.CompletableFuture;
 
@@ -155,22 +157,37 @@ public class ProjectPermissionPolicy implements PermissionPolicy {
     public CompletableFuture<PermissionResult> check(Tool tool, Map<String, Object> input, Tool.CallContext ctx) {
         String prompt = extractPrompt(tool, input);
 
+        // ★ R477: THE CATEGORY DIMENSION ★ a rule may name a category
+        // ("allow all shell.package_install"), and matching such a
+        // rule needs the call's categories.  They come from the rule
+        // table -- and they are computed ONLY when some rule actually
+        // names one, because this method runs on every tool call and
+        // categorising is not free.
+        //
+        // ★ null MEANS "NOT COMPUTED" ★ the ask path reads null as
+        // "categorise it yourself"; an EMPTY categorisation is the
+        // honest "no rule fired".
+        CategoryResult categorization = CategoryMatcher.needsCategories(rules.deny, rules.ask, rules.allow)
+                ? CategoryMatcher.categorize(tool, input)
+                : null;
+        List<String> categories = categorization == null ? List.of() : categorization.categories();
+
         // 1. deny rules
         for (Rule r : rules.deny) {
-            if (r.matchesTool(tool.name()) && r.matchesPrompt(prompt)) {
+            if (r.matches(tool.name(), prompt, categories)) {
                 String msg = r.reason() != null ? r.reason() : "denied by rule for " + tool.name();
                 return CompletableFuture.completedFuture(PermissionResult.Deny.of(msg));
             }
         }
         // 2. ask rules
         for (Rule r : rules.ask) {
-            if (r.matchesTool(tool.name()) && r.matchesPrompt(prompt)) {
-                return resolveAsk(tool, input, "ask rule: " + tool.name(), ctx);
+            if (r.matches(tool.name(), prompt, categories)) {
+                return resolveAsk(tool, input, "ask rule: " + tool.name(), ctx, categorization);
             }
         }
         // 3. allow rules
         for (Rule r : rules.allow) {
-            if (r.matchesTool(tool.name()) && r.matchesPrompt(prompt)) {
+            if (r.matches(tool.name(), prompt, categories)) {
                 return CompletableFuture.completedFuture(new PermissionResult.Allow(input));
             }
         }
@@ -196,7 +213,7 @@ public class ProjectPermissionPolicy implements PermissionPolicy {
             // which defeated the mode. Now the user can
             // switch to ACCEPT_EDITS and stop being asked
             // for `ls` and `cat`.
-            case ACCEPT_EDITS -> resolveSmart(tool, input, ctx);
+            case ACCEPT_EDITS -> resolveSmart(tool, input, ctx, categorization);
             // ASK_BEFORE_TOOL is the explicit "interrupt me before
             // every non-read-only tool call" mode. It routes through the
             // same resolveAsk path as DEFAULT / PLAN but the name is
@@ -204,7 +221,7 @@ public class ProjectPermissionPolicy implements PermissionPolicy {
             // "ASK_BEFORE_TOOL" and immediately know they will be
             // prompted) and is the value the suggester now recommends
             // for empty / exploration projects (was DEFAULT).
-            case DEFAULT, ASK_BEFORE_TOOL, PLAN -> resolveAsk(tool, input, tool.name() + " requires approval", ctx);
+            case DEFAULT, ASK_BEFORE_TOOL, PLAN -> resolveAsk(tool, input, tool.name() + " requires approval", ctx, categorization);
             // ACCEPT_TASK auto-allows everything within the
             // current sub-task. The orchestrator tags every call
             // with the current sub-task id (in ctx.extras); if the
@@ -213,7 +230,7 @@ public class ProjectPermissionPolicy implements PermissionPolicy {
             // "task boundary" notification and the user gets ONE
             // decision prompt for the next tool call in that new
             // sub-task.
-            case ACCEPT_TASK -> resolveAcceptTask(tool, input, ctx);
+            case ACCEPT_TASK -> resolveAcceptTask(tool, input, ctx, categorization);
         };
     }
 
@@ -238,7 +255,7 @@ public class ProjectPermissionPolicy implements PermissionPolicy {
      * full mental model.
      */
     private CompletableFuture<PermissionResult> resolveSmart(
-            Tool tool, Map<String, Object> input, Tool.CallContext ctx) {
+            Tool tool, Map<String, Object> input, Tool.CallContext ctx, CategoryResult categorization) {
         // The Tool interface's isReadOnly(input) is the
         // canonical signal. BashTool overrides it to
         // classify the command against a documented
@@ -260,11 +277,11 @@ public class ProjectPermissionPolicy implements PermissionPolicy {
         }
         // Everything else (file_write, file_edit,
         // mutating bash, web write, etc.) — ask.
-        return resolveAsk(tool, input, tool.name() + " requires approval (智能授权模式)", ctx);
+        return resolveAsk(tool, input, tool.name() + " requires approval (智能授权模式)", ctx, categorization);
     }
 
     private CompletableFuture<PermissionResult> resolveAcceptTask(
-            Tool tool, Map<String, Object> input, Tool.CallContext ctx) {
+            Tool tool, Map<String, Object> input, Tool.CallContext ctx, CategoryResult categorization) {
         Object ctxTaskId = ctx == null ? null : ctx.extra("subTaskId");
         // No sub-task tag = treat as "in the current task" = auto-allow.
         if (ctxTaskId == null) {
@@ -279,7 +296,7 @@ public class ProjectPermissionPolicy implements PermissionPolicy {
         // Different sub-task (or the first call in a new one).
         // Ask the user. If they allow, the engine updates
         // currentSubTaskId to the new value via setCurrentSubTaskId.
-        return resolveAsk(tool, input, "new sub-task boundary: " + tool.name() + " requires approval", ctx);
+        return resolveAsk(tool, input, "new sub-task boundary: " + tool.name() + " requires approval", ctx, categorization);
     }
 
     /**
@@ -296,7 +313,8 @@ public class ProjectPermissionPolicy implements PermissionPolicy {
     private volatile java.util.concurrent.atomic.AtomicReference<String> currentSubTaskId;
 
     private CompletableFuture<PermissionResult> resolveAsk(
-            Tool tool, Map<String, Object> input, String question, Tool.CallContext ctx) {
+            Tool tool, Map<String, Object> input, String question, Tool.CallContext ctx,
+            CategoryResult categorization) {
         if (prompter == null) {
             // ★ R466: THE DANGEROUS DEFAULT, MADE VISIBLE ★ there is nobody
             // to ask, so the call is ALLOWED -- read-only and mutating alike.
@@ -319,7 +337,10 @@ public class ProjectPermissionPolicy implements PermissionPolicy {
         // already been asked and answered, so the executor only ever sees
         // Allow or Deny.
         countAsk(ctx);
-        return prompter.ask(tool, input, question);
+        // ★ R477: hand the categorisation down, so the ask path does
+        // not categorise the call a second time when the policy
+        // already had to (a category rule exists).
+        return prompter.ask(tool, input, question, categorization);
     }
 
     /**

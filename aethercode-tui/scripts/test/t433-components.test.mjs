@@ -102,72 +102,26 @@ function tscShim(label, shimBody) {
 }
 
 // =====================================================================
-// T-420: ConsentPrompt.tsx
+// T-420: ConsentPrompt.tsx  -- DELETED (R477)
 // =====================================================================
+//
+// ★ R477: THE PINS WENT WITH THE COMPONENT ★ eight cases used to pin
+// `ConsentPrompt.tsx` -- its exports, its keyboard map, its risk
+// colours, its "Matched rules" help view -- for a component NO USER
+// COULD OPEN.  They were green, and they would have stayed green if
+// the component were deleted.
+//
+// ★ AND THAT IS THE POINT ★ the daemon publishes the consent matrix
+// now (the `options` field of `permission_request`), and the card
+// that renders it is `Scrollback.tsx`'s `PermissionCard`.  The matrix
+// is the DAEMON's list of answers; a renderer that keeps its own list
+// is a second copy of it -- and the desktop's copy and the TUI's copy
+// had already drifted (the TUI had no scope-aware DENY and no
+// wildcard pair at all).
+//
+// ⇒ the pins are gone with the component, and the matrix's owner is
+// the daemon.
 
-test("T-420: ConsentPrompt.tsx exists and exports the right surface", () => {
-  const src = read("src/components/ConsentPrompt.tsx");
-  assert.match(src, /export type RiskLevel/);
-  assert.match(src, /export type OptionKind/);
-  assert.match(src, /export type GrantScope/);
-  assert.match(src, /export type GrantDecision/);
-  assert.match(src, /export interface ConsentOption/);
-  assert.match(src, /export interface CategoryResult/);
-  assert.match(src, /export interface ConsentPromptProps/);
-  assert.match(src, /export const ConsentPrompt/);
-  assert.match(src, /export default ConsentPrompt/);
-});
-
-test("T-420: ConsentPrompt wires the 10-option matrix (1..9, 0 → 10)", () => {
-  const src = read("src/components/ConsentPrompt.tsx");
-  assert.match(src, /const opt = options\[9\]/);
-  assert.match(src, /input >= "1" && input <= "9"/);
-  assert.match(src, /const idx = Number\(input\) - 1/);
-});
-
-test("T-420: ConsentPrompt keyboard handlers (Esc / Enter / ↑↓ / j k / ?)", () => {
-  const src = read("src/components/ConsentPrompt.tsx");
-  assert.match(src, /key\.escape/);
-  assert.match(src, /key\.return/);
-  assert.match(src, /key\.upArrow \|\| input === "k"/);
-  assert.match(src, /key\.downArrow \|\| input === "j"/);
-  assert.match(src, /if \(input === "\?"\)/);
-});
-
-test("T-420: ConsentPrompt risk colour tiers (low=green, medium=yellow, high=red)", () => {
-  const src = read("src/components/ConsentPrompt.tsx");
-  assert.match(src, /low:\s*"green"/);
-  assert.match(src, /medium:\s*"yellow"/);
-  assert.match(src, /high:\s*"red"/);
-  assert.match(src, /RISK_LABEL/);
-  assert.match(src, /LOW/);
-  assert.match(src, /MEDIUM/);
-  assert.match(src, /HIGH/);
-});
-
-test("T-420: ConsentPrompt help view shows matched rules + default rule table", () => {
-  const src = read("src/components/ConsentPrompt.tsx");
-  assert.match(src, /Matched rules/);
-  assert.match(src, /Default rule table \(excerpt\):/);
-  assert.match(src, /shell\.destructive/);
-  assert.match(src, /shell\.package_install/);
-  assert.match(src, /mcp\.tool_invocation/);
-});
-
-test("T-420: ConsentPrompt types compile via shim", () => {
-  tscShim(
-    "consent",
-    [
-      `export type {`,
-      `  RiskLevel, OptionKind, GrantScope, GrantDecision,`,
-      `  ConsentOption, CategoryResult, ConsentPromptProps,`,
-      `} from "./ConsentPrompt.js";`,
-      ``,
-    ].join("\n"),
-  );
-});
-
-// =====================================================================
 // T-421: AgentSelector.tsx
 // =====================================================================
 
@@ -331,18 +285,6 @@ test("T-425: ContextMeter types compile via shim", () => {
 // =====================================================================
 // T-427: GrantsManager surface
 // =====================================================================
-
-test("T-427: GrantScope / GrantDecision types are exported from ConsentPrompt", () => {
-  const src = read("src/components/ConsentPrompt.tsx");
-  assert.match(src, /export type GrantScope/);
-  assert.match(src, /export type GrantDecision/);
-  assert.match(src, /"allow"/);
-  assert.match(src, /"deny"/);
-  // The three grant scopes.
-  assert.match(src, /"session"/);
-  assert.match(src, /"project"/);
-  assert.match(src, /"user"/);
-});
 
 // =====================================================================
 // T-428: McpViewer

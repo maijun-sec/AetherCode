@@ -100,7 +100,20 @@ PROMPTER = ("aethercode/aethercode-protocol/src/main/java/org/aethercode"
             "/protocol/permissions/JsonRpcPermissionPrompter.java")
 PERMISSION_MAIN = "aethercode/aethercode-permission/src/main"
 MANIFEST = "public-surface.json"
-DESKTOP_TYPES = "aethercode-desktop/src/rpc/types.ts"
+# ★ THE DESKTOP'S LIVE TYPE, NOT A DEAD DTO ★ this used to point at
+# `aethercode-desktop/src/rpc/types.ts`, and the ONLY `riskLevel` union in
+# that file was inside `ConsentRequest` -- a DTO for a component NOBODY
+# could open (R477 deleted that component, the DTO and its pins).  ⇒ the
+# gate was comparing the daemon's published vocabulary against a DEAD
+# TYPE, and the day the dead type went away the gate lost its input --
+# it did not report "the renderer declares no levels", it reported "the
+# file I read declares no levels", which reads like the renderer's fault
+# and was not.  The live declaration is the store's `PermissionRequest`
+# (the same role the TUI's `state.ts` plays on that side), so that is
+# what is read now.  ⇒ ★ THE FILE A GATE READS IS PART OF WHAT IT
+# MEASURES: a reader has to be able to see that the file being read is
+# on the live path.
+DESKTOP_TYPES = "aethercode-desktop/src/store/index.ts"
 TUI_STATE = "aethercode-tui/src/state.ts"
 
 CATEGORY = "permission_risk_levels"

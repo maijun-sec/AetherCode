@@ -92,6 +92,10 @@ import { DEFAULT_THEME_NAME, type ThemeName } from "./themes.js";
 // module (pure, no React) so a gate script can import it — a `.tsx`
 // component cannot be imported by a Node gate (Lesson 1323).
 import type { CommentBoxState } from "./permissionComment.js";
+// ★ R477: the consent matrix the daemon published for an ask -- the
+// ANSWERS the user may pick.  The daemon owns the list; the TUI only
+// chooses the words it shows for them.
+import type { PermissionOption } from "./permissionOptions.js";
 
 export type Role =
   "user" | "assistant" | "thinking" | "tool" | "plan" | "system" | "error" | "permission";
@@ -1288,6 +1292,17 @@ export interface PermissionAsk {
    * R444: the ids of the rules that fired. See `categories`.
    */
   matchedRules?: string[];
+  /**
+   * ★ R477: the CONSENT MATRIX the daemon published for this ask --
+   * the ANSWERS the user may pick (allow once / deny once / allow for
+   * this session / this project / for me / the category wildcard pair).
+   *
+   * <p>`undefined` means the daemon published none (an older daemon),
+   * and the card falls back to the legacy key map.  Present means the
+   * daemon's list is THE list: the card renders these answers and the
+   * user picks one by INDEX.
+   */
+  options?: PermissionOption[];
 }
 
 export type Action =

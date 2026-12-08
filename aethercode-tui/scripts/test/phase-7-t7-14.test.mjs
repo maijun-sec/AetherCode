@@ -18,130 +18,166 @@
 // OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 // SOFTWARE.
 
-// T-7-14 (Phase 7): the other 5 of 10 consent flow tests.
-// TS-T1 wrote 5; we (TS-T2) write 5 more focused on:
-//   - 10-option flow paths (wildcard options 9/10)
-//   - the full 10-option matrix
-//   - category-specific appearances
-//   - pure-helper contract (no React needed)
-//   - source-level contract (file structure)
+// T-7-14 (Phase 7) -- the WILDCARD PAIR is the daemon's.
+//
+// ## WHAT THIS FILE PINS NOW
+//
+// This file used to test the TUI's own `buildOptions`: a shell command
+// produced ten options, a non-shell category produced eight, and the
+// wildcard pair (options 9/10) appeared only for `shell.command.*`.
+//
+// That was a SECOND COPY of the daemon's matrix -- and it had drifted:
+// the TUI's copy understood ONE category vocabulary (`shell.command.*`),
+// while the daemon's categorizer knows many.  A client that decides for
+// itself which categories deserve a wildcard pair would show a pair the
+// daemon never published, and hide a pair it did.
+//
+// R477 moved the matrix to the daemon: it publishes the answers, the
+// client renders them.  So the invariant now lives in two places:
+//
+//   - the daemon decides WHICH categories get a wildcard pair, and what
+//     the pair's SUBJECT is (`ConsentOptionMatrix`, Java -- pinned by
+//     `ConsentOptionMatrixTest` and `ConsentMatrixR477Test`);
+//   - the client shows the subject the daemon published, whatever it is.
+//
+// THAT is what this file pins.  The interesting part is the SECOND half:
+// a client that special-cased `shell.command.*` would still pass the
+// old tests and still be wrong.
 
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
-import { spawnSync } from "node:child_process";
+import { readFileSync } from "node:fs";
 import { dirname, join } from "node:path";
-import { fileURLToPath } from "node:url";
-import { compileShim, importCompiled } from "./shim-compile.mjs";
+import { fileURLToPath, pathToFileURL } from "node:url";
 
 const here = dirname(fileURLToPath(import.meta.url));
 const root = join(here, "..", "..");
 
-// Compile a shim that re-exports the pure helpers (no React
-// dep at test time).
-// R388d: the shim is compiled in a TEMP MIRROR of `src/`, not
-// in the checked-in tree. See `./shim-compile.mjs` — fifteen gates
-// used to overwrite a TRACKED source file with a generated one-liner
-// and never restored it, so every run of this suite silently
-// stripped the licence header from it.
-const shimRel = ["components", "consent", "_t7_14_helpers.ts"];
-const shim = [
-  `export { buildOptions, shouldShowWildcard, deriveWildcardSubCategory } from "./ConsentModal.js";`,
-  "",
-].join("\n");
-const compiledShim = compileShim({
+const permissionModule = join(
   root,
-  tmp: join(root, "tmp-t7-14-tsc"),
-  shimRel: shimRel.join("/"),
-  body: shim,
-  extraArgs: [],
-});
-const helpers = await importCompiled(compiledShim);
+  "..",
+  "aethercode",
+  "aethercode-permission",
+  "src",
+  "main",
+  "java",
+  "org",
+  "aethercode",
+  "permission",
+);
 
-const { buildOptions, shouldShowWildcard, deriveWildcardSubCategory } = helpers;
-
-// ----- 1. 10-option flow: shell command with sub-category --------------
-
-test("T-7-14: 10-option flow: shell.command.npm install produces 10 options with wildcard sub 'npm'", () => {
-  const opts = buildOptions("shell.command.npm");
-  assert.equal(opts.length, 10);
-  // Option 9 / 10 are the wildcard allow/deny pair.
-  assert.equal(opts[8].decision, "allow");
-  assert.equal(opts[9].decision, "deny");
-  assert.equal(opts[8].wildcardSubCategory, "npm");
-  assert.equal(opts[9].wildcardSubCategory, "npm");
-  // The wildcard pair's scope is "project" per the spec.
-  assert.equal(opts[8].scope, "project");
-  assert.equal(opts[9].scope, "project");
-  // Label includes the sub-category.
-  assert.match(opts[8].label, /npm/);
-  assert.match(opts[9].label, /npm/);
-});
-
-// ----- 2. 10-option flow: shell command without sub-category ----------
-
-test("T-7-14: 10-option flow: 'shell.command' (no sub) still produces the wildcard pair", () => {
-  // The spec says options 9-10 appear for shell.command.* —
-  // even an exact 'shell.command' (no sub) is a wildcard-eligible
-  // category. The options are present; the sub-category is
-  // `undefined` (since the helper couldn't derive one).
-  const opts = buildOptions("shell.command");
-  assert.equal(opts.length, 10);
-  // The wildcard options are present.
-  assert.equal(opts[8].decision, "allow");
-  assert.equal(opts[9].decision, "deny");
-  // But wildcardSubCategory is undefined (no sub extracted).
-  assert.equal(opts[8].wildcardSubCategory, undefined);
-  assert.equal(opts[9].wildcardSubCategory, undefined);
-});
-
-// ----- 3. 10-option flow: complex shell command (multi-word) -----------
-
-test("T-7-14: 10-option flow: 'shell.command.git push --force' carries the full sub", () => {
-  const opts = buildOptions("shell.command.git push --force");
-  assert.equal(opts.length, 10);
-  // The wildcard sub is the full string after 'shell.command.'.
-  assert.equal(opts[8].wildcardSubCategory, "git push --force");
-  assert.equal(opts[9].wildcardSubCategory, "git push --force");
-  // The label interpolates the sub.
-  assert.match(opts[8].label, /git push --force/);
-});
-
-// ----- 4. 8-option flow: non-shell category suppresses the wildcard ---
-
-test("T-7-14: 8-option flow: non-shell categories (fs.*, search.*, mcp.*) suppress the wildcard", () => {
-  for (const cat of [
-    "fs.read",
-    "fs.write",
-    "fs.delete",
-    "search.grep",
-    "mcp.tool_invocation",
-    "code.python_run",
-    "agent.delegate",
-  ]) {
-    const opts = buildOptions(cat);
-    assert.equal(opts.length, 8, `expected 8 options for ${cat}, got ${opts.length}`);
-    for (const o of opts) {
-      assert.equal(
-        o.wildcardSubCategory,
-        undefined,
-        `unexpected wildcard on ${o.index} for ${cat}`,
-      );
+/** Load a REAL module out of `src/` (the gate must not re-implement it). */
+const loadTs = async (name) => {
+  const { build } = await import("esbuild");
+  const { mkdtempSync, rmSync } = await import("node:fs");
+  const { tmpdir } = await import("node:os");
+  const dir = mkdtempSync(join(tmpdir(), `t7-14-${name}-`));
+  const outfile = join(dir, `${name}.mjs`);
+  try {
+    await build({
+      entryPoints: [join(root, "src", `${name}.ts`)],
+      bundle: true,
+      outfile,
+      platform: "node",
+      format: "esm",
+      loader: { ".ts": "ts" },
+    });
+    return await import(pathToFileURL(outfile).href);
+  } finally {
+    try {
+      rmSync(outfile, { force: true });
+    } catch {
+      /* best effort */
     }
+  }
+};
+
+const options = await loadTs("permissionOptions");
+
+// ----- 1. The daemon decides the wildcard pair ------------------------
+
+test("T-7-14: the WILDCARD PAIR is built by the daemon, not by the client", () => {
+  const matrix = readFileSync(
+    join(permissionModule, "prompt", "ConsentOptionMatrix.java"),
+    "utf-8",
+  );
+  // the pair exists, and it is the daemon's builder that makes it
+  assert.match(matrix, /OptionKind\.WILDCARD/, "the daemon must publish the wildcard pair");
+  assert.match(
+    matrix,
+    /wildcardCategory\(/,
+    "the daemon must decide which categories get the pair — a client that " +
+      "decides for itself shows answers the daemon never published",
+  );
+  // and the pair's SUBJECT rides on the wire, named the same way the
+  // client reads it
+  assert.match(
+    matrix,
+    /m\.put\("wildcardSubCategory"/,
+    "the published matrix must carry the wildcard's subject",
+  );
+  const client = readFileSync(join(root, "src", "permissionOptions.ts"), "utf-8");
+  assert.match(client, /wildcardSubCategory/, "the client must read the published subject");
+});
+
+// ----- 2. The client shows the subject the daemon published ------------
+
+test("T-7-14: the client shows the PUBLISHED subject, not one it recognises", () => {
+  // ★ THE POINT OF THIS FILE ★ the old client knew ONE vocabulary
+  // (`shell.command.*`).  The daemon's categorizer knows many, so a
+  // client that only renders `shell.command.*` would print a subject
+  // the daemon never published -- or none at all.
+  for (const subject of [
+    "shell.package_install",
+    "code.python_run",
+    "fs.write",
+    "mcp.tool_invocation",
+  ]) {
+    const label = options.permissionOptionLabel({
+      index: 9,
+      kind: "wildcard",
+      label: "Allow all " + subject,
+      hotkey: "w",
+      scope: "project",
+      decision: "allow",
+      wildcardSubCategory: subject,
+    });
+    assert.equal(label, "allow all " + subject, `the label must carry the published subject`);
   }
 });
 
-// ----- 5. Pure-helper contract: shouldShowWildcard edge cases ----------
+test("T-7-14: a STANDARD answer shows no subject — the subject is not invented", () => {
+  const label = options.permissionOptionLabel({
+    index: 5,
+    kind: "standard",
+    label: "Allow for this project, future sessions",
+    hotkey: "p",
+    scope: "project",
+    decision: "allow",
+    wildcardSubCategory: null,
+  });
+  assert.equal(label, "allow for this project");
+  assert.equal(label.includes("shell."), false, "a standard answer must not name a category");
+});
 
-test("T-7-14: shouldShowWildcard edge cases — only shell.command.* qualifies", () => {
-  // Falsey.
-  assert.equal(shouldShowWildcard(""), false);
-  assert.equal(shouldShowWildcard(null), false);
-  assert.equal(shouldShowWildcard(undefined), false);
-  // Non-shell: false.
-  assert.equal(shouldShowWildcard("shell"), false); // missing ".command"
-  assert.equal(shouldShowWildcard("command"), false);
-  assert.equal(shouldShowWildcard("Shell.command.npm"), true); // case-insensitive
-  assert.equal(shouldShowWildcard("  shell.command.npm  "), true); // whitespace-tolerant
-  assert.equal(shouldShowWildcard("shell-command-npm"), false); // wrong separator
+// ----- 3. The client derives no subject of its own ---------------------
+
+test("T-7-14: the client does not DERIVE a subject from the command text", () => {
+  // The old helper `deriveWildcardSubCategory` stripped a
+  // `shell.command.` prefix off the tool's command text.  A client that
+  // still did that would show a subject derived from a STRING, while
+  // the daemon's subject comes from the CATEGORIZER -- the two are
+  // different things, and the daemon's is the one that is installed.
+  const src = readFileSync(join(root, "src", "permissionOptions.ts"), "utf-8");
+  for (const gone of ["deriveWildcardSubCategory", "shouldShowWildcard", "buildOptions"]) {
+    assert.equal(
+      src.includes(gone),
+      false,
+      `${gone} is back in the client — the subject comes from the daemon's ` +
+        "categorizer, not from a string the client splits",
+    );
+  }
+  // and the card renders the published label rather than composing one
+  const card = readFileSync(join(root, "src", "components", "Scrollback.tsx"), "utf-8");
+  assert.match(card, /permissionOptionLabel\(o\)/);
 });

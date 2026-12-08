@@ -157,6 +157,53 @@ function tuiReplyBody() {
   return src.slice(start, next > 0 ? next : src.length);
 }
 
+/**
+ * EVERY `if (state.permissionAsk) { ... }` block in tui.tsx, brace-matched.
+ *
+ * ★ WHY NOT A FIXED-LENGTH WINDOW ★ this gate used to read
+ * `code.slice(branchStart, branchStart + 4000)` — a WINDOW, not a
+ * construct.  It had two defects, and R477 made the second one fire:
+ *
+ *   1. `indexOf` finds the FIRST occurrence, and there are TWO branches
+ *      that test `state.permissionAsk` (the comment box's own guard and
+ *      the decision-key branch).
+ *   2. a fixed window is a window: when R477 put the published-matrix
+ *      branch in FRONT of the registry lookup, the lookup fell out of
+ *      the window and this gate went red on a REFACTOR THAT MADE THE
+ *      CODE BETTER.
+ *
+ * That is R388m's own lesson — a contract check must be anchored on the
+ * CONSTRUCT, not on proximity — and r388l already writes it down: "the
+ * decision branch is located by its DECISION KEY, not by the string
+ * `if (state.permissionAsk) {`".  So: find every occurrence, brace-match
+ * it, and assert on the BLOCK.
+ */
+function permissionAskBlocks(code) {
+  const MARKER = "if (state.permissionAsk) {";
+  const blocks = [];
+  let at = code.indexOf(MARKER);
+  while (at > -1) {
+    const open = code.indexOf("{", at);
+    let depth = 0;
+    let end = -1;
+    for (let i = open; i < code.length; i++) {
+      const ch = code[i];
+      if (ch === "{") depth++;
+      else if (ch === "}") {
+        depth--;
+        if (depth === 0) {
+          end = i + 1;
+          break;
+        }
+      }
+    }
+    if (end < 0) break;
+    blocks.push(code.slice(open, end));
+    at = code.indexOf(MARKER, end);
+  }
+  return blocks;
+}
+
 /* ================================================================== *
  * 1. The registry — the mode lives ON the key's entry.
  * ================================================================== */
@@ -273,19 +320,23 @@ test("R388n: a reply WITH a mode carries it in its own field", () => {
 
 test("R388n: the Ink decision keys are resolved through the registry", () => {
   const code = readCode("src/tui.tsx");
-  const branchStart = code.indexOf("if (state.permissionAsk) {");
-  assert.ok(branchStart > 0, "tui.tsx must have a permissionAsk branch");
-  // The branch is bounded by the NEXT `else {` that closes it — the
-  // hand-written chain is gone, so what remains must be a lookup.
-  const branch = code.slice(branchStart, branchStart + 4000);
-  assert.match(
-    branch,
-    /resolveDecisionKey\(/,
-    "the decision keys must be resolved through the ONE registry",
+  const blocks = permissionAskBlocks(code);
+  assert.ok(blocks.length > 0, "tui.tsx must have a permissionAsk branch");
+  // ★ EXACTLY ONE BRANCH MAY RESOLVE THE KEYS ★ two would be two lists
+  // of the same keys — the registry (which arms) and the handler (which
+  // answers) drifting apart, which is the defect this round removed.
+  const resolving = blocks.filter((b) => b.includes("resolveDecisionKey("));
+  assert.equal(
+    resolving.length,
+    1,
+    "exactly ONE permissionAsk branch may resolve the decision keys through " +
+      `the registry — found ${resolving.length}`,
   );
+  // and that branch must reach the registry's PROJECTION for the numbered
+  // aliases, not a second numbering of its own.
   assert.match(
-    branch,
-    /DECISION_KEYS/,
+    resolving[0],
+    /NUMBERED_DECISION_KEYS/,
     "the numbered aliases must be the registry's projection, not a second numbering",
   );
 });
@@ -296,11 +347,17 @@ test("R388n: the Ink app has NO hand-written per-decision-key if-chain", () => {
   // advertise it) and missing from the chain (so pressing it would do
   // nothing) — a key that looks alive and is dead.
   const code = readCode("src/tui.tsx");
-  const branchStart = code.indexOf("if (state.permissionAsk) {");
-  assert.ok(branchStart > 0, "tui.tsx must have a permissionAsk branch");
-  const branch = code.slice(branchStart, branchStart + 4000);
-  // No `input === "<letter>"` comparisons for the decision keys.
-  const handWritten = [...branch.matchAll(/input\s*===\s*"([a-zA-Z])"/g)].map((m) => m[1]);
+  const blocks = permissionAskBlocks(code);
+  assert.ok(blocks.length > 0, "tui.tsx must have a permissionAsk branch");
+  // ★ EVERY BRANCH, NOT ONE WINDOW ★ the chain would be a second copy of
+  // the keys wherever it was written; bounding the check to a single
+  // block would let it hide in the other one.
+  const handWritten = [];
+  for (const branch of blocks) {
+    for (const m of branch.matchAll(/input\s*===\s*"([a-zA-Z])"/g)) {
+      handWritten.push(m[1]);
+    }
+  }
   assert.deepEqual(
     handWritten,
     [],

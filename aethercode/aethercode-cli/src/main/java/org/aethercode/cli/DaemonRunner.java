@@ -427,7 +427,14 @@ final class DaemonRunner {
         org.aethercode.protocol.methods.MemoryMethods memoryRpcs =
                 new org.aethercode.protocol.methods.MemoryMethods(memoryStore);
         memoryRpcs.registerAll(server.dispatcher());
-        LOG.info("R720: memory/* RPCs registered on stdio dispatcher (9 methods)");
+        // R477: NO METHOD COUNT IN THIS LINE — the count is a second copy of
+        // the registration table, and it had already drifted three times
+        // (memory 9 vs 11, permission 5 vs 3, compact 5 vs 7).  The surface
+        // NAME is the fact; the count was a derived number nobody kept in
+        // sync, and a wrong count in a log is a wrong answer with a
+        // confident shape.  Every `X/* RPCs registered` line in this file
+        // follows the same rule.
+        LOG.info("R720: memory/* RPCs registered on stdio dispatcher");
 
         // R367: register the permission/* and grants/* RPC surfaces.
         //
@@ -448,9 +455,13 @@ final class DaemonRunner {
         //   - line mode's /consents called grants/revoke — also -32601.
         //
         // The TUI's method NAMES were correct the whole time
-        // (PermissionMethods registers permission/{check,prompt,list,
-        // revoke,clear}; GrantMethods registers grants/{list,revoke,
-        // clear,setPreset}). Only the wiring was missing.
+        // (PermissionMethods registers permission/{list,revoke,clear};
+        // GrantMethods registers grants/{list,revoke,clear,setPreset}).
+        // Only the wiring was missing.
+        //
+        // R474: `permission/{check,prompt}` were retired FROM
+        // PermissionMethods — they had no consumer, and they answered a
+        // second, LOOSER version of the question the live path answers.
         //
         // `PermissionMethods.defaults` takes the conventional
         // `~/.aethercode` ROOT (not `~`), a project label, and the cwd
@@ -466,7 +477,7 @@ final class DaemonRunner {
                 org.aethercode.protocol.methods.PermissionMethods.defaults(
                         aethercodeHome, projectLabel, projectDir);
         permRpcs.registerAll(server.dispatcher());
-        LOG.info("R367: permission/* RPCs registered on stdio dispatcher (5 methods)");
+        LOG.info("R367: permission/* RPCs registered on stdio dispatcher");
 
         // R459: the preset applier is the engine's, and the engine is
         // what owns the policy AND the document the preset lives in.
@@ -478,7 +489,7 @@ final class DaemonRunner {
                         aethercodeHome.resolve("permissions.json"),
                         methods::applyPermissionPreset);
         grantRpcs.registerAll(server.dispatcher());
-        LOG.info("R367: grants/* RPCs registered on stdio dispatcher (4 methods)");
+        LOG.info("R367: grants/* RPCs registered on stdio dispatcher");
 
         // R371 — compact/* (T-190..T-193), the third unwired method
         // class after memory/* (R720) and permission+grants (R367).
@@ -520,7 +531,7 @@ final class DaemonRunner {
                 LOG.info("R419q (B6): automatic compaction fidelity probe enabled");
             }
         }
-        LOG.info("R371: compact/* RPCs registered on stdio dispatcher (5 methods)");
+        LOG.info("R371: compact/* RPCs registered on stdio dispatcher");
 
         // R419: the memory-lifecycle wiring lives in ONE method so
         // BOTH daemon transports get it. It used to be inline here,
@@ -543,7 +554,7 @@ final class DaemonRunner {
         // JLine dialog) with a JsonRpcPermissionPrompter that uses
         // `methods` to issue notifications and await replies.
         org.aethercode.protocol.permissions.JsonRpcPermissionPrompter rpcPrompter =
-                new org.aethercode.protocol.permissions.JsonRpcPermissionPrompter(methods);
+                new org.aethercode.protocol.permissions.JsonRpcPermissionPrompter(methods, projectLabel);
         engine.setPermissionPrompter(rpcPrompter);
         LOG.info("installed JSON-RPC permission prompter");
 
@@ -777,7 +788,7 @@ final class DaemonRunner {
             // explicit setMemoryMethods call because its dispatcher
             // is replaced with a hand-rolled switch).
             http.setMemoryMethods(new MemoryMethods(httpMemoryStore));
-            LOG.info("R720: memory/* RPCs registered on http path (9 methods)");
+            LOG.info("R720: memory/* RPCs registered on http path");
             // R419: the HTTP+WS daemon is what the desktop talks to,
             // and it had the memory STORE but no memory LIFECYCLE —
             // so on this transport the memory recalled nothing, the
@@ -1012,7 +1023,7 @@ final class DaemonRunner {
         // HttpJsonRpcServer's broadcast notifier covers every
         // connected client.
         org.aethercode.protocol.permissions.JsonRpcPermissionPrompter rpcPrompter =
-                new org.aethercode.protocol.permissions.JsonRpcPermissionPrompter(http.methods());
+                new org.aethercode.protocol.permissions.JsonRpcPermissionPrompter(http.methods(), projectLabelOf(engine.appState().cwd()));
         engine.setPermissionPrompter(rpcPrompter);
 
         // same headless env-var read as the stdin
@@ -1432,6 +1443,15 @@ final class DaemonRunner {
      * is false. Default false — headless mode is
      * explicit, not silent.
      */
+    /** R477: the label the consent matrix puts in its "for this project"
+     *  answers -- the working directory's basename, or "default" when
+     *  there is none.  The HTTP path needs it OUTSIDE the try block
+     *  that declares its own copy, so the derivation lives here. */
+    private static String projectLabelOf(java.nio.file.Path dir) {
+        if (dir == null || dir.getFileName() == null) return "default";
+        return dir.getFileName().toString();
+    }
+
     private static boolean isAutoApproveAllEnv() {
         String v = System.getenv("AETHERCODE_AUTO_APPROVE_ALL");
         if (v == null) return false;

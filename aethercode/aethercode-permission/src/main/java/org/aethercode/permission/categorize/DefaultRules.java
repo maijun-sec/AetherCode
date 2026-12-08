@@ -167,9 +167,16 @@ public final class DefaultRules {
                         List.of("file.delete")),
 
                 // ---- python_run with dangerous code (high) ----
+                // ★ R477: the categories are (broad, specific) ★ every
+                // rule in this table emits its broad category FIRST and
+                // its specific one AFTER -- the consent matrix's
+                // wildcard pair uses the LAST category as its subject
+                // ("allow all shell.package_install"), so the order is
+                // a contract, not a detail.  This rule used to be the
+                // one exception (specific first); it is not any more.
                 argHigh("code.python_run.dangerous", "code",
                         "\\b(os\\.system|subprocess|exec\\(|eval\\()",
-                        List.of("code.python_run", "shell.command")),
+                        List.of("shell.command", "code.python_run")),
                 argMedium("code.python_run", "code",
                         ".*",
                         List.of("code.python_run")),

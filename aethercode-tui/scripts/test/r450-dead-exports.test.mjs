@@ -132,11 +132,13 @@ const SRC = join(ROOT, "src");
  * served the write (`setModel`), and the renderer simply did not draw
  * it.  R458 wired it up, so it is gone from here.
  */
-const KNOWN_UNREACHABLE = [
-  "components/ConsentPrompt.tsx",
-  "components/PermissionModal.tsx",
-  "components/consent/ConsentModal.tsx",
-];
+// ★ R477: THE LIST IS EMPTY ★ the consent trio was the last of it:
+// three components nobody could open, each with a hand-written key
+// hint.  R477 deleted them -- the daemon publishes the consent matrix
+// now, and the mounted card (`Scrollback.tsx`'s `PermissionCard`)
+// renders it.  ⇒ there is NO component left that a user cannot open,
+// and this gate now says so.
+const KNOWN_UNREACHABLE = [];
 
 const EXPORT_DECL =
   /^\s*export\s+(?:async\s+)?(?:const|let|var|function|class|type|interface|enum)\s+([A-Za-z_$][\w$]*)/gm;

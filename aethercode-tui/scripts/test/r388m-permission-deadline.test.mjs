@@ -72,6 +72,7 @@ import { readFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
 import { codeOf } from "./strip-comments.mjs";
+import { javaCode } from "./java-strip.mjs";
 
 const here = dirname(fileURLToPath(import.meta.url));
 const root = join(here, "..", "..");
@@ -503,15 +504,35 @@ test("R388m: the ask is issued by the ONE method every stub overrides", () => {
   // on it goes red on a legitimate change. What must NOT grow is the
   // number of methods that PUBLISH the ask: a second publisher sends the
   // client two asks for one call.
-  const entryPoints = [
-    ...java.matchAll(/public CompletableFuture<PermissionDecision> askPermission\w*\(/g),
+  // ★ THE INVARIANT, NOT THE COUNT ★
+  //
+  // The number of `askPermission*` entry points MOVES: every extra piece
+  // of information that has to ride along with the ask adds a WRAPPER
+  // (R388m's deadline, R444's rule table verdict, R477's consent
+  // matrix).  A pin on the COUNT therefore goes red on a legitimate
+  // change — and the comment above this block already said so.
+  //
+  // What must hold, for EVERY entry point:
+  //   1. exactly ONE of them PUBLISHES the ask — a second publisher
+  //      sends the client two asks for one call;
+  //   2. every other one DELEGATES to another `askPermission*` — a
+  //      wrapper that does not delegate is a second issuer, and every
+  //      stub that overrides the five-argument askPermission is
+  //      bypassed (the only symptom is a timeout);
+  //   3. and the delegation graph REACHES the publisher — a wrapper
+  //      that delegates to a wrapper that delegates to nothing is a
+  //      chain that dead-ends, and no count can see that.
+  const entryPointNames = [
+    ...new Set(
+      [...java.matchAll(/public CompletableFuture<PermissionDecision> (askPermission\w*)\(/g)].map(
+        (m) => m[1],
+      ),
+    ),
   ];
-  assert.equal(
-    entryPoints.length,
-    3,
-    "there must be exactly three askPermission entry points — the issuing " +
-      "method and the two wrappers (the deadline's, the rule table's verdict). Found: " +
-      entryPoints.map((m) => m[0]).join(", "),
+  assert.ok(
+    entryPointNames.length >= 2,
+    "there must be at least the issuing method and one wrapper — found: " +
+      entryPointNames.join(", "),
   );
   const publishers = [
     ...java.matchAll(
@@ -534,18 +555,59 @@ test("R388m: the ask is issued by the ONE method every stub overrides", () => {
       "would leak into the next ask",
   );
 
-  // ★ EVERY WRAPPER DELEGATES ★ a wrapper that does NOT delegate to
-  // another askPermission* is a second issuer: it would bypass every
-  // stub that overrides the five-argument askPermission, and the only
-  // symptom would be a timeout.
-  for (const wrapper of ["askPermissionWithDeadline", "askPermissionWithExplanation"]) {
-    const body = blockAfter(java, `public CompletableFuture<PermissionDecision> ${wrapper}(`);
-    assert.match(
-      body,
-      /askPermission\w*\(/,
-      `${wrapper} must delegate to another askPermission* — a wrapper that ` +
-        "does not delegate is a second issuer, and every stub that " +
-        "overrides the five-argument askPermission would be bypassed",
+  // ★ EVERY WRAPPER DELEGATES ★ — and the graph reaches the publisher.
+  //
+  // The delegation is read from the COMMENT-STRIPPED source: a javadoc
+  // that mentions another askPermission* must not be mistaken for a
+  // call.
+  const javaNoComments = javaCode(java);
+  const delegatesTo = new Map();
+  let publisherName = null;
+  for (const name of entryPointNames) {
+    const body = blockAfter(
+      javaNoComments,
+      `public CompletableFuture<PermissionDecision> ${name}(`,
+    );
+    if (/NOTIFY_PERMISSION_REQUEST/.test(body)) {
+      assert.equal(
+        publisherName,
+        null,
+        `two entry points publish the ask (${publisherName} and ${name}) — the client ` +
+          "would receive two asks for one call",
+      );
+      publisherName = name;
+      continue;
+    }
+    const calls = [
+      ...new Set([...body.matchAll(/askPermission(\w*)\(/g)].map((m) => "askPermission" + m[1])),
+    ];
+    assert.ok(
+      calls.length > 0,
+      `${name} must delegate to another askPermission* — a wrapper that does not ` +
+        "delegate is a second issuer, and every stub that overrides the " +
+        "five-argument askPermission would be bypassed",
+    );
+    delegatesTo.set(name, calls);
+  }
+  assert.ok(publisherName, "no askPermission* method publishes the ask — re-anchor this test");
+
+  const reachesPublisher = (start) => {
+    const seen = new Set();
+    const stack = [start];
+    while (stack.length > 0) {
+      const cur = stack.pop();
+      if (cur === publisherName) return true;
+      if (seen.has(cur)) continue;
+      seen.add(cur);
+      for (const next of delegatesTo.get(cur) ?? []) stack.push(next);
+    }
+    return false;
+  };
+  for (const name of entryPointNames) {
+    assert.ok(
+      reachesPublisher(name),
+      `${name} must reach ${publisherName} through the delegation chain — a chain ` +
+        "that dead-ends bypasses every stub, and the only symptom is a timeout",
     );
   }
 });

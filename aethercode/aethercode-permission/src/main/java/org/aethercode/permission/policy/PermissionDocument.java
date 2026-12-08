@@ -154,6 +154,12 @@ public final class PermissionDocument {
             entry.put("tool", r.tool());
             entry.put("prompt", r.promptMatcher());
             entry.put("reason", r.reason());
+            // ★ R477: the CATEGORY dimension is written ONLY when the
+            // rule has one.  A file with no category rule keeps the
+            // exact shape it had before R477, so an existing
+            // permissions.json does not change shape under a client
+            // that never uses the wildcard answer.
+            if (r.isCategoryRule()) entry.put("category", r.category());
             arr.add(entry);
         }
         doc.put("rules", arr);

@@ -62,8 +62,17 @@ public final class PermissionReasoner {
     public Reason evaluate(Tool tool, Map<String, Object> input) {
         String prompt = extractPrompt(tool, input);
 
+        // ★ R477: the reasoner must reach the SAME verdict as the
+        // policy, and the policy can now match a CATEGORY rule.  So
+        // the reasoner needs the categories too -- and it computes
+        // them with the same table ({@link CategoryMatcher}) under the
+        // same lazy rule (only when a rule names a category).
+        List<String> categories = CategoryMatcher.needsCategories(rules.deny, rules.ask, rules.allow)
+                ? CategoryMatcher.categoriesOf(tool, input)
+                : List.of();
+
         // 1. deny rules
-        Rule matchedDeny = firstMatch(rules.deny, tool.name(), prompt);
+        Rule matchedDeny = firstMatch(rules.deny, tool.name(), prompt, categories);
         if (matchedDeny != null) {
             String reason = matchedDeny.reason() != null ? matchedDeny.reason() : "rule on " + tool.name();
             return new Reason(Verdict.DENY, "deny-rule:" + tool.name(),
@@ -71,14 +80,14 @@ public final class PermissionReasoner {
         }
 
         // 2. ask rules
-        Rule matchedAsk = firstMatch(rules.ask, tool.name(), prompt);
+        Rule matchedAsk = firstMatch(rules.ask, tool.name(), prompt, categories);
         if (matchedAsk != null) {
             return new Reason(Verdict.ASK, "ask-rule:" + tool.name(),
                     "ask rule — user must confirm before this runs");
         }
 
         // 3. allow rules
-        Rule matchedAllow = firstMatch(rules.allow, tool.name(), prompt);
+        Rule matchedAllow = firstMatch(rules.allow, tool.name(), prompt, categories);
         if (matchedAllow != null) {
             return new Reason(Verdict.ALLOW, "allow-rule:" + tool.name(),
                     "allowed by rule for " + tool.name());
@@ -108,9 +117,10 @@ public final class PermissionReasoner {
         };
     }
 
-    private static Rule firstMatch(java.util.List<Rule> list, String tool, String prompt) {
+    private static Rule firstMatch(java.util.List<Rule> list, String tool, String prompt,
+                                   List<String> categories) {
         for (Rule r : list) {
-            if (r.matchesTool(tool) && r.matchesPrompt(prompt)) return r;
+            if (r.matches(tool, prompt, categories)) return r;
         }
         return null;
     }

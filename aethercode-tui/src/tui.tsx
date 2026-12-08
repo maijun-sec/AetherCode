@@ -263,6 +263,10 @@ import {
   permissionResponseParams,
   resolveDecisionKey,
 } from "./permissionComment.js";
+// ★ R477: the CONSENT MATRIX the daemon publishes for an ask -- the
+// ANSWERS the user may pick.  The daemon owns the list; the TUI asks it
+// which key means what instead of keeping a second copy of the answers.
+import { findOptionByHotkey, readPermissionOptions } from "./permissionOptions.js";
 // R388m: the permission DEADLINE contract — the daemon publishes the
 // expiry, the client counts down on it, and every renderer denies for
 // "nobody can approve" with the SAME words.
@@ -528,6 +532,12 @@ interface PermissionAnswer {
   comment?: string;
   /** The permission mode the answer switches the session to, if any. */
   mode?: PermissionModeName;
+  /**
+   * ★ R477: the index of the PUBLISHED answer the user picked.  The
+   * daemon looks it up in its own list, so the answer cannot name an
+   * answer that was never offered.
+   */
+  optionIndex?: number;
 }
 
 function replyPermission(
@@ -536,7 +546,7 @@ function replyPermission(
   answer: PermissionAnswer,
   dispatch: (a: Action) => void,
 ): void {
-  const { decision, rememberScope, comment, mode } = answer;
+  const { decision, rememberScope, comment, mode, optionIndex } = answer;
   // R388m: the user answered — cancel this ask's countdown timer.
   cancelPermissionExpiry(ask.requestId);
   void client
@@ -550,6 +560,9 @@ function replyPermission(
         "TUI",
         undefined,
         mode,
+        // ★ R477: the index of the published answer, when the daemon
+        // published a matrix.
+        optionIndex,
       ),
     )
     .catch((e: Error) => {
@@ -604,50 +617,16 @@ function replyPermission(
         });
       });
   }
-  // If the user picked a remembered scope, also install a rule.
-  // We do this AFTER the immediate reply so the model isn't held
-  // up — the rule only affects future calls in this or later runs.
-  if (rememberScope && rememberScope !== "session") {
-    const overrideDecision = decision === "always_allow" || decision === "allow" ? "allow" : "deny";
-    // For file_* / bash, the "target" is the file path / command.
-    // For other tools we pass no target (matches all inputs of that tool).
-    const target =
-      typeof ask.input.command === "string"
-        ? String(ask.input.command)
-        : typeof ask.input.file_path === "string"
-          ? String(ask.input.file_path)
-          : typeof ask.input.path === "string"
-            ? String(ask.input.path)
-            : typeof ask.input.url === "string"
-              ? String(ask.input.url)
-              : "";
-    void client
-      .request("permissionPolicyOverride", {
-        tool: ask.tool,
-        target,
-        decision: overrideDecision,
-        scope: rememberScope,
-      })
-      .then((res) => {
-        const r = res as { ok?: boolean; reason?: string } | null | undefined;
-        if (r?.ok) {
-          dispatch({
-            type: "pushToast",
-            kind: "ok",
-            text: `saved ${overrideDecision} rule for ${ask.tool} (${rememberScope})`,
-          });
-        } else {
-          dispatch({
-            type: "pushToast",
-            kind: "warn",
-            text: `policy override failed: ${r?.reason ?? "unknown"}`,
-          });
-        }
-      })
-      .catch((e: Error) => {
-        dispatch({ type: "log", message: `policy override failed: ${e.message}` });
-      });
-  }
+  // ★ R477: THE DAEMON REMEMBERS IT ★ the "from now on" half of the
+  // answer used to be a SECOND rpc: the client sent
+  // `permissionPolicyOverride` after the reply, so the scope had to
+  // survive a second hop -- and the daemon's own `PermissionDecision.isPersist`
+  // was never read, so the answer itself arrived WITHOUT its scope.
+  // The answer now carries the scope and the daemon installs the rule
+  // itself: ONE door, and the client cannot install a rule the answer
+  // did not mean.  (The rule's TARGET -- the command / path the answer
+  // applies to -- is derived by the daemon from the ask it published,
+  // so there is one derivation of it instead of one per client.)
   // clear the inline permission prompt once
   // the user has chosen an option. The card is
   // unmounted by the reducer's permissionClear case.
@@ -1771,6 +1750,10 @@ const App: React.FC<{
           // categories they emitted. ABSENT means nobody classified this
           // call, which is not the same as "no rule matched".
           const why = readPermissionWhy(p);
+          // ★ R477: the consent matrix -- the ANSWERS the user may pick.
+          // ABSENT means the daemon published none (an older daemon), and
+          // the card falls back to the legacy key map.
+          const options = readPermissionOptions(p);
           const ask: PermissionAsk = {
             requestId: String(p.requestId ?? ""),
             runId: String(p.runId ?? ""),
@@ -1782,6 +1765,7 @@ const App: React.FC<{
             timeoutMs: deadline ? deadline.timeoutMs : null,
             categories: why.categories,
             matchedRules: why.matchedRules,
+            options,
           };
           // R363 — runId fallback #2. A permission ask is proof a run
           // is live, and the daemon has already stamped it with the
@@ -4544,6 +4528,29 @@ const App: React.FC<{
       const numericAlias = NUMBERED_DECISION_KEYS.find(
         (e) => e.number === Number.parseInt(input, 10),
       );
+      // ★ R477: THE PUBLISHED ANSWERS WIN ★ when the daemon published a
+      // consent matrix, the key that picks an answer is the DAEMON's
+      // hotkey -- not the legacy map's.  Two key vocabularies at once
+      // would be two copies of the same answers, and they had already
+      // drifted: the legacy map has no scope-aware DENY and no wildcard
+      // pair, so the answers the daemon published were unreachable in
+      // the TUI.
+      const published = findOptionByHotkey(ask.options, input);
+      if (published) {
+        replyPermission(
+          client,
+          ask,
+          {
+            decision: published.decision === "allow" ? "allow" : "deny",
+            // the "once" answers remember nothing -- the scope is still
+            // carried, but it is the daemon that decides what to install.
+            rememberScope: published.kind === "once" ? undefined : published.scope,
+            optionIndex: published.index,
+          },
+          dispatch,
+        );
+        return;
+      }
       const pressed = resolveDecisionKey(input);
       if (pressed) {
         replyPermission(

@@ -346,10 +346,14 @@ test("extraction is non-trivial in BOTH directions", () => {
     dispatcher.size >= 100,
     `only ${dispatcher.size} registrations parsed — the register() pattern probably drifted`,
   );
+  // R474 retired `permission/check` and `permission/prompt` — the two
+  // consent-verdict RPCs, which had no consumer and answered a second,
+  // LOOSER version of the question the live path already answers.  What
+  // is left is the GRANT store's three methods.
   const perms = (permissionSrc.match(/METHOD_[A-Z_]+\s*=\s*"permission\/[a-z]+"/g) || []).length;
   assert.ok(
-    perms === 5,
-    `expected 5 permission/* METHOD_ constants, parsed ${perms} — re-anchor this test`,
+    perms === 3,
+    `expected 3 permission/* METHOD_ constants, parsed ${perms} — re-anchor this test`,
   );
   const grants = (grantSrc.match(/METHOD_[A-Z_]+\s*=\s*"grants\/[a-zA-Z]+"/g) || []).length;
   assert.ok(
@@ -458,8 +462,6 @@ test("REGRESSION R367: BOTH transports route permission/* and grants/*", () => {
   // The desktop is the one that pays here, and it is not covered by
   // any test in this repo. This is the cheapest honest guard we have.
   const NAMES = [
-    "permission/check",
-    "permission/prompt",
     "permission/list",
     "permission/revoke",
     "permission/clear",
@@ -492,6 +494,23 @@ test("REGRESSION R367: BOTH transports route permission/* and grants/*", () => {
       runner.includes(setter),
       `DaemonRunner never calls ${setter} — the HTTP switch would answer ` +
         '"not configured" for every permission/* and grants/* call',
+    );
+  }
+
+  // ★ THE RETIRED ONES STAY GONE ★ R474 took `permission/check` and
+  // `permission/prompt` off both transports: they had no consumer, and
+  // they answered a SECOND, LOOSER version of the question the live
+  // path already answers — so wiring them back would give an external
+  // caller a different answer than the product gives.
+  //
+  // ★ A RETIREMENT NEEDS A PIN ★ a name that simply stops appearing in
+  // the list above is indistinguishable from a name nobody ever listed.
+  for (const retired of ["permission/check", "permission/prompt"]) {
+    assert.equal(
+      KNOWN_METHODS.has(retired),
+      false,
+      `${retired} was retired in R474 (no consumer, and a second looser verdict) — ` +
+        "do not resurrect it",
     );
   }
 });

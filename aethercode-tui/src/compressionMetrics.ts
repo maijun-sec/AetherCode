@@ -280,7 +280,10 @@ export function formatCompressionBlock(m: CompressionMetrics | null): string[] {
   }
   if (m.memoryFidelity) {
     row("memory probes", m.memoryFidelity.probes);
-    row("memory fidelity", m.memoryFidelity.score === null ? "—" : m.memoryFidelity.score.toFixed(2));
+    row(
+      "memory fidelity",
+      m.memoryFidelity.score === null ? "—" : m.memoryFidelity.score.toFixed(2),
+    );
   }
   return out;
 }

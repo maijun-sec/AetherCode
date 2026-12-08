@@ -107,6 +107,8 @@ GATES = [
      "the published metrics keys are the ones the snapshot publishes"),
     ("scripts/check-permission-risk-level.py", "python",
      "the risk level has one owner and one vocabulary"),
+    ("scripts/check-consent-options.py", "python",
+     "the consent matrix has one owner and both renderers render it"),
     ("scripts/check-register-public-surface-readings.py", "python",
      "every published-surface reading has an owner (a round)"),
     ("scripts/check-rpc-published-surface.py", "python",
@@ -135,6 +137,8 @@ GATES = [
      "a gate-shape number in the register names a real gate and carries its round"),
     ("scripts/check-tui-summary-contract.py", "python",
      "the TUI's summary contract matches the daemon's"),
+    ("scripts/check-tui-suite.py", "python",
+     "the TUI's own test suite (everything but the mutation batteries)"),
     ("scripts/check-memory-engine-wiring.py", "python",
      "the memory engine is wired into the engine"),
     ("scripts/check-memory-compress-wiring.py", "python",
@@ -167,6 +171,15 @@ EXCLUDED = [
      "verifies the BYTECODE of a built release jar (needs `mvn package` "
      "first, and asserts on a jar that changes every build) -- it is a "
      "release-time verifier, not a source gate"),
+    ("aethercode-tui/scripts/test/run-suite.mjs",
+     "★ THE TUI SUITE'S MUTATION BATTERIES are not in the default set: each "
+     "of the 7 *-mutation.test.mjs files bundles and renders the WHOLE APP "
+     "once per case (~2-5 min each), which is the whole reason the suite "
+     "takes half an hour. Run them with `npm --prefix aethercode-tui run "
+     "test:mutations`. ★ THE REST OF THE SUITE IS IN THE DEFAULT SET "
+     "(scripts/check-tui-suite.py) -- ★ before R477 the whole TUI suite was "
+     "in NEITHER list, and R474 shipped a RED TUI suite with this manifest "
+     "reporting every gate green"),
 ]
 
 

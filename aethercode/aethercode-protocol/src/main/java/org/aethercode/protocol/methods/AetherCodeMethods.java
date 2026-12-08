@@ -28,6 +28,8 @@ import org.aethercode.memory.ProjectMemoryCompressor;
 import org.aethercode.core.llm.ChatClient;
 import org.aethercode.core.message.Message;
 import org.aethercode.permission.categorize.RiskExplanation;
+import org.aethercode.permission.prompt.ConsentOption;
+import org.aethercode.permission.prompt.ConsentOptionMatrix;
 import org.aethercode.protocol.jsonrpc.JsonRpcError;
 import org.aethercode.protocol.jsonrpc.JsonRpcMessage;
 import org.aethercode.protocol.jsonrpc.JsonRpcNotification;
@@ -589,6 +591,62 @@ public class AetherCodeMethods {
      */
     private final java.util.concurrent.atomic.AtomicReference<RiskExplanation> pendingExplanation
             = new java.util.concurrent.atomic.AtomicReference<>(null);
+
+    /**
+     * ★ R477: the CONSENT MATRIX for the ask in flight -- the ANSWERS
+     * the user may pick.
+     *
+     * <p>★ WHY THIS IS A FIELD AND NOT AN ARGUMENT ★ the same reason
+     * as the deadline and the explanation above: {@link #askPermission}
+     * is the ONE method that issues the ask, and every stub in the
+     * codebase overrides THAT signature.  So the answers travel
+     * through this field: the wrapper sets it, the overridable method
+     * consumes it while it builds the payload, and it is cleared on the
+     * way out.
+     *
+     * <p>★ WHY THE DAEMON OWNS THEM ★ before R477 each renderer kept
+     * its own list of the ten answers.  Two lists of one fact drift,
+     * and they had: the desktop had eight hard-coded English labels
+     * plus a hand-written wildcard pair, the TUI had a key map of
+     * its own, and the daemon had a matrix with NO production caller
+     * at all.  Now the daemon publishes the answers and a renderer may
+     * only choose the WORDS it shows for them.
+     */
+    private final java.util.concurrent.atomic.AtomicReference<List<ConsentOption>> pendingConsentOptions
+            = new java.util.concurrent.atomic.AtomicReference<>(null);
+
+    /**
+     * ★ R477: what each pending ask was ABOUT.
+     *
+     * <p>The daemon remembers the tool, the input and the answers it
+     * published for an ask, so that when the client answers "option 5"
+     * the daemon knows WHICH answer the user picked -- and can
+     * install the rule that answer means (a tool rule for the
+     * standard answers, a category rule for the wildcard pair).
+     *
+     * <p>★ WHY THE DAEMON INSTALLS IT ★ before R477 the client had to
+     * send a SECOND RPC ({@code permissionPolicyOverride}) to make a
+     * "for this project" answer stick, and the scope travelled in a
+     * field the daemon's own {@code permissionResponse} ignored
+     * ({@code PermissionDecision.isPersist} was never read).  So the
+     * answer reached the daemon WITHOUT its scope, and the client and
+     * the daemon each had to remember what remembering meant.
+     */
+    private final Map<String, PermissionAskContext> pendingAskContexts
+            = new ConcurrentHashMap<>();
+
+    /**
+     * ★ R477: what a pending ask was about -- the tool, its input and
+     * the answers that were published for it.
+     */
+    public record PermissionAskContext(
+            String tool,
+            Map<String, Object> input,
+            List<ConsentOption> options) {
+        public PermissionAskContext {
+            options = options == null ? List.of() : List.copyOf(options);
+        }
+    }
 
     private final AetherCodeEngine engine;
     /**
@@ -2564,11 +2622,46 @@ public class AetherCodeMethods {
             String runId, String toolName, Map<String, Object> input,
             String reason, String riskLevel, long timeoutMs,
             RiskExplanation explanation) {
+        // ★ R477: this delegates, so there is ONE wrapper that sets up
+        // the ask's context -- not two wrappers that each remember half
+        // of it.  A null options list means "this ask publishes no
+        // matrix" (an old caller that only wants the explanation).
+        return askPermissionWithConsentOptions(
+                runId, toolName, input, reason, riskLevel, timeoutMs, explanation, null);
+    }
+
+    /**
+     * ★ R477: the ask, with the CONSENT MATRIX attached.
+     *
+     * <p>The matrix is the set of ANSWERS the user may pick.  The
+     * daemon publishes it in the ask's payload and the client picks
+     * one by index -- so the daemon and the client agree on what the
+     * answers are without either of them keeping a second copy.
+     *
+     * <p>★ WHY IT IS A SEPARATE WRAPPER AND NOT AN ARGUMENT OF
+     * {@code askPermission} ★ the same reason as the deadline and the
+     * explanation: {@code askPermission} is the OVERRIDABLE method,
+     * every test stub overrides the five-argument form, and adding a
+     * parameter would change the contract they implement.  The only
+     * symptom of getting that wrong is a timeout instead of the
+     * contract (Lesson 1328's shape).
+     *
+     * @param options the answers to publish, or {@code null} for
+     *                "publish no matrix" (the payload then carries no
+     *                {@code options} field at all, and a client falls
+     *                back to its own list)
+     */
+    public CompletableFuture<PermissionDecision> askPermissionWithConsentOptions(
+            String runId, String toolName, Map<String, Object> input,
+            String reason, String riskLevel, long timeoutMs,
+            RiskExplanation explanation, List<ConsentOption> options) {
         pendingExplanation.set(explanation);
+        pendingConsentOptions.set(options);
         try {
             return askPermissionWithDeadline(runId, toolName, input, reason, riskLevel, timeoutMs);
         } finally {
             pendingExplanation.set(null);
+            pendingConsentOptions.set(null);
         }
     }
 
@@ -2611,6 +2704,25 @@ public class AetherCodeMethods {
             payload.put("categories", why.categories());
             payload.put("matchedRules", why.matchedRules());
         }
+        // ★ R477: THE CONSENT MATRIX -- the ANSWERS the user may pick.
+        //
+        // Published only when there is one.  A client that finds no
+        // `options` field falls back to its own list (an older
+        // daemon); a client that finds one MUST use it -- it is the
+        // daemon's list of answers, not the client's.
+        List<ConsentOption> options = pendingConsentOptions.getAndSet(null);
+        if (options != null && !options.isEmpty()) {
+            payload.put("options", ConsentOptionMatrix.toWire(options));
+        }
+        // ★ R477: remember what this ask was ABOUT, so the answer can
+        // be acted on.  The daemon installs the rule the chosen option
+        // means (a tool rule for the standard answers, a category rule
+        // for the wildcard pair) -- the client does not have to send a
+        // second RPC to make its answer stick.
+        pendingAskContexts.put(requestId, new PermissionAskContext(toolName, input, options));
+        // The context must not outlive the ask: a timed-out ask that
+        // nobody answers would otherwise keep its entry forever.
+        fut.whenComplete((d, e) -> pendingAskContexts.remove(requestId));
         // R388m: publish the deadline so the client can count down on the
         // SAME clock the daemon enforces. Without it the client either
         // guesses (and may deny a call the user was about to approve) or
@@ -2759,6 +2871,34 @@ public class AetherCodeMethods {
      */
     public long getAutoApprovedElevatedCount() { return autoApprovedElevatedCount.get(); }
 
+    /**
+     * The answer to a permission ask.
+     *
+     * <p>★ R477: the answer now CARRIES ITS SCOPE ★ before R477 the
+     * answer was a decision and nothing else: {@code PermissionDecision.isPersist}
+     * existed and was NEVER read, so {@code always_allow} and
+     * {@code always_deny} behaved exactly like {@code allow} and
+     * {@code deny} -- the "from now on" part of the answer never
+     * reached the runtime.  A client that wanted a remembered answer
+     * had to send a SECOND RPC ({@code permissionPolicyOverride}),
+     * which meant the client and the daemon each had to know what
+     * remembering meant.
+     *
+     * <p>So the answer names the option it picked:
+     * <ul>
+     *   <li>{@code optionIndex} -- the index of the option the daemon
+     *       published in the ask's payload.  The daemon looks the
+     *       option up in ITS OWN list, so the client cannot ask for an
+     *       answer that was never offered.</li>
+     *   <li>{@code scope} -- the fallback for a client that does not
+     *       send an index: "remember this decision at this scope".</li>
+     * </ul>
+     *
+     * <p>When the picked option is remembered, the daemon installs the
+     * rule that option means: a TOOL rule for the standard answers
+     * ({@code permissionPolicyOverride}'s shape) and a CATEGORY rule
+     * for the wildcard pair.
+     */
     public Object permissionResponse(Object params) {
         Map<String, Object> p = asMap(params);
         String requestId = stringOrThrow(p, "requestId");
@@ -2772,6 +2912,7 @@ public class AetherCodeMethods {
         // works, it just carries no comment.
         String comment = p.get("comment") instanceof String cs ? cs : null;
         CompletableFuture<PermissionDecision> fut = pendingPermissions.remove(requestId);
+        PermissionAskContext ctx = pendingAskContexts.remove(requestId);
         if (fut == null) {
             // Stale / unknown id —the client may have sent a reply
             // for a permission we already timed out. Don't error; just
@@ -2779,8 +2920,126 @@ public class AetherCodeMethods {
             LOG.warn("permissionResponse for unknown requestId: {}", requestId);
             return Map.of("ok", false, "reason", "unknown requestId");
         }
+
+        // ★ R477: resolve the answer against the OPTIONS THIS ASK
+        // PUBLISHED.  The daemon looks the option up in its own list,
+        // so a client cannot name an answer that was never offered.
+        ConsentOption chosen = null;
+        Object rawIndex = p.get("optionIndex");
+        if (rawIndex instanceof Number n && ctx != null) {
+            int want = n.intValue();
+            for (ConsentOption o : ctx.options()) {
+                if (o.index() == want) { chosen = o; break; }
+            }
+            if (chosen == null) {
+                LOG.warn("permissionResponse: optionIndex {} is not one of the published options for {}",
+                        want, requestId);
+            }
+        }
+        String scope = p.get("scope") instanceof String s && !s.isBlank() ? s : null;
+        if (chosen != null) {
+            // The published option is the answer -- the daemon's own
+            // words, not the client's paraphrase.
+            decision = chosen.decision().wire();
+            scope = chosen.isWildcard() || chosen.kind() == org.aethercode.permission.prompt.OptionKind.STANDARD
+                    ? chosen.scope().wire()
+                    : null;
+        }
+
+        Map<String, Object> out = new LinkedHashMap<>();
+        out.put("ok", true);
+        out.put("requestId", requestId);
+        out.put("decision", decision);
+
+        // ★ R477: REMEMBER IT ★ the daemon installs the rule the answer
+        // means, so the client does not have to send a second RPC and
+        // the scope does not have to survive a second hop.
+        boolean remembered = false;
+        String rememberError = null;
+        if (scope != null && ctx != null) {
+            Map<String, Object> install = rememberConsentAnswer(ctx, chosen, scope, decision);
+            remembered = Boolean.TRUE.equals(install.get("ok"));
+            if (!remembered) {
+                rememberError = String.valueOf(install.get("reason"));
+            }
+            out.put("scope", scope);
+        }
+        if (chosen != null) out.put("optionIndex", chosen.index());
+        out.put("remembered", remembered);
+        if (rememberError != null) out.put("rememberError", rememberError);
+
         fut.complete(new PermissionDecision(decision, reason, comment));
-        return Map.of("ok", true, "requestId", requestId, "decision", decision);
+        return out;
+    }
+
+    /**
+     * ★ R477: install the rule a consent answer means.
+     *
+     * <p>★ TWO KINDS OF ANSWER, TWO KINDS OF RULE ★ the standard
+     * answers ("allow this tool for this session / project / me") are
+     * TOOL rules -- the tool plus the call's target, which is what
+     * {@code permissionPolicyOverride} installs.  The wildcard pair
+     * ("allow all {@code shell.package_install}") is a CATEGORY rule
+     * -- the category alone, with no tool and no target, because "all
+     * npm installs" is exactly the set of calls whose categorisation
+     * emitted that category.
+     *
+     * @param scope the scope the answer remembers at
+     */
+    private Map<String, Object> rememberConsentAnswer(
+            PermissionAskContext ctx, ConsentOption chosen, String scope, String decision) {
+        if (!"session".equals(scope) && !"project".equals(scope) && !"user".equals(scope)) {
+            Map<String, Object> out = new LinkedHashMap<>();
+            out.put("ok", false);
+            out.put("reason", "scope must be 'session', 'project', or 'user'");
+            return out;
+        }
+        org.aethercode.permission.Rule rule;
+        if (chosen != null && chosen.isWildcard() && chosen.wildcardSubCategory() != null) {
+            // The wildcard pair: a CATEGORY rule.
+            rule = new org.aethercode.permission.Rule(
+                    "*", null,
+                    "R477 consent wildcard (" + scope + ")",
+                    chosen.wildcardSubCategory());
+        } else {
+            // The standard answers: a TOOL rule on the call's target.
+            String target = permissionTarget(ctx.input());
+            String matcher = target.isBlank()
+                    ? null
+                    : java.util.regex.Pattern.quote(target);
+            rule = new org.aethercode.permission.Rule(
+                    ctx.tool(), matcher, "R477 consent answer (" + scope + ")");
+        }
+        // ★ THE "ALWAYS_*" SPELLINGS ★ the wire has four decision names
+        // ("allow" / "deny" / "always_allow" / "always_deny").  The
+        // "always_" pair means the same thing as its plain twin -- the
+        // REMEMBERING is carried by the scope, not by the name -- so
+        // the rule's decision is read from the pair, not from the
+        // string.  Without this, an "always_allow" answer would have
+        // installed a DENY rule.
+        String ruleDecision = ("allow".equals(decision) || "always_allow".equals(decision))
+                ? "allow"
+                : "deny";
+        return installPermissionRule(rule, ruleDecision, scope);
+    }
+
+    /**
+     * ★ R477: the target a remembered answer applies to.
+     *
+     * <p>★ ONE DERIVATION ★ the desktop derived this from the input
+     * ({@code targetFromInput}) and the TUI derived it again (a
+     * four-key chain in {@code tui.tsx}).  Two derivations of one fact
+     * drift -- and they had: the desktop preferred {@code cmd} /
+     * {@code script}, the TUI did not know those keys at all.  The
+     * daemon derives it once, from the ask it published.
+     */
+    static String permissionTarget(Map<String, Object> input) {
+        if (input == null) return "";
+        for (String key : new String[]{"command", "file_path", "path", "url"}) {
+            Object v = input.get(key);
+            if (v instanceof String s && !s.isBlank()) return s;
+        }
+        return "";
     }
 
     /**
@@ -5072,6 +5331,41 @@ public class AetherCodeMethods {
         org.aethercode.permission.Rule rule = new org.aethercode.permission.Rule(
                 tool, matcher, "R86 TUI override (" + scope + ")");
 
+        return installPermissionRule(rule, decision, scope);
+    }
+
+    /**
+     * ★ R477: install ONE rule -- into the live policy, and (for the
+     * project / user scopes) into the persisted document.
+     *
+     * <p>★ WHY THIS IS SHARED ★ two doors lead here.  The
+     * {@code permissionPolicyOverride} RPC is the SETTINGS door: "from
+     * now on, allow this tool".  The consent answer is the ASK door:
+     * "allow this call, and from now on allow it at this scope".  Both
+     * mean the same thing -- "install a rule" -- so the rule install
+     * lives here once.  Two copies of it would drift: one of them
+     * would persist and the other would not, and the user would find
+     * that one of the two answers did not survive a restart.
+     *
+     * <p>★ THE CATEGORY DIMENSION ★ a rule that names a category is
+     * matched on the category alone (see {@link org.aethercode.permission.Rule}),
+     * which is what the consent matrix's wildcard pair installs.
+     */
+    Map<String, Object> installPermissionRule(
+            org.aethercode.permission.Rule rule, String decision, String scope) {
+        // Look up the live policy. If it's not a ProjectPermissionPolicy
+        // (e.g. a test stub), we can't mutate it —fail loudly so the
+        // client surfaces the error rather than silently dropping the
+        // rule.
+        var policy = engine.policy();
+        if (!(policy instanceof org.aethercode.permission.ProjectPermissionPolicy ppp)) {
+            Map<String, Object> out = new LinkedHashMap<>();
+            out.put("ok", false);
+            out.put("reason", "policy is " + policy.getClass().getSimpleName()
+                    + ", not ProjectPermissionPolicy");
+            return out;
+        }
+
         // for project / user scopes, PERSIST the rule to a
         // file on disk so the next daemon restart picks it up
         // automatically. The file is loaded at engine startup
@@ -5087,9 +5381,11 @@ public class AetherCodeMethods {
                 LOG.info("R86 {} rule persisted to {}", scope, file);
             } catch (Exception e) {
                 LOG.warn("R86 failed to persist {} rule for {} {}: {}",
-                        scope, tool, target, e.toString());
-                return Map.of("ok", false, "reason",
-                        "failed to persist rule: " + e.getMessage());
+                        scope, rule.tool(), rule.promptMatcher(), e.toString());
+                Map<String, Object> out = new LinkedHashMap<>();
+                out.put("ok", false);
+                out.put("reason", "failed to persist rule: " + e.getMessage());
+                return out;
             }
         }
 
@@ -5119,10 +5415,16 @@ public class AetherCodeMethods {
         }
         var newPolicy = ppp.withRules(updated);
         engine.swapPolicy(newPolicy);
-        LOG.info("R86 policy override installed: tool={} target={} decision={} scope={}",
-                tool, target, decision, scope);
-        return Map.of("ok", true, "tool", tool, "target", target,
-                "decision", decision, "scope", scope);
+        LOG.info("R86 policy override installed: tool={} target={} category={} decision={} scope={}",
+                rule.tool(), rule.promptMatcher(), rule.category(), decision, scope);
+        Map<String, Object> out = new LinkedHashMap<>();
+        out.put("ok", true);
+        out.put("tool", rule.tool());
+        out.put("target", rule.promptMatcher());
+        out.put("category", rule.category());
+        out.put("decision", decision);
+        out.put("scope", scope);
+        return out;
     }
 
     /**

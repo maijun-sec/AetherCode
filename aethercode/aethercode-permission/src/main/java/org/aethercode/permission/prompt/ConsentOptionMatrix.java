@@ -27,7 +27,10 @@ import org.aethercode.permission.grants.GrantDecision;
 import org.aethercode.permission.grants.GrantScope;
 
 import java.util.ArrayList;
+import java.util.LinkedHashMap;
 import java.util.List;
+import java.util.Locale;
+import java.util.Map;
 import java.util.Objects;
 import java.util.Optional;
 
@@ -55,9 +58,10 @@ import java.util.Optional;
  *
  * <p>The 2 category-specific options are the "wildcard" pair
  * from design.md §3.4 ("8 standard + 2 category-specific").
- * The wildcard sub-category is the first category in the
- * result (e.g. {@code shell.package_install} for an
- * {@code npm install} call). Future calls whose categorisation
+ * The wildcard sub-category is the MOST SPECIFIC category the
+ * categoriser emitted (the LAST one -- the rule table emits the
+ * broad category first), e.g. {@code shell.package_install} for an
+ * {@code npm install} call. Future calls whose categorisation
  * includes the same sub-category will hit the wildcard grant
  * instead of prompting again.
  */
@@ -142,7 +146,7 @@ public final class ConsentOptionMatrix {
         // 9-10: WILDCARD (project scope, sub-category scoped)
         // Only emitted when the categorizer produced at least
         // one category.
-        Optional<String> sub = firstCategory(cat);
+        Optional<String> sub = wildcardCategory(cat);
         if (sub.isPresent()) {
             String subCategory = sub.get();
             out.add(new ConsentOption(
@@ -164,8 +168,72 @@ public final class ConsentOptionMatrix {
         return out;
     }
 
-    private static Optional<String> firstCategory(CategoryResult cat) {
+    /**
+     * ★ R477: the WILDCARD'S SUBJECT ★ the LAST category the
+     * categoriser emitted -- and the rule table's convention is that
+     * every rule emits its BROAD category first and its SPECIFIC one
+     * after ({@code shell.command} then {@code shell.package_install},
+     * {@code file.write} then {@code file.overwrite_existing}).
+     *
+     * <p>★ THIS USED TO BE THE FIRST CATEGORY ★ and the first one is
+     * the BROAD one, so the wildcard used to be "allow all
+     * shell.command" -- every bash command, not every package install.
+     * The class's own javadoc already promised the specific one
+     * ("shell.package_install for an npm install call"), so the code
+     * contradicted the promise it shipped with.
+     */
+    private static Optional<String> wildcardCategory(CategoryResult cat) {
         if (cat == null || cat.categories().isEmpty()) return Optional.empty();
-        return Optional.of(cat.categories().get(0));
+        return Optional.of(cat.categories().get(cat.categories().size() - 1));
+    }
+
+    /**
+     * ★ R477: THE WIRE SHAPE ★ the matrix travels to the clients as
+     * the {@code options} field of the {@code permission_request}
+     * notification, and this method is the ONE place that decides
+     * what an option looks like on the wire.
+     *
+     * <p>★ WHY THE DAEMON OWNS IT ★ before R477 each renderer kept
+     * its own list of the ten answers -- the desktop had eight
+     * hard-coded English labels plus a hand-written wildcard pair,
+     * the TUI had a key map of its own.  Two lists of the same
+     * answers drift: the desktop's "allow for this project" and the
+     * TUI's {@code p} were the same answer written down twice, and
+     * nothing said so.  Now the daemon publishes the answers and a
+     * renderer may only choose the WORDS it shows for them.
+     *
+     * <p>Each entry carries:
+     * <ul>
+     *   <li>{@code index} -- the option's number (1..10); the client
+     *       answers with it, so the daemon knows WHICH answer the
+     *       user picked;</li>
+     *   <li>{@code kind} -- {@code once} / {@code standard} /
+     *       {@code wildcard};</li>
+     *   <li>{@code label} -- the daemon's own English label (a
+     *       renderer may translate it; it may not invent a
+     *       different SET of answers);</li>
+     *   <li>{@code hotkey} -- the key that picks this answer;</li>
+     *   <li>{@code scope} -- {@code session} / {@code project} /
+     *       {@code user} -- what the answer remembers;</li>
+     *   <li>{@code decision} -- {@code allow} / {@code deny};</li>
+     *   <li>{@code wildcardSubCategory} -- the category the
+     *       wildcard pair covers (null for the standard options).</li>
+     * </ul>
+     */
+    public static List<Map<String, Object>> toWire(List<ConsentOption> options) {
+        List<Map<String, Object>> out = new ArrayList<>(options == null ? 0 : options.size());
+        if (options == null) return out;
+        for (ConsentOption o : options) {
+            Map<String, Object> m = new LinkedHashMap<>();
+            m.put("index", o.index());
+            m.put("kind", o.kind().name().toLowerCase(Locale.ROOT));
+            m.put("label", o.label());
+            m.put("hotkey", o.hotkey());
+            m.put("scope", o.scope() == null ? null : o.scope().wire());
+            m.put("decision", o.decision().wire());
+            m.put("wildcardSubCategory", o.wildcardSubCategory());
+            out.add(m);
+        }
+        return out;
     }
 }

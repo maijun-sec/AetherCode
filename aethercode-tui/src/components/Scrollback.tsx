@@ -101,6 +101,11 @@ import type { StopKind } from "../stopKind.js";
 import { countdownLine } from "../permissionDeadline.js";
 // R444: the permission WHY contract — one sentence, one owner.
 import { permissionWhyLine } from "../permissionWhy.js";
+
+// ★ R477: the CONSENT MATRIX the daemon published for this ask -- the
+// ANSWERS the user may pick.  The daemon owns the list; the card shows
+// the answers it published instead of a hand-written key list.
+import { permissionOptionLabel, permissionOptionLine } from "../permissionOptions.js";
 // R388o: the terminal's width, from ONE source.
 import { terminalSize } from "../terminalGeometry.js";
 
@@ -403,6 +408,11 @@ const PermissionCard: React.FC<{ ask: PermissionAsk; expanded: boolean }> = ({ a
     categories: ask.categories,
     matchedRules: ask.matchedRules,
   });
+  // ★ R477: the published answers' key hint, or null when the daemon
+  // published no matrix (an older daemon) -- then the card keeps the
+  // legacy list it always had.
+  const optionLine = permissionOptionLine(ask.options);
+  const published = ask.options && ask.options.length > 0 ? ask.options : null;
   if (!expanded) {
     // Collapsed: one-line pill. The user can keep typing in the
     // input box; the A/T/P/U/D/N keys still fire.
@@ -421,7 +431,10 @@ const PermissionCard: React.FC<{ ask: PermissionAsk; expanded: boolean }> = ({ a
               <Text color={t.warn}>{countdown}</Text>
             </>
           ) : null}
-          <Text dimColor> · A=allow T=task P=project U=user M=auto D=deny N=never</Text>
+          <Text dimColor>
+            {" "}
+            · {optionLine ?? "A=allow T=task P=project U=user M=auto D=deny N=never"}
+          </Text>
         </Text>
       </Box>
     );
@@ -476,34 +489,70 @@ const PermissionCard: React.FC<{ ask: PermissionAsk; expanded: boolean }> = ({ a
       ) : null}
       <Text> </Text>
       <Text dimColor> choose an option — these keys work even while the input box is focused:</Text>
-      <Text>
-        {" "}
-        <Text color={t.ok} bold>
-          [A]
-        </Text>{" "}
-        allow this call once
-      </Text>
-      <Text>
-        {" "}
-        <Text color={t.ok} bold>
-          [T]
-        </Text>{" "}
-        allow for this task (rest of this sub-task)
-      </Text>
-      <Text>
-        {" "}
-        <Text color={t.ok} bold>
-          [P]
-        </Text>{" "}
-        allow for this project (saved to .aethercode/permissions.json)
-      </Text>
-      <Text>
-        {" "}
-        <Text color={t.ok} bold>
-          [U]
-        </Text>{" "}
-        allow for this user (saved to ~/.aethercode/.../permissions.json)
-      </Text>
+      {published ? (
+        // ★ R477: THE PUBLISHED ANSWERS ★ one line per answer the daemon
+        // published, with the daemon's own hotkey.  The card no longer
+        // advertises a hand-written key list: that list named answers
+        // the daemon never published (and missed the ones it did — the
+        // scope-aware denies and the wildcard pair), so the card and
+        // the daemon disagreed about what the user could pick.
+        published.map((o) => (
+          <Text key={o.index}>
+            {" "}
+            <Text color={o.decision === "allow" ? t.ok : t.err} bold>
+              [{o.hotkey}]
+            </Text>{" "}
+            {permissionOptionLabel(o)}
+          </Text>
+        ))
+      ) : (
+        // ★ THE FALLBACK ★ an older daemon publishes no matrix, so the
+        // card keeps the key list it always had.
+        <>
+          <Text>
+            {" "}
+            <Text color={t.ok} bold>
+              [A]
+            </Text>{" "}
+            allow this call once
+          </Text>
+          <Text>
+            {" "}
+            <Text color={t.ok} bold>
+              [T]
+            </Text>{" "}
+            allow for this task (rest of this sub-task)
+          </Text>
+          <Text>
+            {" "}
+            <Text color={t.ok} bold>
+              [P]
+            </Text>{" "}
+            allow for this project (saved to .aethercode/permissions.json)
+          </Text>
+          <Text>
+            {" "}
+            <Text color={t.ok} bold>
+              [U]
+            </Text>{" "}
+            allow for this user (saved to ~/.aethercode/.../permissions.json)
+          </Text>
+          <Text>
+            {" "}
+            <Text color={t.err} bold>
+              [D]
+            </Text>{" "}
+            deny this call once
+          </Text>
+          <Text>
+            {" "}
+            <Text color={t.err} bold>
+              [N]
+            </Text>{" "}
+            deny and remember for this tool
+          </Text>
+        </>
+      )}
       {/* R388n: "Yes, and switch to auto mode". Claude Code offers this
           as ONE option: the call is approved AND the session stops
           asking for this kind of call. Two separate presses (approve,
@@ -512,27 +561,19 @@ const PermissionCard: React.FC<{ ask: PermissionAsk; expanded: boolean }> = ({ a
 
           The label names the MODE it switches to, not just "auto" —
           the mode's own name is the daemon's word, and the user can
-          change it afterwards with /mode. */}
+          change it afterwards with /mode.
+
+          ★ R477: it is a TUI EXTRA, not one of the daemon's answers —
+          it is the daemon's "allow once" answer PLUS a mode change,
+          and the daemon's matrix has no scope for it.  So it is listed
+          separately, above the published answers and below the legacy
+          ones. */}
       <Text>
         {" "}
         <Text color={t.ok} bold>
           [M]
         </Text>{" "}
         allow and switch to auto mode (ACCEPT_TASK)
-      </Text>
-      <Text>
-        {" "}
-        <Text color={t.err} bold>
-          [D]
-        </Text>{" "}
-        deny this call once
-      </Text>
-      <Text>
-        {" "}
-        <Text color={t.err} bold>
-          [N]
-        </Text>{" "}
-        deny and remember for this tool
       </Text>
     </Box>
   );

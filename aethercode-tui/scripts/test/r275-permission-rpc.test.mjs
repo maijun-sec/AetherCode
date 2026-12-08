@@ -18,18 +18,44 @@
 // OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 // SOFTWARE.
 
-// R275 / T-275: aethercode-tui/src/permissionRpc.ts exposes
-// the five `permission/*` JSON-RPC method wrappers.
+// R275 / T-275 -- the TUI's permission RPC surface.
 //
-// This is a source-only test — we don't spawn the daemon
-// or the TUI. We just confirm the module:
-//   1. exists and exports the 5 typed wrappers
-//   2. uses the exact method names the daemon registers
-//   3. types the wire shape per design.md §3.6
+// ## WHAT THIS FILE PINS NOW
 //
-// The daemon-side handler lives in
-// aethercode-protocol/.../PermissionMethods.java; the
-// TUI side here is the typed surface the renderer uses.
+// R275 gave the TUI a typed wrapper module for the daemon's `permission/*`
+// RPCs: `src/permissionRpc.ts`, with one exported function per method.
+//
+// R474 retired two of the five methods it wrapped -- `permission/check`
+// and `permission/prompt`, the consent VERDICT RPCs, which had no
+// consumer and answered a second, LOOSER version of the question the
+// live path already answers.  And the module had ZERO importers: the
+// TUI called `permission/list` and `permission/revoke` by name, inline,
+// in two different files.
+//
+// So the module was deleted.  This file no longer pins a wrapper module.
+// It pins the two facts that made the deletion right, and it keeps the
+// deletion visible:
+//
+//   1. the module is GONE -- a resurrection would bring back a second,
+//      unused copy of the permission surface;
+//   2. the daemon's `permission/*` surface is exactly the methods that
+//      are really wired, and the two retired ones are served by NEITHER
+//      transport.
+//
+// ## ★ WHY THE RETIREMENT NEEDS A PIN ★
+//
+// "not in the list" and "not in the product" look identical on a report.
+// A name that simply stops appearing is indistinguishable from a name
+// nobody ever listed.  The explicit negative assertion is what keeps
+// the gap countable instead of invisible.
+//
+// ## ★ THE ORIGINAL INTENT SURVIVED ★
+//
+// R275's real subject was never the wrapper module -- it was "the TUI
+// sends method names the daemon actually registers".  That is still
+// checked below, against the CALL SITES, which is where it always had
+// to be read from (R366's whole point: check the registration point,
+// not the call site -- and then check the call site too).
 
 import { test } from "node:test";
 import assert from "node:assert/strict";
@@ -40,56 +66,85 @@ import { fileURLToPath } from "node:url";
 const here = dirname(fileURLToPath(import.meta.url));
 const root = join(here, "..", "..");
 
-test("R275: aethercode-tui/src/permissionRpc.ts exists", () => {
+const protocolDir = join(
+  root,
+  "..",
+  "aethercode",
+  "aethercode-protocol",
+  "src",
+  "main",
+  "java",
+  "org",
+  "aethercode",
+  "protocol",
+);
+const permissionPath = join(protocolDir, "methods", "PermissionMethods.java");
+const httpPath = join(protocolDir, "http", "HttpJsonRpcServer.java");
+
+const permissionSrc = readFileSync(permissionPath, "utf-8");
+const httpSrc = readFileSync(httpPath, "utf-8");
+
+/** The `permission/*` names the daemon's PermissionMethods registers. */
+function registeredPermissionMethods() {
+  const consts = new Map(
+    [...permissionSrc.matchAll(/String\s+(METHOD_[A-Z_]+)\s*=\s*"([^"]+)"/g)].map((m) => [
+      m[1],
+      m[2],
+    ]),
+  );
+  const out = [];
+  for (const m of permissionSrc.matchAll(/dispatcher\.register\(\s*(METHOD_[A-Z_]+)\s*,/g)) {
+    out.push(consts.get(m[1]) ?? m[1]);
+  }
+  return out;
+}
+
+test("R275: the TUI's permissionRpc.ts wrapper module is GONE (R474)", () => {
   const file = join(root, "src", "permissionRpc.ts");
-  assert.ok(existsSync(file), "missing src/permissionRpc.ts");
+  assert.equal(
+    existsSync(file),
+    false,
+    "src/permissionRpc.ts is back — it wrapped five method names, two of which " +
+      "R474 retired, and the TUI imported it ZERO times",
+  );
 });
 
-test("R275: exports permissionCheck", () => {
-  const src = readFileSync(join(root, "src", "permissionRpc.ts"), "utf-8");
-  assert.match(src, /export function permissionCheck/);
-  assert.match(src, /"permission\/check"/);
+test("R275: the daemon registers exactly the three LIVE permission/* methods", () => {
+  assert.deepEqual(
+    registeredPermissionMethods().slice().sort(),
+    ["permission/clear", "permission/list", "permission/revoke"],
+    "the daemon's permission/* surface changed — update this test AND the TUI's " +
+      "call sites (a name the daemon does not serve is -32601)",
+  );
 });
 
-test("R275: exports permissionPrompt", () => {
-  const src = readFileSync(join(root, "src", "permissionRpc.ts"), "utf-8");
-  assert.match(src, /export function permissionPrompt/);
-  assert.match(src, /"permission\/prompt"/);
+test("R275: the two retired permission/* methods are served by NEITHER transport", () => {
+  for (const retired of ["permission/check", "permission/prompt"]) {
+    assert.equal(
+      permissionSrc.includes(`"${retired}"`),
+      false,
+      `${retired} is back in PermissionMethods — it had no consumer, and it ` +
+        "answered a second, looser verdict than the live path",
+    );
+    assert.equal(
+      httpSrc.includes(`case "${retired}"`),
+      false,
+      `${retired} is back in HttpJsonRpcServer's switch`,
+    );
+  }
 });
 
-test("R275: exports permissionList", () => {
-  const src = readFileSync(join(root, "src", "permissionRpc.ts"), "utf-8");
-  assert.match(src, /export function permissionList/);
-  assert.match(src, /"permission\/list"/);
-});
-
-test("R275: exports permissionRevoke", () => {
-  const src = readFileSync(join(root, "src", "permissionRpc.ts"), "utf-8");
-  assert.match(src, /export function permissionRevoke/);
-  assert.match(src, /"permission\/revoke"/);
-});
-
-test("R275: exports permissionClear", () => {
-  const src = readFileSync(join(root, "src", "permissionRpc.ts"), "utf-8");
-  assert.match(src, /export function permissionClear/);
-  assert.match(src, /"permission\/clear"/);
-});
-
-test("R275: types the wire shape (allow, requiresPrompt, risk, categories, drivingGrantId)", () => {
-  const src = readFileSync(join(root, "src", "permissionRpc.ts"), "utf-8");
-  // PermissionCheckResult must carry the same fields the
-  // daemon returns — confirmed by the matching PermissionMethods.java
-  // wire shape in aethercode-protocol.
-  assert.match(src, /interface PermissionCheckResult/);
-  assert.match(src, /allow:\s*boolean/);
-  assert.match(src, /requiresPrompt:\s*boolean/);
-  assert.match(src, /risk:\s*"low"\s*\|\s*"medium"\s*\|\s*"high"/);
-  assert.match(src, /drivingGrantId\?:\s*string/);
-});
-
-test("R275: PermissionGrant matches the JSON shape of permission/list rows", () => {
-  const src = readFileSync(join(root, "src", "permissionRpc.ts"), "utf-8");
-  assert.match(src, /interface PermissionGrant/);
-  assert.match(src, /scope:\s*"session"\s*\|\s*"project"\s*\|\s*"user"/);
-  assert.match(src, /decision:\s*"allow"\s*\|\s*"deny"/);
+test("R275: every permission/* method the TUI calls is one the daemon serves", () => {
+  // ★ THE ORIGINAL INTENT, READ FROM THE CALL SITES ★ there is no
+  // wrapper module any more, so the call sites name the daemon's
+  // methods themselves -- and those names must be names the daemon
+  // really serves.  A name it does not serve is -32601, and the
+  // /consents panel renders an EMPTY list with no error at all.
+  const tui = readFileSync(join(root, "src", "tui.tsx"), "utf-8");
+  const called = [...tui.matchAll(/\.request\(\s*"(permission\/[a-z]+)"/g)].map((m) => m[1]);
+  assert.ok(called.length > 0, "the TUI must call a permission/* method somewhere");
+  const served = new Set(registeredPermissionMethods());
+  for (const name of called) {
+    assert.ok(served.has(name), `the TUI calls ${name}, which the daemon does not serve (-32601)`);
+  }
 });

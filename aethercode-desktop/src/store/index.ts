@@ -80,6 +80,10 @@ import { open as openDialog } from '@tauri-apps/plugin-dialog';
 // the store to the diagnostic panel without a
 // duplicated definition.
 import type { RpcEvent, RpcMethodInfo } from '../lib/methods';
+// ★ R477: the consent matrix the daemon publishes for a pending ask --
+// the ANSWERS the user may pick.  The daemon owns the list; the
+// renderer only chooses the words it shows for them.
+import type { ConsentOption } from '../rpc/types';
 // child step event type + cap. Imported
 // separately so the renderer can re-import the
 // type without pulling in the whole store.
@@ -1447,8 +1451,17 @@ export interface PermissionRequest {
   reason?: string;
   /** backend-computed risk level (e.g. "low" / "medium" /
    *  "high" / "critical"). Drives the colour cue in
-   *  PermissionList. Optional for backwards compatibility. */
-  riskLevel?: 'low' | 'medium' | 'high' | 'critical' | string;
+   *  PermissionList. Optional for backwards compatibility.
+   *
+   *  ★ R477: THE LIST IS EXACT ★ it used to end in `| string`, which
+   *  **defeated the union entirely** (a union with `string` in it is
+   *  just `string`) — so the renderer declared no level list at all,
+   *  and the gate that compares this list with the daemon's published
+   *  one had nothing to compare.  The daemon publishes exactly four
+   *  levels (`public-surface.json`'s `permission_risk_levels`), so the
+   *  type says four, and {@link readRiskLevel} drops anything else at
+   *  the boundary. */
+  riskLevel?: 'low' | 'medium' | 'high' | 'critical';
   /** R444: the categories the rule table's matched rules emitted.
    *  ABSENT means the daemon did not classify this call (or it predates
    *  R444) — which is different from "classified, and no rule fired"
@@ -1456,6 +1469,17 @@ export interface PermissionRequest {
   categories?: string[];
   /** R444: the ids of the rules that fired. See `categories`. */
   matchedRules?: string[];
+  /**
+   * ★ R477: the CONSENT MATRIX the daemon published for this ask --
+   * the ANSWERS the user may pick (allow once / deny once / allow for
+   * this session / this project / for me / the category wildcard pair).
+   *
+   * <p>ABSENT means the daemon published none (an older daemon), and
+   * the renderer falls back to its own list.  PRESENT means the
+   * daemon's list is THE list: the renderer renders these options and
+   * answers by index.
+   */
+  options?: ConsentOption[];
   receivedAt: number;
 }
 
@@ -1481,6 +1505,59 @@ function readStringList(v: unknown): string[] | undefined {
   // and matched nothing"
   if (out.length === 0 && v.length > 0) return undefined;
   return out;
+}
+
+/**
+ * ★ R477: read the CONSENT MATRIX off the wire.
+ *
+ * <p>★ UNDEFINED MEANS "NOT PUBLISHED" ★ same rule as
+ * {@link readStringList}: a daemon that publishes no matrix (an older
+ * one) leaves the field absent, and the renderer falls back to its own
+ * list.  A matrix that is present but UNREADABLE is ALSO undefined --
+ * a half-read matrix would show the user a set of answers that is not
+ * the daemon's, which is worse than no matrix at all.
+ *
+ * <p>★ THE VALIDATION IS PER OPTION ★ one malformed entry makes the
+ * WHOLE matrix unreadable: the answers are a set, and a set with a
+ * hole in it is not the daemon's set.
+ */
+function readConsentOptions(v: unknown): ConsentOption[] | undefined {
+  if (!Array.isArray(v)) return undefined;
+  const out: ConsentOption[] = [];
+  for (const raw of v) {
+    if (!raw || typeof raw !== 'object') return undefined;
+    const o = raw as Record<string, unknown>;
+    const index = typeof o.index === 'number' ? o.index : NaN;
+    const kind = o.kind;
+    const label = typeof o.label === 'string' ? o.label : null;
+    const hotkey = typeof o.hotkey === 'string' ? o.hotkey : null;
+    const scope = o.scope;
+    const decision = o.decision;
+    if (!Number.isInteger(index)) return undefined;
+    if (kind !== 'once' && kind !== 'standard' && kind !== 'wildcard') return undefined;
+    if (label === null || hotkey === null) return undefined;
+    if (scope !== 'session' && scope !== 'project' && scope !== 'user') return undefined;
+    if (decision !== 'allow' && decision !== 'deny') return undefined;
+    const sub = typeof o.wildcardSubCategory === 'string' ? o.wildcardSubCategory : null;
+    out.push({ index, kind, label, hotkey, scope, decision, wildcardSubCategory: sub });
+  }
+  if (out.length === 0) return undefined;
+  return out;
+}
+
+/**
+ * ★ R477: read the risk level off the wire.
+ *
+ * <p>★ UNKNOWN IS NOT A LEVEL ★ the daemon publishes exactly four
+ * levels (`public-surface.json`'s `permission_risk_levels`), and the
+ * renderer's type says the same four.  A payload carrying anything else
+ * is a level this renderer does not know how to show, so it is dropped
+ * (undefined) rather than carried around as a string that no colour
+ * table has an entry for.
+ */
+function readRiskLevel(v: unknown): 'low' | 'medium' | 'high' | 'critical' | undefined {
+  if (v === 'low' || v === 'medium' || v === 'high' || v === 'critical') return v;
+  return undefined;
 }
 
 interface AppState {
@@ -2577,7 +2654,7 @@ interface AppState {
   installPermissionOverride: (tool: string, decision: 'allow' | 'deny', target?: string, scope?: 'session' | 'project' | 'user') => Promise<void>;
   cancelTask: (taskId: string) => Promise<void>;
   switchProject: (projectId: string) => Promise<void>;
-  respondPermission: (requestId: string, allow: boolean) => Promise<void>;
+  respondPermission: (requestId: string, allow: boolean, opts?: { scope?: 'session' | 'project' | 'user'; optionIndex?: number }) => Promise<void>;
   /** mark a tool as session-allowed. Local UI state only;
    *  the engine doesn't take this into account yet. */
   allowToolAlways: (toolName: string) => void;
@@ -4649,7 +4726,7 @@ export const useStore = create<AppState>((set, get) => {
 
   // --- Permission request (engine asks before running a tool) ---
   rpc.on('permission_request', (params: any) => {
-    const p = params as { requestId?: string; tool?: string; input?: unknown; reason?: string; riskLevel?: string; categories?: unknown; matchedRules?: unknown };
+    const p = params as { requestId?: string; tool?: string; input?: unknown; reason?: string; riskLevel?: string; categories?: unknown; matchedRules?: unknown; options?: unknown };
     if (!p?.requestId) return;
     // read-only tools never need a confirm — auto-approve
     // immediately. The user can still see what the model read
@@ -4687,12 +4764,18 @@ export const useStore = create<AppState>((set, get) => {
     // not a verdict. (Same rule as the TUI's `readPermissionWhy`.)
     const matchedRules = readStringList(p.matchedRules);
     const categories = matchedRules === undefined ? undefined : readStringList(p.categories);
+    // ★ R477: the consent matrix the daemon published.  Undefined
+    // means "not published" (an older daemon) -- the banner then falls
+    // back to its own list.  Present means the daemon's list is THE
+    // list.
+    const options = readConsentOptions(p.options);
     set((s) => ({
       pendingPermissions: [...s.pendingPermissions, {
         requestId: p.requestId!, tool: p.tool ?? '(unknown)',
-        input: p.input, reason: p.reason, riskLevel: p.riskLevel,
+        input: p.input, reason: p.reason, riskLevel: readRiskLevel(p.riskLevel),
         categories,
         matchedRules,
+        options,
         receivedAt: Date.now(),
       }],
     }));
@@ -8384,7 +8467,23 @@ export const useStore = create<AppState>((set, get) => {
       } catch (e: any) { console.error('switchProject failed', e); }
     },
 
-    respondPermission: async (requestId: string, allow: boolean) => {
+    /**
+     * ★ R477: answer a pending permission ask.
+     *
+     * <p>`opts.optionIndex` is the index of the option the user picked
+     * from the matrix the daemon published -- the daemon looks it up in
+     * ITS OWN list, so the answer cannot name an option that was never
+     * offered.  `opts.scope` is the fallback for a client that does not
+     * send an index.
+     *
+     * <p>★ WHY THE SCOPE TRAVELS WITH THE ANSWER ★ before R477 the
+     * "from now on" part of an answer never reached the runtime: the
+     * daemon's `PermissionDecision.isPersist` existed and was never
+     * read, so the client had to send a SECOND RPC to make a
+     * remembered answer stick.  Now the answer carries its scope, and
+     * the daemon installs the rule itself.
+     */
+    respondPermission: async (requestId: string, allow: boolean, opts?: { scope?: 'session' | 'project' | 'user'; optionIndex?: number }) => {
       // if the TUI is connected to
       // the supervisor (activeChildId is set),
       // forward the response via the
@@ -8400,9 +8499,11 @@ export const useStore = create<AppState>((set, get) => {
         await get().proxyNotification(childId, 'permissionResponse', {
           requestId,
           allow,
+          ...(opts?.optionIndex !== undefined ? { optionIndex: opts.optionIndex } : {}),
+          ...(opts?.scope ? { scope: opts.scope } : {}),
         });
       } else {
-        try { await rpc.permissionResponse(requestId, allow); } catch {}
+        try { await rpc.permissionResponse(requestId, allow, opts); } catch {}
       }
       set((s) => ({ pendingPermissions: s.pendingPermissions.filter((p) => p.requestId !== requestId) }));
     },

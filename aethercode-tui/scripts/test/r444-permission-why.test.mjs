@@ -53,7 +53,7 @@
 
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { readFileSync } from "node:fs";
+import { existsSync, readFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
 import { codeOf } from "./strip-comments.mjs";
@@ -190,6 +190,9 @@ test("R444: the prompter asks through the wrapper that carries the verdict", () 
   const java = readRepo(
     "aethercode/aethercode-protocol/src/main/java/org/aethercode/protocol/permissions/JsonRpcPermissionPrompter.java",
   );
+  const methods = readRepo(
+    "aethercode/aethercode-protocol/src/main/java/org/aethercode/protocol/methods/AetherCodeMethods.java",
+  );
   // ★ NOT A DIFFERENT OVERLOAD ★ calling an overload of askPermission
   // directly bypasses every stub that overrides the five-argument one, and
   // the only symptom is a timeout (R388m's Lesson 1350).
@@ -197,23 +200,51 @@ test("R444: the prompter asks through the wrapper that carries the verdict", () 
   const args = call.slice(0, call.indexOf(");"));
   assert.match(
     args,
-    /askPermissionWithExplanation\(/,
-    "the prompter must ask through askPermissionWithExplanation — calling a " +
-      "different overload silently bypasses every stub",
+    /askPermissionWithConsentOptions\(/,
+    "the prompter must ask through the ONE wrapper — R477 made it the wrapper " +
+      "that carries the consent matrix too — calling a different overload " +
+      "silently bypasses every stub",
   );
   assert.match(args, /why/, "the prompter must hand the rule table's verdict to the ask");
+  // ★ AND THE CHAIN MUST STILL END AT THE OVERRIDABLE METHOD ★ R444 pinned
+  // the ENTRY of the chain.  R477 added a wrapper ABOVE it (the consent
+  // matrix), so the entry alone no longer says the ask reaches the stub —
+  // the END of the chain is the property, and it is now pinned too.
+  assert.match(
+    methods,
+    /return askPermissionWithDeadline\(runId, toolName, input, reason, riskLevel, timeoutMs\);/,
+    "the consent wrapper must delegate to the deadline wrapper",
+  );
+  assert.match(
+    methods,
+    /return askPermission\(runId, toolName, input, reason, riskLevel\);/,
+    "the wrapper chain must END at the five-argument askPermission — that is " +
+      "the method every stub overrides",
+  );
 });
 
 test("R444: the prompter consults the rule table", () => {
   const java = readRepo(
     "aethercode/aethercode-protocol/src/main/java/org/aethercode/protocol/permissions/JsonRpcPermissionPrompter.java",
   );
-  assert.match(java, /new RiskCategorizer\(\)/, "the prompter must own the rule table");
+  const owner = readRepo(
+    "aethercode/aethercode-permission/src/main/java/org/aethercode/permission/CategoryMatcher.java",
+  );
+  // ★ R477: THE TABLE HAS ONE OWNER ★ the prompter used to hold its own
+  // static RiskCategorizer; the table now lives in the permission module
+  // (CategoryMatcher) and everybody asks THAT one.
   assert.match(
     java,
-    /RULE_TABLE\.categorize\(/,
-    "the prompter must ask the rule table which rules fired",
+    /CategoryMatcher\.categorize\(/,
+    "the prompter must consult the ONE rule table, through its owner",
   );
+  assert.doesNotMatch(
+    java,
+    /new RiskCategorizer\(\)/,
+    "the prompter must not build a rule table of its own — two tables would " +
+      "answer two different questions",
+  );
+  assert.match(owner, /new RiskCategorizer\(\)/, "the owner must hold the ONE rule table");
 });
 
 /* ================================================================== *
@@ -256,16 +287,20 @@ test("R444: ★ the card that shows it is the MOUNTED one", () => {
   // whether the APP can reach it.
   const inApp = (rel) => reach.reachable.has(join(reach.srcRoot, rel));
 
+  // ★ R477: THE DEAD ONES ARE GONE ★ they used to be "not reachable",
+  // which is a WEAKER statement: a file that is not reachable is still
+  // there, still exported, and still a promise nobody keeps.  R477
+  // deleted them -- the daemon publishes the consent matrix now, and
+  // the card that renders it is the mounted one.
   for (const dead of [
     "components/ConsentPrompt.tsx",
     "components/PermissionModal.tsx",
     "components/consent/ConsentModal.tsx",
   ]) {
     assert.equal(
-      inApp(dead),
+      existsSync(join(reach.srcRoot, dead)),
       false,
-      `${dead} must not be reachable from the entry points — a "Matched rules" ` +
-        "section on a component nobody renders is a promise nobody keeps",
+      `${dead} is back -- it is a component no user can open`,
     );
   }
 

@@ -162,7 +162,6 @@ test("R35: TypeScript compile of the TUI source is clean", () => {
     "InputBox.tsx",
     "Scrollback.tsx",
     "HelpOverlay.tsx",
-    "PermissionModal.tsx",
     "Markdown.tsx",
     "PlanList.tsx",
     "Welcome.tsx",

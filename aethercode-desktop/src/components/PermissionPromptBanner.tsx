@@ -22,6 +22,7 @@ import { useStore, permissionModeLabel } from '../store';
 // R444: the shared "why" line — the rule table's verdict, rendered by
 // the one component both permission surfaces use.
 import { RiskWhy } from './permissions/RiskWhy';
+import type { ConsentOption } from '../rpc/types';
 import './PermissionPromptBanner.css';
 
 // pending permission requests are surfaced in a banner
@@ -88,6 +89,42 @@ function missingInputHint(toolName: string | undefined): string {
 function targetFromInput(input: unknown): string | undefined {
   const p = previewInput(input);
   return p || undefined;
+}
+
+/**
+ * ★ R477: THE WORDS, NOT THE ANSWERS ★
+ *
+ * <p>This table is a LANGUAGE table: it maps an answer's IDENTITY
+ * (kind + scope + decision — the three fields the daemon published) to
+ * the Chinese words this surface shows for it.  It is NOT a list of
+ * answers: the ANSWERS come from the daemon's published matrix, and a
+ * renderer that kept its own list of them is exactly the shape R477
+ * removed (the desktop used to hard-code eight English labels plus a
+ * hand-written wildcard pair, and the TUI kept a key map of its own —
+ * two copies of one fact, already drifted).
+ *
+ * <p>⇒ the daemon owns WHICH answers exist; this surface owns the
+ * WORDS it says for them.  An answer this table does not know falls
+ * back to the daemon's own English label.
+ */
+const OPTION_WORDS: Record<string, string> = {
+  'once|allow': '允许（仅此一次）',
+  'once|deny': '拒绝（仅此一次）',
+  'standard|session|allow': '本会话始终允许',
+  'standard|session|deny': '本会话始终拒绝',
+  'standard|project|allow': '本项目始终允许',
+  'standard|project|deny': '本项目始终拒绝',
+  'standard|user|allow': '本机始终允许',
+  'standard|user|deny': '本机始终拒绝',
+};
+
+/** The label this surface shows for one published option. */
+export function consentOptionLabel(option: ConsentOption): string {
+  if (option.kind === 'wildcard') {
+    const sub = option.wildcardSubCategory ?? '';
+    return (option.decision === 'allow' ? '允许全部 ' : '拒绝全部 ') + sub;
+  }
+  return OPTION_WORDS[`${option.kind}|${option.scope}|${option.decision}`] ?? option.label;
 }
 
 export function PermissionPromptBanner() {
@@ -189,18 +226,51 @@ export function PermissionPromptBanner() {
         )}
       </div>
       <div className="perm-banner-actions">
-        <button className="perm-banner-btn primary" onClick={onAllow} title="仅此一次允许此工具调用">
-          允许
-        </button>
-        <button className="perm-banner-btn" onClick={() => onAlways('session')} title="本次会话内此工具的所有请求都自动通过">
-          本会话始终
-        </button>
-        <button className="perm-banner-btn" onClick={() => onAlways('project')} title="本项目内此工具的所有请求都自动通过 (落盘 .aethercode/permissions.json)">
-          本项目始终
-        </button>
-        <button className="perm-banner-btn danger" onClick={onDeny} title="拒绝此次请求">
-          拒绝
-        </button>
+        {p.options && p.options.length > 0 ? (
+          // ★ R477: THE DAEMON'S ANSWERS ★ the matrix the daemon
+          // published for THIS ask -- one button per answer, answered
+          // by INDEX (the daemon looks the option up in its own list,
+          // so the answer cannot name an option that was never
+          // offered).  The scope travels with the answer, so the
+          // daemon installs the rule itself -- no second RPC.
+          p.options.map((o) => (
+            <button
+              key={o.index}
+              className={
+                'perm-banner-btn'
+                + (o.decision === 'allow' && o.kind === 'once' ? ' primary' : '')
+                + (o.decision === 'deny' ? ' danger' : '')
+              }
+              data-testid={`perm-option-${o.index}`}
+              title={o.label}
+              onClick={() => {
+                void respondPermission(p.requestId, o.decision === 'allow', { optionIndex: o.index });
+              }}
+            >
+              {consentOptionLabel(o)}
+            </button>
+          ))
+        ) : (
+          // ★ THE FALLBACK ★ an older daemon publishes no matrix, so
+          // the banner keeps the buttons it always had.  The "always"
+          // buttons install the rule through the settings RPC (the
+          // door that exists for a rule nobody is answering an ask
+          // about).
+          <>
+            <button className="perm-banner-btn primary" onClick={onAllow} title="仅此一次允许此工具调用">
+              允许
+            </button>
+            <button className="perm-banner-btn" onClick={() => onAlways('session')} title="本次会话内此工具的所有请求都自动通过">
+              本会话始终
+            </button>
+            <button className="perm-banner-btn" onClick={() => onAlways('project')} title="本项目内此工具的所有请求都自动通过 (落盘 .aethercode/permissions.json)">
+              本项目始终
+            </button>
+            <button className="perm-banner-btn danger" onClick={onDeny} title="拒绝此次请求">
+              拒绝
+            </button>
+          </>
+        )}
       </div>
     </div>
   );

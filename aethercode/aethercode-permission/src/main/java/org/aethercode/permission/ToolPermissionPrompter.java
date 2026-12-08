@@ -42,4 +42,35 @@ import java.util.concurrent.CompletableFuture;
 @FunctionalInterface
 public interface ToolPermissionPrompter {
     CompletableFuture<PermissionResult> ask(Tool tool, Map<String, Object> input, String question);
+
+    /**
+     * ★ R477: the same ask, with the call's CATEGORISATION already
+     * computed.
+     *
+     * <p>The categorisation comes from the rule table
+     * ({@link org.aethercode.permission.CategoryMatcher}) and the
+     * consent matrix publishes it as the "why am I being asked"
+     * explanation plus the wildcard pair's subject.  The policy
+     * computes it when a rule needs it (a category rule) and hands
+     * it down, so the common case -- no category rule -- costs
+     * nothing and the ask path categorises exactly once.
+     *
+     * <p>★ {@code null} MEANS "NOT COMPUTED" ★ the policy passes
+     * {@code null} when no rule needs the categories, so the
+     * prompter knows it has to categorise the call itself.  An
+     * EMPTY categorisation is a different thing: it is the honest
+     * answer "no rule fired".
+     *
+     * <p>★ WHY A DEFAULT METHOD ★ every existing prompter (the JLine
+     * one, the test stubs) implements the three-argument form.  A
+     * new abstract method would break every one of them, and a
+     * broken stub is the silent-death shape R735 chased.  The
+     * default delegates, so an old prompter keeps working -- it just
+     * does not get the categorisation.
+     */
+    default CompletableFuture<PermissionResult> ask(
+            Tool tool, Map<String, Object> input, String question,
+            org.aethercode.permission.categorize.CategoryResult categorization) {
+        return ask(tool, input, question);
+    }
 }

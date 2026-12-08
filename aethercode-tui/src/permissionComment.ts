@@ -282,6 +282,21 @@ export function armedLabel(state: CommentBoxState): string {
  * A reply without a mode must produce byte-identical params to the
  * pre-R388n reply, so an old daemon sees nothing new — and an old daemon
  * that DID see a `mode` key would not know what to do with it.
+ *
+ * <p>★ R477 — THE SCOPE TRAVELS WITH THE ANSWER ★ this function
+ * ACCEPTED a `scope` argument and never put it on the wire: the scope
+ * used to reach the daemon through a SECOND rpc
+ * (`permissionPolicyOverride`), so the answer itself arrived without
+ * the "from now on" half of what the user picked.  The daemon's own
+ * `PermissionDecision.isPersist` existed and was never read, so
+ * `always_allow` and `always_deny` behaved exactly like `allow` and
+ * `deny` — the remembered half of the answer never reached the
+ * runtime.  ⇒ the scope is now a field of the answer.
+ *
+ * <p>★ R477 — AND THE INDEX OF THE PUBLISHED ANSWER ★ when the daemon
+ * published a consent matrix, the client answers with the INDEX of the
+ * answer it picked.  The daemon looks it up in ITS OWN list, so a
+ * client cannot ask for an answer that was never offered.
  */
 export function permissionResponseParams(
   requestId: string,
@@ -291,8 +306,9 @@ export function permissionResponseParams(
   renderer: string,
   reason?: string,
   mode?: PermissionModeName,
-): { [k: string]: string } {
-  const params: { [k: string]: string } = {
+  optionIndex?: number,
+): { [k: string]: string | number } {
+  const params: { [k: string]: string | number } = {
     requestId,
     decision,
     // R388m: an explicit reason OVERRIDES the default
@@ -308,5 +324,9 @@ export function permissionResponseParams(
   if (c) params.comment = c;
   // R388n: the mode travels only when the decision carries one.
   if (mode) params.mode = mode;
+  // ★ R477: the scope travels when the answer remembers something.
+  if (scope) params.scope = scope;
+  // ★ R477: and the index of the published answer, when there was one.
+  if (typeof optionIndex === "number") params.optionIndex = optionIndex;
   return params;
 }

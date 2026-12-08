@@ -75,8 +75,6 @@ export interface AppState {
   /** Auto-scroll lock — when the user has scrolled up to read older
    *  messages, we stop yanking the view to the bottom on new chunks. */
   autoScroll: boolean;
-  /** Consent modal visibility (10-option dialog). */
-  consentRequestId: string | null;
   /** Drawer visibility for the session details panel. */
   detailsDrawerOpen: boolean;
   /** Trash view visibility (full page or side drawer). */
@@ -97,7 +95,6 @@ const STATE_KEYS = [
   'selectedModelId',
   'streaming',
   'autoScroll',
-  'consentRequestId',
   'detailsDrawerOpen',
   'trashDrawerOpen',
 ] as const satisfies readonly (keyof AppState)[];
@@ -119,7 +116,6 @@ export const INITIAL_STATE: AppState = {
   selectedModelId: null,
   streaming: false,
   autoScroll: true,
-  consentRequestId: null,
   detailsDrawerOpen: false,
   trashDrawerOpen: false,
 };
@@ -130,7 +126,6 @@ export type AppAction =
   | { type: 'set-selected-model'; id: string | null }
   | { type: 'set-streaming'; streaming: boolean }
   | { type: 'set-auto-scroll'; on: boolean }
-  | { type: 'set-consent-request'; id: string | null }
   | { type: 'set-details-drawer'; open: boolean }
   | { type: 'set-trash-drawer'; open: boolean }
   | { type: 'hydrate'; state: Partial<AppState> };
@@ -150,8 +145,6 @@ export function appReducer(state: AppState, action: AppAction): AppState {
       return { ...state, streaming: action.streaming };
     case 'set-auto-scroll':
       return { ...state, autoScroll: action.on };
-    case 'set-consent-request':
-      return { ...state, consentRequestId: action.id };
     case 'set-details-drawer':
       return { ...state, detailsDrawerOpen: action.open };
     case 'set-trash-drawer':
@@ -172,7 +165,6 @@ export interface AppContextValue extends AppState {
   setSelectedModelId: (id: string | null) => void;
   setStreaming: (streaming: boolean) => void;
   setAutoScroll: (on: boolean) => void;
-  setConsentRequestId: (id: string | null) => void;
   setDetailsDrawerOpen: (open: boolean) => void;
   setTrashDrawerOpen: (open: boolean) => void;
   /** Bulk hydration — used by the persistence layer (localStorage
@@ -234,7 +226,6 @@ export function AppProvider({ children, initial, persistKey = 'aethercode.appSta
     setSelectedModelId: (id) => dispatch({ type: 'set-selected-model', id }),
     setStreaming: (s) => dispatch({ type: 'set-streaming', streaming: s }),
     setAutoScroll: (on) => dispatch({ type: 'set-auto-scroll', on }),
-    setConsentRequestId: (id) => dispatch({ type: 'set-consent-request', id }),
     setDetailsDrawerOpen: (open) => dispatch({ type: 'set-details-drawer', open }),
     setTrashDrawerOpen: (open) => dispatch({ type: 'set-trash-drawer', open }),
     hydrate: (s) => dispatch({ type: 'hydrate', state: s }),
@@ -273,7 +264,6 @@ export function useAppDispatch() {
       case 'set-selected-model': return ctx.setSelectedModelId(action.id);
       case 'set-streaming': return ctx.setStreaming(action.streaming);
       case 'set-auto-scroll': return ctx.setAutoScroll(action.on);
-      case 'set-consent-request': return ctx.setConsentRequestId(action.id);
       case 'set-details-drawer': return ctx.setDetailsDrawerOpen(action.open);
       case 'set-trash-drawer': return ctx.setTrashDrawerOpen(action.open);
       case 'hydrate': return ctx.hydrate(action.state);

@@ -372,10 +372,12 @@ test("every command a welcome tip names REALLY EXISTS", () => {
  * wire one of these up and this gate goes red, and the panel then has
  * to be registered like any other.
  */
-const NOT_REACHABLE_BUT_IN_SCOPE = [
-  "components/ConsentPrompt.tsx",
-  "components/consent/ConsentModal.tsx",
-];
+// ★ R477: THE LIST IS EMPTY ★ the last two entries were the consent
+// dialogs -- components nobody could open, each carrying a hand-written
+// key hint.  R477 deleted them (the daemon publishes the consent matrix
+// and the mounted card renders it), so no component is left that is
+// not reachable but in scope.
+const NOT_REACHABLE_BUT_IN_SCOPE = [];
 
 test("the NOT-reachable components are exactly the measured ones", () => {
   const reachable = new Set(analysis.reachableComponents.map((c) => c.rel));

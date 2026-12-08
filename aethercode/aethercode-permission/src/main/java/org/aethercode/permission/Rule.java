@@ -39,8 +39,27 @@ import java.util.Map;
  * <p>{@code promptMatcher} is a regex that tests the tool input's relevant field. For Bash, it
  * matches the command. For FileEdit/FileWrite, it matches the path. For other tools, it is
  * unused.
+ *
+ * <p>★ R477: the CATEGORY dimension. ★ a rule may name a
+ * {@code category} instead of a tool + prompt -- that is the
+ * "allow all {@code shell.package_install}" answer the consent
+ * matrix publishes.  A category rule is matched on the CATEGORY
+ * alone: the tool and prompt dimensions are NOT applied to it,
+ * because "all {@code npm install} calls" is exactly the set of
+ * calls whose categorisation emitted that category, whatever
+ * command spelling or path they used.
+ *
+ * <p>The two dimensions are mutually exclusive by construction:
+ * {@link #isCategoryRule()} decides which one applies, and the
+ * three-argument constructor keeps every pre-R477 rule on the
+ * tool + prompt dimension.
  */
-public record Rule(String tool, String promptMatcher, String reason) {
+public record Rule(String tool, String promptMatcher, String reason, String category) {
+
+    /** The pre-R477 shape -- a rule with no category dimension. */
+    public Rule(String tool, String promptMatcher, String reason) {
+        this(tool, promptMatcher, reason, null);
+    }
 
     public boolean matchesTool(String toolName) {
         return tool != null && (tool.equals("*") || tool.equalsIgnoreCase(toolName));
@@ -50,6 +69,28 @@ public record Rule(String tool, String promptMatcher, String reason) {
         if (promptMatcher == null || promptMatcher.isBlank()) return true;
         if (prompt == null) return false;
         return prompt.matches(promptMatcher);
+    }
+
+    /** ★ R477: is this a CATEGORY rule (the "all &lt;category&gt;"
+     *  answer) rather than a tool + prompt rule? */
+    public boolean isCategoryRule() {
+        return category != null && !category.isBlank();
+    }
+
+    /** ★ R477: does the call's category set contain this rule's
+     *  category?  A rule with no category matches every call (it is
+     *  not a category rule). */
+    public boolean matchesCategory(List<String> categories) {
+        if (!isCategoryRule()) return true;
+        return categories != null && categories.contains(category);
+    }
+
+    /** ★ R477: the ONE match test both the policy and the reasoner
+     *  use.  A category rule matches on the category alone; every
+     *  other rule matches on tool + prompt. */
+    public boolean matches(String toolName, String prompt, List<String> categories) {
+        if (isCategoryRule()) return matchesCategory(categories);
+        return matchesTool(toolName) && matchesPrompt(prompt);
     }
 
     public static List<Rule> fromList(List<Map<String, Object>> raw) {
@@ -63,10 +104,12 @@ public record Rule(String tool, String promptMatcher, String reason) {
         Object p = m.get("prompt");
         Object r = m.get("reason");
         Object t = m.get("tool");
+        Object c = m.get("category");
         return new Rule(
                 t == null ? null : t.toString(),
                 p == null ? null : p.toString(),
-                r == null ? null : r.toString()
+                r == null ? null : r.toString(),
+                c == null ? null : c.toString()
         );
     }
 }

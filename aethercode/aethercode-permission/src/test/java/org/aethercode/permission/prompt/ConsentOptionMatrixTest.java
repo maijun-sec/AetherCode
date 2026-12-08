@@ -29,6 +29,7 @@ import org.aethercode.permission.grants.GrantScope;
 import org.junit.jupiter.api.Test;
 
 import java.util.List;
+import java.util.Map;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
@@ -53,8 +54,15 @@ class ConsentOptionMatrixTest {
 
     @Test
     void full10Options_emittedWhenCategorizerEmitsASubCategory() {
+        // ★ R477: THE FIXTURE NOW MATCHES THE REAL TABLE ★ the rule
+        // table emits the BROAD category first and the SPECIFIC one
+        // after (`shell.command` then `shell.package_install`) -- this
+        // fixture used to put them the other way round, so it agreed
+        // with the code and disagreed with the product.  A hand-written
+        // fixture is a second copy of the rule table's order, and it
+        // had already drifted.
         CategoryResult cat = new CategoryResult(
-                List.of("shell.package_install", "shell.command"),
+                List.of("shell.command", "shell.package_install"),
                 Risk.HIGH,
                 List.of("shell.package_install.npm"));
         List<ConsentOption> opts = ConsentOptionMatrix.build(cat, "proj-1");
@@ -124,16 +132,37 @@ class ConsentOptionMatrixTest {
     }
 
     @Test
-    void wildcardSubCategory_isFirstCategory() {
+    void wildcardSubCategory_isTheMostSpecificCategory() {
         CategoryResult cat = new CategoryResult(
                 List.of("file.write", "file.overwrite_existing"),
                 Risk.MEDIUM,
                 List.of("file.write_file"));
         List<ConsentOption> opts = ConsentOptionMatrix.build(cat, "p");
-        // The wildcard should be on the FIRST category in the
-        // list (file.write, not file.overwrite_existing).
+        // ★ R477: THE MOST SPECIFIC ONE ★ the rule table emits the
+        // broad category first and the specific one after, so the
+        // wildcard's subject is the LAST category.  It used to be the
+        // FIRST -- which made "allow all shell.command" the wildcard's
+        // meaning: EVERY bash command, not every package install.
         ConsentOption nine = opts.get(8);
-        assertEquals("file.write", nine.wildcardSubCategory());
+        assertEquals("file.overwrite_existing", nine.wildcardSubCategory());
+    }
+
+    /**
+     * ★ R477: THE FIXTURE CANNOT DRIFT AGAIN ★ this case asks the REAL
+     * categoriser, so the order it produces is the order the product
+     * produces.  The hand-written fixture above can be edited by
+     * anyone; this one cannot drift without the rule table changing.
+     */
+    @Test
+    void theWildcardSubject_isWhatTheRealCategoriserSays() {
+        var cat = new org.aethercode.permission.categorize.RiskCategorizer()
+                .categorize(new org.aethercode.permission.categorize.ToolCall(
+                        "bash", Map.of("command", "npm install left-pad")));
+        List<ConsentOption> opts = ConsentOptionMatrix.build(cat, "p");
+        assertEquals(10, opts.size(),
+                "an npm install fires a rule, so the wildcard pair is emitted");
+        assertEquals("shell.package_install", opts.get(8).wildcardSubCategory(),
+                "the wildcard's subject is the SPECIFIC category");
     }
 
     @Test

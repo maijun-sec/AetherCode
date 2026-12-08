@@ -24,15 +24,18 @@ package org.aethercode.protocol.permissions;
 
 import org.aethercode.core.permission.PermissionResult;
 import org.aethercode.core.tool.Tool;
+import org.aethercode.permission.CategoryMatcher;
 import org.aethercode.permission.ToolPermissionPrompter;
-import org.aethercode.permission.categorize.RiskCategorizer;
+import org.aethercode.permission.categorize.CategoryResult;
 import org.aethercode.permission.categorize.RiskExplanation;
-import org.aethercode.permission.categorize.ToolCall;
+import org.aethercode.permission.prompt.ConsentOption;
+import org.aethercode.permission.prompt.ConsentOptionMatrix;
 import org.aethercode.protocol.methods.AetherCodeMethods;
 import org.aethercode.protocol.methods.AetherCodeMethods.PermissionDecision;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
+import java.util.List;
 import java.util.Map;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.TimeUnit;
@@ -59,17 +62,22 @@ public class JsonRpcPermissionPrompter implements ToolPermissionPrompter {
 
     private static final Logger LOG = LoggerFactory.getLogger(JsonRpcPermissionPrompter.class);
 
-    // R444: the rule table, built ONCE. It is the engine's
-    // explainability hook (T-233/T-234): which rules fired for a
-    // call, and which categories they emit. The risk LEVEL the ask
-    // decides on comes from `ToolRisk` (R470 / B48 -- it used to be
-    // computed inline in this file) -- the table's verdict travels
-    // as the EXPLANATION, without a second risk level (see
-    // `RiskExplanation`).
-    private static final RiskCategorizer RULE_TABLE = new RiskCategorizer();
+    // ★ R477: THE RULE TABLE HAS ONE OWNER ★ `CategoryMatcher` in the
+    // permission module holds the single `RiskCategorizer` instance.
+    // This class used to hold its own static one, and the policy held
+    // none -- so the table was reachable from here only, and the
+    // policy could not match a category rule at all.  Now the policy
+    // asks the same table the prompter asks.
 
     private final AetherCodeMethods methods;
     private final long timeoutMs;
+
+    /**
+     * ★ R477: the project label the consent matrix puts in its
+     * "for this project (...)" labels.  Null means "this project"
+     * with no name.
+     */
+    private final String projectId;
 
     public JsonRpcPermissionPrompter(AetherCodeMethods methods) {
         // default timeout raised from 60s to 5min
@@ -82,16 +90,37 @@ public class JsonRpcPermissionPrompter implements ToolPermissionPrompter {
         // even with mid-sequence thinking pauses.
         // Interactive TUI runs are unaffected — they
         // respond in <1s in practice.
-        this(methods, 300_000L);
+        this(methods, 300_000L, null);
+    }
+
+    /** ★ R477: the prompter with the project label the consent
+     *  matrix labels its project-scope answers with. */
+    public JsonRpcPermissionPrompter(AetherCodeMethods methods, String projectId) {
+        this(methods, 300_000L, projectId);
     }
 
     public JsonRpcPermissionPrompter(AetherCodeMethods methods, long timeoutMs) {
+        this(methods, timeoutMs, null);
+    }
+
+    public JsonRpcPermissionPrompter(AetherCodeMethods methods, long timeoutMs, String projectId) {
         this.methods = methods;
         this.timeoutMs = timeoutMs;
+        this.projectId = projectId;
     }
 
     @Override
     public CompletableFuture<PermissionResult> ask(Tool tool, Map<String, Object> input, String question) {
+        return ask(tool, input, question, null);
+    }
+
+    /**
+     * ★ R477: the ask, with the categorisation the policy already
+     * computed (or {@code null} when the policy did not compute one).
+     */
+    @Override
+    public CompletableFuture<PermissionResult> ask(Tool tool, Map<String, Object> input, String question,
+                                                    CategoryResult categorization) {
         if (methods == null) {
             // R388m: the daemon has NO client to ask. Nobody can approve,
             // so the reason must SAY that — and must tell the model not
@@ -185,9 +214,23 @@ public class JsonRpcPermissionPrompter implements ToolPermissionPrompter {
         // ★ IT IS COMPUTED HERE, NOT AT THE TOP ★ the two auto-approve
         // short-circuits above return without asking anybody, so for
         // those calls there is no payload and nothing to explain.
-        RiskExplanation why = RiskExplanation.of(
-                RULE_TABLE.categorize(new ToolCall(tool.name(), input)));
-        CompletableFuture<PermissionDecision> fut = methods.askPermissionWithExplanation(
+        // ★ R477: the categorisation.  The policy hands one down when
+        // it had to compute one (a category rule exists); otherwise
+        // this method asks the ONE rule table for it -- so the call is
+        // categorised exactly once either way.
+        CategoryResult cat = categorization != null
+                ? categorization
+                : CategoryMatcher.categorize(tool.name(), input);
+        RiskExplanation why = RiskExplanation.of(cat);
+        // ★ R477: THE CONSENT MATRIX ★ the daemon OWNS the answers.
+        // It publishes them in the ask's payload and the client picks
+        // one by index.  Before R477 the matrix was code with NO
+        // production caller: every renderer kept its own list of the
+        // same answers, and the two lists had already drifted (the
+        // desktop had eight hard-coded labels, the TUI a key map of
+        // its own).
+        List<ConsentOption> options = ConsentOptionMatrix.build(cat, projectId);
+        CompletableFuture<PermissionDecision> fut = methods.askPermissionWithConsentOptions(
                 "n/a", // runId is not threaded into the prompter API yet; TUI can correlate via tool+input
                 tool.name(),
                 input,
@@ -210,7 +253,9 @@ public class JsonRpcPermissionPrompter implements ToolPermissionPrompter {
                 timeoutMs,
                 // R444: and the rule table's verdict, so the payload can
                 // say WHY the user is being asked.
-                why);
+                why,
+                // R477: and the answers the user may pick.
+                options);
         return fut
                 .orTimeout(timeoutMs, TimeUnit.MILLISECONDS)
                 .exceptionally(ex -> {
