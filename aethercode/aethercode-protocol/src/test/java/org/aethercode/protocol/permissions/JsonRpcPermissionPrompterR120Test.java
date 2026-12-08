@@ -245,7 +245,7 @@ class JsonRpcPermissionPrompterR120Test {
         for (String n : new String[]{
                 "file_read", "list_dir", "glob_files", "grep", "code_search",
                 "file_stat", "get_metadata", "search_files"}) {
-            assertThat(JsonRpcPermissionPrompter.classifyRisk(n, Map.of()))
+            assertThat(org.aethercode.permission.categorize.ToolRisk.level(n, Map.of()).wire())
                     .as("%s should classify as low", n)
                     .isEqualTo("low");
         }

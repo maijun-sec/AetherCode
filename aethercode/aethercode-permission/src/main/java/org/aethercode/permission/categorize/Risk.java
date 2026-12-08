@@ -26,8 +26,8 @@ import com.fasterxml.jackson.annotation.JsonCreator;
 import com.fasterxml.jackson.annotation.JsonValue;
 
 /**
- * T-230 / design.md §3.2: the three risk levels a tool call can
- * land in. The risk drives the consent flow:
+ * T-230 / design.md §3.2: the risk levels a tool call can land in. The
+ * risk drives the consent flow:
  *
  * <ul>
  *   <li>{@link #LOW} — auto-allow. The user is never prompted
@@ -39,6 +39,12 @@ import com.fasterxml.jackson.annotation.JsonValue;
  *   <li>{@link #HIGH} — always prompt, even if a matching allow
  *       grant exists (e.g. {@code rm -rf}, {@code git push
  *       --force}, MCP tool invocations).</li>
+ *   <li>{@link #CRITICAL} — R470 / B48: the ask path's top level
+ *       ({@code rm -rf}, {@code sudo}, {@code mkfs}, {@code dd}, a
+ *       fork bomb).  The rule table has no critical rule yet, so on
+ *       the consent path this level does not occur -- but it is part
+ *       of the ONE vocabulary the product publishes, so it has to
+ *       exist here.</li>
  * </ul>
  *
  * <p>Jackson is configured for the lower-case wire format so the
@@ -47,7 +53,13 @@ import com.fasterxml.jackson.annotation.JsonValue;
 public enum Risk {
     LOW("low"),
     MEDIUM("medium"),
-    HIGH("high");
+    HIGH("high"),
+    // R470 / B48: the ask path could always say "critical" (rm -rf,
+    // sudo, mkfs, dd, a fork bomb), but this enum could not name it --
+    // `Risk.fromWire("critical")` threw, while the desktop and the TUI
+    // both declared a four-value union that included it.  The vocabulary
+    // is now ONE list: low / medium / high / critical.
+    CRITICAL("critical");
 
     private final String wire;
 
@@ -75,6 +87,7 @@ public enum Risk {
             case LOW -> 0;
             case MEDIUM -> 1;
             case HIGH -> 2;
+            case CRITICAL -> 3;
         };
     }
 

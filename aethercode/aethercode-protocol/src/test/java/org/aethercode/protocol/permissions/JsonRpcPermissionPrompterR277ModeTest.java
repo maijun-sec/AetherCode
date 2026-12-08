@@ -185,8 +185,9 @@ class JsonRpcPermissionPrompterR277ModeTest {
     @Test
     void r277_criticalRisk_alwaysAsk_evenWithFlagOn() throws Exception {
         // Safety floor: rm -rf / sudo / mkfs / dd are classified as
-        // 'critical' by classifyRisk, and the JsonRpcPermissionPrompter
-        // never short-circuits critical risk. R277 keeps that.
+        // 'critical' by ToolRisk (the ask path's level owner), and the
+        // JsonRpcPermissionPrompter never short-circuits critical risk.
+        // R277 keeps that.
         // (The short-circuit guard above checks medium|high, so
         // critical falls through to askPermission.)
         RecordingMethods methods = new RecordingMethods(

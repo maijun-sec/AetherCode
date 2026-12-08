@@ -166,6 +166,7 @@ class PublicSurfaceManifestR420cTest {
                 "rpc_method_names", "rpc_method_names_not_served",
                 "metrics_snapshot_key_symbols", "metrics_fidelity_probe_keys",
                 "metrics_memory_fidelity_keys", "metrics_extras_container_keys",
+                "permission_risk_levels",
                 "eval_tiering_status_fields",
                 "eval_tiering_status_states", "eval_tiering_current_status",
                 "eval_tiering_constants", "eval_tiering_empty_slots")) {

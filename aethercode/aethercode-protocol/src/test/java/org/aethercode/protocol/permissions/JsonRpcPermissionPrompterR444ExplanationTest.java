@@ -72,7 +72,9 @@ import static org.assertj.core.api.Assertions.assertThat;
  * <h2>★ NO SECOND RISK LEVEL ★</h2>
  *
  * <p>The table has a risk level of its own, and it is NOT the level that
- * decided the ask — the prompter's own {@code classifyRisk} did. Publishing
+ * decided the ask — {@code ToolRisk.level} did (R470 / B48: the level
+ * moved out of this module into the permission module, where the
+ * vocabulary it is expressed in lives). Publishing
  * both would leave the renderer unable to tell which one the ask turned on.
  * So the explanation carries the categories and the matched rules and
  * nothing else: {@link RiskExplanation} has exactly two components, and this

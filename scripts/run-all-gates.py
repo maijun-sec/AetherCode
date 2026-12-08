@@ -105,6 +105,8 @@ GATES = [
      "the decomposition gauges are measured, not declared"),
     ("scripts/check-public-surface-metrics-keys.py", "python",
      "the published metrics keys are the ones the snapshot publishes"),
+    ("scripts/check-permission-risk-level.py", "python",
+     "the risk level has one owner and one vocabulary"),
     ("scripts/check-register-public-surface-readings.py", "python",
      "every published-surface reading has an owner (a round)"),
     ("scripts/check-rpc-published-surface.py", "python",

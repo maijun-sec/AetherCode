@@ -62,9 +62,10 @@ public class JsonRpcPermissionPrompter implements ToolPermissionPrompter {
     // R444: the rule table, built ONCE. It is the engine's
     // explainability hook (T-233/T-234): which rules fired for a
     // call, and which categories they emit. The risk LEVEL the ask
-    // decides on stays with `classifyRisk` below — the table's
-    // verdict travels as the EXPLANATION, without a second risk
-    // level (see `RiskExplanation`).
+    // decides on comes from `ToolRisk` (R470 / B48 -- it used to be
+    // computed inline in this file) -- the table's verdict travels
+    // as the EXPLANATION, without a second risk level (see
+    // `RiskExplanation`).
     private static final RiskCategorizer RULE_TABLE = new RiskCategorizer();
 
     private final AetherCodeMethods methods;
@@ -109,7 +110,13 @@ public class JsonRpcPermissionPrompter implements ToolPermissionPrompter {
                                     + "not require permission."));
         }
         // classify risk so the TUI can render a danger icon.
-        String riskLevel = classifyRisk(tool.name(), input);
+        // R470 / B48: the level has ONE owner -- `ToolRisk` in the
+        // permission module, next to the vocabulary it is expressed
+        // in.  This class used to compute it inline, which meant two
+        // modules and two vocabularies (the ask path could say
+        // "critical"; the shared `Risk` enum could not parse it).
+        String riskLevel = org.aethercode.permission.categorize.ToolRisk
+                .level(tool.name(), input).wire();
         // short-circuit low-risk tool calls. The
         // flag is read on every ask (volatile), so a
         // flip via setAutoApproveLowRisk takes effect on
@@ -263,32 +270,9 @@ public class JsonRpcPermissionPrompter implements ToolPermissionPrompter {
                 });
     }
 
-    /**
-     * Classify the risk of a tool call. Heuristic: anything that
-     * touches {@code bash}, {@code file_write}, {@code file_edit},
-     * {@code file_delete}, or has {@code sudo} / {@code rm -rf} in
-     * its args is "high". {@code file_read} / {@code grep} / {@code glob}
-     * are "low". Everything else is "medium".
-     */
-    static String classifyRisk(String toolName, Map<String, Object> input) {
-        if (toolName == null) return "medium";
-        String n = toolName.toLowerCase(java.util.Locale.ROOT);
-        if (n.equals("bash") || n.equals("shell") || n.equals("exec") || n.equals("run_command")) {
-            String cmd = String.valueOf(input.getOrDefault("command", ""));
-            if (cmd.contains("rm -rf") || cmd.contains("sudo ") || cmd.contains("mkfs")
-                    || cmd.contains("dd ") || cmd.contains(":(){:|:&};:")) {
-                return "critical";
-            }
-            return "high";
-        }
-        if (n.contains("delete") || n.contains("drop") || n.contains("truncate")) return "high";
-        if (n.contains("write") || n.contains("edit") || n.contains("create") || n.contains("modify")) {
-            return "medium";
-        }
-        if (n.contains("read") || n.contains("list") || n.contains("glob") || n.contains("grep")
-                || n.contains("search") || n.contains("stat") || n.contains("get")) {
-            return "low";
-        }
-        return "medium";
-    }
+    // R470 / B48: the risk level used to be computed HERE, in the
+    // protocol module, while the permission vocabulary (`Risk`,
+    // `RiskCategorizer`, `Rule`) lived in the permission module --
+    // two modules, two vocabularies.  The level now has ONE owner:
+    // `org.aethercode.permission.categorize.ToolRisk`.
 }

@@ -29,7 +29,7 @@ import java.util.List;
  * level.
  *
  * <p>★ WHY THE RISK LEVEL IS NOT HERE ★ the daemon's ask decision is made
- * by {@code JsonRpcPermissionPrompter.classifyRisk} (the tool-name /
+ * by {@link ToolRisk#level(String, java.util.Map)} (the tool-name /
  * argument heuristics that decide "must I ask the user?"). The rule table
  * ({@link RiskCategorizer} + {@link DefaultRules}) answers a DIFFERENT
  * question: <em>which rules fired, and what categories do they emit?</em>

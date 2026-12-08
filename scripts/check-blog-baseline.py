@@ -19,9 +19,15 @@ against the blog's current HEAD.
 
 ★ THREE STATES, NOT TWO ★
 
-* ``0`` — OK: the blog has not moved since the recorded baseline.
-* ``1`` — STALE: the blog moved; the listed articles' item lists must be
-  re-read before the register's per-item status is trusted again.
+* ``0`` — OK: no REGISTERED article changed since the recorded baseline.
+  ★ The blog itself may well have moved — it usually has — but the readings
+  are only about the registered articles, so a move that misses all of them
+  cannot have moved a number.  (Saying "the blog has not moved" here was a
+  statement about the world that the measurement does not support: R470
+  measured the blog two commits ahead of the baseline, with 17/17 registered
+  articles byte-identical.)
+* ``1`` — STALE: a registered article changed; its item list must be re-read
+  before the register's per-item status is trusted again.
 * ``2`` — NOT MEASURED: the blog repository is not reachable from here, so
   nothing was checked.  This is NOT a pass — a check that could not run is
   not a check that found nothing (the three-state rule).
@@ -192,15 +198,23 @@ def main():
 
     stale = [a for a in REGISTERED_ARTICLES if a in changed]
     untouched = [a for a in REGISTERED_ARTICLES if a not in changed]
+    # how many POSTS the blog changed in total -- the blog moves for reasons
+    # that have nothing to do with the articles this register reads
+    moved_posts = len(changed)
 
     print("blog HEAD          : %s" % head)
     print("recorded baseline  : %s" % baseline)
     print("registered articles: %d" % len(REGISTERED_ARTICLES))
+    print("posts changed      : %d (all of _posts/, registered or not)" % moved_posts)
     print("")
     if not stale:
-        print("OK: the blog has not moved since the recorded baseline.")
-        print("    %d/%d registered articles are byte-identical to the baseline."
+        print("OK: no REGISTERED article changed since the recorded baseline.")
+        print("    %d/%d registered articles are byte-identical to the baseline,"
               % (len(untouched), len(REGISTERED_ARTICLES)))
+        print("    so the register's readings cannot have drifted.")
+        print("    (the blog moved %d post(s) in total -- but not one of the"
+              % moved_posts)
+        print("     articles this register reads.)")
         return 0
 
     print("STALE: the blog moved since the recorded baseline.")
