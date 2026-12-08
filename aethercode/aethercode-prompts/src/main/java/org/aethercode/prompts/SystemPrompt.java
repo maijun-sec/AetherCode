@@ -506,8 +506,9 @@ public class SystemPrompt {
                   }
                   ```
                 - The `input` object is MANDATORY and must contain every required
-                  parameter from the tool's input schema (see the "Tools" section
-                  below for the per-tool JSON schema). An `input: {}` is rejected
+                  parameter from the tool's input schema (the schema for each tool
+                  arrives with the tool itself, in the API call's tool list). An
+                  `input: {}` is rejected
                   with "X is required" — the empty-object form is a parsing error
                   the user has hit before. If you find yourself writing an empty
                   `input`, stop and re-read the tool's required params.

@@ -23,7 +23,7 @@ instances, and all three were real in this repository:
      development marker that means nothing to the model that reads a tool
      description, and nothing to a user reading ``--help``.
 
-⇒ This gate checks the DESCRIPTIONS, in three sections:
+⇒ This gate checks the DESCRIPTIONS, in four sections:
 
   1. **no description string carries development history** -- a chronology
      marker inside a string literal is archaeology where the reader needs
@@ -33,6 +33,16 @@ instances, and all three were real in this repository:
      understand English claims would be a second, worse source of truth.
   3. **a description that claims "no production caller" is checked against
      the code** -- the claim has to be TRUE, not just written down.
+  4. **a pointer must point at something the reader can find** -- a model
+     visible paragraph may not send the model to a place for a schema,
+     because the prompt carries no schema anywhere (R408).
+
+★ AND THE INSTRUMENT HAS TO SEE WHOLE SENTENCES ★ the system prompt is
+written in Java TEXT BLOCKS, and a scanner that pairs quotes two by two
+chops every text block into fragments.  The model face was therefore
+measured in pieces, and a rule about whole sentences was blind to it.
+The Java scanner now reads a text block as the one literal it is, and
+the self-check proves it. ★
 
 ★ WHY THE COMMENTS ARE STRIPPED FIRST ★ history in a COMMENT is history
 (allowed, and often the right place for it).  What matters is what a
@@ -294,9 +304,87 @@ EXEMPTIONS = {
 INTERNAL_NOTE_KEYS = ("gapNote",)
 
 
+# ---------------------------------------------------------------- section 4
+# ★ A POINTER MUST POINT AT SOMETHING THE READER CAN FIND ★
+#
+# The peer blog's tool-calling article named one defect of this shape, and
+# it was real: the system prompt told the model to read the per-tool JSON
+# schema "in the "Tools" section below" -- and the prompt renders NO schema
+# anywhere.  R408 had removed the schema copy from the prompt (a second,
+# STALE copy of what the API call already carries), but the POINTER to it
+# stayed behind.  So the model was sent to a place where there was nothing.
+#
+# ★ WHY THE RULE IS ABOUT A PROMISE, NOT ABOUT A NAME ★ a pointer to a
+# section is fine -- the prompt points at its own "Tools" section and at
+# its own "Workflow section" on purpose.  What is not fine is a pointer
+# that PROMISES a schema.  The promise is what sends the model looking,
+# and the promise is false. ★
+#
+# ★ AND THE PREMISE IS CHECKED, NOT ASSUMED ★ the rule's reason is "the
+# prompt carries no schema" -- so the gate also checks that reason.  If
+# the prompt ever does carry a schema, the premise check goes red and the
+# rule has to be revisited, instead of quietly going on forbidding
+# something that is now true. ★
+PROMPT_FACE = "aethercode/aethercode-prompts/src/main/"
+
+# a schema mention
+SCHEMA_WORD = re.compile(r"\bschemas?\b", re.I)
+
+# the ANCHOR of a pointer into the prompt: the word "section", or the
+# phrase "of/in this prompt".  ★ The anchor is the word itself, not the
+#   whole phrase around it -- a greedy phrase would start metres away and
+#   the distance to the schema would be measured from the wrong place. ★
+POINTER_ANCHOR = re.compile(r"\bsection\b|\b(?:of|in)\s+this\s+prompt\b", re.I)
+
+# ★ HOW CLOSE IS "CLOSE" ★ a schema mention and a pointer into the prompt
+#   within this many characters of each other are one claim: "the schema
+#   is over there".  ★ Measured over every production Java literal
+#   (1444 files, 32741 paragraphs): 24 paragraphs mention a schema, and
+#   ZERO of them have a pointer anywhere near one -- so the distance
+#   threshold is free, and the rule can afford to be generous. ★
+PROXIMITY = 60
+
+
+def schema_pointer_hit(flat):
+    """The (gap, schema, anchor) of a schema mentioned next to a pointer.
+
+    Returns None when the paragraph does not make that claim.
+
+    ★ WHY PROXIMITY, NOT A PATTERN ★ the first shape of this rule was
+    "the pointer introduces the schema" ("... section below FOR THE
+    per-tool JSON schema").  ★ The reverse check caught that it missed
+    the other order ("Re-read the tool SCHEMA in the "Tools" section")
+    -- a rule that only knows one word order is a rule that misses half
+    the ways a sentence is written. ★
+    """
+    best = None
+    for sm in SCHEMA_WORD.finditer(flat):
+        for am in POINTER_ANCHOR.finditer(flat):
+            gap = max(am.start() - sm.end(), sm.start() - am.end())
+            if gap <= PROXIMITY and (best is None or gap < best[0]):
+                best = (gap, sm.group(0), am.group(0))
+    return best
+
+
+# the fields that make a JSON Schema a JSON Schema
+JSON_SCHEMA_MARKERS = ('"properties"', '"required"', '"$schema"',
+                       '"additionalProperties"', '"type": "object"')
+
+
 # ------------------------------------------------------------------ helpers
 def strip_comments(src: str) -> str:
-    """Remove block and line comments, leaving string literals alone."""
+    """Remove block and line comments, leaving string literals alone.
+
+    ★ JAVA TEXT BLOCKS ★ a text block (three double quotes) is ONE
+    literal, and its content may contain quotes, ``//`` and ``/*``.
+    A scanner that flips its "in a string" flag on every quote chops a
+    text block into fragments -- and a rule that reads whole sentences
+    then cannot see the text block at all.  That is not a detail: the
+    system prompt is written ENTIRELY in text blocks, so the scanner
+    used to see the prompt in pieces, and a phrase-level rule over the
+    model face was blind to every sentence that happened to contain a
+    quote.  ★
+    """
     out = []
     i = 0
     n = len(src)
@@ -304,9 +392,22 @@ def strip_comments(src: str) -> str:
     in_block = False
     in_str = False
     in_chr = False
+    in_text = False
     while i < n:
         c = src[i]
         nxt = src[i + 1] if i + 1 < n else ""
+        if in_text:
+            # inside a text block everything is content -- including
+            # quotes and anything that looks like a comment marker.
+            if c == '"' and nxt == '"' and src[i + 2:i + 3] == '"' \
+                    and (i == 0 or src[i - 1] != '\\'):
+                out.append('"""')
+                i += 3
+                in_text = False
+                continue
+            out.append(c)
+            i += 1
+            continue
         if in_line:
             if c == "\n":
                 in_line = False
@@ -355,6 +456,12 @@ def strip_comments(src: str) -> str:
             i += 2
             continue
         if c == '"':
+            # ★ a text block opener is THREE quotes ★
+            if nxt == '"' and src[i + 2:i + 3] == '"':
+                in_text = True
+                out.append('"""')
+                i += 3
+                continue
             in_str = True
             out.append(c)
             i += 1
@@ -378,10 +485,25 @@ def string_literals(src: str):
     statement, and must not mistake a ';' inside a string for a
     statement boundary.  One scanner, one truth -- a second scanner that
     computed only the start would be a second copy of this one. ★
+
+    ★ JAVA TEXT BLOCKS ARE ONE LITERAL ★ a text block (three double
+    quotes) is a single string whose content may hold quotes.  Pairing
+    quotes two by two chopped every text block into fragments, which is
+    why the model face (the system prompt is written in text blocks)
+    was measured in pieces. ★
     """
     i = 0
     n = len(src)
     while i < n:
+        if src.startswith('"""', i):
+            j = i + 3
+            while j < n:
+                if src.startswith('"""', j) and src[j - 1] != '\\':
+                    break
+                j += 1
+            yield i, src[i + 3:j], j + 3
+            i = j + 3
+            continue
         if src[i] == '"':
             j = i + 1
             buf = []
@@ -836,13 +958,93 @@ def check(root: Path):
                             "false, and so is the register entry that repeats it"
                             % (rel, ", ".join(callers[:3])))
 
-    # -- 4) the exemptions must not be stale -----------------------------
+    # -- 4b) the exemptions must not be stale ---------------------------
     for claim in EXEMPTIONS:
         checked += 1
         if not any(claim in text for text in texts.values()):
             problems.append("the exemption for %r is STALE -- the string it excused is "
                             "gone, so the exemption is a hole nobody looks at any more"
                             % claim)
+
+    # -- 4) a pointer must point at something the reader can find -------
+    #     ★ THE SCOPE IS EVERY PRODUCTION SOURCE, NOT A TABLE ★ the
+    #       first version of this rule scanned the "model face" -- a
+    #       TABLE of directories.  ★ A table can be incomplete, and it
+    #       was: the same false pointer also lived in
+    #       `AetherCodeAgent` (aethercode-core) and in the SDK's copy
+    #       of the identity block (aethercode-sdk), and NEITHER is on
+    #       the model face.  ★ The rule therefore scans every
+    #       production literal -- measured: 0 hits outside the prompt,
+    #       so the wider scope costs nothing and closes the hole. ★
+    #     ★ THE PARAGRAPH IS THE UNIT, AND THE PROXIMITY IS THE CLAIM ★
+    #       a schema mention and a pointer into the prompt that sit NEXT
+    #       TO EACH OTHER are one claim ("the schema is over there");
+    #       a paragraph that mentions a schema somewhere else (and
+    #       points at the prompt's own "Workflow section" for something
+    #       else) is NOT the same thing, and flagging it would train
+    #       people to ignore the gate. ★
+    for rel, text in texts.items():
+        stripped = strip_comments(text)
+        for off, lit, _end in string_literals(stripped):
+            for para in re.split(r"\n\s*\n", lit):
+                flat = " ".join(para.split())
+                if not flat:
+                    continue
+                hit = schema_pointer_hit(flat)
+                if not hit:
+                    continue
+                checked += 1
+                line = stripped.count("\n", 0, off) + 1
+                problems.append(
+                    "%s:%d -- this text points the reader at a place for a "
+                    "schema (%r) => the prompt carries NO schema (the API "
+                    "call does), so the pointer sends the model to a place "
+                    "where there is nothing; say where the schema really "
+                    "is instead" % (rel, line, flat[:160]))
+
+    for rel, path, lang in other_production_sources(root):
+        text, err = read(path)
+        if text is None:
+            problems.append("NOT MEASURED: %s could not be read: %s" % (rel, err))
+            continue
+        if lang == "rust":
+            text = blank_rust_test_modules(text)
+        for off, lit, _end in tsrs_literals(text, lang):
+            for para in re.split(r"\n\s*\n", lit):
+                flat = " ".join(para.split())
+                if not flat:
+                    continue
+                hit = schema_pointer_hit(flat)
+                if not hit:
+                    continue
+                checked += 1
+                line = text.count("\n", 0, off)
+                problems.append(
+                    "%s:%d -- this %s text points the reader at a place for a "
+                    "schema (%r) => the prompt carries NO schema (the API "
+                    "call does), so the pointer sends the model to a place "
+                    "where there is nothing; say where the schema really "
+                    "is instead" % (rel, line + 1, lang, flat[:160]))
+
+    # -- 4c) the premise of rule 4 is checked, not assumed --------------
+    #     ★ the rule above says "the prompt carries no schema" -- so the
+    #       gate measures that too.  If it ever stops being true, the
+    #       rule has to be revisited on purpose, not by accident. ★
+    for rel, text in texts.items():
+        if PROMPT_FACE not in rel:
+            continue
+        checked += 1
+        stripped = strip_comments(text)
+        for off, lit, _end in string_literals(stripped):
+            for marker in JSON_SCHEMA_MARKERS:
+                if marker in lit:
+                    line = stripped.count("\n", 0, off) + 1
+                    problems.append(
+                        "%s:%d -- the prompt carries a JSON schema (%r) => the "
+                        "premise of the pointer rule is no longer true, so the "
+                        "rule has to be revisited on purpose (R408 removed the "
+                        "schema copy because the API call already carries it)"
+                        % (rel, line, marker))
 
     return checked, problems, literals_scanned
 
@@ -876,6 +1078,54 @@ def self_check():
     spans = [(o, e) for o, _t, e in string_literals('"a" + "b"')]
     if spans != [(0, 3), (6, 9)]:
         problems.append("the Java literal scanner reports the wrong end offsets")
+    # ★ A TEXT BLOCK IS ONE LITERAL ★ the system prompt is written in
+    #   text blocks; a scanner that pairs quotes two by two chops them
+    #   into fragments, and a rule about whole sentences then cannot
+    #   see the model face at all.
+    block = 'String s = """\n  the "Tools" section below for the schema\n  """;'
+    got = [t for _, t, _e in string_literals(block)]
+    if len(got) != 1 or "the \"Tools\" section below for the schema" not in got[0]:
+        problems.append("the Java literal scanner does not read a text block as one "
+                        "literal (got %d literal(s))" % len(got))
+    # a comment marker inside a text block is CONTENT, not a comment
+    stripped_block = strip_comments('String s = """\n  see http://x // not a comment\n  """;')
+    if "not a comment" not in stripped_block:
+        problems.append("the Java comment stripper eats the content of a text block")
+    # ★ AND A COMMENT BEFORE A TEXT BLOCK MUST NOT EAT IT ★
+    if "keep me" not in strip_comments('// drop me\nString s = """keep me""";'):
+        problems.append("the Java comment stripper is dragged out of shape by a "
+                        "text block that follows a comment")
+
+    # -- the pointer rule --
+    # ★ BOTH WORD ORDERS ★ the rule must catch "the pointer introduces
+    #   the schema" AND "the schema is in the pointed place" -- the first
+    #   version of this rule only knew the first one, and the reverse
+    #   check caught it.
+    if not schema_pointer_hit(
+            'see the "Tools" section below for the per-tool JSON schema'):
+        problems.append("the pointer rule misses a pointer that promises a schema")
+    if not schema_pointer_hit(
+            'Re-read the tool schema in the "Tools" section of this prompt.'):
+        problems.append("the pointer rule misses a schema named next to the pointer")
+    if not schema_pointer_hit(
+            'the per-tool JSON schema is in the Tools section'):
+        problems.append("the pointer rule misses a schema said to live at a section")
+    if schema_pointer_hit(
+            'the schema for each tool arrives with the tool itself, in the API '
+            "call's tool list"):
+        problems.append("the pointer rule fires on a sentence that says where the "
+                        "schema really is")
+    if schema_pointer_hit(
+            'the active mode is in the Environment section ("Permission mode: '
+            'ACCEPT_TASK")'):
+        problems.append("the pointer rule fires on a pointer that promises no schema")
+    if schema_pointer_hit(
+            'spans more than one logical concern (e.g. schema + transport + UI)'):
+        problems.append("the pointer rule fires on a paragraph that mentions a schema "
+                        "and points nowhere")
+    if schema_pointer_hit('the tool schema arrives with the tool'):
+        problems.append("the pointer rule fires on a schema mention with no pointer "
+                        "anywhere near it")
 
     # -- the TypeScript scanner --
     if lits('const a = "x";') != ["x"]:
@@ -1004,6 +1254,23 @@ REVERSE_MUTATIONS = [
      "the policy's ask path has\n * nobody to ask",
      "the policy's ask path has\n * nobody to ask, so it surfaces a deny to the orchestrator for everything else",
      "states something the code does not do"),
+    ("10. the prompt points the model at a schema it does not carry",
+     "aethercode/aethercode-prompts/src/main/java/org/aethercode/prompts/SystemPrompt.java",
+     "parameter from the tool's input schema (the schema for each tool\n"
+     "                  arrives with the tool itself, in the API call's tool list). An\n"
+     "                  `input: {}` is rejected",
+     "parameter from the tool's input schema (see the \"Tools\" section\n"
+     "                  below for the per-tool JSON schema). An `input: {}` is rejected",
+     "points the reader at a place for a schema"),
+    ("11. the agent fragment points the model at a schema it does not carry",
+     "aethercode/aethercode-core/src/main/java/org/aethercode/core/engine/AetherCodeAgent.java",
+     "**Re-read the tool schema** that came with the tool\n"
+     "                   itself: every tool's `required` fields and their types\n"
+     "                   arrive with the tool in the API call's tool list.",
+     "**Re-read the tool schema** in the \"Tools\" section of\n"
+     "                   this prompt. Each tool lists its `required` fields and\n"
+     "                   their types.",
+     "points the reader at a place for a schema"),
 ]
 
 

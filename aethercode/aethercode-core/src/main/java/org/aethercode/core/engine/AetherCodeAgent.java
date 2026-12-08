@@ -208,9 +208,9 @@ public final class AetherCodeAgent {
                 `"command is required (string, e.g. \"ls\")"`. If that
                 happens, **do not retry the same call**. Instead:
 
-                1. **Re-read the tool schema** in the "Tools" section of
-                   this prompt. Each tool lists its `required` fields and
-                   their types.
+                1. **Re-read the tool schema** that came with the tool
+                   itself: every tool's `required` fields and their types
+                   arrive with the tool in the API call's tool list.
                 2. **Pick a different tool** if the one you tried doesn't
                    fit the task. For example, if `bash {}` complains, try
                    `file_read` to inspect the directory instead of trying

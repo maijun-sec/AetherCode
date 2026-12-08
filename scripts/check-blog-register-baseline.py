@@ -137,6 +137,28 @@ def has_reading(text):
     return bool(READING.search(stripped))
 
 
+# ★ THE TWO SHAPES A §7.2 ROW NAMES ITS OWN ROUND IN ★
+#   A) the recent rows: "—— 波次 92 / R471：…"
+#   B) the older rows:  "**已修（R419d）—— …**"
+# ★ The cell has a leading space (GFM writes "| 121 | … |"), so the
+#   leading-marker shape has to be matched against the STRIPPED cell. ★
+ROW_ROUND_WAVE = re.compile(r"波次\s*\d+\s*/\s*R(\d{3})")
+ROW_ROUND_LEAD = re.compile(r"^\*\*[^*]{0,40}（\s*R(\d{3})")
+
+
+def own_round_of_row(title_cell):
+    """The round a §7.2 row belongs to, or None when it cannot be read.
+
+    ★ WHY NOT "the first R-number in the cell" ★ a row's body may name
+    any other round -- a batch tag on a counter, a shape name, or a
+    round from the project's OLDER 7xx lineage -- and the first
+    R-number in the cell would then be that other round. ★
+    """
+    t = title_cell.strip()
+    m = ROW_ROUND_WAVE.search(t) or ROW_ROUND_LEAD.match(t)
+    return int(m.group(1)) if m else None
+
+
 def cells(line):
     """The cells GFM sees: every UNESCAPED pipe splits, code spans included.
 
@@ -414,6 +436,22 @@ def check_provenance(reg_text, problems):
                 "point-in-time number; point at the chain instead" % name)
 
     # 3) the product axis must not be older than the newest round §7.2 records
+    #    ★ THE ROW'S OWN ROUND, READ FROM A DEFINED PLACE ★ the first
+    #      version of this check took the FIRST R-number in each row's
+    #      title cell and compared the maximum -- and that is wrong twice
+    #      over:
+    #        (a) a row's BODY may name any other round (R718 / R719 are
+    #            batch tags on counters, R735b is a shape name), and the
+    #            first R-number in the cell is then that other round;
+    #        (b) ★ THIS PROJECT HAS TWO ROUND LINEAGES ★ the 7xx one
+    #            (R735 / R737 / R744, 2026-10) is OLDER than the current
+    #            4xx one (R419..R472, 2026-12) -- so comparing the
+    #            NUMBERS compares two lineages, and a body mention of an
+    #            old 7xx round reads as "the axis is 265 rounds stale".
+    #      ⇒ the fix reads each row's OWN round from the two shapes the
+    #        register actually uses, and compares the NEWEST ROW (the
+    #        rows are appended in round order) rather than a maximum
+    #        over rows. ★
     axis_line = line_with(reg_text, PRODUCT_AXIS_MARK)
     m = re.search(r"%s\s*=\s*R(\d{3})" % re.escape(PRODUCT_AXIS_MARK), axis_line)
     if not m:
@@ -422,26 +460,32 @@ def check_provenance(reg_text, problems):
         return
     axis_round = int(m.group(1))
     sec72 = section(reg_text, "### 7.2 ", "\n## ")
-    rounds = []
+    rows = []
     for ln in sec72.split("\n"):
         if not re.match(r"^\|\s*\d+\s*\|", ln):
             continue
         cs = cells(ln)
         if len(cs) < 2:
             continue
-        rm = re.search(r"R(\d{3})", cs[1])
-        if rm:
-            rounds.append(int(rm.group(1)))
-    if not rounds:
-        problems.append("no round could be read out of §7.2 -- the product axis "
+        rows.append((cs[0].strip(), cs[1]))
+    if not rows:
+        problems.append("no §7.2 row could be read -- the product axis "
                         "has nothing to be compared against")
         return
-    newest = max(rounds)
+    last_id, last_title = rows[-1]
+    newest = own_round_of_row(last_title)
+    if newest is None:
+        problems.append(
+            "the newest §7.2 row (#%s) does not name its own round in a shape "
+            "this gate can read (either '波次 NN / RXXX' or a leading "
+            "'**…（RXXX…') -- the axis has nothing to be compared against"
+            % last_id)
+        return
     if axis_round < newest:
         problems.append(
-            "the product axis says R%d, but §7.2 already records R%d -- the axis "
-            "that names the source shape a reading was taken against is %d rounds "
-            "stale" % (axis_round, newest, newest - axis_round))
+            "the product axis says R%d, but the newest §7.2 row (#%s) is R%d -- "
+            "the axis that names the source shape a reading was taken against is "
+            "%d rounds stale" % (axis_round, last_id, newest, newest - axis_round))
 
     # 4) the baseline hash lives in exactly one place
     hits = [ln for ln in reg_text.split("\n")
@@ -492,6 +536,17 @@ def self_check():
         problems.append("the hash matcher mistakes a round number for a hash")
     if not REREREAD.search("第三十六次重读"):
         problems.append("the re-read matcher does not recognise a re-read counter")
+    # ★ THE ROW-ROUND READER ★ it must read the row's OWN round, and it
+    #   must NOT be fooled by a round named in the row's body.
+    if own_round_of_row(" **已修（R419d）—— something** —— the body says R471") != 419:
+        problems.append("the row-round reader misses the leading round marker")
+    if own_round_of_row(" **headline** —— 波次 92 / R471：① …") != 471:
+        problems.append("the row-round reader misses the wave marker")
+    if own_round_of_row(" **headline** —— the copy is missing R737 那 16 行") is not None:
+        problems.append("the row-round reader mistakes a round named in the row's "
+                        "body for the row's own round")
+    if own_round_of_row(" **headline** —— no round at all") is not None:
+        problems.append("the row-round reader invents a round")
     return problems
 
 
@@ -654,6 +709,38 @@ def reverse_checks(reg_text, bkl_text):
          "does not open with a dated round header"),
     ]
 
+    # ★ THE "MUST STAY GREEN" HALF ★ a rule that only knows "must turn
+    #   red" trains people to ignore it.  This one asserts the opposite:
+    #   a round named in a §7.2 row's BODY must NOT move the product
+    #   axis -- that is exactly the defect the first version of the
+    #   axis check had (it read the first R-number in the cell, and the
+    #   project's OLDER 7xx lineage lives in those bodies). ★
+    def mention_old_lineage_round(lines):
+        # find the LAST row of the §7.2 table and name an old-series round
+        # in its body -- the axis must not move.
+        start = None
+        for i, ln in enumerate(lines):
+            if ln.startswith("### 7.2 "):
+                start = i
+                break
+        if start is None:
+            raise AssertionError("the 7.2 section was not found")
+        last = None
+        for i in range(start, len(lines)):
+            if re.match(r"^\|\s*\d+\s*\|", lines[i]):
+                last = i
+            elif last is not None and lines[i].startswith("## "):
+                break
+        if last is None:
+            raise AssertionError("no 7.2 row was found")
+        lines[last] = lines[last].replace("——", "—— ★ 顺带一提，R735b 那个形状 ——", 1)
+
+    green_cases = [
+        (mutate_reg(mention_old_lineage_round,
+                    "a §7.2 row's body names an old-lineage round"),
+         "the axis must not move"),
+    ]
+
     failures = []
     for (label, name, r, b), marker in cases:
         problems = run_checks(r, b)
@@ -667,6 +754,15 @@ def reverse_checks(reg_text, bkl_text):
             hit = [p for p in problems if marker in p][0]
             print("  OK %-9s %-52s -> %d problem(s): %s"
                   % (label, name, len(problems), hit[:100]))
+
+    for (label, name, r, b), _marker in green_cases:
+        problems = run_checks(r, b)
+        if problems:
+            failures.append("%s -> %s: the gate went RED, but it must stay GREEN "
+                            "(%s)" % (label, name, problems[0][:120]))
+        else:
+            print("  OK %-9s %-52s -> stayed GREEN, as it must"
+                  % (label, name))
     return failures
 
 
