@@ -1055,6 +1055,99 @@ this row is open. (A gate that said "the whole CLI must be ASCII" would be
 **wrong**: the CLI legitimately prints Chinese category names, and a gate that
 misstates the product's contract is worse than no gate.)
 
+### B61 · CLOSED (R481) -- the permission decisions leave a trail, and the trail has ONE owner
+
+**Shape:** the daemon ruled on every tool call -- deny rules, allow rules,
+the permission mode, the matrix, the skip-confirmation registry, the
+risk auto-approvals, and the answers a human gave -- and wrote NONE of
+it down anywhere.  `PermissionAuditLog` was a complete, tested
+implementation of exactly that audit trail, with **zero production
+callers**: the class was in the repository and the product behaved as if
+it did not exist.
+
+⇒ **A permission system that keeps no record of its decisions cannot be
+reviewed after the fact.**  Nobody can answer "what did the agent run,
+and who let it run?".
+
+⇒ **The owner is the layer that KNOWS.**  This is the same shape as R480
+(the compaction history): the policy owns the decisions it makes by
+itself, the prompter owns the answers that come from outside the
+policy, and both write to the SAME process-wide instance
+(`PermissionAuditLog.current()`).  ⇒ a policy copy (`withMode` /
+`withRules`) cannot drop the trail -- the failure mode
+`MatrixPermissionPolicy.withMatrix` already had once, when it dropped
+the skip registry -- and there is never a second file telling a slightly
+different story.
+
+⇒ **Who decided is part of the decision.**  The policy cannot tell a
+human's answer from the risk policy's auto-approval; only the prompter
+can.  ⇒ the verdict's actor is CHOSEN there: `system` for the
+auto-approvals, `user` for a human, and `system` again for a timeout (a
+timeout is not anybody's decision -- writing "user" there would put a
+decision nobody made into the audit trail).
+
+⇒ **The coverage was measured, not asserted.**  `MatrixPermissionPolicy.check`
+has FOUR early returns (the read-only bypass, the matrix DENY, the matrix
+ALLOW, a consumed skip round) that never reach the parent's `check()`.
+⇒ wiring only the parent would have left the matrix's decisions
+unaudited -- and a half-wired audit trail is WORSE than none, because it
+looks audited.
+
+⇒ **Three holes in the audit class itself, found on the way:**
+
+1. **The file was not owner-read/write-only.**  The trail carries the
+   tool inputs -- commands, paths -- so it is as sensitive as the session
+   transcript.  ⇒ `SecureFilePermissions.applyOwnerReadWriteOnly` now.
+2. **One bad line cost the whole history.**  The log is append-only and
+   a crash can leave the last line truncated; the old loader moved the
+   ENTIRE file aside and started empty.  ⇒ a malformed line is skipped
+   now, and the rest of the trail survives.
+3. **`Map.copyOf` would have thrown inside a permission check.**  That
+   factory rejects null VALUES, and a tool input off the model may well
+   carry one.  ⇒ the defensive copy tolerates null values.
+
+⇒ **AND A GATE, because the Java tests are not in the manifest.**
+`scripts/check-permission-audit-wiring.py` -- seven invariants, ten
+reverse checks (one of which must stay GREEN): every decision
+construction is followed by a write-down, the matrix's early returns
+included, the prompter writes the ASK and the verdict, the verdict's
+actor is chosen rather than constant, every `Decision` value has a
+production producer (the rule the memory audit follows), the trail file
+is 0600, and a malformed line does not isolate the file.
+
+**★ AND ONE OLD GATE WAS FIXED ON THE WAY ★**
+`scripts/check-gate-shape-claims.py` took a claim's CONTEXT from the
+PREVIOUS line (`enumerate(lines)` plus `block_of(lines, lineno - 1)`),
+so a table row was judged by whatever round marker the row ABOVE it
+carried.  ⇒ the gate had been green for the wrong reason (R480's row
+passed on row 129's marker), and its own rule-2 reverse check was
+"catching" a mutation by blaming the neighbouring row.  ⇒ the context is
+now the claim's OWN line, and the reverse check removes a marker from a
+line that carries a claim of its own.  ⇒ ★ **a check that passes for the
+wrong reason is not a check** -- and a reverse check that shares the
+gauge's bug cannot catch it.
+
+**★ AND WHAT THIS ROUND DID NOT CLOSE ★** two findings are REGISTERED as
+their own rows (§7.2 rows 131 and 132, both `未修`):
+
+1. **The scope the user remembered is still not audited.**
+   `GrantsAuditLog.logPrompted` and `logCreated` have no production
+   caller at all.  The trail now records the VERDICT, but not WHICH
+   SCOPE the answer remembered ("once" / "session" / "project" / "user")
+   -- and that scope is the half that changes future behaviour.  (The
+   same pass measured that, apart from the legacy-mode migrator,
+   NOTHING creates a grant in production: the daemon installs rules in
+   the live policy, not grants in `grants.json`.)
+2. **Nothing in the product reads the trail back.**  No RPC, no panel,
+   no TUI view: the "review pane" the class's javadoc used to advertise
+   never existed.  ⇒ either add a read-only RPC (the shape
+   `viewAuditLog` already has on the memory side) and a renderer, or
+   state plainly that the trail is for post-incident analysis -- but say
+   it, so the next reader does not go looking for a panel.
+
+**What it buys:** every tool call the agent made, with the verdict, the
+actor and the reason, in one file under the aethercode home.
+
 ### B60 · CLOSED (R480) -- the engine OWNS the compaction events, so the history sees the compactions that actually happen
 
 **Shape:** the engine compacts on its own initiative -- the pre-flight run
@@ -1204,8 +1297,8 @@ coupling it was meant to remove. Slug uniqueness is checkable from the
 register; "this slug still points at the thing we registered" is checkable
 only by the human who chose it.
 
-**Why it is its own round:** 162 item-level rows carry an identity today
-  (§2.3 8 + §三 17 + §四 6 + §五 1 + §7.2 130). Each needs a slug **chosen on
+**Why it is its own round:** 165 item-level rows carry an identity today
+  (§2.3 8 + §三 17 + §四 6 + §五 1 + §7.2 133). Each needs a slug **chosen on
 purpose**, and a bulk-generated set would be derived from the current text --
 i.e. the failure, spelled differently. One round, one decision for every row
 that does not have one yet, plus the uniqueness gate.
@@ -5196,6 +5289,7 @@ starts from the truth):
 | 98 | **登记册的每一行 item-level 缺口现在都有自己的稳定 slug，而键不再住在文章的文字里** —— 波次 99 / R478（收 **B17**）：① ★ **缺陷**：行的身份是 `<文章> <节> <序>` 与文章自己的标题 ⇒ 对方改一次文章，**键就失联**，而登记册的行数与计数**一个都不动** ⇒ ⇒ **什么都不会红** —— 这不是「过期」，是「键解析不出来了」；② ★ **修法**：159 行各给一个**短 ASCII slug**（`<scope>-<nn>-<claim>`），**取自该行的实质**、**只分配一次**、**永不重新推导** ⇒ 文章的节号 / 序 / 标题降级为**被记录的属性**；★ **scope 与 nn 全是我方自己的编号**（博客的编号一个都不进 slug —— 那正是要摆脱的耦合）；③ ★ **门禁** `scripts/check-item-slug-uniqueness.py`（**6 条不变量 + 6 项反向验**）—— **只读登记册**（★ 一道去文章里解析 slug 的门禁会把耦合又装回来）⇒ 它核「每一行都有 slug」「slug 是小写 ASCII kebab-case」「没有两行共用一个」「博客行的 slug 前缀是它自己的文章」「编号是登记册自己的序列」「行数与 slug 数相等」⇒ ⇒ ★ **其中一条反向验必须保持绿**：把 slug 改成另一个唯一的、形状正确的 slug，门禁**不许红** —— 「这个 slug 还指着当初那条缺口吗」**只有当初挑它的那个人能回答** ⇒ ⇒ ⇒ **★ 「措辞」那一半是人的，门禁只管「形状与唯一性」**；④ ★ **代价**：每张 item-level 表多一列；**slug 是冻结的**（行的措辞以后可以改，slug 不改）⇒ ⇒ 而这正是它要的：键不再随措辞漂 | `check-item-slug-uniqueness.py` / `blog-gap-status` / `gap-register-r419-backlog` | 99 | *this round* |
 | 99 | **登记册的每一行 item-level 缺口现在都带一个状态，而状态是一个字段 —— 不是散文里的一句话** —— 波次 100 / R479（收 **B59**）：① ★ **缺陷**：状态住在**散文**里 ⇒ 一轮关掉一个缺口，不必碰那句散文 ⇒ **什么都不会红** —— 回源核 §7.2 剩下那 20 行「未修 / 部分修」，**11 行其实早已修好、或原判据已过期**（R425 / R431 / R443 / R471 / R472 / R473 / R474 / R420u），而登记册仍写着相反的话 ⇒ ⇒ **真正的残余只有 9 条**（`compact/history` 收不到自动预检压缩 / `PermissionAuditLog` 零生产调用方 / TUI 没有 `setProfile` 入口 / 衰减的第二条触发路径 / `PERSIST_MARKERS` 只认落点词 / `PlanClassifier` 零生产调用方 / 「本轮没有摘要」的裁决 / 规则表的严重度零生产读者 / spring-ai 适配器没有 defense-in-depth）；② ★ **修法**：§7.2 加一列「状态」（四种词汇 **已修 / 部分修 / 未修 / 过期**，与 §2.4 同一套），**127 行的值全部从正文自己的标记里抽出来** ⇒ ★ **两份拷贝必须一致** ⇒ 新门禁 `scripts/check-blog-register-status.py`（**5 条不变量 + 6 项反向验**，含一条**必须保持绿**）⇒ ⇒ ⇒ **⇒ 一轮重读从此是「一列的 diff」**；③ ★ **顺带修掉三道门禁自己的一个洞**：它们按**列索引**读这张表 ⇒ **表结构的第二份拷贝** ⇒ 改成**按列名解析**（★ **静默读错列的门禁照样报绿**）；④ ★ **门禁当场抓出账本的一个真洞**：R419e 关掉了 §7.2 第 4 行，而**整个仓库里没有任何别处提到过它** ⇒ 账本补上（另一处洞是**门禁自己的**：它按整节切账本，把 §7.1d / §7.1e 也切掉了，而 R419h 恰恰记在那两节里 ⇒ 改成只切**表**）| `check-blog-register-status.py` / `blog-gap-status` / `gap-register-r419-backlog` | 100 | *this round* |
 | 100 | **压缩面现在说实话：引擎成为压缩事件的唯一主人，自动预检压缩第一次进 `compact/history`，事件自带 `ts`，失败不再被吞成「拒绝」** —— 波次 101 / R480（收 **B60**）：① ★ **缺陷**：引擎的自动压缩（每轮 query 之前那次 `QueryEngine.compactNow`）**从不发布任何事件** ⇒ `CompactMethods.recordEvent` 的唯一调用者是 `CompactMethods` 自己 ⇒ 环里只有「有人问过 RPC」的那些压缩 ⇒ ⇒ ★ **而自动压缩才是常态** ⇒ 一个只看得见手动那半边的历史，看见的正是**罕见的那一半**；② ★ **修法**：**引擎是唯一主人** —— `QueryEngine.onCompaction` 在**真正问过压缩器**的那一次尝试结束时发布 `CompactOutcome`（`attempted()` 为真的那几种），守护进程接到 `CompactMethods.recordEngineOutcome` ⇒ ⇒ ★ **RPC 层不再自己记一份** ⇒ ⇒ **一份事实只有一份拷贝** ⇒ 手动那半边也不再被记两次；③ ★ **顺带量到三处真断**：**事件没有时间戳**（客户端读 `lastEvent.ts`，守护进程从不发 ⇒ 面板永远空着）· **失败被吞成拒绝**（⇒ 断路器永远不跳、徽章永远不出现）· **HTTP 的 `compact/*` 注册在内存安装的 try 块里**（⇒ 一次无关的失败带走整个命名空间）；④ ★ **代价**：`CompactOutcome` 多了一个 `elapsedMs`（七参构造仍在 ⇒ 既有调用点不受影响）；⑤ ★ **测试**：core 的 `QueryEngineCompactionEventsR480Test`（4 例）＋ protocol 的 `CompactMethodsR480Test`（6 例）；⑥ ★ **新门禁** `scripts/check-compaction-telemetry.py`（**9 条不变量 + 8 项反向验**，含一条**必须保持绿**）⇒ ⇒ ★ **为什么要有这道门禁**：**Java 模块的测试不在门禁清单里** ⇒ ⇒ ⇒ **只被 Java 测试守着的变量，是快门禁看不见的变量**| `QueryEngine.publishCompaction` / `CompactMethods.recordEngineOutcome` / `AetherCodeEngine.setOnCompaction` | 101 | *this round* |
+| 101 | **权限裁决终于留痕：每一次工具调用的许可/拒绝都写进一条轨迹，而「是谁决定的」由知道答案的那一层来写** —— 波次 102 / R481（收 **B61**）：① ★ **缺陷**：`PermissionAuditLog` 整类零生产调用方 ⇒ 守护进程对每一次工具调用都做了裁决（规则 / 模式 / 矩阵 / skip-confirmation / 风险自动放行 / 人的回答），而**任何地方都没有一个字记下这些裁决** ⇒ ⇒ ★ **类在、机制没接上**；② ★ **裁定：接线，不退役** —— 退役只删症状 ⇒ ★ **谁知道答案，谁写**：策略自己做的裁决由 `ProjectPermissionPolicy` 与 `MatrixPermissionPolicy` 写（`system`），问询那一段只有 prompter 知道（风险自动放行 = `system`、人真的回答了 = `user`、超时没人回答 = `system` —— **那不是任何人的决定**）⇒ ⇒ **一条轨迹、一个主人**（进程级 `PermissionAuditLog.current()` ⇒ 策略被复制时丢不掉它，也永远不会有第二个文件讲略微不同的故事）；③ ★ **覆盖面是量出来的**：`MatrixPermissionPolicy.check` 有**四条早退路径**根本不经过父类的 `check()` ⇒ 只在父类接线会漏掉矩阵裁决 ⇒ ⇒ **只接一半的线比不接更坏**；④ ★ **顺带修掉审计类自己的三个洞**（落盘没有 0600 · 一行坏行会清空整份历史 · `Map.copyOf` 会在权限判定里 NPE）；⑤ ★ **门禁** `scripts/check-permission-audit-wiring.py`（**7 条不变量 + 10 项反向验**，含一条**必须保持绿**）⇒ ⇒ **Java 模块的测试不在门禁清单里** ⇒ 只被 Java 测试守着的接线，是快门禁看不见的接线；⑥ ★ **两个新发现登记为未修**（§7.2 第 131 / 132 行：同意答案记住的范围不留痕 / 轨迹没有产品读者）⇒ ⇒ **关门与登记是同一件事**；⑦ ★ **登记**：§7.2 第 7 行标已修（R481）、新增第 131 / 132 / 133 行、头部轴跟到 R481（波次 102）、B17 行数按门禁重算成 165、AGENTS.md 加 Lesson 1841；★ 本轮不发信（用户指令：不再给其他任务发消息、不再理会任何新的消息）| `PermissionAuditLog` / `ProjectPermissionPolicy.auditDecision` / `JsonRpcPermissionPrompter.audit` | 102 | *this round* |
 
 ★ **the Wave cell is the wave that added the row** -- that is what it is
 for rows 1-40 and for rows 60+. **For rows 41-59 it duplicates the row

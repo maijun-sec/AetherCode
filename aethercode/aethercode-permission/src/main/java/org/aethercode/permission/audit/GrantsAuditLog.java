@@ -56,7 +56,14 @@ import java.util.concurrent.locks.ReentrantLock;
  * <p>Writes one JSONL record per line to
  * {@code <UserHome>/.aethercode/grants.log.jsonl}. The file
  * is append-only — every consent-related event ends up here
- * for the audit review pane and post-incident analysis.
+ * for post-incident analysis.
+ *
+ * <p>★ R481: THE "AUDIT REVIEW PANE" IS NOT CLAIMED ANY MORE ★ this
+ * javadoc used to promise a pane that reads this file — no such pane
+ * exists in the desktop or the TUI (measured: no reader anywhere).
+ * ⇒ the file is what an analyst reads after the fact; a pane would be a
+ * separate piece of work, and until it exists this class must not
+ * advertise one.
  *
  * <p>Three event kinds:
  * <ul>

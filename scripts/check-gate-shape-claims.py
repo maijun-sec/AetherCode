@@ -153,7 +153,15 @@ def collect_claims(docs):
         if text is None:
             continue
         lines = text.split("\n")
-        for lineno, line in enumerate(lines):
+        # ★ R481: THE LINE NUMBER IS 1-BASED ★ the context of a claim is
+        # the line the claim is ON.  This used to be `enumerate(lines)`
+        # with `block_of(lines, lineno - 1)`, which took the PREVIOUS
+        # line's context: a table row was judged by whatever round marker
+        # the row above it carried.  ⇒ the gate was green for the wrong
+        # reason, and a row whose own line had no marker passed whenever
+        # its neighbour had one.  ⇒ 1-based numbering makes `lineno - 1`
+        # the claim's own index.
+        for lineno, line in enumerate(lines, 1):
             for m in CLAIM_RE.finditer(line):
                 if looks_ordinal(line[:m.start("num")]):
                     continue          # ordinal ("第 8 条"), not a count
@@ -237,12 +245,26 @@ REVERSE_MUTATIONS = [
         "rename": ("scripts/check-desktop-session-entry.py",
                    "scripts/check-desktop-session-entry-GONE.py"),
     },
+    # ★ R481: THE OLD VERSION OF THIS CHECK WAS CAUGHT FOR THE WRONG
+    # REASON ★ it removed the round marker from a row that carries NO
+    # claim of its own -- and the gate, then off by one, was reading the
+    # PREVIOUS line, so it blamed the neighbouring row and called that a
+    # catch.  ⇒ the check proved nothing about rule 2.  ⇒ the mutation
+    # below removes the marker from the claim's OWN line (the B40 row:
+    # one marker, and a gate-shaped claim on it), which is what rule 2 is
+    # actually about.
     {
-        "label": "rule 2: the round marker is gone",
+        # ★ R481: THIS MUTATION PROVES THE CONTEXT IS THE CLAIM'S OWN LINE ★
+        # the B40 row carries exactly ONE round marker ("R432") and the
+        # row above it carries one too.  Removing the row's own marker
+        # must turn the gate RED: before the off-by-one fix the gate read
+        # the PREVIOUS line and stayed green.
+        "label": "rule 2: the round marker is gone from the claim's own line",
         "expect": "problem",
         "needle": "no round marker",
         "edit": ("doc/tech-docs/blog-gap-status-2026-12-05.md",
-                 "已修（R439）", "已修"),
+                 "右面板 tab 词表的三份拷贝 | **已修（R432）**",
+                 "右面板 tab 词表的三份拷贝 | **已修**"),
     },
     {
         "label": "rule 3: the claim names no gate",

@@ -25,6 +25,7 @@ package org.aethercode.protocol.permissions;
 import org.aethercode.core.permission.PermissionResult;
 import org.aethercode.core.tool.Tool;
 import org.aethercode.permission.CategoryMatcher;
+import org.aethercode.permission.PermissionAuditLog;
 import org.aethercode.permission.ToolPermissionPrompter;
 import org.aethercode.permission.categorize.CategoryResult;
 import org.aethercode.permission.categorize.RiskExplanation;
@@ -128,15 +129,18 @@ public class JsonRpcPermissionPrompter implements ToolPermissionPrompter {
             // run loops. The wording matches the clients' contract
             // (`permissionDeadline.ts` / `nobodyCanApproveReason`) so the
             // model reads one sentence whichever path denied it.
-            return CompletableFuture.completedFuture(
-                    PermissionResult.Deny.of(
-                            "permission denied: no one can approve the '" + tool.name()
-                                    + "' call in this session. There is no JSON-RPC client connected, "
-                                    + "so the ask was answered automatically with deny. "
-                                    + "DO NOT retry this tool call — the answer will be the same every time. "
-                                    + "Either (1) tell the user what you wanted to do so they can re-run it "
-                                    + "with permission, or (2) pick a different tool or approach that does "
-                                    + "not require permission."));
+            String noClientReason = "permission denied: no one can approve the '" + tool.name()
+                    + "' call in this session. There is no JSON-RPC client connected, "
+                    + "so the ask was answered automatically with deny. "
+                    + "DO NOT retry this tool call — the answer will be the same every time. "
+                    + "Either (1) tell the user what you wanted to do so they can re-run it "
+                    + "with permission, or (2) pick a different tool or approach that does "
+                    + "not require permission.";
+            // ★ R481: nobody was asked — the SYSTEM denied it, so the
+            // actor is the system, not a user.
+            audit(tool, input, PermissionResult.Deny.of(noClientReason),
+                    PermissionAuditLog.ACTOR_SYSTEM, "no JSON-RPC client: deny");
+            return CompletableFuture.completedFuture(PermissionResult.Deny.of(noClientReason));
         }
         // classify risk so the TUI can render a danger icon.
         // R470 / B48: the level has ONE owner -- `ToolRisk` in the
@@ -159,7 +163,12 @@ public class JsonRpcPermissionPrompter implements ToolPermissionPrompter {
         if ("low".equals(riskLevel) && methods.isAutoApproveLowRisk()) {
             methods.recordAutoApproved(tool.name(), input, question, riskLevel);
             LOG.debug("R120 auto-approved low-risk tool call: {}", tool.name());
-            return CompletableFuture.completedFuture(new PermissionResult.Allow(input));
+            // ★ R481: the risk policy answered -- NOBODY was asked, so
+            // the actor is the system and there is no ASK row.
+            PermissionResult allow = new PermissionResult.Allow(input);
+            audit(tool, input, allow, PermissionAuditLog.ACTOR_SYSTEM,
+                    "auto-approved (risk=" + riskLevel + ")");
+            return CompletableFuture.completedFuture(allow);
         }
         // prior round: opt-in short-circuit for HIGH risk only.
         // The R126 path auto-approved medium + high; R130 narrows
@@ -204,7 +213,12 @@ public class JsonRpcPermissionPrompter implements ToolPermissionPrompter {
             // batch-workflow safety net (R268d) stays intact.
             methods.recordAutoApproved(tool.name(), input, question, riskLevel);
             LOG.debug("R277 auto-approved {} tool call (mode={}, flag=true)", riskLevel, methods.currentPermissionModeName());
-            return CompletableFuture.completedFuture(new PermissionResult.Allow(input));
+            // ★ R481: same as the low-risk branch -- the risk policy
+            // answered, not a human.
+            PermissionResult allow = new PermissionResult.Allow(input);
+            audit(tool, input, allow, PermissionAuditLog.ACTOR_SYSTEM,
+                    "auto-approved (risk=" + riskLevel + ")");
+            return CompletableFuture.completedFuture(allow);
         }
         // R444: the EXPLANATION. The rule table says which rules fired
         // for this call and which categories they emitted — so the user
@@ -256,7 +270,23 @@ public class JsonRpcPermissionPrompter implements ToolPermissionPrompter {
                 why,
                 // R477: and the answers the user may pick.
                 options);
+        // ★ R481: THE ASK EVENT IS A ROW OF ITS OWN ★ the human is
+        // being asked right now, and that is a fact worth keeping even
+        // when the answer never comes (a timeout writes a DENY row after
+        // this one).  Without it, "was the user asked?" could only be
+        // inferred from the absence of a row -- and an auto-approval
+        // leaves no row either, so the two would be indistinguishable.
+        audit(tool, input, new PermissionResult.Ask(question),
+                PermissionAuditLog.ACTOR_SYSTEM, question);
+        // ★ R481: WHO ANSWERED ★ a timeout is not a user's decision --
+        // the SYSTEM denied it.  This flag tells the two apart.
+        java.util.concurrent.atomic.AtomicBoolean answeredByUser =
+                new java.util.concurrent.atomic.AtomicBoolean(false);
         return fut
+                .thenApply(decision -> {
+                    answeredByUser.set(true);
+                    return decision;
+                })
                 .orTimeout(timeoutMs, TimeUnit.MILLISECONDS)
                 .exceptionally(ex -> {
                     // the previous version built the reason as
@@ -298,7 +328,12 @@ public class JsonRpcPermissionPrompter implements ToolPermissionPrompter {
                         // shape. The reason now rides along as the note and
                         // is appended to the tool_result, so the model reads
                         // the comment on the same turn it reads the output.
-                        return new PermissionResult.Allow(input, decision.comment());
+                        PermissionResult allow = new PermissionResult.Allow(input, decision.comment());
+                        // ★ R481: the human's own words are the reason.
+                        String comment = decision.comment();
+                        audit(tool, input, allow, PermissionAuditLog.ACTOR_USER,
+                                comment == null || comment.isBlank() ? "user approved" : comment);
+                        return allow;
                     }
                     // R388l: on the deny branch the message the model sees
                     // IS the reason, so a user comment must not be buried
@@ -307,12 +342,45 @@ public class JsonRpcPermissionPrompter implements ToolPermissionPrompter {
                     // as the headline and the mechanical reason after it.
                     String comment = decision.comment();
                     String reason = decision.reason();
+                    PermissionResult deny;
+                    String auditReason;
                     if (comment == null || comment.isBlank()) {
-                        return PermissionResult.Deny.of(reason);
+                        deny = PermissionResult.Deny.of(reason);
+                        auditReason = reason;
+                    } else {
+                        auditReason = "user said: " + comment + " (denied by client: " + reason + ")";
+                        deny = PermissionResult.Deny.of(auditReason);
                     }
-                    return PermissionResult.Deny.of(
-                            "user said: " + comment + " (denied by client: " + reason + ")");
+                    // ★ R481: a timeout never reached a human, so the
+                    // actor is the system -- writing "user" there would
+                    // put a decision nobody made into the audit trail.
+                    audit(tool, input, deny,
+                            answeredByUser.get()
+                                    ? PermissionAuditLog.ACTOR_USER
+                                    : PermissionAuditLog.ACTOR_SYSTEM,
+                            auditReason);
+                    return deny;
                 });
+    }
+
+    /**
+     * ★ R481: LEAVE A TRACE OF THE DECISION ★ the prompter owns the
+     * audit of what it decided, because only down here is it known WHO
+     * produced the verdict -- a human who answered, or the risk policy
+     * that answered on its own.
+     *
+     * <p>Best-effort by design: an audit failure must never change or
+     * break a permission decision.
+     */
+    private void audit(Tool tool, Map<String, Object> input, PermissionResult result,
+                       String actor, String reason) {
+        PermissionAuditLog log = PermissionAuditLog.current();
+        if (log == null) return;
+        try {
+            log.record(tool == null ? null : tool.name(), result, actor, reason, input);
+        } catch (RuntimeException e) {
+            LOG.warn("permission audit: record failed: {}", e.toString());
+        }
     }
 
     // R470 / B48: the risk level used to be computed HERE, in the

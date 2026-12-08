@@ -26,30 +26,99 @@ import com.fasterxml.jackson.core.type.TypeReference;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.fasterxml.jackson.databind.SerializationFeature;
 import com.fasterxml.jackson.datatype.jsr310.JavaTimeModule;
+import org.aethercode.core.config.SecureFilePermissions;
+import org.aethercode.core.permission.PermissionResult;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
+
 import java.io.IOException;
+import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.nio.file.StandardOpenOption;
 import java.time.Instant;
 import java.util.ArrayList;
+import java.util.Collections;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
 import java.util.concurrent.CopyOnWriteArrayList;
 import java.util.concurrent.atomic.AtomicLong;
-import org.aethercode.core.permission.PermissionMode;
-import org.aethercode.core.permission.PermissionResult;
+import java.util.concurrent.locks.ReentrantLock;
 
 /**
- * append-only audit log of permission decisions. Every
- * {@code Allow} / {@code Deny} / {@code Ask} flows through
- * {@link #record}, which captures who-decided-what-when-why into
- * a JSONL file. Useful for the TUI's "review" pane and for
- * post-incident analysis.
+ * R481: the append-only audit trail of PERMISSION DECISIONS -- every
+ * tool call the permission layer ruled on, with the verdict, the actor
+ * who produced it, and the reason.
+ *
+ * <p>★ R481: THIS CLASS USED TO HAVE ZERO PRODUCTION CALLERS ★ it was
+ * a complete, tested implementation that nothing in the product ever
+ * wrote to, so "the daemon audits permission decisions" was a claim
+ * about a TYPE, not about a system.  The trail now has two producers,
+ * and they are split by WHO KNOWS THE ANSWER:
+ * <ul>
+ *   <li>{@code ProjectPermissionPolicy} (and its
+ *       {@code MatrixPermissionPolicy} subclass) record the decisions
+ *       the policy makes by itself -- deny rules, allow rules, the
+ *       permission mode, the matrix, the skip-confirmation registry,
+ *       the read-only bypass and the "nobody to ask" fallback.  The
+ *       actor is {@link #ACTOR_SYSTEM}.</li>
+ *   <li>{@code JsonRpcPermissionPrompter} records the decisions that
+ *       leave the policy's hands -- the risk-based auto-approvals
+ *       (actor {@link #ACTOR_SYSTEM}) and the answers a human gave
+ *       (actor {@link #ACTOR_USER}).  It also records the ASK event
+ *       itself, so "a human was asked" is a ROW in the trail instead
+ *       of an inference from the absence of one.</li>
+ * </ul>
+ *
+ * <p>★ ONE TRAIL, ONE OWNER ★ both producers write to the SAME
+ * process-wide instance ({@link #current()}), so a policy copy
+ * ({@code withMode} / {@code withRules}) cannot drop the trail, and
+ * there is never a second file telling a slightly different story.
+ *
+ * <p>★ EVERY {@link Decision} VALUE HAS A PRODUCER ★ the same rule
+ * the memory audit follows (see {@code MemoryAudit.Action} and
+ * {@code scripts/check-memory-audit-coverage.py}): a value nobody
+ * emits is a promise nobody keeps.  {@code ALLOW} / {@code DENY} are
+ * written by the policy and by the prompter; {@code ASK} is written
+ * by the prompter when it actually puts the question to a human.
+ *
+ * <p>★ THE FILE IS THE READ SIDE ★ the trail is a JSONL file under the
+ * aethercode home ({@code <home>/permission-audit.jsonl}), owner
+ * read/write only -- it carries the tool inputs (commands, paths), so
+ * it is as sensitive as the session transcript.
+ * {@link #readRecent(int)} and {@link #all()} read it back.
+ *
+ * <p>★ A BAD LINE DOES NOT COST THE WHOLE TRAIL ★ the log is
+ * append-only and a crash can leave the last line truncated; that
+ * used to move the ENTIRE file aside and start empty, which threw
+ * away the whole history over one partial write.  A malformed line
+ * is now skipped and the rest of the trail survives.
  */
 public class PermissionAuditLog {
 
+    private static final Logger LOG = LoggerFactory.getLogger(PermissionAuditLog.class);
+
+    /** The actor of a decision the runtime made on its own (a rule, the
+     *  mode, the matrix, the risk auto-approver). */
+    public static final String ACTOR_SYSTEM = "system";
+
+    /** The actor of a decision a human made (the answer to a prompt). */
+    public static final String ACTOR_USER = "user";
+
+    /** The file name under the aethercode home. */
+    public static final String FILE_NAME = "permission-audit.jsonl";
+
+    /**
+     * One decision, as it appears in the trail.
+     *
+     * <p>★ R481: EVERY VALUE HAS A PRODUCER ★ {@code ALLOW} and
+     * {@code DENY} are written by the policy and by the prompter;
+     * {@code ASK} is written by the prompter when it really puts the
+     * question to a human (the risk auto-approver does NOT ask, so it
+     * writes no ASK row).
+     */
     public record Entry(
             Instant timestamp,
             String toolName,
@@ -65,29 +134,133 @@ public class PermissionAuditLog {
             .registerModule(new JavaTimeModule())
             .disable(SerializationFeature.WRITE_DATES_AS_TIMESTAMPS);
 
+    /** The process-wide instance. Null until something enables it. */
+    private static volatile PermissionAuditLog INSTANCE;
+    private static final ReentrantLock GLOBAL_LOCK = new ReentrantLock();
+
     private final Path file;
     private final List<Entry> inMemory = new CopyOnWriteArrayList<>();
     private final AtomicLong allowCount = new AtomicLong();
     private final AtomicLong denyCount = new AtomicLong();
     private final AtomicLong askCount = new AtomicLong();
+    private final ReentrantLock writeLock = new ReentrantLock();
+    private volatile boolean enabled = true;
 
     public PermissionAuditLog(Path file) {
         this.file = file;
         load();
     }
 
+    // ------------------------------------------------------------------
+    //  R481 -- the process-wide instance
+    // ------------------------------------------------------------------
+
+    /**
+     * Enable the process-wide permission audit log under {@code base}
+     * (the aethercode home).  Idempotent: the first call wins, so the
+     * daemon and the headless CLI runs share ONE trail rather than
+     * one file each.
+     *
+     * <p>Set the system property {@code aethercode.permission.audit.enabled=false}
+     * to turn the trail off (default: on).
+     */
+    public static PermissionAuditLog enable(Path base) {
+        Objects.requireNonNull(base, "base");
+        GLOBAL_LOCK.lock();
+        try {
+            if (INSTANCE == null) {
+                PermissionAuditLog created = new PermissionAuditLog(base.resolve(FILE_NAME));
+                String sys = System.getProperty("aethercode.permission.audit.enabled", "true");
+                created.enabled = !"false".equalsIgnoreCase(sys);
+                if (!created.enabled) {
+                    LOG.info("permission audit disabled via aethercode.permission.audit.enabled=false");
+                }
+                INSTANCE = created;
+            }
+            return INSTANCE;
+        } finally {
+            GLOBAL_LOCK.unlock();
+        }
+    }
+
+    /** The process-wide instance, or null when nothing enabled it. */
+    public static PermissionAuditLog current() {
+        return INSTANCE;
+    }
+
+    /** For tests: replace the process-wide instance. */
+    public static void setInstanceForTesting(PermissionAuditLog log) {
+        GLOBAL_LOCK.lock();
+        try {
+            INSTANCE = log;
+        } finally {
+            GLOBAL_LOCK.unlock();
+        }
+    }
+
+    /** For tests: drop the process-wide instance. */
+    public static void clearForTesting() {
+        GLOBAL_LOCK.lock();
+        try {
+            INSTANCE = null;
+        } finally {
+            GLOBAL_LOCK.unlock();
+        }
+    }
+
     public Path file() { return file; }
 
-    public synchronized Entry record(String toolName, PermissionResult result, String actor, Map<String, Object> input) {
+    public boolean isEnabled() { return enabled; }
+
+    public void setEnabled(boolean enabled) { this.enabled = enabled; }
+
+    // ------------------------------------------------------------------
+    //  Write
+    // ------------------------------------------------------------------
+
+    /**
+     * Record a decision, deriving the reason from the result.
+     *
+     * <p>Kept for callers that have no reason of their own.  The
+     * producers in the product pass an explicit reason -- a rule's
+     * text, a mode name, the question that was asked -- because
+     * "allowed" on its own tells an auditor nothing.
+     */
+    public synchronized Entry record(String toolName, PermissionResult result, String actor,
+                                     Map<String, Object> input) {
+        return record(toolName, result, actor, null, input);
+    }
+
+    /**
+     * Record a decision.
+     *
+     * @param toolName the tool that was called ("?" when unknown)
+     * @param result   the verdict -- its type IS the decision
+     * @param actor    who produced it ({@link #ACTOR_SYSTEM} /
+     *                 {@link #ACTOR_USER}); null means "system"
+     * @param reason   why; null falls back to the reason the result
+     *                 itself carries
+     * @param input    the call's input -- copied defensively
+     * @return the recorded entry, or null when the trail is disabled
+     *         (then nothing was kept, counted or written)
+     */
+    public synchronized Entry record(String toolName, PermissionResult result, String actor,
+                                     String reason, Map<String, Object> input) {
         Objects.requireNonNull(result, "result");
         Entry e = new Entry(
                 Instant.now(),
                 toolName == null ? "?" : toolName,
-                actor == null ? "system" : actor,
+                actor == null || actor.isBlank() ? ACTOR_SYSTEM : actor,
                 toDecision(result),
-                reasonOf(result),
-                input == null ? Map.of() : Map.copyOf(input)
+                reason == null ? reasonOf(result) : reason,
+                copyInput(input)
         );
+        // ★ A DISABLED TRAIL RECORDS NOTHING, AND COUNTS NOTHING ★ the
+        // counters must agree with the file: a counter that counted what
+        // was never written down is a counter that lies.  ⇒ the entry is
+        // built and returned (the caller may want to see it), but
+        // nothing is kept, nothing is counted, nothing is written.
+        if (!enabled) return null;
         inMemory.add(e);
         if (file != null) persist(e);
         switch (e.decision()) {
@@ -97,6 +270,10 @@ public class PermissionAuditLog {
         }
         return e;
     }
+
+    // ------------------------------------------------------------------
+    //  Read
+    // ------------------------------------------------------------------
 
     public List<Entry> all() { return List.copyOf(inMemory); }
 
@@ -117,6 +294,12 @@ public class PermissionAuditLog {
     public long askCount()   { return askCount.get(); }
     public long totalCount() { return inMemory.size(); }
 
+    /**
+     * Clear the IN-MEMORY view of the trail.
+     *
+     * <p>The file is append-only and is NOT truncated -- an audit trail
+     * that can be emptied by an in-process call is not an audit trail.
+     */
     public void clear() {
         inMemory.clear();
         allowCount.set(0);
@@ -132,6 +315,34 @@ public class PermissionAuditLog {
         out.put("ask", askCount.get());
         return out;
     }
+
+    /**
+     * The last {@code limit} lines of the file, newest first.
+     *
+     * <p>This is the read side of the trail: the file is what an
+     * operator (or the "review" pane) reads after the fact.
+     */
+    public List<String> readRecent(int limit) {
+        if (file == null || !Files.exists(file)) return List.of();
+        if (limit <= 0) return List.of();
+        try {
+            List<String> all = Files.readAllLines(file, StandardCharsets.UTF_8);
+            int n = Math.min(limit, all.size());
+            List<String> out = new ArrayList<>(n);
+            for (int i = all.size() - 1; i >= 0 && out.size() < n; i--) {
+                String line = all.get(i);
+                if (line != null && !line.isBlank()) out.add(line);
+            }
+            return out;
+        } catch (IOException e) {
+            LOG.warn("permission audit: read failed ({}): {}", file, e.toString());
+            return List.of();
+        }
+    }
+
+    // ------------------------------------------------------------------
+    //  internals
+    // ------------------------------------------------------------------
 
     private static Entry.Decision toDecision(PermissionResult r) {
         return switch (r) {
@@ -149,7 +360,28 @@ public class PermissionAuditLog {
         };
     }
 
+    /**
+     * Copy the call's input defensively.
+     *
+     * <p>★ NOT {@code Map.copyOf} ★ that factory rejects null VALUES,
+     * and a tool input straight off the model may well carry one
+     * ({@code {"file_path": null}}) -- the copy would then throw an
+     * NPE inside the permission check, which is the worst possible
+     * place for it.  A null value is legal in the trail.
+     */
+    private static Map<String, Object> copyInput(Map<String, Object> input) {
+        if (input == null || input.isEmpty()) return Map.of();
+        Map<String, Object> out = new LinkedHashMap<>();
+        for (Map.Entry<String, Object> e : input.entrySet()) {
+            if (e.getKey() == null) continue;
+            out.put(e.getKey(), e.getValue());
+        }
+        return Collections.unmodifiableMap(out);
+    }
+
     private void persist(Entry e) {
+        if (!enabled) return;
+        writeLock.lock();
         try {
             if (file.getParent() != null) Files.createDirectories(file.getParent());
             Map<String, Object> m = new LinkedHashMap<>();
@@ -162,16 +394,40 @@ public class PermissionAuditLog {
             String json = MAPPER.writeValueAsString(m);
             Files.writeString(file, json + "\n",
                     StandardOpenOption.CREATE, StandardOpenOption.APPEND);
+            // ★ R481: the trail carries the tool inputs (commands and
+            // paths), so it is as sensitive as the transcript -- owner
+            // read/write only, like the memory audit's log.
+            SecureFilePermissions.applyOwnerReadWriteOnly(file);
         } catch (IOException ex) {
-            // best-effort
+            // best-effort: an audit failure must never break a decision
+            LOG.warn("permission audit: write failed ({}): {}", file, ex.toString());
+        } finally {
+            writeLock.unlock();
         }
     }
 
+    /**
+     * Load the trail back.
+     *
+     * <p>★ R481: A MALFORMED LINE IS SKIPPED, NOT FATAL ★ the log is
+     * append-only and a crash can leave the last line truncated.  The
+     * old behaviour moved the WHOLE file aside and started empty --
+     * one partial write cost the entire history.  Now the bad line is
+     * dropped and every other row survives.
+     */
     private void load() {
         if (file == null || !Files.exists(file)) return;
+        List<String> lines;
         try {
-            for (String line : Files.readAllLines(file)) {
-                if (line.isBlank()) continue;
+            lines = Files.readAllLines(file, StandardCharsets.UTF_8);
+        } catch (IOException e) {
+            LOG.warn("permission audit: read failed ({}): {}", file, e.toString());
+            return;
+        }
+        int skipped = 0;
+        for (String line : lines) {
+            if (line.isBlank()) continue;
+            try {
                 Map<String, Object> m = MAPPER.readValue(line, new TypeReference<>() {});
                 Entry e = new Entry(
                         Instant.parse((String) m.get("timestamp")),
@@ -187,11 +443,12 @@ public class PermissionAuditLog {
                     case DENY  -> denyCount.incrementAndGet();
                     case ASK   -> askCount.incrementAndGet();
                 }
+            } catch (Exception ex) {
+                skipped++;
             }
-        } catch (IOException e) {
-            // corrupt log — back it up
-            try { Files.move(file, file.resolveSibling(file.getFileName() + ".bak")); }
-            catch (IOException ignored) {}
+        }
+        if (skipped > 0) {
+            LOG.warn("permission audit: skipped {} malformed line(s) in {}", skipped, file);
         }
     }
 }

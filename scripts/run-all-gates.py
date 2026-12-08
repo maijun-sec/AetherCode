@@ -115,6 +115,8 @@ GATES = [
      "every item-level row of the gap register carries a status, and the two copies agree"),
     ("scripts/check-compaction-telemetry.py", "python",
      "the engine publishes its compactions, the daemon wires them, and the event carries a timestamp"),
+    ("scripts/check-permission-audit-wiring.py", "python",
+     "every permission decision is written down, in one trail, by a producer that exists"),
     ("scripts/check-register-public-surface-readings.py", "python",
      "every published-surface reading has an owner (a round)"),
     ("scripts/check-rpc-published-surface.py", "python",

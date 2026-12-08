@@ -176,7 +176,9 @@ public class ProjectPermissionPolicy implements PermissionPolicy {
         for (Rule r : rules.deny) {
             if (r.matches(tool.name(), prompt, categories)) {
                 String msg = r.reason() != null ? r.reason() : "denied by rule for " + tool.name();
-                return CompletableFuture.completedFuture(PermissionResult.Deny.of(msg));
+                PermissionResult deny = PermissionResult.Deny.of(msg);
+                auditDecision(tool, deny, msg, input);
+                return CompletableFuture.completedFuture(deny);
             }
         }
         // 2. ask rules
@@ -188,13 +190,19 @@ public class ProjectPermissionPolicy implements PermissionPolicy {
         // 3. allow rules
         for (Rule r : rules.allow) {
             if (r.matches(tool.name(), prompt, categories)) {
-                return CompletableFuture.completedFuture(new PermissionResult.Allow(input));
+                PermissionResult allow = new PermissionResult.Allow(input);
+                auditDecision(tool, allow,
+                        r.reason() != null ? r.reason() : "allow rule matched: " + tool.name(), input);
+                return CompletableFuture.completedFuture(allow);
             }
         }
         // 4. fall back to mode
         return switch (mode) {
-            case BYPASS_PERMISSIONS, AUTO_READ_ONLY ->
-                    CompletableFuture.completedFuture(new PermissionResult.Allow(input));
+            case BYPASS_PERMISSIONS, AUTO_READ_ONLY -> {
+                PermissionResult allow = new PermissionResult.Allow(input);
+                auditDecision(tool, allow, "permission mode: " + mode.name(), input);
+                yield CompletableFuture.completedFuture(allow);
+            }
             // ACCEPT_EDITS is the "smart permission" mode
             // (UI label "智能授权"). It auto-allows read-only
             // tools and bash read-only commands, and asks
@@ -273,7 +281,9 @@ public class ProjectPermissionPolicy implements PermissionPolicy {
         // circular dependency between aethercode-permission
         // and aethercode-tools.
         if (tool.isReadOnly(input)) {
-            return CompletableFuture.completedFuture(new PermissionResult.Allow(input));
+            PermissionResult allow = new PermissionResult.Allow(input);
+            auditDecision(tool, allow, "ACCEPT_EDITS: read-only tool", input);
+            return CompletableFuture.completedFuture(allow);
         }
         // Everything else (file_write, file_edit,
         // mutating bash, web write, etc.) — ask.
@@ -285,13 +295,17 @@ public class ProjectPermissionPolicy implements PermissionPolicy {
         Object ctxTaskId = ctx == null ? null : ctx.extra("subTaskId");
         // No sub-task tag = treat as "in the current task" = auto-allow.
         if (ctxTaskId == null) {
-            return CompletableFuture.completedFuture(new PermissionResult.Allow(input));
+            PermissionResult allow = new PermissionResult.Allow(input);
+            auditDecision(tool, allow, "ACCEPT_TASK: no sub-task tag", input);
+            return CompletableFuture.completedFuture(allow);
         }
         Object currentTaskId = currentSubTaskId == null ? null : currentSubTaskId.get();
         if (currentTaskId != null && currentTaskId.equals(ctxTaskId)) {
             // Same sub-task as before — auto-allow, the user has
             // already approved this scope.
-            return CompletableFuture.completedFuture(new PermissionResult.Allow(input));
+            PermissionResult allow = new PermissionResult.Allow(input);
+            auditDecision(tool, allow, "ACCEPT_TASK: same sub-task", input);
+            return CompletableFuture.completedFuture(allow);
         }
         // Different sub-task (or the first call in a new one).
         // Ask the user. If they allow, the engine updates
@@ -322,11 +336,15 @@ public class ProjectPermissionPolicy implements PermissionPolicy {
             // the description now says it, and an operator learns about it
             // instead of discovering it by accident.
             warnNoPrompterOnce(tool);
-            return CompletableFuture.completedFuture(new PermissionResult.Allow(input));
+            PermissionResult allow = new PermissionResult.Allow(input);
+            auditDecision(tool, allow, "no prompter installed: auto-allow", input);
+            return CompletableFuture.completedFuture(allow);
         }
         if (tool.isReadOnly(input)) {
             // Read-only tools never need a prompt — auto-allow.
-            return CompletableFuture.completedFuture(new PermissionResult.Allow(input));
+            PermissionResult allow = new PermissionResult.Allow(input);
+            auditDecision(tool, allow, "read-only tool: auto-allow", input);
+            return CompletableFuture.completedFuture(allow);
         }
         // ★ R466: THIS IS THE ONE PLACE THE POLICY ASKS THE USER ★ every
         // ask route ends here (an ask rule, the DEFAULT / ASK_BEFORE_TOOL /
@@ -340,7 +358,40 @@ public class ProjectPermissionPolicy implements PermissionPolicy {
         // ★ R477: hand the categorisation down, so the ask path does
         // not categorise the call a second time when the policy
         // already had to (a category rule exists).
+        // ★ R481: THE PROMPTER OWNS THE AUDIT OF WHAT IT DECIDED ★ the
+        // answer (or the risk auto-approval) is produced down there, and
+        // only down there is it known WHO produced it -- a human or the
+        // risk policy.  Auditing it here would mean writing "user" for
+        // an auto-approval nobody was asked about.
         return prompter.ask(tool, input, question, categorization);
+    }
+
+    /**
+     * ★ R481: LEAVE A TRACE OF THE DECISION ★ the audit log is the
+     * only place that says "this call was allowed (or denied), by this
+     * actor, for this reason" -- before this round the daemon decided
+     * every tool call and said NOTHING about it anywhere.
+     *
+     * <p>The trail is the process-wide {@link PermissionAuditLog}, so
+     * a policy copy ({@code withMode} / {@code withRules}) cannot drop
+     * it.  Best-effort by design: an audit failure must never change
+     * or break a permission decision.
+     *
+     * @param tool   the tool that was called
+     * @param result the verdict -- its type is the decision
+     * @param reason why (the rule's text, the mode name, ...)
+     * @param input  the call's input
+     */
+    protected void auditDecision(Tool tool, PermissionResult result, String reason,
+                                 Map<String, Object> input) {
+        PermissionAuditLog log = PermissionAuditLog.current();
+        if (log == null) return;
+        try {
+            log.record(tool == null ? null : tool.name(), result,
+                    PermissionAuditLog.ACTOR_SYSTEM, reason, input);
+        } catch (RuntimeException e) {
+            LOG.warn("permission audit: record failed: {}", e.toString());
+        }
     }
 
     /**

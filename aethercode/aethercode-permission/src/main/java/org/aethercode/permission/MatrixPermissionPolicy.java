@@ -293,7 +293,9 @@ public class MatrixPermissionPolicy extends ProjectPermissionPolicy {
         // reports isReadOnly=true is auto-allowed without consulting the
         // matrix — the matrix is for guarding mutations.
         if (tool.isReadOnly(input)) {
-            return CompletableFuture.completedFuture(new PermissionResult.Allow(input));
+            PermissionResult allow = new PermissionResult.Allow(input);
+            auditDecision(tool, allow, "permission matrix: read-only tool", input);
+            return CompletableFuture.completedFuture(allow);
         }
 
         OpKind opKind = OpKindDetector.detect(tool.name(), input, projectRoot);
@@ -305,12 +307,19 @@ public class MatrixPermissionPolicy extends ProjectPermissionPolicy {
                     + (path != null ? " on " + path : "")
                     + " (op=" + opKind + ")";
             LOG.fine(msg);
-            return CompletableFuture.completedFuture(PermissionResult.Deny.of(msg));
+            // ★ R481: the matrix rules BEFORE the rule list, so it
+            // decides without ever reaching the parent's check() --
+            // which means the parent's audit call would never see it.
+            PermissionResult deny = PermissionResult.Deny.of(msg);
+            auditDecision(tool, deny, msg, input);
+            return CompletableFuture.completedFuture(deny);
         }
         if (action.isAllow()) {
             // Explicit allow from the matrix short-circuits the rules +
             // mode chain. The user said "this specific path / op is fine".
-            return CompletableFuture.completedFuture(new PermissionResult.Allow(input));
+            PermissionResult allow = new PermissionResult.Allow(input);
+            auditDecision(tool, allow, "permission matrix: allow", input);
+            return CompletableFuture.completedFuture(allow);
         }
         // action.isAsk() -> fall through to the inner policy (rules -> mode),
         // UNLESS the session has skip-rounds remaining. The skip counter
@@ -355,11 +364,15 @@ public class MatrixPermissionPolicy extends ProjectPermissionPolicy {
                     }
                 }
             }
-            return CompletableFuture.completedFuture(new PermissionResult.Allow(input));
+            // ★ R481: the skip round is a decision too -- it let a
+            // mutating call through without a prompt, so it belongs in
+            // the trail.
+            PermissionResult allow = new PermissionResult.Allow(input);
+            auditDecision(tool, allow, "skip-confirmation round consumed", input);
+            return CompletableFuture.completedFuture(allow);
         }
         return super.check(tool, input, ctx);
     }
-
     private static String extractPath(Tool tool, Map<String, Object> input) {
         if (input == null) return null;
         Object p = input.get("file_path");

@@ -1177,6 +1177,29 @@ public class Main implements Callable<Integer> {
         // base); the lifecycle is per engine (it carries per-session
         // state that two concurrent sessions must not overwrite).
         MemoryWiring.installOn(engine, MemoryWiring.memoryBase());
+        // ★ R481: THE PERMISSION DECISION TRAIL ★ enabled HERE, not at
+        // the daemon -- this builder is the one place EVERY engine the
+        // CLI makes passes through (the daemon's own engine included),
+        // so enabling it here is what makes the trail cover the
+        // headless --print / --stream-json runs and the engines the
+        // createEngine RPC materialises too.  Enabling it at the daemon
+        // alone would leave those runs un-audited -- the R430 / B38
+        // disease in a new place.
+        //
+        // The producers are the permission policy (the decisions it
+        // makes by itself) and the JSON-RPC prompter (the answers a
+        // human gave, and the risk auto-approvals); they write to this
+        // one process-wide instance, so there is one trail and one
+        // file -- never a second copy of the same story.
+        try {
+            org.aethercode.permission.PermissionAuditLog audit =
+                    org.aethercode.permission.PermissionAuditLog.enable(MemoryWiring.memoryBase());
+            LOG.info("R481: permission audit trail enabled (file={})", audit.file());
+        } catch (RuntimeException e) {
+            // an audit trail that cannot be opened must not stop the
+            // engine from running
+            LOG.warn("R481: permission audit trail not enabled: {}", e.toString());
+        }
         return engine;
     }
 

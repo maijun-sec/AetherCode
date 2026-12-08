@@ -33,7 +33,9 @@ import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
+import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 class PermissionAuditLogTest {
@@ -165,12 +167,104 @@ class PermissionAuditLogTest {
     }
 
     @Test
-    void corruptLog_isBackedUpAndStartsEmpty(@TempDir Path tmp) throws IOException {
+    void corruptLine_isSkippedAndTheRestSurvives(@TempDir Path tmp) throws IOException {
+        // ★ R481: the log is append-only, so a crash can leave the last
+        // line truncated.  The old behaviour quarantined the WHOLE file
+        // over one partial write -- which threw away the entire history
+        // to get rid of one bad line.
         Path f = tmp.resolve("audit.jsonl");
-        Files.writeString(f, "this is not json {");
+        Files.writeString(f,
+                "{\"timestamp\":\"2026-01-01T00:00:00Z\",\"toolName\":\"Read\","
+                        + "\"actor\":\"system\",\"decision\":\"ALLOW\","
+                        + "\"reason\":\"allowed\",\"input\":{}}\n"
+                        + "this is not json {\n");
         PermissionAuditLog log = new PermissionAuditLog(f);
+        assertEquals(1, log.totalCount());
+        assertEquals(1, log.allowCount());
+    }
+
+    @Test
+    void explicitReason_winsOverTheDerivedOne(@TempDir Path tmp) {
+        PermissionAuditLog log = new PermissionAuditLog(tmp.resolve("audit.jsonl"));
+        Entry e = log.record("Bash", new PermissionResult.Allow(Map.of()), "system",
+                "permission mode: BYPASS_PERMISSIONS", Map.of());
+        assertEquals("permission mode: BYPASS_PERMISSIONS", e.reason());
+    }
+
+    @Test
+    void aNullReason_fallsBackToTheOneTheResultCarries(@TempDir Path tmp) {
+        PermissionAuditLog log = new PermissionAuditLog(tmp.resolve("audit.jsonl"));
+        Entry e = log.record("Bash", PermissionResult.Deny.of("blocked"), "system", null, Map.of());
+        assertEquals("blocked", e.reason());
+    }
+
+    @Test
+    void aNullValueInTheInput_isKept(@TempDir Path tmp) {
+        // Map.copyOf() would have thrown here -- and it would have
+        // thrown inside a permission check, which is the worst place
+        // for it.
+        PermissionAuditLog log = new PermissionAuditLog(tmp.resolve("audit.jsonl"));
+        Map<String, Object> input = new java.util.HashMap<>();
+        input.put("file_path", null);
+        Entry e = log.record("Read", new PermissionResult.Allow(Map.of()), "system", input);
+        assertTrue(e.input().containsKey("file_path"));
+    }
+
+    @Test
+    void theGlobalInstance_isSharedUntilItIsCleared(@TempDir Path tmp) {
+        PermissionAuditLog.clearForTesting();
+        try {
+            PermissionAuditLog created = PermissionAuditLog.enable(tmp);
+            assertNotNull(created);
+            assertEquals(PermissionAuditLog.current(), created);
+            // enable() is idempotent -- the daemon and the headless runs
+            // share ONE trail, not one file each.
+            assertEquals(PermissionAuditLog.current(), PermissionAuditLog.enable(tmp));
+            assertEquals(tmp.resolve(PermissionAuditLog.FILE_NAME), created.file());
+        } finally {
+            PermissionAuditLog.clearForTesting();
+        }
+    }
+
+    @Test
+    void readRecent_returnsTheNewestLinesFirst(@TempDir Path tmp) {
+        Path f = tmp.resolve("audit.jsonl");
+        PermissionAuditLog log = new PermissionAuditLog(f);
+        log.record("Read", new PermissionResult.Allow(Map.of()), "system", Map.of());
+        log.record("Bash", PermissionResult.Deny.of("x"), "system", Map.of());
+        List<String> recent = log.readRecent(1);
+        assertEquals(1, recent.size());
+        assertTrue(recent.get(0).contains("Bash"));
+    }
+
+    @Test
+    void aDisabledTrail_recordsNothingAndCountsNothing(@TempDir Path tmp) {
+        // ★ the counters must agree with the file: a counter that counted
+        // what was never written down is a counter that lies.
+        PermissionAuditLog log = new PermissionAuditLog(tmp.resolve("audit.jsonl"));
+        log.setEnabled(false);
+        Entry e = log.record("Read", new PermissionResult.Allow(Map.of()), "system", Map.of());
+        assertNull(e);
         assertEquals(0, log.totalCount());
-        assertTrue(Files.exists(f.resolveSibling("audit.jsonl.bak")));
+        assertEquals(0, log.allowCount());
+    }
+
+    @Test
+    void theTrailFile_isOwnerReadWriteOnly(@TempDir Path tmp) throws IOException {
+        // The trail carries the tool inputs (commands, paths), so it is
+        // as sensitive as the transcript.
+        org.junit.jupiter.api.Assumptions.assumeTrue(
+                org.aethercode.core.config.SecureFilePermissions.isPosixSupported(),
+                "POSIX permissions are not available on this platform");
+        Path f = tmp.resolve("audit.jsonl");
+        PermissionAuditLog log = new PermissionAuditLog(f);
+        log.record("Bash", new PermissionResult.Allow(Map.of()), "system", Map.of());
+        java.util.Set<java.nio.file.attribute.PosixFilePermission> perms =
+                Files.getPosixFilePermissions(f);
+        assertTrue(perms.contains(java.nio.file.attribute.PosixFilePermission.OWNER_READ));
+        assertTrue(perms.contains(java.nio.file.attribute.PosixFilePermission.OWNER_WRITE));
+        assertFalse(perms.contains(java.nio.file.attribute.PosixFilePermission.GROUP_READ));
+        assertFalse(perms.contains(java.nio.file.attribute.PosixFilePermission.OTHERS_READ));
     }
 
     @Test
