@@ -231,6 +231,11 @@ import { PresetSelector } from "./components/permissions/PresetSelector.js";
 // does not publish -- and the "(current)" badge lights up on the daemon's
 // word.
 import { readProfileOverride, readProfilePickerRows, readProfileRows } from "./profileRows.js";
+// R486: the daemon's VERDICT for the last turn.  Read from `getState` at
+// boot and from every `run_start` frame, so the header shows what the
+// daemon decided -- and WHY -- instead of leaving the user with "it did
+// the wrong thing" and no explanation.
+import { readVerdict, hasVerdict } from "./verdictRows.js";
 // R482: the profile picker itself.
 import { ProfilePicker } from "./components/ProfilePicker.js";
 // R388n — the CHECKPOINT menu (Claude Code's `/rewind` / `Esc Esc`
@@ -355,6 +360,20 @@ function handleStreamEvent(dispatch: (a: Action) => void, ev: Record<string, unk
   const t = ev.type as string | undefined;
   switch (t) {
     case "run_start":
+      // R486: the daemon's verdict for THIS turn.  The frame carries the
+      // intent, its label, its reason, the resolved profile and the pin --
+      // the same six fields `getState` publishes, so ONE reader parses
+      // both and the header cannot show a verdict the daemon never made.
+      //
+      // ★ A RUN WITHOUT A VERDICT MUST NOT ERASE THE LAST ONE ★ the
+      // desktop's store already has this guard (`if (k || p)`): a
+      // subagent's inner loop emits a run_start with no verdict, and
+      // replacing the verdict with it would wipe the user's turn's
+      // verdict in the middle of the run.
+      const verdictRow = readVerdict(ev);
+      if (hasVerdict(verdictRow)) {
+        dispatch({ type: "setVerdict", verdict: verdictRow });
+      }
       dispatch({ type: "streamStart" });
       break;
     case "text_delta":
@@ -1953,16 +1972,22 @@ const App: React.FC<{
           gitBranch: typeof stObj.gitBranch === "string" ? stObj.gitBranch : undefined,
         });
 
-        // R482: the profile catalogue and the override in force.  Both
-        // are the daemon's (`getState` publishes `profiles` beside
-        // `profileOverride`), so the picker cannot offer a profile the
-        // daemon does not have, and the "(current)" badge lights up on
-        // the daemon's word.
+        // R482: the profile catalogue.  The rows are the daemon's
+        // (`getState` publishes `profiles` beside `profileOverride`), so
+        // the picker cannot offer a profile the daemon does not have, and
+        // the "(current)" badge lights up on the daemon's word.
         dispatch({
           type: "setProfileRows",
           rows: readProfilePickerRows(stObj),
-          override: readProfileOverride(stObj),
         });
+
+        // R486: the daemon's verdict for the last turn.  `getState`
+        // publishes the same six fields the `run_start` frame does, so
+        // the header shows the verdict even before the first turn of
+        // THIS client -- a reload keeps the last turn's answer, which is
+        // exactly when the user wants to know why the agent behaved the
+        // way it did.
+        dispatch({ type: "setVerdict", verdict: readVerdict(stObj) });
 
         // R364 — reconcile the launch directory against the DAEMON's.
         //
@@ -4204,7 +4229,13 @@ const App: React.FC<{
         // daemon, or a transport that dropped it), keep what we already
         // have rather than blanking the picker.
         rows: readProfileRows(r).length > 0 ? readProfilePickerRows(r) : state.profileRows,
-        override: readProfileOverride(r),
+      });
+      // R486: the PIN moves into the verdict -- that is where it lives
+      // now (one field, one owner).  The daemon's answer says which
+      // profile is in force; we keep THAT, not the name we asked for.
+      dispatch({
+        type: "setVerdict",
+        verdict: { ...state.verdict, profileOverride: readProfileOverride(r) },
       });
       return true;
     } catch (e) {
@@ -5779,7 +5810,7 @@ const App: React.FC<{
             <ProfilePicker
               width={panelContentWidth}
               profiles={state.profileRows}
-              current={state.profileOverride}
+              current={state.verdict.profileOverride}
               onSelect={(name) => {
                 void applyProfile(name).then((ok) => {
                   if (ok) closePanel();

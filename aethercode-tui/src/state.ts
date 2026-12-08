@@ -66,6 +66,16 @@ import type { PresetRow } from "./presetRows.js";
 // TUI had no reader for it at all, so the profile override was a feature
 // only the desktop had.
 import type { ProfileRow } from "./profileRows.js";
+// R486: the daemon's VERDICT for the last turn -- the intent, its label,
+// its reason, the resolved profile and the PIN.  The daemon publishes it
+// in `getState` and on the `run_start` frame; the reader is
+// `src/verdictRows.ts` (one reader, both renderers).  The TUI had NO
+// reader for it at all, so a mis-classified turn was invisible in the
+// terminal.
+import type { VerdictRow } from "./verdictRows.js";
+// R486: the EMPTY verdict is the leaf module's own constant -- the state
+// does not spell out "six nulls" a second time.
+import { EMPTY_VERDICT } from "./verdictRows.js";
 // R383: the stop-reason taxonomy lives in `src/stopKind.ts` — the ONE
 // place that knows how a finished run is classified. The VERDICT comes
 // from the daemon (`isError` on the wire, R750d) and the canonical kind
@@ -694,12 +704,20 @@ export interface State {
    */
   profileRows: ProfileRow[];
   /**
-   * R482: the profile override in force.  `null` means "auto" -- the
-   * intent classifier decides.  The daemon's word, never the TUI's
-   * guess: the daemon publishes it as `profileOverride` (in `getState`)
-   * and as `profile` (in `setProfile`'s answer).
+   * R486: the daemon's verdict for the last turn.
+   *
+   * <p>Read from `getState` at boot and from every `run_start` frame, so
+   * it is the daemon's own statement — the TUI never classifies, never
+   * guesses a label, and never decides which profile should have been.
+   *
+   * <p>★ THE PIN LIVES HERE AND NOWHERE ELSE ★ `verdict.profileOverride`
+   * is the user's pin (null = "auto"). It used to be a second field on
+   * the state (`profileOverride`), and two fields for one fact is two
+   * copies that drift — the daemon's `getState` publishes the RESOLVED
+   * profile under `profile` and the pin under `profileOverride`, so a
+   * reader that mixed them up reported a pin nobody set.
    */
-  profileOverride: string | null;
+  verdict: VerdictRow;
   /**
    * whether the search bar is visible. Toggled with Ctrl-F.
    * Default: false (closed). When true, a SearchBar component is
@@ -1450,8 +1468,11 @@ export type Action =
   | {
       type: "setProfileRows";
       rows: ProfileRow[];
-      override: string | null;
     } // R482
+  | {
+      type: "setVerdict";
+      verdict: VerdictRow;
+    } // R486
   | { type: "showSearch"; show: boolean; query?: string } // R40: Ctrl-F opens/closes the search bar
   | { type: "setSearchQuery"; query: string } // R40: update the query + match list
   | { type: "pushToast"; kind: "info" | "ok" | "warn" | "err" | "rpc"; text: string } // R41
@@ -1620,7 +1641,9 @@ export const INITIAL: State = {
   // answered yet, and an empty list is a fact the picker can show.  A
   // guess at a default profile would be a lie about what is in force.
   profileRows: [],
-  profileOverride: null,
+  // R486: no verdict until the daemon says one.  A guess would be a
+  // claim about a turn that has not happened.
+  verdict: EMPTY_VERDICT,
   presetRows: [],
   activePreset: null,
   showSearch: false,
@@ -2485,15 +2508,22 @@ export function reducer(state: State, action: Action): State {
         currentModel: action.currentModel,
       };
     case "setProfileRows":
-      // R482: the profile catalogue and the override in force.  Both
-      // come from the daemon -- the catalogue from `getState`, the
-      // override from whatever the daemon last answered.  A rejected
-      // override is NOT applied locally: the daemon is the authority on
-      // what is actually in force.
+      // R482: the profile catalogue.  The rows are the daemon's own, and
+      // the PIN is not here -- it lives in the verdict (R486), so there is
+      // one field for it and not two that can drift.
       return {
         ...state,
         profileRows: action.rows,
-        profileOverride: action.override,
+      };
+    case "setVerdict":
+      // R486: the daemon's verdict for the last turn -- the intent, its
+      // label, its reason, the resolved profile and the pin.  It arrives
+      // from `getState` (boot) and from every `run_start` frame, so the
+      // header shows the LATEST turn's verdict rather than whatever the
+      // TUI guessed.
+      return {
+        ...state,
+        verdict: action.verdict,
       };
     case "setShowThinking":
       // when true, model <think>...</think> content renders

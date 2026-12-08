@@ -30,6 +30,13 @@
  *   middle: ctx fill glyph + percent (only when we know the window)
  *   right:  session (short) · connection dot · elapsed
  *
+ * Below the rule sits the CAPTION row: the cwd on the left and — since
+ * R486 — the daemon's VERDICT for the last turn on the right (the intent,
+ * the resolved profile, whether that profile was pinned, and why).  The
+ * verdict is a secondary fact, so it lives on the quiet row rather than
+ * in the identity strip; on a narrow terminal it is dropped whole rather
+ * than squeezed.
+ *
  * Cwd is intentionally NOT in the header — Claude Code dropped it
  * from the status strip in their redesign (it lives on the welcome
  * banner + footer only). The brand mark + version sits on its own
@@ -59,6 +66,11 @@ import {
 } from "../permissionModes.js";
 // R388o: the terminal's width, from ONE source.
 import { cellWidth, terminalSize } from "../terminalGeometry.js";
+// R486: the daemon's VERDICT for the last turn.  The chip's words are the
+// daemon's (the label, the reason); the connective words are ours.  The
+// TUI never classifies and never guesses a profile -- it shows what the
+// daemon decided.
+import { verdictChipText } from "../verdictRows.js";
 
 interface Props {
   state: State;
@@ -153,6 +165,38 @@ export const Header: React.FC<Props> = ({ state, cwd, width }) => {
 
   // session id — short form, dim
   const shortSession = state.sessionId === "—" ? "—" : state.sessionId.slice(0, 8);
+
+  // R486 — THE VERDICT CHIP.
+  //
+  // The daemon's verdict for the last turn: what it thought the turn was
+  // about, which profile that resolved to, whether the user PINNED that
+  // profile, and WHY.  Before this round the TUI showed none of it
+  // (`intentLabel` / `intentReason` / `profileLabel` had zero
+  // occurrences in the whole TUI tree), so a mis-classified turn was
+  // invisible in the terminal: the user saw "it did the wrong thing" and
+  // never saw "it thought this turn was X, and here is why".
+  //
+  // ★ THE CHIP LIVES ON THE CAPTION ROW ★ the status strip above is the
+  // session's IDENTITY (model, provider, mode) and R388o already has a
+  // priority order for squeezing it; the caption row is the quiet row
+  // under the rule, which is where a secondary fact belongs.
+  //
+  // ★ DROPPING IS NOT HIDING ★ (R388o) a narrow terminal drops the
+  // reason first and the whole chip second -- it never shows half a word.
+  // The cwd keeps its place: it is the session's location and it was
+  // there before the chip existed.
+  const cwdText = `${icon.path} ${shortCwd(cwd)}`;
+  const chipFull = verdictChipText(state.verdict, true);
+  const chipBrief = verdictChipText(state.verdict, false);
+  const captionWidth = Math.max(10, cols - 2);
+  let chip = "";
+  if (chipFull) {
+    if (cellWidth(cwdText) + 2 + cellWidth(chipFull) <= captionWidth) {
+      chip = chipFull;
+    } else if (cellWidth(cwdText) + 2 + cellWidth(chipBrief) <= captionWidth) {
+      chip = chipBrief;
+    }
+  }
 
   // uptime (best-effort — we don't have a daemon-side uptime field
   // today, so use the elapsed-since-mount approximation).
@@ -279,11 +323,10 @@ export const Header: React.FC<Props> = ({ state, cwd, width }) => {
           ones — and an over-wide row is WRAPPED by the terminal, which
           adds a row to the frame and makes the page "move". */}
       <Text dimColor>{"─".repeat(cols)}</Text>
-      {/* cwd as a small caption below the rule (dim, max ~28 chars). */}
-      <Box paddingX={1}>
-        <Text dimColor>
-          {icon.path} {shortCwd(cwd)}
-        </Text>
+      {/* cwd + the daemon's verdict (R486), on one caption row. */}
+      <Box paddingX={1} flexDirection="row" justifyContent="space-between">
+        <Text dimColor>{cwdText}</Text>
+        {chip ? <Text dimColor>{chip}</Text> : null}
       </Box>
     </Box>
   );

@@ -2954,6 +2954,17 @@ public class QueryEngine {
         // looks wrong.
         final String intentReason =
                 (ctx != null && ctx.intent() != null) ? ctx.intent().reason() : null;
+        // R486: the OVERRIDE in force for this run -- the user's pin, null
+        // when the intent classifier decides.
+        //
+        // ★ WHY THE FRAME CARRIES IT ★ "which profile is in force" and
+        // "was it pinned" are two questions.  The frame already answered
+        // the first one (the resolved profile); without the second one a
+        // renderer has to GUESS whether the profile it shows was chosen
+        // by the classifier or forced by the user -- and a renderer that
+        // remembers its own pin (the desktop's lock icon) is a renderer
+        // that lies after a reload.
+        final String profileOverride = appState.profileOverride();
         // per-query loop detector. Built fresh each query so
         // prior-session history doesn't bleed into the new one. The
         // detector's window/threshold come from the live volatile
@@ -3282,7 +3293,7 @@ private Stream<StreamEvent> currentLlmStream;
                             runStartEmitted = true;
                             emit(new StreamEvent.RunStart(runId, effectiveChatClient.modelId(),
                                     intentToken, intentLabel, profileName, profileLabel,
-                                    intentReason));
+                                    intentReason, profileOverride));
                         }
                         // emit any sub-task transitions BEFORE the LLM
                         // stream starts. On the first turn, this surfaces the

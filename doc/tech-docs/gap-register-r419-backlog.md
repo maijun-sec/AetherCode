@@ -1055,6 +1055,73 @@ this row is open. (A gate that said "the whole CLI must be ASCII" would be
 **wrong**: the CLI legitimately prints Chinese category names, and a gate that
 misstates the product's contract is worse than no gate.)
 
+### B66 · CLOSED (R486) -- the TUI shows the daemon's verdict, and the pin is the daemon's word
+
+**Shape:** the register's rows 134 and 135 said the TUI could CHANGE the
+intent profile but could not SEE which one was in force, and never showed the
+verdict at all.  The re-read found the daemon publishing the whole verdict in
+two places -- the `run_start` frame and `getState` -- while the TUI had NO
+reader for it: `intentLabel`, `intentReason` and `profileLabel` had **zero**
+occurrences in the whole TUI source tree.  => A verdict one renderer shows
+and the other does not is not a feature of the product; it is a feature of
+that renderer.
+
+=> **AND A SECOND DEFECT, IN R482's OWN READER.**  `getState` publishes
+`profile` = the RESOLVED profile (the classifier's choice) and
+`profileOverride` = the user's pin; `setProfile`'s answer publishes `profile`
+= the PIN and no `profileOverride` at all.  The reader R482 shipped fell back
+to `profile` whenever `profileOverride` was missing OR null -- so on a
+`getState` answer it reported "you pinned `builder`" for a session where the
+classifier had merely chosen `builder`.  A lock on a profile nobody pinned is
+a claim the daemon never made.
+
+=> **★ THE KEY'S PRESENCE IS THE DISCRIMINATOR ★** if the answer carries
+the `profileOverride` key, THAT is the answer (null included -- "the key is
+there and it is null" means "auto"); only an answer WITHOUT the key is a
+`setProfile` answer, and there `profile` is the pin.  Judging by "does the
+value look right" cannot tell the two apart; judging by "is the key there"
+can.
+
+=> **★ THE FRAME IS NOW SELF-SUFFICIENT ★** "which profile governed this
+turn" and "was it pinned" are two questions, and a renderer that can only
+answer the first has to guess the second -- and a renderer that guesses from
+its own memory (the desktop's lock icon) lies after a reload.  So the frame
+carries the pin too (`StreamEvent.RunStart` gained a component, `QueryEngine`
+reads it from the session's `AppState`, `eventToMap` publishes it).  That
+also makes the two answers the SAME SHAPE, which is what lets ONE client
+reader parse both.
+
+=> **★ AND A HOLE THIS ROUND BROUGHT WITH IT ★** the TUI's first cut replaced
+the verdict on every `run_start` -- and a subagent's inner loop emits a
+`run_start` with no verdict, so a subagent would have wiped the user's turn's
+verdict in the middle of the run.  The desktop's store already had that
+guard (`if (k || p)`); the TUI did not.  => ⇒ **write the guard another
+renderer already has.**
+
+**★ AND A GATE ★** `scripts/check-verdict-surface.py` -- ten invariants,
+eleven reverse checks, one of which must stay GREEN.  It measures the WIRING
+across both languages: the daemon publishes the six verdict fields in
+`getState` AND on the frame (the two answers must have the same shape); the
+reader reads exactly those six and no others; the frame's pin comes from the
+session, not from a literal; both renderers render the chip; the client state
+has ONE owner for the pin; the pin reader tests for the KEY's presence; the
+TUI reads the verdict off the frame and guards against a verdict-less run.
+=> ⇒ every reverse check names the sentence its own rule must print (R484's
+Lesson 1846).
+
+**★ AND WHAT THIS ROUND DID NOT CLOSE ★** one finding is REGISTERED as its
+own row (§7.2 row 145, `未修`): the chip lives on the header's caption row,
+so a narrow terminal drops its LAST part first -- and that part is the
+"why", which is exactly what a user needs when the decision looks wrong.
+The desktop keeps the reason in a tooltip, which costs no width.  ⇒ ⇒ the
+candidate fix is to move the reason into the turn's own scrollback row; that
+is a decision about where a fact belongs, so it is its own round.
+
+**What it buys:** a mis-classified turn is visible in the terminal -- the user
+sees what the agent thought the turn was about, which profile that resolved
+to, whether it was pinned, and why -- and "did my profile change take?" has
+an answer.
+
 ### B65 · CLOSED (R485) -- the deliverable's FORM is a second signal, and it stays one
 
 **Shape:** the register's row 12 said the capability axis's escape hatch
@@ -1611,8 +1678,8 @@ coupling it was meant to remove. Slug uniqueness is checkable from the
 register; "this slug still points at the thing we registered" is checkable
 only by the human who chose it.
 
-**Why it is its own round:** 176 item-level rows carry an identity today
-  (§2.3 8 + §三 17 + §四 6 + §五 1 + §7.2 144). Each needs a slug **chosen on
+**Why it is its own round:** 178 item-level rows carry an identity today
+  (§2.3 8 + §三 17 + §四 6 + §五 1 + §7.2 146). Each needs a slug **chosen on
 purpose**, and a bulk-generated set would be derived from the current text --
 i.e. the failure, spelled differently. One round, one decision for every row
 that does not have one yet, plus the uniqueness gate.
@@ -5607,7 +5674,7 @@ starts from the truth):
 | 102 | **TUI 侧补上了档案覆盖入口：一条读者、两个渲染器、守护进程自己的清单** —— 波次 103 / R482（收 **B62**）：① ★ **缺陷**：`setProfile` 在整个 TUI 源码树里**零命中** —— 守护进程在 stdio 与 HTTP 两个传输上都注册它、`getState` 也发布着档案清单与生效中的覆盖，而 TUI 一个读者都没有 ⇒ ⇒ ★ **一个渲染器有、另一个没有的功能不是产品功能，是那个渲染器的功能**；② ★ **修法**：**一条读者、两个渲染器** —— `src/profileRows.ts` 读守护进程的答案（行字段沿用守护进程自己的 `name` / `label` / `description`），`src/components/ProfilePicker.tsx` 只负责画；`/profile` 走面板入口（带参数时仍走直连 RPC）；③ ★ **「auto」这一行是守护进程的话**（它不是一个档案，它是「没有覆盖」这件事本身，而 `setProfile` 自己认这个词）⇒ 文案写在**唯一一处**；④ ★ **顺带量到一处真陷阱**：**同一个事实，守护进程用两个名字发布**（`getState` 说 `profileOverride`，`setProfile` 的回答说 `profile`）⇒ 只读一个名字的读者会让**一半的回答看起来像「没有覆盖」**；⑤ ★ **一个被拒绝的覆盖不能本地生效** ⇒ TUI 把 `ok: false` 摊成错误提示；⑥ ★ **门禁** `aethercode-tui/scripts/test/r482-profile-picker.test.mjs`（**6 条不变量 + 10 项反向验 + 1 条必须保持绿**）⇒ ⇒ **它当场抓到四处「突变没落在它要测的那一处」** ⇒ ⇒ **判据要锚在「真的调用」上，不是锚在「提到过」上**；⑦ ★ **两个新发现登记为第 134 / 135 行（未修）**（能改不能看 / 从不显示判定）；★ **Java 侧一个字节都没动**（服务端早就服务这个能力，缺的是客户端）；★ 本轮不发信（用户指令：不再给其他任务发消息、不再理会任何新的消息） | `src/profileRows.ts` / `src/components/ProfilePicker.tsx` / `scripts/test/r482-profile-picker.test.mjs` | 103 | *this round* |
 | 103 | **the second tool-execution path is gated too** (the spring-ai `ToolAdapter` ran the tool with nobody's permission, never consulted the tool's own `checkPermissions`, and built its `CallContext` with a literal session id while the permission policy keys its skip registry by `ctx.sessionId()`) | `ToolAdapter.call` / `SpringAiChatClient.policySupplier` | 104 | *this round* |
 | 104 | **the memory decay has one automatic trigger, and it never runs on the query thread** (the query path ran the full-set recompute inline, so a query's latency depended on the size of the memory store, and two triggers could race) **★ and the full gate batch caught a red in `scripts/check-memory-audit-coverage.py` -- the behaviour was fine, the rule was anchored on a METHOD NAME ==> it is anchored on the CALL now, its enum parser no longer drops a hyphenated wire value, and every reverse check has to be caught by the rule it names** | `MemoryLifecycle.onQueryStart` / `MemoryLifecycle.requestDecayPass` / `scripts/check-memory-audit-coverage.py` | 105 | *this round* |
-| 105 | **the deliverable's form is a second signal, and it stays one** (the capability axis's escape hatch demanded that the user spell out WHERE the result goes, so "帮我写一份 X 的设计稿" got no write channel at all) | `IntentClassifier.DELIVERABLE_ARTIFACTS` / `IntentClassifier.DELIVERABLE_VERBS` / `IntentClassifier.requestsWorkspaceChange` | 106 | *this round* |
+| 106 | **the TUI shows the daemon's verdict, and the pin is the daemon's word** (the TUI had no reader for the verdict at all -- `intentLabel` / `intentReason` / `profileLabel` were zero hits in the whole tree -- and R482's pin reader read `getState`'s RESOLVED profile as a pin, so it locked a profile nobody pinned; the frame now carries the pin, so the two answers have the same shape and one reader parses both) | `src/verdictRows.ts` / `StreamEvent.RunStart` / `scripts/check-verdict-surface.py` | 107 | *this round* |
 
 ★ **the Wave cell is the wave that added the row** -- that is what it is
 for rows 1-40 and for rows 60+. **For rows 41-59 it duplicates the row

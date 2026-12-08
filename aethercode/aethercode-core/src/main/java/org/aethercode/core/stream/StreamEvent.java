@@ -50,22 +50,41 @@ public sealed interface StreamEvent {
      * why it decided it, and "why" is the question a user asks when
      * the decision looks wrong.
      *
-     * <p>The 2-arg and 6-arg constructors are kept so the ~50 existing
-     * call sites (tests, the stream-json emitter) keep compiling
+     * <p>R486: the sixth field is the OVERRIDE in force for this run --
+     * the user's pin, null when the intent classifier decides.  The frame
+     * carries it because "which profile is in force" and "was it pinned"
+     * are TWO questions, and a renderer that can only answer the first
+     * one has to guess the second (the desktop guessed it from a lock
+     * icon it remembered, which lies after a reload).
+     *
+     * <p>★ THE POINT IS THAT THE FRAME IS SELF-SUFFICIENT ★ `getState`
+     * publishes the same six fields under the same names, so a client
+     * parses the verdict from either answer with ONE reader and the two
+     * cannot drift.
+     *
+     * <p>The 2-arg, 6-arg and 7-arg constructors are kept so the ~50
+     * existing call sites (tests, the stream-json emitter) keep compiling
      * unchanged.
      */
     record RunStart(String runId, String model,
                     String intent, String intentLabel,
                     String profile, String profileLabel,
-                    String intentReason) implements StreamEvent {
+                    String intentReason, String profileOverride) implements StreamEvent {
         public RunStart(String runId, String model) {
-            this(runId, model, null, null, null, null, null);
+            this(runId, model, null, null, null, null, null, null);
         }
 
         public RunStart(String runId, String model,
                         String intent, String intentLabel,
                         String profile, String profileLabel) {
-            this(runId, model, intent, intentLabel, profile, profileLabel, null);
+            this(runId, model, intent, intentLabel, profile, profileLabel, null, null);
+        }
+
+        public RunStart(String runId, String model,
+                        String intent, String intentLabel,
+                        String profile, String profileLabel,
+                        String intentReason) {
+            this(runId, model, intent, intentLabel, profile, profileLabel, intentReason, null);
         }
     }
 

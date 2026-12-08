@@ -3189,8 +3189,22 @@ export const useStore = create<AppState>((set, get) => {
           // reason says why it decided it — which is the thing a user
           // needs when the decision looks wrong.
           const kr = typeof (ev as any).intentReason === 'string' ? (ev as any).intentReason : null;
+          // R486: the PIN in force for this run. The frame carries it, so
+          // the lock icon can be the daemon's word and not this client's
+          // memory -- a lock this client remembers is a lock that lies
+          // after a reload (the chip's own tooltip used to say so).
+          const po = typeof (ev as any).profileOverride === 'string'
+            ? (ev as any).profileOverride
+            : null;
           if (k || p) {
-            set({ intentKind: k, intentLabel: kl, intentReason: kr, profileName: p, profileLabel: pl });
+            set({
+              intentKind: k,
+              intentLabel: kl,
+              intentReason: kr,
+              profileName: p,
+              profileLabel: pl,
+              profileOverride: po,
+            });
           }
         }
         // Begin of a new run. Reset watchdog timer so it doesn't

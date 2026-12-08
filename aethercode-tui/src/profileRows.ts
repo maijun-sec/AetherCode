@@ -178,19 +178,38 @@ export function readProfilePickerRows(raw: unknown): ProfileRow[] {
 /**
  * The override in force, or null when there is none.
  *
- * <p>The daemon publishes it under TWO names, because it answers two
- * different RPCs: `getState` says `profileOverride`, and `setProfile`'s
- * answer says `profile`.  They mean the same thing -- the override in
- * force, null for "auto" -- so this reader accepts either.  Naming both
- * is honest; silently reading only one would make half the answers look
- * like "no override".
+ * ★ R486: THE KEY'S PRESENCE IS THE DISCRIMINATOR ★
+ *
+ * <p>The daemon publishes the pin under TWO names, because it answers two
+ * different RPCs — and `profile` means something ELSE in one of them:
+ *
+ * <ul>
+ *   <li>`getState` publishes `profile` = the RESOLVED profile (the one the
+ *       classifier chose, or the pin when there is one) and
+ *       `profileOverride` = the pin (null for "auto");</li>
+ *   <li>`setProfile`'s answer publishes `profile` = the PIN and no
+ *       `profileOverride` at all;</li>
+ * </ul>
+ *
+ * <p>So "read `profile` when `profileOverride` is missing or null" — which
+ * is what this reader used to do — turns "the classifier chose `builder`"
+ * into "you pinned `builder`". The TUI would then show a lock on a profile
+ * nobody pinned, and the picker's "(current)" badge would light up on the
+ * wrong row.
+ *
+ * <p>⇒ the rule is: if the answer carries the `profileOverride` key, THAT
+ * is the answer (null included — "the key is there and it is null" means
+ * "auto"); only an answer WITHOUT the key is a `setProfile` answer, and
+ * there `profile` is the pin.
  */
 export function readProfileOverride(raw: unknown): string | null {
   if (!raw || typeof raw !== "object") return null;
   const obj = raw as Record<string, unknown>;
-  for (const key of [PROFILE_ENVELOPE_KEYS.profileOverride, PROFILE_ENVELOPE_KEYS.profile]) {
+  const key = PROFILE_ENVELOPE_KEYS.profileOverride;
+  if (Object.prototype.hasOwnProperty.call(obj, key)) {
     const v = obj[key];
-    if (typeof v === "string" && v.length > 0) return v;
+    return typeof v === "string" && v.length > 0 ? v : null;
   }
-  return null;
+  const v = obj[PROFILE_ENVELOPE_KEYS.profile];
+  return typeof v === "string" && v.length > 0 ? v : null;
 }

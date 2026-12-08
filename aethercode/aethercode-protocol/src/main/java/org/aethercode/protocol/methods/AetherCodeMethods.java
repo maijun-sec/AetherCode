@@ -10341,6 +10341,11 @@ public class AetherCodeMethods {
             // agent decided; this says why it decided it — and "why" is
             // the question a user asks when the decision looks wrong.
             r.put("intentReason", rs.intentReason());
+            // R486: the OVERRIDE in force for this run — the user's pin,
+            // null when the classifier decides. `getState` publishes the
+            // same six fields under the same names, so a client parses the
+            // verdict from either answer with ONE reader.
+            r.put("profileOverride", rs.profileOverride());
         } else if (ev instanceof StreamEvent.TextDelta td) {
             r.put("type", "text_delta");
             r.put("text", td.text());

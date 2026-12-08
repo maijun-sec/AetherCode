@@ -63,6 +63,12 @@ import { currentModelName, readModelRows } from "./modelRows.js";
 // Ink one: `setProfile` had zero occurrences in the whole TUI source
 // tree, so the profile override was a desktop-only feature.
 import { AUTO_PROFILE, readProfileOverride, readProfilePickerRows } from "./profileRows.js";
+// R486: the daemon's VERDICT for the last turn, read by the SAME leaf
+// module the Ink header uses -- one reader, two renderers.  The line
+// renderer prints the verdict on the turn's status line, which is where
+// it belongs: it is a fact about the turn that is starting.
+import { readVerdict, verdictChipText, hasVerdict, EMPTY_VERDICT } from "./verdictRows.js";
+import type { VerdictRow } from "./verdictRows.js";
 // R459: the permission-preset catalogue comes from the daemon, read by
 // the SAME leaf module the Ink panel uses -- one reader, two renderers.
 // Before this the line renderer had no preset surface at all, while the
@@ -794,6 +800,10 @@ interface DisplayState {
   /** R420u (B28): the decomposition gauges — `null` until the daemon's
    *  first `getMetrics` answer arrives. */
   decomposition: DecompositionGauges | null;
+  /** R486: the daemon's verdict for the last turn — the intent, its
+   *  label and reason, the resolved profile and the pin.  Read from
+   *  `getState` at boot and from every `run_start` frame. */
+  verdict: VerdictRow;
 }
 
 const INITIAL_STATE: DisplayState = {
@@ -806,6 +816,7 @@ const INITIAL_STATE: DisplayState = {
   startedAt: Date.now(),
   cwd: "",
   decomposition: null,
+  verdict: EMPTY_VERDICT,
 };
 
 function renderStatusLine(state: DisplayState, inFlight: number, noColor: boolean): string {
@@ -839,6 +850,19 @@ function renderStatusLine(state: DisplayState, inFlight: number, noColor: boolea
       if (i > 0) parts.push(" ");
       parts.push(colorize(part.text, part.tone === "err" ? C.red : C.dim, noColor));
     });
+  }
+  // ★ R486: THE VERDICT ★ the daemon's own statement of what this turn
+  // was about and why -- the intent, the profile it resolved to, whether
+  // that profile was PINNED, and the classifier's reason.  It is printed
+  // here because this line is the turn's status line: the verdict IS a
+  // fact about the turn that is starting.
+  //
+  // The chip's text comes from the shared leaf module, so the line
+  // renderer and the Ink header cannot word the same verdict differently.
+  const verdict = verdictChipText(state.verdict, true);
+  if (verdict) {
+    parts.push(colorize(" \u00B7 ", C.dim, noColor));
+    parts.push(colorize(verdict, C.dim, noColor));
   }
   return parts.join("");
 }
@@ -4726,6 +4750,10 @@ export async function runLineMode(opts: LineOptions): Promise<number> {
       permissionMode: String(obj.permissionMode ?? MODE.DEFAULT),
       contextWindow: Number(obj.contextWindow ?? 0) || 0,
       cwd: opts.cwd || process.cwd(),
+      // R486: the daemon's verdict for the last turn, so a reload shows
+      // why the agent behaved the way it did -- the same fields the
+      // `run_start` frame carries, read by the same reader.
+      verdict: readVerdict(obj),
     };
   } catch (e) {
     console.error(colorize(`failed to reach daemon: ${(e as Error).message}`, C.red, noColor));
@@ -4887,6 +4915,15 @@ export async function runLineMode(opts: LineOptions): Promise<number> {
         textBuffer = "";
         if (typeof ev.model === "string") displayState.model = ev.model;
         if (typeof ev.permissionMode === "string") displayState.permissionMode = ev.permissionMode;
+        // R486: the daemon's verdict for THIS turn, read before the status
+        // line below is rendered -- the line shows it, so it has to be in
+        // the state by then.
+        //
+        // ★ A RUN WITHOUT A VERDICT MUST NOT ERASE THE LAST ONE ★ a
+        // subagent's inner loop emits a run_start with no verdict; the
+        // desktop's store already guards this (`if (k || p)`).
+        const verdictRow = readVerdict(ev);
+        if (hasVerdict(verdictRow)) displayState.verdict = verdictRow;
         // R346: divider + idle hint from the previous turn (if any)
         // before the new turn starts. We persist lastRunEndedAt in
         // displayState so the footer line can show "this turn took X".

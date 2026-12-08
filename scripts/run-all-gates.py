@@ -121,6 +121,8 @@ GATES = [
      "every tool-execution path is gated by the permission policy"),
     ("scripts/check-intent-capability-axis.py", "python",
      "the deliverable's form is a second signal, and it stays one"),
+    ("scripts/check-verdict-surface.py", "python",
+     "the TUI shows the daemon's verdict, and the pin is the pin"),
     ("scripts/check-register-public-surface-readings.py", "python",
      "every published-surface reading has an owner (a round)"),
     ("scripts/check-rpc-published-surface.py", "python",
