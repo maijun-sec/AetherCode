@@ -170,10 +170,15 @@ public class Main implements Callable<Integer> {
     @Option(names = {"--max-turn-seconds"}, description = "Hard cap on the wall-clock seconds one turn may run (default 600 = ten minutes; 0 = UNBOUNDED). The engine tells the model to wrap up in the last fifth of the budget and ends the turn with stopReason=max_duration if the budget is reached. This is the bound for a turn whose calls are all DIFFERENT, which --max-turns cannot catch. Env: AETHERCODE_MAX_TURN_SECONDS.")
     int maxTurnSeconds = -1;
 
-    @Option(names = {"--loop-detect-window"}, description = "Prior round: sliding-window size for the loop detector (default 8). Set to 0 to disable. The same tool call must appear --loop-detect-threshold times in this many turns to trigger a stop.")
+    // ★ R464: THE --help TEXT CARRIES NO HISTORY ★ these option
+    // descriptions used to open with "Prior round:" — a development marker
+    // that means nothing to the user reading --help ⇒ ⇒ the history lives in
+    // THIS comment, not in the string. Pinned by
+    // scripts/check-description-truth.py.
+    @Option(names = {"--loop-detect-window"}, description = "Sliding-window size for the loop detector (default 8). Set to 0 to disable. The same tool call must appear --loop-detect-threshold times in this many turns to trigger a stop.")
     int loopDetectWindow = 8;
 
-    @Option(names = {"--loop-detect-threshold"}, description = "Prior round: number of identical tool calls in the window that triggers a stop (default 3). Must be <= window.")
+    @Option(names = {"--loop-detect-threshold"}, description = "Number of identical tool calls in the window that triggers a stop (default 3). Must be <= window.")
     int loopDetectThreshold = 3;
 
     /** threshold for the high-risk tool pattern. Default 4 (was 2
@@ -245,13 +250,13 @@ public class Main implements Callable<Integer> {
      *  scans {@code ~/.aethercode/skills/} and {@code <cwd>/.aethercode/skills/}
      *  for SKILL.md files; pass this flag to skip the scan
      *  (e.g. in unit tests or to keep startup fast). */
-    @Option(names = {"--no-skills"}, description = "Prior round: disable SKILL.md discovery.")
+    @Option(names = {"--no-skills"}, description = "Disable SKILL.md discovery.")
     boolean noSkills = false;
 
     /** disable agent discovery. By default the engine
      *  scans {@code ~/.aethercode/agents/} for {@code <name>/agent.md};
      *  pass this flag to skip the scan. */
-    @Option(names = {"--no-agents"}, description = "Prior round: disable Mavis agent discovery.")
+    @Option(names = {"--no-agents"}, description = "Disable Mavis agent discovery.")
     boolean noAgents = false;
 
     /**
@@ -293,7 +298,7 @@ public class Main implements Callable<Integer> {
     /** HTTP listener port. When > 0 (and {@link #daemon} is set),
      *  the daemon also exposes its JSON-RPC interface over HTTP/WebSocket
      *  in addition to stdio. {@code 0} = stdio only (default). */
-    @Option(names = {"--daemon-port"}, description = "Prior round: if > 0, expose the JSON-RPC interface over HTTP on the given port. Works alongside --daemon stdio.")
+    @Option(names = {"--daemon-port"}, description = "If > 0, expose the JSON-RPC interface over HTTP on the given port. Works alongside --daemon stdio.")
     int daemonPort = 0;
 
     /** HTTP+WebSocket listener port. When > 0, the daemon runs
@@ -1149,7 +1154,7 @@ public class Main implements Callable<Integer> {
         // used to reference a `sessionId` local that
         // didn't exist in the spec overload.
         if (spec.sessionId() != null && !spec.sessionId().isBlank()) {
-            LOG.info("Prior round: built fresh engine for session {} (model: {}, cwd: {})",
+            LOG.info("Built fresh engine for session {} (model: {}, cwd: {})",
                     spec.sessionId(), engine.appState().mainLoopModel(), sessionCwd);
         }
         // install the MCP manager so the file

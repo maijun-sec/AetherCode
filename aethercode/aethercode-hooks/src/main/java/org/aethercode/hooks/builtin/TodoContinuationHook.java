@@ -486,7 +486,7 @@ public class TodoContinuationHook {
                     if ("loop_research_mode".equalsIgnoreCase(stopReason)) {
                         prompt = buildResearchModeRecoveryPrompt(incomplete);
                         state.researchModeRecoveryCount++;
-                        LOG.info("对应历史 round: dispatching research-mode recovery continuation ({} incomplete, run {}, budget {}/{})",
+                        LOG.info("dispatching research-mode recovery continuation ({} incomplete, run {}, budget {}/{})",
                                 incomplete.size(), runId,
                                 state.researchModeRecoveryCount, MAX_RESEARCH_MODE_RECOVERIES);
                     } else if ("loop_no_file_write_progress".equalsIgnoreCase(stopReason)) {

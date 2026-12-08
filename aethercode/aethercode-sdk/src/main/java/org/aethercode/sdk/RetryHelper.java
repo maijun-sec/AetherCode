@@ -73,7 +73,7 @@ public final class RetryHelper {
                 return new Result<>(value, attempt, null);
             } catch (Exception e) {
                 lastError = e;
-                LOG.warn("对应历史 round attempt {} of {} failed: {}", attempt, policy.maxAttempts(), e.getMessage());
+                LOG.warn("attempt {} of {} failed: {}", attempt, policy.maxAttempts(), e.getMessage());
                 if (!policy.shouldRetry(attempt)) break;
                 long backoff = policy.backoffFor(attempt + 1);
                 if (backoff > 0) {

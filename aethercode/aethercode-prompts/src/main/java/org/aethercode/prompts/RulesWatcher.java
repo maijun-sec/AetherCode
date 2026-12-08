@@ -153,7 +153,7 @@ public final class RulesWatcher implements AutoCloseable {
                     ? null
                     : projectCwd.getFileSystem().newWatchService();
         } catch (IOException ioe) {
-            LOG.warn("对应历史 round: cannot create WatchService: {}", ioe.getMessage());
+            LOG.warn("cannot create WatchService: {}", ioe.getMessage());
             return null;
         }
         if (ws == null) return null;
@@ -197,9 +197,9 @@ public final class RulesWatcher implements AutoCloseable {
                     StandardWatchEventKinds.ENTRY_DELETE,
                     StandardWatchEventKinds.OVERFLOW);
             watchedRoots.add(dir);
-            LOG.debug("对应历史 round: watching {}", dir);
+            LOG.debug("watching {}", dir);
         } catch (IOException ioe) {
-            LOG.warn("对应历史 round: failed to watch {}: {}", dir, ioe.getMessage());
+            LOG.warn("failed to watch {}: {}", dir, ioe.getMessage());
         }
     }
 
@@ -257,7 +257,7 @@ public final class RulesWatcher implements AutoCloseable {
                 // The directory was deleted or
                 // became inaccessible. Drop the key;
                 // the listener won't fire for it again.
-                LOG.warn("对应历史 round: watch key no longer valid; directory may have been deleted");
+                LOG.warn("watch key no longer valid; directory may have been deleted");
             }
             fireDebounced(events);
         }
@@ -279,7 +279,7 @@ public final class RulesWatcher implements AutoCloseable {
         for (var l : listeners) {
             try { l.accept(events.get(events.size() - 1)); }
             catch (Exception ex) {
-                LOG.warn("对应历史 round: rules listener threw: {}", ex.getMessage());
+                LOG.warn("rules listener threw: {}", ex.getMessage());
             }
         }
     }
@@ -297,7 +297,7 @@ public final class RulesWatcher implements AutoCloseable {
         if (closed) return;
         closed = true;
         try { watchService.close(); }
-        catch (IOException ioe) { LOG.warn("对应历史 round: close failed: {}", ioe.getMessage()); }
+        catch (IOException ioe) { LOG.warn("close failed: {}", ioe.getMessage()); }
         thread.interrupt();
     }
 
@@ -310,7 +310,7 @@ public final class RulesWatcher implements AutoCloseable {
         lastFireAtMs.set(0);
         for (var l : listeners) {
             try { l.accept(ev); }
-            catch (Exception ex) { LOG.warn("对应历史 round: listener threw: {}", ex.getMessage()); }
+            catch (Exception ex) { LOG.warn("listener threw: {}", ex.getMessage()); }
         }
     }
 

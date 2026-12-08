@@ -348,13 +348,13 @@ async fn ensure_daemon(
     // "打开文件夹" (Open folder). Now the App shows a "no project" state and
     // asks the user to pick a folder before any daemon exists.
     let cwd = if let Some(c) = state.cwd.lock().await.clone() {
-        eprintln!("[prior round] cwd: explicit in-memory override {}", c.display());
+        eprintln!("cwd: explicit in-memory override {}", c.display());
         c
     } else if let Some(c) = state.persisted_cwd.lock().await.clone() {
-        eprintln!("[prior round] cwd: persisted last-project {}", c.display());
+        eprintln!("cwd: persisted last-project {}", c.display());
         c
     } else {
-        eprintln!("[prior round] cwd: no project — need user to pick one");
+        eprintln!("cwd: no project — need user to pick one");
         return Err("NEEDS_CWD".to_string());
     };
     // R298: log the resolved cwd to %TEMP% so the renderer's
@@ -517,7 +517,7 @@ async fn spawn_daemon(
 }
 
 /// R395: the desktop writes its OWN banner as the first line of the
-/// daemon's log ("===== prior round daemon spawn port=… ====="). That
+/// daemon's log ("===== daemon spawn port=… ====="). That
 /// line is not the daemon's voice, so quoting it back as "what the
 /// log says" would be a lie — the user would read our own bookkeeping
 /// as the daemon's diagnosis. Lines carrying this marker are skipped;
@@ -672,7 +672,7 @@ async fn spawn_daemon_on_port(
         .open(&log_path)
     {
         use std::io::Write;
-        let _ = writeln!(f, "===== prior round daemon spawn port={} pid=???? jar={} cwd={} =====",
+        let _ = writeln!(f, "===== daemon spawn port={} pid=???? jar={} cwd={} =====",
             port, jar.display(), cwd.display());
     }
     let (stdout_io, stderr_io) = match std::fs::OpenOptions::new()
@@ -1256,7 +1256,7 @@ async fn open_ws(
     url: &str,
     app: AppHandle,
 ) -> Result<mpsc::UnboundedSender<RpcRequest>, String> {
-    eprintln!("[prior round] connecting to {}", url);
+    eprintln!("connecting to {}", url);
     let (ws, _) = connect_async(url)
         .await
         .map_err(|e| format!("WebSocket connect to {}: {}", url, e))?;
@@ -1264,7 +1264,7 @@ async fn open_ws(
     let (tx, mut rx) = mpsc::unbounded_channel::<RpcRequest>();
 
     tokio::spawn(async move {
-        eprintln!("[prior round] task started");
+        eprintln!("task started");
         let mut pending: HashMap<u64, oneshot::Sender<Result<serde_json::Value, String>>> =
             HashMap::new();
         let mut next_id: u64 = 1;
@@ -1338,7 +1338,7 @@ async fn open_ws(
                         "params": req.params,
                     });
                     if let Err(e) = write.send(WsMessage::Text(payload.to_string())).await {
-                        eprintln!("[prior round] send error: {}", e);
+                        eprintln!("send error: {}", e);
                         for (_, r) in pending.drain() { let _ = r.send(Err(format!("ws send: {}", e))); }
                         break;
                     }
@@ -1371,7 +1371,7 @@ async fn open_ws(
                             let reason = frame.as_ref()
                                 .map(|f| format!("close {} {}", f.code, f.reason))
                                 .unwrap_or_else(|| "close (no frame)".to_string());
-                            eprintln!("[prior round] closed: {}", reason);
+                            eprintln!("closed: {}", reason);
                             for (_, r) in pending.drain() { let _ = r.send(Err("ws closed".into())); }
                             // gate the disconnect notification
                             // through the swapping flag (see above).
@@ -1380,13 +1380,13 @@ async fn open_ws(
                         }
                         Some(Err(e)) => {
                             let reason = format!("ws error: {}", e);
-                            eprintln!("[prior round] {}", reason);
+                            eprintln!("{}", reason);
                             for (_, r) in pending.drain() { let _ = r.send(Err(reason.clone())); }
                             notify_disconnect(reason);
                             break;
                         }
                         None => {
-                            eprintln!("[prior round] stream ended");
+                            eprintln!("stream ended");
                             for (_, r) in pending.drain() { let _ = r.send(Err("ws closed".into())); }
                             notify_disconnect("stream ended".to_string());
                             break;
@@ -1396,7 +1396,7 @@ async fn open_ws(
                 }
             }
         }
-        eprintln!("[prior round] task ended");
+        eprintln!("task ended");
     });
 
     Ok(tx)
@@ -1443,7 +1443,7 @@ fn find_jar_path(app: &AppHandle) -> Result<PathBuf, String> {
     // development jar at the project's
     // aethercode/dist/).
     if let Ok(resource_dir) = app.path().resource_dir() {
-        eprintln!("[prior round] find_jar_path: resource_dir = {}", resource_dir.display());
+        eprintln!("find_jar_path: resource_dir = {}", resource_dir.display());
         // THE INSTALLED LAYOUT IS `<install>/resources/aethercode.jar`.
         //
         // Tauri v2's `resource_dir()` resolves to the INSTALL ROOT, and a
@@ -1595,7 +1595,7 @@ fn find_jar_path(app: &AppHandle) -> Result<PathBuf, String> {
                     if !jars.is_empty() {
                         jars.sort_by_key(|p| std::cmp::Reverse(jar_sort_key(p)));
                         let picked = jars.swap_remove(0);
-                        eprintln!("[prior round] find_jar_path: ancestor walk (closest) {} ({} candidates in {})",
+                        eprintln!("find_jar_path: ancestor walk (closest) {} ({} candidates in {})",
                             picked.display(), jars.len() + 1, dist.display());
                         return Ok(picked);
                     }
@@ -1611,7 +1611,7 @@ fn find_jar_path(app: &AppHandle) -> Result<PathBuf, String> {
                 for e in entries.flatten() {
                     let q = e.path();
                     if is_aethercode_jar(&q) && q.is_file() {
-                        eprintln!("[prior round] find_jar_path: AETHERCODE_DIST {}", q.display());
+                        eprintln!("find_jar_path: AETHERCODE_DIST {}", q.display());
                         return Ok(q);
                     }
                 }
@@ -2036,7 +2036,7 @@ mod daemon_start_tests {
         let log = dir.join("daemon.log");
         fs::write(
             &log,
-            b"===== prior round daemon spawn port=22888 pid=???? jar=C:\\x cwd=D:\\tmp =====\n",
+            b"===== daemon spawn port=22888 pid=???? jar=C:\\x cwd=D:\\tmp =====\n",
         )
         .unwrap();
         assert_eq!(

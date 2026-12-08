@@ -325,6 +325,20 @@ memory at `C:\Users\maijun\.minimax\agents\mavis\memory\MEMORY.md`.
   as a regression** ⇒ **isolate-run it three times before you touch the
   product.** The measurement, not the system, is the flaky part (the
   branch it times is a process spawn, not the executor).
+- **`SubagentPoolTest.submit_multipleConcurrently` is a synchronization
+  race in the TEST, not a pool defect** (2026-12-09, R464 round): it
+  asserts `pool.completedCount() == 4` right after a latch that **the task
+  body itself** releases in its own `finally` ⇒ ⇒ but `SubagentPool`
+  increments its counter **after** `callable.call()` returns ⇒ ⇒ ⇒ the
+  test can read 3 while the 4th task has already finished ⇒ ⇒ ⇒ **the
+  pool is right; the test reads the book too early.** It bites under
+  load (it went red during a reactor run that had `cargo test` compiling
+  in parallel) ⇒ ⇒ **isolated it is green: 3/3 runs on 2026-12-09** ⇒ ⇒ ⇒
+  read it as a pre-existing flake ⇒ ⇒ **do not "fix" the pool over it** ⇒ ⇒
+  ★ **the transferable shape**: **a latch released inside the task body
+  does not mean the pool has finished its bookkeeping** ⇒ ⇒ ⇒ assert on a
+  pool's counter only after the pool says it is done, not after the work
+  inside the task finished.
 - **`file_write` truncate (Lesson 1023)**: the schema default
   for `file_write` is `TRUNCATE_EXISTING`. The Q19 RAG incident
   destroyed 130 lines of `progress.md` because the model issued
@@ -8354,3 +8368,16 @@ Doc: `docs/R405-imperative-position.md`.
   - ⇒ ★ **附带（二）**：★ **注释里承诺的逃逸阀要先核代码里有没有** —— bash 工具那行注释承诺「设 `AETHERCODE_BASH_DENYLIST=""` 就能关掉内置拒绝集」，而代码里**从来没有**那个开关（env var 只能**追加**规则）⇒ ⇒ **那是文档缺陷，不是回归** ⇒ ⇒ ⇒ **这种承诺比没有承诺更坏**（读者会以为有退路）⇒ ⇒ ★ 而「要不要给那个退路」是**安全决策**，不在「修文档」这一轮的范围内 ⇒ ⇒ ⇒ **订正它，但不实现它。**
   - ⇒ ★ **附带（三）**：★ **行为有测试钉住时，文档错的证据就在测试里** —— 本轮判断「该改文档还是该改实现」的依据不是直觉，是 `CredentialNamesR420sTest` 里那条 `assertTrue(CredentialNames.isCredentialName("SSH_KEY"))` ⇒ ⇒ ⇒ **改实现之前，先问「有没有一条断言正钉着现在的行为」。**
   - ⇒ **适用面**：任何把几份历史实现收成一份的重构；任何写着「这是并集 / 这是等价」的注释；任何每请求重建不变资源的代码。
+- **Lesson 1822 -- 对方整封信的坐标可能停在旧刻度上；而「注释点名一个本仓已不存在的类」比「注释不调它」更重（2026-12-09，AetherCode 波次 85 / R464）**
+  - ★ **形状（一）**：对方来信的**两个坐标都停在旧刻度** —— 它写「上游 HEAD = `017f18e3`（R420t）」⇒ 那是我方仓 R420t 那一刻；它写「我方博客 HEAD = `43864324`（第四十二轮）」⇒ `43864324` 是**对方自己仓**的提交，**落后其真实 HEAD 十六个提交** ⇒ ⇒ ⇒ 信里描述的标签改动**根本不在他们仓里**（对方仓工作区干净、无新提交）⇒ ⇒ ⇒ **它要我方登记往回挪的那一格，是在一套已经过期的坐标上算出来的。**
+  - ⇒ ★ **判据（一）**：★ **回信第一件事是核「它的基线是谁的仓、是不是当前 HEAD」，而不是核「他说的那个数对不对」** ⇒ ⇒ ⇒ **一封信若基线是旧的，它报出的每个读数、每条建议都要重新落到当前 HEAD 上量一遍** ⇒ ⇒ ⇒ **旧坐标上的「差异」往往是假的差异**（本轮：对方要的 `14 | 2 | 3 | 9` 与 `26 / 12 / 96` 全部作废）。
+  - ⇒ ★ **判据（二）**：★ **对方自己仓的门禁，在对方自己仓的真实 HEAD 上跑我方当前 HEAD —— 这是最强的一条对账证据** ⇒ ⇒ ⇒ **比任何一封来信都硬，因为它由对方自己的工具产出**（本轮：`tools/check_gap_items.py` 在对方真实 HEAD 上对着我方当前 HEAD 报「任务拆分篇 §4.10 条数 14 已修 3 部分修 3 未修 8」「合计 134 / 34 / 11 / 89」「逐篇读数与上游登记表 §2.1 一致（12 篇）」「GAP_ITEM_PROBLEMS=0」⇒ ⇒ ⇒ **它自己的读数与我方登记逐条相等 ⇒ ⇒ ⇒ ⇒ 两轴此刻相等，登记不该动**）。
+  - ⇒ ★ **判据（三）**：★ **「注释点名一个不存在的类」比「注释不调它」更重** —— 不调它只是**没接线**（读者看得见）；点名一个本仓没有的类 ⇒ ⇒ ⇒ **读者会去找那个类，找不到 ⇒ ⇒ ⇒ 而且本仓历史从「Initial commit: AetherCode v0.2.65」开始** ⇒ ⇒ ⇒ **`git log --all -- '*PlanPanel*'` 无输出 ⇒ ⇒ ⇒ **那个类早于本仓历史 ⇒ ⇒ ⇒ **它连「曾经存在过」都无法在本仓证明 ⇒ ⇒ ⇒ ⇒ **所以 git 历史这把尺子量不到它** ⇒ ⇒ ⇒ ★ **别指望用历史证明「它曾经存在」** ⇒ ⇒ ⇒ **按事实订正（说这个类型不存在），不要写「曾经叫 X」** —— 那是一个无法在本仓验证的说法。
+  - ⇒ ★ **判据（四）**：★ **通用「注释引用的类型必须存在」这条规则不可用** —— JDK 与三方类型噪声大；文档词汇表因文档里名字被截断而不可靠 ⇒ ⇒ ⇒ **落成三件套**：**精选假说法逐字禁掉** ＋ **权威描述必须写出真相**（`NO PRODUCTION CALLER` / `IS GONE` / `DOES NOT PRODUCE PLAN GRAPHS`）＋ **一条机械子检查**（说「零生产调用方」时，剥注释后的代码必须真的零引用）。
+  - ⇒ ★ **附带（一）**：★ **禁「逐字假说法」时，连引用都不许留** ⇒ ⇒ ⇒ 否则「把假话抄进脚注」就能满足门禁 ⇒ ⇒ ⇒ ⇒ **所以我方这一轮的说明文字一律转述旧说法，绝不逐字引用** —— 否则门禁会被自己绕开。
+  - ⇒ ★ **附带（二）**：★ **「零生产调用方」必须双向核** —— 注释说没有 ⇒ 代码（剥注释后）也必须没有 ⇒ ⇒ ⇒ 有人接线当天门禁变红 ⇒ ⇒ ⇒ **逼着描述与登记一起改**（这才是「描述为真」的可执行形态）。
+  - ⇒ ★ **附带（三）**：★ **开发史标记会躲在模型/用户读得到的描述串里** —— 本轮 12 处（CLI `--help` 5 ＋ bash 工具 3 ＋ agent 工具 4）＋ 9 处 Java 日志串 ＋ **14 处桌面端 Rust 日志串** ⇒ ⇒ ⇒ **日志串也清**（否则「描述为真」只覆盖了一半的产品表面）⇒ ⇒ ⇒ **规则因此保持简单：扫生产源码的全部字符串字面量，无豁免机制**。
+  - ⇒ ★ **附带（四）**：★ **「只量 Java」等于「只量了一半的产品」** —— 桌面端的 Rust 侧把日志写进**用户出问题时才会打开的那个文件**，TypeScript 侧带着桌面端与 TUI 的文案 ⇒ ⇒ ⇒ 一道声称「生产源码不许有开发史标记」的门禁，若只扫 Java，它声称的那件事就只做了一半 ⇒ ⇒ ⇒ ⇒ **「生产面」不是一个路径，是一个集合**（Java ＋ TypeScript ＋ Rust）⇒ ⇒ ⇒ 而 **Rust 的测试模块就住在生产文件里** ⇒ ⇒ ⇒ ⇒ 「生产源码」在 Rust 上 = **文件减去它的 `#[cfg(test)]` 模块** ⇒ ⇒ ⇒ ⇒ 那道门禁因此要把测试模块**整段挖掉**（保留偏移与行号），否则测试夹具里的字符串会冒充生产文案。
+  - ⇒ ★ **附带（五）**：★ **量一种语言的源码形状，要么用那种语言自己的解析器，要么给自己的扫描器配自检** —— 本轮那门禁为 TypeScript / Rust 手写了扫描器 ⇒ ⇒ ⇒ 它**自带自检**（撇号、注释里的引号、正则里的引号、Rust 的生命周期 `'a`、裸串 `r#"..."#`、以及挖测试模块后行数与偏移不变）⇒ ⇒ ⇒ ⇒ ★ **并且它的读数被两个独立量具互证过**：门禁的扫描器与我另写的一次性探针，在同一批 Rust 文件上给出**同样的 14 处、同样位置** ⇒ ⇒ ⇒ ⇒ 这比「门禁自己说它对」硬。
+  - ⇒ ★ **附带（六）**：★ **一道门禁的标记表只列一种语言，它就只看得见一种语言** —— 本轮那道门禁的标记表**当时只有英文**（`Prior round` 那一族）⇒ ⇒ ⇒ 而生产源码里还躺着 **27 条日志串 ＋ 1 条 model 可见的 system prompt** 带着**机翻过的中文开发史标记**（同一件事的另一种说法）⇒ ⇒ ⇒ ⇒ ⇒ **门禁是绿的，那 28 条串还在** ⇒ ⇒ ⇒ ⇒ ⇒ ⇒ ★ **这是「量具声称的比它做的多」**：它写的是「生产源码的字符串字面量里不许有开发史标记」，而它只看得到一半的语言 ⇒ ⇒ ⇒ ⇒ ⇒ ⇒ ⇒ **修法两条**：① 标记表补上中文形式，**但保持紧** —— 「上一轮」在提示词里是**合法**用法，把它当标记会制造假阳性，而**假阳性比假阴性更贵**（它逼着人改对的地方）⇒ ⇒ ⇒ ② **清完要用第二个量具互证**：另写一支探针、用**另一份更宽的标记表**复扫 ⇒ 两支量具独立 agree 才算数（不是「门禁自己说自己对」）。
+  - ⇒ **适用面**：任何跨仓对账；任何「注释/文档引用了一个类型」的地方；任何写着「零调用方 / 没接线」的类。

@@ -38,10 +38,24 @@ import java.util.Set;
  * or change system state.
  *
  * <p>The classifier takes a {@link List} of {@link Step} (a small
- * SDK-level record) instead of the TUI's {@code StructuredPlan},
- * so it doesn't create a backwards dependency from the SDK
- * onto the TUI module. The TUI's {@code PlanPanel.approve}
- * adapts its plan to this shape.
+ * SDK-level record) instead of a UI-level plan type, so it doesn't
+ * create a backwards dependency from the SDK onto the UI module.
+ *
+ * <p>★ R464: THIS CLASS HAS NO PRODUCTION CALLER ★ the paragraph this one
+ * replaced claimed that a UI-side plan panel adapts its plan to this shape
+ * — and that named a class which no longer exists: the panel belonged to the
+ * OLD Java TUI (Lanterna + JLine), which the Node TUI replaced; it is not
+ * in the tree, and it is not in this repository's git history either (that
+ * history starts at "Initial commit: AetherCode v0.2.65"). ⇒ ⇒ the sentence
+ * described a behaviour that did not exist. ⇒ ⇒ ★ AND THE TRUTH IS STRONGER
+ * THAN THAT: this classifier is NOT WIRED — no production class constructs
+ * it or calls {@link #classify}; the class, its two verdicts and its unit
+ * tests are the whole of it — it is a capability that exists and is not
+ * wired. ⇒ ⇒ the sentence above is now the whole claim, and
+ * {@code scripts/check-description-truth.py} checks it from both sides: the
+ * comment has to keep saying so, AND the code has to keep having no caller
+ * (so the day somebody wires it, the gate goes red and the claim gets
+ * corrected instead of quietly becoming false).
  */
 public final class PlanClassifier {
 
@@ -68,9 +82,10 @@ public final class PlanClassifier {
             "process_kill"
     );
 
-    /** minimal plan-step record. Mirrors
-     *  {@code StructuredPlan.Step}'s shape but lives in the SDK
-     *  so the classifier has no TUI dependency. */
+    /** minimal plan-step record: a title, and nothing else. It used to
+     *  claim that it mirrored the shape of the old UI plan's step — but
+     *  that type belonged to the old Java TUI and no longer exists (R464),
+     *  so the record now states only what it IS: one step title. */
     public record Step(String title) {}
 
     private final int maxSteps;

@@ -109,7 +109,7 @@ public class EngineContinuationDispatcher implements ContinuationDispatcher {
         // gets corrupted.
         String newRunId = methods.tryAcquireSessionLockForContinuation(sessionId);
         if (newRunId == null) {
-            LOG.info("对应历史 round continuation: session busy (user query in flight), skipping (parent run {})", runId);
+            LOG.info("continuation: session busy (user query in flight), skipping (parent run {})", runId);
             return;
         }
         LOG.info("R89 continuation: starting (parent run={}, new run={}, {} incomplete)",

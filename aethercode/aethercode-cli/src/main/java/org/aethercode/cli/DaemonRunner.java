@@ -1130,10 +1130,10 @@ final class DaemonRunner {
                             "atMs", ev.atMs());
                     http.broadcast("registry_reloaded", payload);
                 });
-                LOG.info("对应历史 round: registry reload service installed (skills + agents + mcp watchers)");
+                LOG.info("registry reload service installed (skills + agents + mcp watchers)");
             }
         } catch (Exception e) {
-            LOG.warn("对应历史 round: registry reload service install failed: {}", e.getMessage());
+            LOG.warn("registry reload service install failed: {}", e.getMessage());
         }
 
         // Shut down the server on JVM exit.
@@ -1396,7 +1396,7 @@ final class DaemonRunner {
                 LOG.warn("R172: setActive({}) failed after dual-register: {}", realId, e.getMessage());
             }
         }
-        LOG.info("对应历史 round: SessionManager wired (default session pre-registered; realId={}; factory={})",
+        LOG.info("SessionManager wired (default session pre-registered; realId={}; factory={})",
                 realId,
                 sessionFactory != null ? "live (R96-B)" : "refuse-non-default (R96-B)");
         return m;
@@ -1417,11 +1417,11 @@ final class DaemonRunner {
                             + "not factory-built. This branch should not be reachable.");
         }
         throw new UnsupportedOperationException(
-                "对应历史 round: multi-session factory not yet wired in DaemonRunner; "
+                "multi-session factory not yet wired in DaemonRunner; "
                         + "non-default session '" + sessionId
                         + "' cannot be created through the legacy entry point. "
                         + "Use DaemonRunner.run(engine, factory) / runHttp(engine, port, factory) "
-                        + "with a closure that builds fresh engines (对应历史 round: Main.buildEngineForSession).");
+                        + "with a closure that builds fresh engines (Main.buildEngineForSession).");
     }
 
     /**
@@ -2029,7 +2029,7 @@ final class DaemonRunner {
             // ACTIVE session id, and spent by the call itself.
             memoryLifecycle.setStrategyChatClient(extractorChat);
             methods.setMemoryChatClient(extractorChat);
-            LOG.info("对应历史 round: MemoryExtractor + Strategy chat client installed (sessionDir={})",
+            LOG.info("MemoryExtractor + Strategy chat client installed (sessionDir={})",
                     sessionMemoryDir);
         } catch (Exception extractorEx) {
             LOG.warn("R232: could not install MemoryExtractor ({}); session-MEMORY.md auto-write will be skipped",

@@ -100,7 +100,7 @@ public final class Checkpoint {
         }
         Files.writeString(target, sb.toString(), StandardCharsets.UTF_8,
                 StandardOpenOption.CREATE, StandardOpenOption.TRUNCATE_EXISTING, StandardOpenOption.WRITE);
-        LOG.info("对应历史 round checkpoint written: {} ({} messages, {} bytes)",
+        LOG.info("checkpoint written: {} ({} messages, {} bytes)",
                 target, messages.size(), sb.length());
     }
 

@@ -370,7 +370,7 @@ public final class SessionManager {
             }
             EngineHandle h = new EngineHandle(sessionId, engine);
             handles.put(sessionId, h);
-            LOG.info("prior round: pre-registered session {} (model: {})",
+            LOG.info("pre-registered session {} (model: {})",
                     sessionId, safeModel(engine));
             // fire on-create listeners so the
             // caller can install per-engine wiring
@@ -409,7 +409,7 @@ public final class SessionManager {
             next.add(listener);
             onCreateListeners = java.util.Collections.unmodifiableList(next);
         }
-        LOG.debug("prior round: registered on-create listener (total: {})", onCreateListeners.size());
+        LOG.debug("registered on-create listener (total: {})", onCreateListeners.size());
         return () -> {
             synchronized (createLock) {
                 java.util.List<java.util.function.Consumer<AetherCodeEngine>> next = new java.util.ArrayList<>(onCreateListeners);
@@ -439,7 +439,7 @@ public final class SessionManager {
             try {
                 listener.accept(engine);
             } catch (Throwable t) {
-                LOG.warn("prior round: on-create listener threw for engine {}: {}",
+                LOG.warn("on-create listener threw for engine {}: {}",
                         safeSessionId(engine), t.getMessage());
             }
         }
@@ -562,7 +562,7 @@ public final class SessionManager {
                 }
                 EngineHandle h = new EngineHandle(sessionId, engine, spec);
                 handles.put(sessionId, h);
-                LOG.info("prior round: created session {} (active engine: {}, cwd: {})",
+                LOG.info("created session {} (active engine: {}, cwd: {})",
                         sessionId, engine.appState().mainLoopModel(),
                         spec != null ? spec.effectiveCwd("<daemon>") : "<default>");
                 // fire on-create listeners so the
@@ -628,7 +628,7 @@ public final class SessionManager {
     public boolean delete(String sessionId) {
         if (sessionId == null) return false;
         if (DEFAULT_SESSION_ID.equals(sessionId)) {
-            LOG.warn("prior round: refusing to delete the default session");
+            LOG.warn("refusing to delete the default session");
             return false;
         }
         synchronized (createLock) {
@@ -639,7 +639,7 @@ public final class SessionManager {
             if (sessionId.equals(activeSessionId)) {
                 activeSessionId = DEFAULT_SESSION_ID;
             }
-            LOG.info("prior round: deleted session {}", sessionId);
+            LOG.info("deleted session {}", sessionId);
             return true;
         }
     }

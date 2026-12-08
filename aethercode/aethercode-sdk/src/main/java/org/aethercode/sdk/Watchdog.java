@@ -130,7 +130,7 @@ public final class Watchdog implements AutoCloseable {
             long silence = now - Math.max(lastEvent, lastKickMs.get());
             if (silence >= timeoutMs && !tripped.get()) {
                 tripped.set(true);
-                LOG.warn("对应历史 round watchdog fired: silence={}ms (timeout={}ms)", silence, timeoutMs);
+                LOG.warn("watchdog fired: silence={}ms (timeout={}ms)", silence, timeoutMs);
                 handler.onTimeout(silence);
             } else if (silence < timeoutMs) {
                 tripped.set(false);

@@ -48,12 +48,20 @@ import java.util.Set;
  * composite.
  *
  * <h2>Why this is useful</h2>
- * AetherCode's planning layer ({@code GlobalPlan},
- * {@code HierarchicalExecutor}) produces plan graphs; this evaluator
- * lets a verification hook score a generated plan against a
- * reference without needing to execute either plan. Combined with
- * the {@code Verifier} framework it gives a paper-faithful
+ * It scores a {@link Workflow} — a step list plus an edge list — against
+ * a reference, without executing either one. Combined with the
+ * {@code Verifier} framework it gives a paper-faithful
  * "graph-level" red flag.
+ *
+ * <p>★ R464: THE PLANNING LAYER DOES NOT PRODUCE PLAN GRAPHS ★ this
+ * paragraph used to credit the planning layer with producing plan graphs —
+ * and that is not what the planning layer produces: {@code GlobalPlan} is a
+ * FLAT LIST of steps ({@code List<Step>}, each step a (description, skill)
+ * pair, with no edges at all), and the graph shape lives in this class's own
+ * {@link Workflow} (steps + edges). ⇒ ⇒ the evaluator scores a
+ * {@code Workflow} value, not a plan that the planning layer emitted ⇒ ⇒
+ * the claim is stated as what it is now. ⇒ ⇒ the same claim family is
+ * pinned by {@code scripts/check-description-truth.py}.
  */
 public final class WorkflowEval {
 

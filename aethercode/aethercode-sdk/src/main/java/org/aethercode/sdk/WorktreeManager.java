@@ -411,7 +411,7 @@ public final class WorktreeManager {
         // healthy worktree from a degraded one.
         WorktreeState st = new WorktreeState(name, path, null, null, false, stubReason(effSourceRepo));
         states.put(name, st);
-        LOG.info("prior round 5: created worktree {} at {} (stub mode)", name, path);
+        LOG.info("created worktree {} at {} (stub mode)", name, path);
         return st;
     }
 

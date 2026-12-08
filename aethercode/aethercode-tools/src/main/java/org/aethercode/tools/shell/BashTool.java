@@ -151,17 +151,22 @@ public class BashTool {
         props.put("timeout_ms", Tools.intProp("Optional timeout in milliseconds. Default "
                 + DEFAULT_TIMEOUT_MS + " (" + (DEFAULT_TIMEOUT_MS / 60_000) + " min)."));
         props.put("cwd",        Tools.stringProp("Optional working directory. Default: current directory."));
+        // ★ R464: THE DESCRIPTION STRINGS CARRY NO HISTORY ★ these
+        // descriptions used to open with "Prior round:" — a development
+        // marker that means nothing to the model that reads them (the model
+        // is the reader here) ⇒ ⇒ the history lives in THIS comment, not in
+        // the string. Pinned by scripts/check-description-truth.py.
         Map<String, Object> boolSchema = new LinkedHashMap<>();
         boolSchema.put("type", "boolean");
         boolSchema.put("description",
-                "Prior round: if true, stream each output line as a progress message " +
+                "If true, stream each output line as a progress message " +
                 "(default true). Set false to suppress progress emission and only " +
                 "see the final captured output.");
         props.put("stream", boolSchema);
         boolSchema = new LinkedHashMap<>();
         boolSchema.put("type", "boolean");
         boolSchema.put("description",
-                "Prior round: if true, run the command in the background. Returns a job ID " +
+                "If true, run the command in the background. Returns a job ID " +
                 "immediately; the process keeps running. Use /jobs to inspect or " +
                 "/job-kill <id> to stop.");
         props.put("background", boolSchema);
@@ -172,7 +177,7 @@ public class BashTool {
                 + (DEFAULT_TIMEOUT_MS / 1000) + "s. " +
                 "At most " + MAX_CAPTURED_OUTPUT_CHARS + " characters per stream are captured; " +
                 "anything beyond that is discarded and the output says so. " +
-                "Prior round: streams output line-by-line and respects abort signals. Set " +
+                "Streams output line-by-line and respects abort signals. Set " +
                 "background=true to run detached (returns job id).",
                 schema,
                 (input, ctx) -> CompletableFuture.completedFuture(call(input, ctx))

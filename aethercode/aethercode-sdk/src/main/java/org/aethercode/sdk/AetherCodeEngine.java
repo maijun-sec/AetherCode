@@ -1244,7 +1244,7 @@ public class AetherCodeEngine implements Subagent.SubagentEngine {
                     // the session's current cwd.
                     this.systemPrompt = defaultSystemPrompt(b);
                 } catch (Exception ex) {
-                    LOG.warn("prior round: rules reload failed: {}", ex.getMessage());
+                    LOG.warn("rules reload failed: {}", ex.getMessage());
                 }
             });
         }
@@ -2331,7 +2331,7 @@ public class AetherCodeEngine implements Subagent.SubagentEngine {
      *  managers mid-flight own the migration). */
     public void setSessionManager(org.aethercode.sdk.SessionManager m) {
         this.sessionManager = m;
-        LOG.info("prior round: SessionManager {} on engine {}",
+        LOG.info("SessionManager {} on engine {}",
                 m == null ? "cleared" : "installed",
                 appState().sessionId());
         // when a manager is installed after the engine

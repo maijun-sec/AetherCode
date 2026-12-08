@@ -9758,7 +9758,7 @@ if (typeof window !== 'undefined') {
       }
       window.localStorage.setItem(FLAG, String(Date.now()));
       if (toRemove.length > 0) {
-        console.log(`[store] 对应历史 round migration: removed ${toRemove.length} legacy localStorage session keys`);
+        console.log(`[store] migration: removed ${toRemove.length} legacy localStorage session keys`);
       }
     }
   } catch { /* localStorage access failed — non-fatal */ }

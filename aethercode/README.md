@@ -402,14 +402,14 @@ Both stdio and SSE transports are supported. OAuth dance is exposed via
 | LLM client           | Anthropic SDK                         | `aethercode-engine-springai`                 |
 | TUI                  | Ink (React)                           | Ink (TS bundle, R31+) / JLine 3 + Lanterna (R95-C retired) |
 | CLI arg dispatch     | `entrypoints/cli.tsx`                 | `aethercode-cli` (picocli)                   |
-| Slash commands       | `commands.tsx`                        | `ReplApp.handleCommand` + completer         |
+| Slash commands       | `commands.tsx`                        | TS only (`src/commands.ts`, some of them dispatch to RPC); the JLine `ReplApp` was retired at R95-C |
 | Permission system    | `services/permissions/*`              | `aethercode-permission`                      |
 | Context compaction   | `services/compact/*`                  | `aethercode-compact`                         |
 | Task management      | `services/tasks/*`                    | `aethercode-tasks`                           |
 | Subagent / dispatch  | `services/agents/*`                   | `aethercode-core.agent` (SubagentPool)       |
-| Plan mode            | `commands/planMode*`                  | `aethercode-tui.StructuredPlan`              |
+| Plan mode            | `commands/planMode*`                  | `aethercode-core` (QueryEngine.setPlanModeSuffix) + `aethercode-sdk` (DagPlan / PlanExecutor); the old `aethercode-tui.StructuredPlan` was retired with the JLine TUI |
 | Hooks                | `hooks/*`                             | `aethercode-hooks`                           |
-| Session search       | `services/sessionSearch/*`            | `aethercode-tui.HistorySearch`               |
+| Session search       | `services/sessionSearch/*`            | `aethercode-cli` (SessionListCommand) + `aethercode-core.transcript` (SessionStore); the old `aethercode-tui.HistorySearch` was retired with the JLine TUI |
 | Multi-session        | `services/sessions/*`                 | `aethercode-core.transcript.SessionStore`    |
 
 The 1902-file TS source is mapped file-by-file in [`docs/TS-TO-JAVA-MAPPING.md`](docs/TS-TO-JAVA-MAPPING.md).

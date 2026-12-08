@@ -38,9 +38,9 @@ import org.slf4j.LoggerFactory;
  * of every {@code public class / public method / public record}, and
  * emit a single markdown document.
  *
- * <p>Not a full AST parser — regex-based. 对应历史 round is good enough for the
- * "show me the public API of this package" use case, and a 对应历史 round+ round
- * can wire in a real parser (JavaParser) if we need it.
+ * <p>Not a full AST parser — regex-based. A rough approximation is good
+ * enough for the "show me the public API of this package" use case, and a
+ * later round can wire in a real parser (JavaParser) if we need it.
  */
 public final class MagicDocs {
 

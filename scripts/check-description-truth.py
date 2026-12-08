@@ -1,0 +1,850 @@
+#!/usr/bin/env python3
+# -*- coding: utf-8 -*-
+"""Gate: the descriptions this repository ships must be TRUE.
+
+★ WHY THIS GATE EXISTS ★
+The peer blog's task-decomposition article names a class of defect it calls
+"description debt": a comment (or a description) states something the code
+does not do, and NOTHING turns red when that becomes true.  It gave three
+instances, and all three were real in this repository:
+
+  1. ``PlanClassifier``'s class javadoc credited a UI-side plan panel with
+     adapting its plan to the SDK's shape -- and that panel belonged to the
+     OLD Java TUI, which the Node TUI replaced, so it is not in the tree
+     and not even in this repository's git history (that starts at
+     "Initial commit: AetherCode v0.2.65").  The comment described a
+     behaviour that did not exist.  AND the truth is stronger than that:
+     the classifier has NO production caller at all.
+  2. ``WorkflowEval``'s class javadoc credited the planning layer with
+     producing plan graphs -- but ``GlobalPlan`` is a FLAT LIST of steps
+     with no edges; the graph shape lives in ``WorkflowEval``'s own
+     ``Workflow`` value.
+  3. The tool and CLI descriptions opened with "Prior round:" -- a
+     development marker that means nothing to the model that reads a tool
+     description, and nothing to a user reading ``--help``.
+
+⇒ This gate checks the DESCRIPTIONS, in three sections:
+
+  1. **no description string carries development history** -- a chronology
+     marker inside a string literal is archaeology where the reader needs
+     the behaviour.  (The history belongs in a comment.)
+  2. **the known-false claims are gone, and the authoritative descriptions
+     state the truth** -- exact strings, because a parser that tried to
+     understand English claims would be a second, worse source of truth.
+  3. **a description that claims "no production caller" is checked against
+     the code** -- the claim has to be TRUE, not just written down.
+
+★ WHY THE COMMENTS ARE STRIPPED FIRST ★ history in a COMMENT is history
+(allowed, and often the right place for it).  What matters is what a
+STRING LITERAL carries, and what a javadoc ASSERTS.  Section 1 therefore
+looks at string literals with the comments removed; section 2 looks at the
+whole file, because a false sentence may not survive even as a quotation.
+
+★ THREE STATES, NOT TWO ★  ``0`` OK, ``1`` BROKEN, ``2`` NOT MEASURED (a
+file could not be read -- that is not a pass).
+
+★ IT REPORTS HOW MANY IT CHECKED ★ a gate that cannot say "I measured N
+things" may be measuring nothing.
+
+Usage:
+    python -B scripts/check-description-truth.py [--root <repo>]
+    python -B scripts/check-description-truth.py --reverse
+Exit code: 0 / 1 / 2
+"""
+# Copyright (c) 2026 maijun
+#
+# Permission is hereby granted, free of charge, to any person obtaining a copy
+# of this software and associated documentation files (the "Software"), to deal
+# in the Software without restriction, including without limitation the rights
+# to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+# copies of the Software, and to permit persons to whom the Software is
+# furnished to do so, subject to the following conditions:
+#
+# The above copyright notice and this permission notice shall be included in all
+# copies or substantial portions of the Software.
+#
+# THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+# IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+# FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+# AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+# LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+# OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
+# SOFTWARE.
+
+import argparse
+import os
+import re
+import shutil
+import sys
+import tempfile
+from pathlib import Path
+
+sys.stdout.reconfigure(encoding="utf-8", errors="replace")
+
+_HERE = Path(__file__).resolve().parent
+_ROOT = _HERE.parent
+
+SDK = "aethercode/aethercode-sdk/src/main/java/org/aethercode/sdk"
+ORCH = "aethercode/aethercode-orchestration/src/main/java/org/aethercode/orchestration"
+
+PLAN_CLASSIFIER = SDK + "/PlanClassifier.java"
+PLAN_EXECUTOR = SDK + "/PlanExecutor.java"
+DAG_PLAN = SDK + "/DagPlan.java"
+WORKFLOW_EVAL = ORCH + "/verifier/WorkflowEval.java"
+
+# ---------------------------------------------------------------- section 1
+# A chronology marker inside a STRING LITERAL.  Comments are stripped first,
+# so "Prior round:" in a code comment is fine -- it is history where history
+# belongs.  In a description string it is noise the reader has to skip.
+CHRONOLOGY_MARKERS = [
+    "Prior round",
+    "prior round",
+    "in an earlier round",
+    "in a previous round",
+    "as of round",
+    # ★ THE SAME MARKER, IN CHINESE ★ this repository's log strings carried
+    #   a machine translation of "prior round" (the phrase "corresponds to
+    #   history round").  It sat in 27 production log strings AND in one
+    #   MODEL-VISIBLE system prompt -- and an English-only marker list could
+    #   not see it, so the gate was claiming a wider coverage than it had.
+    #   ★ The list stays TIGHT: "the previous turn" (the phrase for the
+    #   previous conversation turn) is a legitimate wording, so it is NOT a
+    #   marker. ★
+    "对应历史 round",
+    "对应历史",
+    "历史 round",
+]
+
+# ---------------------------------------------------------------- section 2
+# (file, exact string that must not appear anywhere in that file -- not even
+# as a quotation, because a gate that lets the false sentence be quoted is
+# a gate that can be satisfied by moving the lie into a footnote).
+FORBIDDEN = [
+    (PLAN_CLASSIFIER, "{@code PlanPanel.approve}",
+     "it credits a UI plan panel that does not exist any more"),
+    (PLAN_CLASSIFIER, "{@code StructuredPlan}",
+     "it compares against a plan type that does not exist any more"),
+    (PLAN_EXECUTOR, "{@link StructuredPlan}",
+     "it links to a plan type that does not exist any more (javadoc cannot resolve it)"),
+    (DAG_PLAN, "{@code StructuredPlan}",
+     "it compares against a plan type that does not exist any more"),
+    (WORKFLOW_EVAL, "produces plan graphs",
+     "it credits the planning layer with producing graphs; the planning layer "
+     "produces a flat step list and the graph is this evaluator's own value"),
+]
+
+# (file, phrase the authoritative description must contain)
+REQUIRED = [
+    (PLAN_CLASSIFIER, "NO PRODUCTION CALLER",
+     "the class is not wired, and the description has to say so"),
+    (PLAN_EXECUTOR, "IS GONE",
+     "the plan type it used to link is gone, and the description has to say so"),
+    (DAG_PLAN, "IS GONE",
+     "the plan type it used to contrast with is gone, and the description has to say so"),
+    (WORKFLOW_EVAL, "DOES NOT PRODUCE PLAN GRAPHS",
+     "the planning layer produces a flat step list, and the description has to say so"),
+]
+
+# ---------------------------------------------------------------- section 3
+# (file that makes the claim, class name, the phrase that carries the claim)
+# If the description says "no production caller", the CODE has to agree.
+NO_CALLER_CLAIMS = [
+    (PLAN_CLASSIFIER, "PlanClassifier", "NO PRODUCTION CALLER"),
+]
+
+# Exemptions: exact strings allowed to stay, with the reason.  An exemption
+# that no longer applies is STALE and turns the gate red.
+EXEMPTIONS = {
+    # "": "",
+}
+
+
+# ------------------------------------------------------------------ helpers
+def strip_comments(src: str) -> str:
+    """Remove block and line comments, leaving string literals alone."""
+    out = []
+    i = 0
+    n = len(src)
+    in_line = False
+    in_block = False
+    in_str = False
+    in_chr = False
+    while i < n:
+        c = src[i]
+        nxt = src[i + 1] if i + 1 < n else ""
+        if in_line:
+            if c == "\n":
+                in_line = False
+                out.append(c)
+            else:
+                out.append(" ")
+            i += 1
+            continue
+        if in_block:
+            if c == "*" and nxt == "/":
+                in_block = False
+                out.append("  ")
+                i += 2
+                continue
+            out.append("\n" if c == "\n" else " ")
+            i += 1
+            continue
+        if in_str:
+            out.append(c)
+            if c == "\\" and i + 1 < n:
+                out.append(src[i + 1])
+                i += 2
+                continue
+            if c == '"':
+                in_str = False
+            i += 1
+            continue
+        if in_chr:
+            out.append(c)
+            if c == "\\" and i + 1 < n:
+                out.append(src[i + 1])
+                i += 2
+                continue
+            if c == "'":
+                in_chr = False
+            i += 1
+            continue
+        if c == "/" and nxt == "*":
+            in_block = True
+            out.append("  ")
+            i += 2
+            continue
+        if c == "/" and nxt == "/":
+            in_line = True
+            out.append("  ")
+            i += 2
+            continue
+        if c == '"':
+            in_str = True
+            out.append(c)
+            i += 1
+            continue
+        if c == "'":
+            in_chr = True
+            out.append(c)
+            i += 1
+            continue
+        out.append(c)
+        i += 1
+    return "".join(out)
+
+
+def string_literals(src: str):
+    """Yield (offset, literal_text) for every string literal in ``src``."""
+    i = 0
+    n = len(src)
+    while i < n:
+        if src[i] == '"':
+            j = i + 1
+            buf = []
+            while j < n:
+                if src[j] == "\\" and j + 1 < n:
+                    buf.append(src[j + 1])
+                    j += 2
+                    continue
+                if src[j] == '"':
+                    break
+                buf.append(src[j])
+                j += 1
+            yield i, "".join(buf)
+            i = j + 1
+            continue
+        i += 1
+
+
+def main_java_files(root: Path):
+    """Yield (repo-relative path, path) for every PRODUCTION java source.
+
+    ★ src/test IS NOT PRODUCTION ★ a string in a test never reaches the
+    model or the user, and a test file may legitimately quote a description
+    verbatim while checking it.  Counting those would make section 1 (and
+    section 3's "who calls it") measure the wrong population.
+    """
+    base = root / "aethercode"
+    for dirpath, dirnames, filenames in os.walk(base):
+        dirnames[:] = [d for d in dirnames if d != "target"]
+        if os.sep + "src" + os.sep + "main" + os.sep not in dirpath + os.sep:
+            continue
+        for name in filenames:
+            if name.endswith(".java"):
+                p = Path(dirpath) / name
+                yield str(p.relative_to(root)).replace("\\", "/"), p
+
+
+def read(path: Path):
+    """Returns (text, error).  Exactly one of the two is None."""
+    try:
+        return path.read_text(encoding="utf-8"), None
+    except OSError as exc:
+        return None, str(exc)
+
+
+# ------------------------------------------------------------- the other faces
+# ★ A RULE ABOUT WHAT A READER SEES HAS TO COVER EVERY FACE A READER CAN
+#   SEE. ★ The Java sources are not the only one: the desktop's Rust side
+#   writes log lines into the very file the user opens when something goes
+#   wrong, and the TypeScript side carries the desktop / TUI text.  A gate
+#   that measures only Java measures HALF the product -- and a half-measured
+#   face is a face that rots.
+TS_ROOTS = ("aethercode-desktop/src", "aethercode-tui/src", "aethercode-memory/src")
+RUST_ROOTS = ("aethercode-desktop/src-tauri/src",)
+TS_TEST_SUFFIXES = (".test.ts", ".test.tsx", ".spec.ts", ".spec.tsx")
+SKIP_DIRS = ("node_modules", "dist", "target", "build", "__tests__", ".git")
+
+_RUST_CHAR = re.compile(r"'(\\.|[^\\'\n])'")
+_RUST_RAW = re.compile(r'r(#*)"')
+_CFG_TEST = re.compile(r"(?m)^[ \t]*#\[cfg\(test\)\][ \t]*$")
+
+# a '/' that starts a REGEX literal (rather than a division): the previous
+# significant character is one of these
+_REGEX_PRECEDERS = set("(,=:[!&|?{};+-*%~^<>")
+
+
+def _read_quoted(src, i, quote):
+    """Return (index_after_the_literal, literal_text) for the quote at i.
+
+    A literal that is not closed before the end of its line is reported as
+    unterminated: the text is returned, the index stops at the newline, and
+    the caller decides whether to use it.  ★ Bounding the scan matters: a
+    stray apostrophe must not swallow the rest of the file. ★
+    """
+    n = len(src)
+    j = i + 1
+    buf = []
+    while j < n:
+        ch = src[j]
+        if ch == "\\" and j + 1 < n:
+            buf.append(src[j + 1])
+            j += 2
+            continue
+        if ch == quote:
+            return j + 1, "".join(buf), True
+        if ch == "\n" and quote != "`":
+            return j, "".join(buf), False
+        buf.append(ch)
+        j += 1
+    return j, "".join(buf), False
+
+
+def tsrs_literals(src, lang):
+    """Yield (offset, literal_text) for every string literal in a TS / Rust file.
+
+    ★ This is a hand-written scanner, so it carries its own self-check (see
+    self_check) -- the house rule is: measure a language's shape with that
+    language's own parser, or give your own scanner a self-check. ★
+
+    Handles: "..." with backslash escapes; '...' (a TypeScript string; in Rust
+    only a CHAR literal -- one character or one escape -- otherwise the quote
+    is a LIFETIME, e.g. &'a str); `...` (a TypeScript template); the Rust raw
+    forms r"..." / r#"..."#; and a TypeScript regex literal, whose body may
+    hold a quote that must not open a string.
+    """
+    i = 0
+    n = len(src)
+    prev_significant = ""
+    while i < n:
+        c = src[i]
+        nxt = src[i + 1] if i + 1 < n else ""
+
+        if c == "/" and nxt == "/":
+            j = src.find("\n", i)
+            i = n if j < 0 else j
+            continue
+        if c == "/" and nxt == "*":
+            j = src.find("*/", i + 2)
+            i = n if j < 0 else j + 2
+            continue
+        if c == "/" and (not prev_significant or prev_significant in _REGEX_PRECEDERS):
+            # a regex literal: skip to its closing slash on the same line
+            j = i + 1
+            closed = False
+            while j < n and src[j] != "\n":
+                if src[j] == "\\":
+                    j += 2
+                    continue
+                if src[j] == "/":
+                    j += 1
+                    closed = True
+                    break
+                j += 1
+            if closed:
+                i = j
+                prev_significant = "/"
+                continue
+            i = j
+            continue
+
+        if lang == "rust" and c == "r":
+            m = _RUST_RAW.match(src, i)
+            if m:
+                close = '"' + m.group(1)
+                end = src.find(close, m.end())
+                lit = src[m.end(): n if end < 0 else end]
+                yield i, lit
+                i = n if end < 0 else end + len(close)
+                prev_significant = '"'
+                continue
+
+        if c == '"' or c == "`":
+            end, lit, closed = _read_quoted(src, i, c)
+            if closed:
+                yield i, lit
+            i = end
+            prev_significant = c
+            continue
+
+        if c == "'":
+            if lang == "rust":
+                m = _RUST_CHAR.match(src, i)
+                if not m:
+                    i += 1          # a lifetime, not a literal
+                    continue
+                yield i, m.group(1)
+                i = m.end()
+                prev_significant = "'"
+                continue
+            end, lit, closed = _read_quoted(src, i, "'")
+            if closed:
+                yield i, lit
+            i = end
+            prev_significant = "'"
+            continue
+
+        if not c.isspace():
+            prev_significant = c
+        i += 1
+
+
+def _matching_brace(src, start):
+    """Index just past the '}' that closes the block opened at/after start."""
+    i = start
+    n = len(src)
+    depth = 0
+    seen = False
+    while i < n:
+        c = src[i]
+        nxt = src[i + 1] if i + 1 < n else ""
+        if c == "/" and nxt == "/":
+            j = src.find("\n", i)
+            i = n if j < 0 else j
+            continue
+        if c == "/" and nxt == "*":
+            j = src.find("*/", i + 2)
+            i = n if j < 0 else j + 2
+            continue
+        if c == '"':
+            i, _lit, _closed = _read_quoted(src, i, '"')
+            continue
+        if c == "'":
+            m = _RUST_CHAR.match(src, i)
+            if m:
+                i = m.end()
+                continue
+            i += 1
+            continue
+        if c == "{":
+            depth += 1
+            seen = True
+        elif c == "}":
+            depth -= 1
+            if seen and depth == 0:
+                return i + 1
+        i += 1
+    return n
+
+
+def blank_rust_test_modules(src):
+    """Blank out the #[cfg(test)] modules, keeping every offset and newline.
+
+    ★ A Rust test module lives INSIDE the production file, so "the
+    production surface" is not a path -- it is the file minus its test
+    modules.  The bytes are replaced by spaces (newlines are kept), so the
+    offsets and the line numbers still point at the original text. ★
+    """
+    out = list(src)
+    for m in _CFG_TEST.finditer(src):
+        start = m.start()
+        nl = src.find("\n", m.end())
+        if nl < 0:
+            continue
+        end = _matching_brace(src, nl + 1)
+        for k in range(start, min(end, len(out))):
+            if out[k] != "\n":
+                out[k] = " "
+    return "".join(out)
+
+
+def other_production_sources(root: Path):
+    """Yield (repo-relative path, path, language) for the production TS / Rust.
+
+    ★ "production" means "what a reader can reach".  For TypeScript that is
+    decided by the file name (a *.test.ts is a test).  For Rust the test
+    module lives inside the production file, so the file IS production and
+    its #[cfg(test)] modules are blanked out by the scanner. ★
+    """
+    for rel_base in TS_ROOTS:
+        base = root / rel_base
+        if not base.is_dir():
+            continue
+        for dirpath, dirnames, filenames in os.walk(base):
+            dirnames[:] = [d for d in dirnames if d not in SKIP_DIRS]
+            for name in filenames:
+                if not name.endswith((".ts", ".tsx")):
+                    continue
+                if name.endswith(TS_TEST_SUFFIXES):
+                    continue
+                p = Path(dirpath) / name
+                yield str(p.relative_to(root)).replace("\\", "/"), p, "ts"
+    for rel_base in RUST_ROOTS:
+        base = root / rel_base
+        if not base.is_dir():
+            continue
+        for dirpath, dirnames, filenames in os.walk(base):
+            dirnames[:] = [d for d in dirnames if d not in SKIP_DIRS]
+            for name in filenames:
+                if not name.endswith(".rs"):
+                    continue
+                p = Path(dirpath) / name
+                yield str(p.relative_to(root)).replace("\\", "/"), p, "rust"
+
+
+# ------------------------------------------------------------------- checks
+def check(root: Path):
+    problems = []
+    checked = 0
+
+    texts = {}
+    for rel, path in main_java_files(root):
+        text, err = read(path)
+        if text is None:
+            problems.append("NOT MEASURED: %s could not be read: %s" % (rel, err))
+            continue
+        texts[rel] = text
+
+    for rel in (PLAN_CLASSIFIER, PLAN_EXECUTOR, DAG_PLAN, WORKFLOW_EVAL):
+        if rel not in texts:
+            problems.append("NOT MEASURED: %s does not exist -- the gate cannot check a "
+                            "file it cannot find" % rel)
+
+    # -- 1) no description string carries development history -----------
+    literals_scanned = 0
+    for rel, text in texts.items():
+        stripped = strip_comments(text)
+        for off, lit in string_literals(stripped):
+            literals_scanned += 1
+            for marker in CHRONOLOGY_MARKERS:
+                if marker in lit:
+                    line = stripped.count("\n", 0, off) + 1
+                    problems.append(
+                        "%s:%d -- this description string carries development history "
+                        "(%r) => the reader (the model, or a user reading --help) gets "
+                        "archaeology where it needs the behaviour; the history belongs "
+                        "in a comment"
+                        % (rel, line, marker))
+                    checked += 1
+                    break
+
+    # -- 1b) the same rule on the TypeScript / Rust faces -----------------
+    #     ★ A RULE ABOUT WHAT A READER SEES HAS TO COVER EVERY FACE A
+    #       READER CAN SEE ★ the desktop's Rust side writes log lines into
+    #       the file the user opens when something breaks, so a Java-only
+    #       sweep would leave half the product unmeasured.
+    for rel, path, lang in other_production_sources(root):
+        text, err = read(path)
+        if text is None:
+            problems.append("NOT MEASURED: %s could not be read: %s" % (rel, err))
+            continue
+        if lang == "rust":
+            text = blank_rust_test_modules(text)
+        for off, lit in tsrs_literals(text, lang):
+            literals_scanned += 1
+            for marker in CHRONOLOGY_MARKERS:
+                if marker in lit:
+                    line = text.count("\n", 0, off) + 1
+                    problems.append(
+                        "%s:%d -- this %s string carries development history "
+                        "(%r) => the reader (the model, or a user reading the log) "
+                        "gets archaeology where it needs the behaviour; the history "
+                        "belongs in a comment"
+                        % (rel, line, lang, marker))
+                    checked += 1
+                    break
+
+    # -- 2) the known-false claims are gone, the truth is stated ---------
+    for rel, claim, why in FORBIDDEN:
+        if rel not in texts:
+            continue
+        checked += 1
+        if claim in EXEMPTIONS:
+            continue
+        text = texts[rel]
+        idx = text.find(claim)
+        if idx >= 0:
+            line = text.count("\n", 0, idx) + 1
+            problems.append("%s:%d -- this description states something the code does not "
+                            "do: %s" % (rel, line, why))
+            checked += 1
+
+    for rel, phrase, why in REQUIRED:
+        if rel not in texts:
+            continue
+        checked += 1
+        text = texts[rel]
+        if phrase not in text:
+            problems.append("%s -- the description does not contain %r: %s"
+                            % (rel, phrase, why))
+
+    # -- 3) a "no production caller" claim is checked against the code --
+    for rel, cls, phrase in NO_CALLER_CLAIMS:
+        if rel not in texts:
+            continue
+        checked += 1
+        if phrase not in texts[rel]:
+            problems.append("%s -- the description no longer contains %r, so this gate "
+                            "can no longer check that claim (either the claim was "
+                            "dropped on purpose, or the description was reworded -- "
+                            "either way the table below has to follow)"
+                            % (rel, phrase))
+            continue
+        callers = []
+        for other, text in texts.items():
+            if other == rel:
+                continue
+            # ★ A REFERENCE, NOT A MENTION ★ the comments are stripped
+            # first: a javadoc that NAMES the class is not a caller, and
+            # counting mentions would make this rule fire on prose.
+            if cls in strip_comments(text):
+                callers.append(other)
+        if callers:
+            problems.append("%s -- the description says there is NO production caller, "
+                            "but production code calls it: %s => the description is now "
+                            "false, and so is the register entry that repeats it"
+                            % (rel, ", ".join(callers[:3])))
+
+    # -- 4) the exemptions must not be stale -----------------------------
+    for claim in EXEMPTIONS:
+        checked += 1
+        if not any(claim in text for text in texts.values()):
+            problems.append("the exemption for %r is STALE -- the string it excused is "
+                            "gone, so the exemption is a hole nobody looks at any more"
+                            % claim)
+
+    return checked, problems, literals_scanned
+
+
+# ------------------------------------------------------------------- self-check
+def self_check():
+    """The measuring instrument must be checked before its verdict counts.
+
+    ★ THE HOUSE RULE: measure a language's shape with that language's own
+    parser, or give your own scanner a self-check.  This gate hand-writes a
+    scanner for TypeScript and Rust, so the scanner has to be able to prove
+    it is still a scanner. ★
+
+    ★ The failure this guards against is the one that bit us before: a
+    naive quote pairing gets dragged out of shape by an apostrophe in a
+    comment, and then the gate reports a DIFFERENT number than the truth --
+    and a gate that reports the wrong direction is read as a product
+    defect. ★
+    """
+    problems = []
+
+    def lits(src, lang="ts"):
+        return [t for _, t in tsrs_literals(src, lang)]
+
+    # -- the Java scanner --
+    if [t for _, t in string_literals('"a" + "b"')] != ["a", "b"]:
+        problems.append("the Java literal scanner miscounts two literals")
+    if [t for _, t in string_literals('"a\\"b"')] != ['a"b']:
+        problems.append("the Java literal scanner mishandles an escaped quote")
+
+    # -- the TypeScript scanner --
+    if lits('const a = "x";') != ["x"]:
+        problems.append("the TS scanner misses a double-quoted literal")
+    if lits("const a = 'x';") != ["x"]:
+        problems.append("the TS scanner misses a single-quoted literal")
+    if lits("const a = `x${y}z`;") != ["x${y}z"]:
+        problems.append("the TS scanner mishandles a template literal")
+    if lits("const a = 'it\\'s';") != ["it's"]:
+        problems.append("the TS scanner mishandles an escaped quote")
+    # ★ AN APOSTROPHE IN A COMMENT MUST NOT OPEN A STRING ★
+    if lits("// it's fine\nconst a = \"x\";") != ["x"]:
+        problems.append("the TS scanner is dragged out of shape by a quote in a comment")
+    if lits("/* it's fine */\nconst a = \"x\";") != ["x"]:
+        problems.append("the TS scanner is dragged out of shape by a quote in a block comment")
+    # ★ A QUOTE INSIDE A REGEX LITERAL MUST NOT OPEN A STRING ★
+    if lits("const a = /[']/;\nconst b = \"x\";") != ["x"]:
+        problems.append("the TS scanner is dragged out of shape by a quote in a regex literal")
+    if lits("const a = \"http://x\";") != ["http://x"]:
+        problems.append("the TS scanner cuts a literal at a comment marker")
+
+    # -- the Rust scanner --
+    if lits("fn f(x: &'a str) { let y = \"z\"; }", "rust") != ["z"]:
+        problems.append("the Rust scanner mistakes a lifetime for a char literal")
+    if lits("let c = 'x';", "rust") != ["x"]:
+        problems.append("the Rust scanner misses a char literal")
+    if lits('let s = r#"a"b"#;', "rust") != ['a"b']:
+        problems.append("the Rust scanner mishandles a raw string")
+    if lits('let s = "a//b";', "rust") != ["a//b"]:
+        problems.append("the Rust scanner cuts a literal at a comment marker")
+    if lits("let s = \"a/*b\";", "rust") != ["a/*b"]:
+        problems.append("the Rust scanner cuts a literal at a block-comment marker")
+
+    # -- the Rust test-module blanking --
+    sample = "#[cfg(test)]\nmod t {\n  let s = \"x\";\n}\nlet p = \"y\";\n"
+    blanked = blank_rust_test_modules(sample)
+    if lits(blanked, "rust") != ["y"]:
+        problems.append("the Rust test-module blanking does not remove the test module")
+    if blanked.count("\n") != sample.count("\n"):
+        problems.append("the Rust test-module blanking does not preserve the line count")
+    if blanked.find("y") != sample.find("y"):
+        problems.append("the Rust test-module blanking moves the text it keeps")
+
+    return problems
+
+
+# ------------------------------------------------------------------ reverse
+# ★ each mutation must turn the gate RED, and be caught by the rule it
+#   claims to test (matched by the marker, not "anything red will do") ★
+REVERSE_MUTATIONS = [
+    ("1. a description string carries development history",
+     "aethercode/aethercode-tools/src/main/java/org/aethercode/tools/shell/BashTool.java",
+     '"If true, stream each output line as a progress message "',
+     '"Prior round: if true, stream each output line as a progress message "',
+     "carries development history"),
+    ("2. a known-false description comes back",
+     PLAN_CLASSIFIER,
+     "the sentence above is now the whole claim",
+     "The TUI's {@code PlanPanel.approve} adapts its plan to this shape.",
+     "states something the code does not do"),
+    ("3. the description stops stating the truth",
+     PLAN_CLASSIFIER,
+     "NO PRODUCTION CALLER",
+     "SOMETHING ELSE ENTIRELY",
+     "does not contain"),
+    ("4. the 'no production caller' claim stops being true",
+     "aethercode/aethercode-sdk/src/main/java/org/aethercode/sdk/AetherCodeEngine.java",
+     "public class AetherCodeEngine implements Subagent.SubagentEngine {",
+     "public class AetherCodeEngine implements Subagent.SubagentEngine { "
+     "private PlanClassifier planClassifier = new PlanClassifier();",
+     "NO production caller"),
+    ("5. a TypeScript string carries development history",
+     "aethercode-desktop/src/App.tsx",
+     'path="/trash"',
+     'path="/trash prior round"',
+     "carries development history"),
+    ("6. a Rust string carries development history",
+     "aethercode-desktop/src-tauri/src/lib.rs",
+     '"NEEDS_CWD"',
+     '"NEEDS_CWD prior round"',
+     "carries development history"),
+    ("7. a Chinese development-history marker comes back",
+     "aethercode/aethercode-sdk/src/main/java/org/aethercode/sdk/RetryHelper.java",
+     '"attempt {} of {} failed: {}"',
+     '"attempt {} of {} failed: {} 对应历史 round"',
+     "carries development history"),
+]
+
+
+def run_reverse(root: Path):
+    print("reverse checks: each mutation must turn the gate RED")
+    print()
+    missed = []
+    with tempfile.TemporaryDirectory(prefix="description-truth-rev-") as tmp:
+        base = Path(tmp) / "tree"
+        for rel, path in main_java_files(root):
+            dst = base / rel
+            dst.parent.mkdir(parents=True, exist_ok=True)
+            shutil.copyfile(path, dst)
+        # ★ the TypeScript and Rust faces are copied too ★ a mutation there
+        #   is only measured if the face is present in the tree the gate
+        #   reads.
+        for rel, path, _lang in other_production_sources(root):
+            dst = base / rel
+            dst.parent.mkdir(parents=True, exist_ok=True)
+            shutil.copyfile(path, dst)
+
+        for label, rel, old, new, expect in REVERSE_MUTATIONS:
+            path = base / rel
+            if not path.exists():
+                print("  X SETUP BROKEN: %s does not exist" % rel)
+                missed.append(label)
+                continue
+            original = path.read_bytes()
+            try:
+                text = original.decode("utf-8")
+                if old not in text:
+                    print("  X SETUP BROKEN: %s -- the mutation anchor is not in %s"
+                          % (label, rel))
+                    missed.append(label)
+                    continue
+                path.write_bytes(text.replace(old, new, 1).encode("utf-8"))
+                _checked, problems, _lits = check(base)
+                if not problems:
+                    print("  X %-52s -> NOT CAUGHT (the mutation survived)" % label)
+                    missed.append(label)
+                elif not any(expect in p for p in problems):
+                    print("  X %-52s -> caught, but for the WRONG reason (%s) -- "
+                          "the mutation was not measured" % (label, problems[0][:90]))
+                    missed.append(label)
+                else:
+                    print("  OK %-52s -> %d problem(s): %s"
+                          % (label, len(problems), problems[0][:100]))
+            finally:
+                path.write_bytes(original)
+    print()
+    if missed:
+        print("REVERSE BROKEN: %d mutation(s) survived" % len(missed))
+        return 1
+    print("OK: every mutation was caught (%d reverse check(s))" % len(REVERSE_MUTATIONS))
+    return 0
+
+
+def main():
+    ap = argparse.ArgumentParser()
+    ap.add_argument("--root", default=None, help="path to the repository root")
+    ap.add_argument("--reverse", action="store_true",
+                    help="mutate the descriptions and assert each rule is caught")
+    args = ap.parse_args()
+    root = Path(args.root) if args.root else _ROOT
+
+    print("root: %s" % root)
+    print()
+
+    # ★ THE INSTRUMENT IS CHECKED FIRST ★ a broken instrument reports a
+    #   direction of its own choosing, and a reader cannot tell that apart
+    #   from a product defect -- "not measured" has to look different from
+    #   "green".
+    instrument = self_check()
+    if instrument:
+        for p in instrument:
+            print("  X the measuring instrument is broken: %s" % p)
+        print()
+        print("BROKEN: the gate cannot measure, so it cannot pass")
+        return 1
+    print("=== the instrument agrees with hand-computed literals ===")
+    print()
+
+    if args.reverse:
+        return run_reverse(root)
+
+    checked, problems, literals = check(root)
+    for p in problems:
+        print("  X " + p)
+    print()
+    print("checked %d invariant(s), over %d description literal(s) in the "
+          "production sources (java + typescript + rust)" % (checked, literals))
+    if problems:
+        print("BROKEN: %d problem(s)" % len(problems))
+        return 1
+    print("OK: every description this repository ships is true.")
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

@@ -90,7 +90,7 @@ class WorkflowExecutorChildSessionTest {
             // just need to verify the eventSink was
             // non-null and the wrapper got called.
             assertTrue(eventSink != null,
-                    "eventSink must be passed to the SkillInvoker in 对应历史 round");
+                    "eventSink must be passed to the SkillInvoker");
             eventSink.accept(new StreamEvent.TextDelta("hello "));
             eventSink.accept(new StreamEvent.TextDelta("world"));
             eventSink.accept(new StreamEvent.RunEnd("end_turn", java.util.List.of()));

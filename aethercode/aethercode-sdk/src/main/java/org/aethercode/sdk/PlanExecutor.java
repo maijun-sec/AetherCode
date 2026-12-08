@@ -37,11 +37,20 @@ import java.util.stream.Stream;
 import java.util.stream.StreamSupport;
 
 /**
- * drives a {@link StructuredPlan} step by step. Each step
+ * drives a list of plan steps one by one. Each step
  * is fed to the engine as a user query, the engine's stream of
  * events is forwarded to the executor's consumer, and per-step
  * state is tracked via a {@link TaskRegistry} entry (so the TUI
  * can show progress).
+ *
+ * <p>★ R464: THE PLAN TYPE THIS DOC USED TO LINK IS GONE ★ the first
+ * sentence used to name a plan type as the thing this executor drives — and
+ * that type belonged to the old Java TUI, which the Node TUI replaced; it is
+ * neither in the tree nor in this repository's git history ⇒ ⇒ the link
+ * pointed at a type that does not exist (javadoc could not resolve it) ⇒ ⇒
+ * the executor has always taken plain step titles, and that is what it says
+ * now. ⇒ ⇒ the same claim family is pinned by
+ * {@code scripts/check-description-truth.py}.
  *
  * <p>State machine for each step:
  * <pre>

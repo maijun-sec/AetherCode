@@ -99,8 +99,13 @@ public class AgentTool {
         // 'general-purpose' (default), 'coder'. The role
         // adjusts the subagent's system prompt and tool
         // pool. Unknown values fall back to 'general-purpose'.
+        // ★ R464: THE DESCRIPTION STRINGS CARRY NO HISTORY ★ these
+        // descriptions used to carry "Prior round:" markers — a development
+        // marker that means nothing to the model that reads them ⇒ ⇒ the
+        // history lives in THIS comment, not in the string. Pinned by
+        // scripts/check-description-truth.py.
         props.put("role", Tools.stringProp(
-                "Prior round role preset: 'explore' (read-only), 'general-purpose' (default), " +
+                "Role preset: 'explore' (read-only), 'general-purpose' (default), " +
                 "'coder' (write-focused, no web)."));
         // R362: agent_name — dispatch to a named agent from
         // the AgentRegistry (typically ~/.aethercode/agents/<name>).
@@ -119,7 +124,7 @@ public class AgentTool {
         java.util.Map<String, Object> bgProp = new java.util.LinkedHashMap<>();
         bgProp.put("type", "boolean");
         bgProp.put("description",
-                "Prior round: if true, the subagent runs in the background. The tool " +
+                "If true, the subagent runs in the background. The tool " +
                 "returns a job id immediately; use subagent_status to poll.");
         props.put("background", bgProp);
         Map<String, Object> schema = Tools.objectSchema(props, "prompt", "multi_step");
@@ -131,9 +136,9 @@ public class AgentTool {
                         "good for summarising a file, drafting a doc, asking a focused question. " +
                         "Set multi_step=true to let the subagent call tools; it will share the " +
                         "parent's tool pool, system prompt, and transcript context. Recursion " +
-                        "is bounded to " + MAX_DEPTH + " levels. Prior round: pass a 'role' to pick " +
+                        "is bounded to " + MAX_DEPTH + " levels. Pass a 'role' to pick " +
                         "a specialised subagent preset (explore / general-purpose / coder). " +
-                        "Prior round: pass background=true to fire-and-forget; the tool returns a " +
+                        "Pass background=true to fire-and-forget; the tool returns a " +
                         "job id immediately and the subagent runs on a daemon thread.",
                 schema,
                 (input, ctx) -> CompletableFuture.completedFuture(call(input, ctx))

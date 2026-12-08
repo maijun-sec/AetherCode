@@ -685,7 +685,7 @@ public class SystemPrompt {
                   assistant message; the engine sees no pending todos and
                   skips the continuation.
 
-                Subagent delegation (对应历史 round, R94 refined):
+                Subagent delegation:
                 - `spawn_agent(prompt, role="...")` runs a subagent. Available
                   roles:
                     * `general-purpose` (default) — full tool set, fresh

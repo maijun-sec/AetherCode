@@ -1080,7 +1080,7 @@ public class AetherCodeMethods {
             // no unregister path because the methods
             // instance is process-scoped.
             sessionManager.addOnCreateListener(this::ensureSessionIdleListener);
-            LOG.info("对应历史 round: SESSION_IDLE create-listener wired (per-engine dispatchers will materialise on demand)");
+            LOG.info("SESSION_IDLE create-listener wired (per-engine dispatchers will materialise on demand)");
         }
     }
 
@@ -1198,11 +1198,11 @@ public class AetherCodeMethods {
         try {
             sessionId = eng.appState().sessionId();
         } catch (Throwable t) {
-            LOG.warn("对应历史 round: cannot read sessionId for engine wiring: {}", t.getMessage());
+            LOG.warn("cannot read sessionId for engine wiring: {}", t.getMessage());
             return;
         }
         if (sessionId == null || sessionId.isBlank()) {
-            LOG.debug("对应历史 round: skipping session-idle wiring for engine with no sessionId");
+            LOG.debug("skipping session-idle wiring for engine with no sessionId");
             return;
         }
         final org.aethercode.hooks.builtin.TodoContinuationHook hook;
@@ -1218,7 +1218,7 @@ public class AetherCodeMethods {
             // this sessionId before.
             EngineContinuationDispatcher existingDispatcher = perEngineDispatchers.get(sessionId);
             if (existingDispatcher != null) {
-                LOG.debug("对应历史 round: SESSION_IDLE already wired for sessionId={}", sessionId);
+                LOG.debug("SESSION_IDLE already wired for sessionId={}", sessionId);
                 return;
             }
             EngineContinuationDispatcher freshDispatcher = new EngineContinuationDispatcher(eng, this);
@@ -1233,7 +1233,7 @@ public class AetherCodeMethods {
             org.aethercode.hooks.builtin.TodoContinuationHook prevHook = perEngineHooks.putIfAbsent(sessionId, freshHook);
             hook = prevHook != null ? prevHook : freshHook;
             dispatcher = prevDisp != null ? prevDisp : freshDispatcher;
-            LOG.info("对应历史 round: SESSION_IDLE listener wired for non-default engine sessionId={}", sessionId);
+            LOG.info("SESSION_IDLE listener wired for non-default engine sessionId={}", sessionId);
         }
         eng.appState().onSessionIdle(ev -> {
             try {
@@ -1306,7 +1306,7 @@ public class AetherCodeMethods {
                         notifier.accept(new JsonRpcNotification(
                                 JsonRpcMessage.VERSION, NOTIFY_SUBAGENT_EVENT, payload));
                     } catch (Throwable nfy) {
-                        LOG.warn("对应历史 round subagent notify failed: {}", nfy.getMessage());
+                        LOG.warn("subagent notify failed: {}", nfy.getMessage());
                     }
                 });
     }

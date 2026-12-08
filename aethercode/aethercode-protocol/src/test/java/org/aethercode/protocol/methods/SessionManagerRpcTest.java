@@ -114,7 +114,7 @@ class SessionManagerRpcTest {
         AetherCodeEngine engine = engineFor(cwd);
         SessionManager.EngineFactory factory = sessionId -> {
             throw new UnsupportedOperationException(
-                    "对应历史 round: non-default factory not wired");
+                    "non-default factory not wired");
         };
         SessionManager sm = new SessionManager(factory);
         sm.registerExisting(SessionManager.DEFAULT_SESSION_ID, engine);

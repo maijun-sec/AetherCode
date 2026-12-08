@@ -66,14 +66,14 @@ final class StubEngineFactory {
         // SessionSpec only. Integration tests with
         // a real AetherCodeEngine live elsewhere.
         throw new UnsupportedOperationException(
-                "对应历史 round.1 unit tests don't construct a real AetherCodeEngine; "
+                "unit tests don't construct a real AetherCodeEngine; "
                 + "see SessionManagerIntegrationTest for that path");
     }
 
     /** Legacy factory: engine for a sessionId. */
     static AetherCodeEngine engineForSid(String sessionId) {
         throw new UnsupportedOperationException(
-                "对应历史 round.1 unit tests don't construct a real AetherCodeEngine; "
+                "unit tests don't construct a real AetherCodeEngine; "
                 + "see SessionManagerIntegrationTest for that path");
     }
 }

@@ -114,7 +114,7 @@ public final class RulesLoaderRealCodebaseE2E {
 
         // ----- summary -----
         System.out.println();
-        System.out.println("=== 对应历史 round real-codebase summary ===");
+        System.out.println("=== real-codebase summary ===");
         System.out.println("project cwd:           " + cwd);
         System.out.println("user home:             " + home);
         System.out.println("base rules length:     " + base.length());
@@ -123,7 +123,7 @@ public final class RulesLoaderRealCodebaseE2E {
         System.out.println("section summary:");
         System.out.println(rp.summary());
         System.out.println();
-        System.out.println("PASS: 对应历史 round through 对应历史 round verified against Apache Commons Lang 3");
+        System.out.println("PASS: through verified against Apache Commons Lang 3");
     }
 
     private static void assertContains(String label, String haystack, String needle) {

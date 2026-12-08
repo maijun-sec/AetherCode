@@ -43,10 +43,18 @@ import java.util.Set;
  * <p>Topological order is computed once at construction. If the
  * graph has a cycle, the constructor throws.
  *
- * <p>Unlike {@code StructuredPlan}, this is a flat DAG — no
+ * <p>This is a flat DAG — no
  * nested groups, just steps and edges. Sufficient for the common
  * case where the model lists steps and explicitly says "step 3
  * depends on step 1".
+ *
+ * <p>★ R464: THE COMPARISON TARGET IS GONE ★ this paragraph used to
+ * contrast this DAG with the old UI plan type — and that type belonged to
+ * the old Java TUI, which the Node TUI replaced; it is neither in the tree
+ * nor in this repository's git history ⇒ ⇒ the comparison pointed at a type
+ * that does not exist ⇒ ⇒ the shape is now stated on its own (a flat DAG:
+ * steps and edges, no nested groups). ⇒ ⇒ the same claim family is pinned
+ * by {@code scripts/check-description-truth.py}.
  *
  * <h2>★ R419l (B2): THIS CLASS IS NO LONGER A DEAD ISLAND ★</h2>
  * <p>It used to have no production caller at all: the capability

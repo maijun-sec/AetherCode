@@ -211,7 +211,7 @@ public final class SlidingWindowCompactor implements Compactor {
         List<Message> out = new ArrayList<>(chain.size() + tail.size());
         out.addAll(chain);
         out.addAll(tail);
-        LOG.info("对应历史 round compacted: {} messages ({} chars) → {} summary blocks + {} recent",
+        LOG.info("compacted: {} messages ({} chars) → {} summary blocks + {} recent",
                 messages.size(), headChars, chain.size(), tail.size());
         return out;
     }

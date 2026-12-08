@@ -120,7 +120,7 @@ public class EditErrorRecoveryHook implements Hook {
                 // as part of the tool's feedback, exactly
                 // where it's actionable.
                 String newBody = body + EDIT_ERROR_REMINDER;
-                LOG.info("对应历史 round edit-error mutation: pattern='{}' session={} bytes={}",
+                LOG.info("edit-error mutation: pattern='{}' session={} bytes={}",
                         pattern, ctx.sessionId(), newBody.length());
                 return CompletableFuture.completedFuture(
                         new Outcome.ContinueWithResult(newBody));
