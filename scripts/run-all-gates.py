@@ -127,6 +127,8 @@ GATES = [
      "the UI does not promise what it does not render"),
     ("scripts/check-gate-manifest.py", "python",
      "the gate list lives in the repository, and there is only one of it"),
+    ("scripts/check-gate-shape-claims.py", "python",
+     "a gate-shape number in the register names a real gate and carries its round"),
     ("scripts/check-tui-summary-contract.py", "python",
      "the TUI's summary contract matches the daemon's"),
     ("scripts/check-memory-engine-wiring.py", "python",
