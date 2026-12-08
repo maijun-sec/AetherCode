@@ -29,7 +29,7 @@ import com.fasterxml.jackson.annotation.JsonValue;
  * T-201 / design.md §3.1.1: the three grant scopes.
  *
  * <p>Resolution order on a tool call (see
- * {@link org.aethercode.permission.grants.GrantResolver}) is
+ * {@link org.aethercode.permission.grants.GrantsStorage}) is
  * {@code session > project > user} — a session deny wins over a
  * project allow wins over a user allow.
  *

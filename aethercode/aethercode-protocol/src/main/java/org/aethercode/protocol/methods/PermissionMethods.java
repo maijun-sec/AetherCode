@@ -23,11 +23,6 @@
 package org.aethercode.protocol.methods;
 
 import org.aethercode.permission.audit.GrantsAuditLog;
-import org.aethercode.permission.categorize.DefaultRules;
-import org.aethercode.permission.categorize.RiskCategorizer;
-import org.aethercode.permission.categorize.ToolCall;
-import org.aethercode.permission.flow.ConsentChecker;
-import org.aethercode.permission.flow.ConsentDecision;
 import org.aethercode.permission.grants.Grant;
 import org.aethercode.permission.grants.GrantPaths;
 import org.aethercode.permission.grants.GrantScope;
@@ -48,25 +43,24 @@ import java.util.Map;
 import java.util.Objects;
 
 /**
- * T-275 / design.md §3.6: registers the five
+ * T-275 / design.md §3.6: registers the three
  * {@code permission/*} JSON-RPC methods on a
- * {@link JsonRpcDispatcher} and wires them to the live
- * consent flow ({@link ConsentChecker}) + the
+ * {@link JsonRpcDispatcher} and wires them to the
  * on-disk grant store ({@link GrantsStorage}) + the
  * audit log ({@link GrantsAuditLog}).
  *
+ * <p>★ R474 / B48: this used to register five.  The two that
+ * are gone -- {@code permission/check} and
+ * {@code permission/prompt} -- were served by the rule table's
+ * OWN judgement program ({@code ConsentChecker}), which NO
+ * client called, and whose verdict was the LOOSER of the two
+ * (the live ask path never said "medium" where the table said
+ * "high").  They are retired rather than wired: a second
+ * answer to "how risky is this call?" is a second truth, and
+ * the two copies drift.
+ *
  * <p>Methods exposed:
  * <ul>
- *   <li>{@code permission/check}  — T-270: classify a tool call
- *       and return the decision ({@code allow} / {@code deny} /
- *       {@code prompt}). The daemon uses this to drive its
- *       pre-flight check before every tool call.</li>
- *   <li>{@code permission/prompt} — T-271: synchronous variant of
- *       {@code check} that returns the same shape. The TUI calls
- *       this when the user is actively looking at the prompt
- *       (the difference from {@code check} is that {@code prompt}
- *       also writes a {@code PROMPTED} audit-log entry so the
- *       "user decided" event is captured).</li>
  *   <li>{@code permission/list}   — T-272: enumerate every active
  *       grant at the requested scope (or all three scopes when
  *       the parameter is absent).</li>
@@ -80,8 +74,6 @@ import java.util.Objects;
  *
  * <p>Wire format (per design.md §3.6):
  * <pre>
- *   "permission/check":  { tool, args, sessionId } → { allow, reason?, requiresPrompt, risk, categories }
- *   "permission/prompt": { tool, args, sessionId } → { allow, reason, requiresPrompt, risk, categories, drivingGrantId? }
  *   "permission/list":   { scope? }                → Grant[]
  *   "permission/revoke": { id }                    → { ok: true }
  *   "permission/clear":  { scope }                 → { revoked: number }
@@ -96,13 +88,10 @@ public final class PermissionMethods {
 
     private static final Logger LOG = LoggerFactory.getLogger(PermissionMethods.class);
 
-    public static final String METHOD_CHECK   = "permission/check";
-    public static final String METHOD_PROMPT  = "permission/prompt";
     public static final String METHOD_LIST    = "permission/list";
     public static final String METHOD_REVOKE  = "permission/revoke";
     public static final String METHOD_CLEAR   = "permission/clear";
 
-    private final ConsentChecker checker;
     private final GrantsStorage storage;
     private final GrantsAuditLog auditLog;
     private final Path userHome;
@@ -110,21 +99,19 @@ public final class PermissionMethods {
     private final Path cwd;
 
     /**
-     * Build a {@code PermissionMethods} wired to the live
-     * {@code ConsentChecker}, storage, and audit log. The
+     * Build a {@code PermissionMethods} wired to the grant
+     * storage and the audit log. The
      * {@code userHome} is the conventional
      * {@code ~/.aethercode} root; {@code projectId} is the
      * project label (often the cwd's basename) and {@code cwd}
      * is the working directory the grant files are relative to.
      * A null userHome is permitted for sandbox runs.
      */
-    public PermissionMethods(ConsentChecker checker,
-                             GrantsStorage storage,
+    public PermissionMethods(GrantsStorage storage,
                              GrantsAuditLog auditLog,
                              Path userHome,
                              String projectId,
                              Path cwd) {
-        this.checker = Objects.requireNonNull(checker, "checker");
         this.storage = Objects.requireNonNull(storage, "storage");
         this.auditLog = Objects.requireNonNull(auditLog, "auditLog");
         this.userHome = userHome;
@@ -133,24 +120,18 @@ public final class PermissionMethods {
     }
 
     /**
-     * Convenience constructor that builds a default
-     * {@link ConsentChecker} backed by the default
-     * {@link RiskCategorizer} and {@code GrantsStorage}. The
-     * caller is expected to have set the project id already
-     * (the resolver's scope check is a no-op for an empty id,
-     * so missing it just means the project layer is empty).
+     * Convenience factory that builds a {@code PermissionMethods}
+     * over the default {@code GrantsStorage} and the audit log
+     * under {@code userHome}. The caller is expected to have
+     * set the project id already (an empty id just means the
+     * project layer is empty).
      */
     public static PermissionMethods defaults(Path userHome,
                                              String projectId,
                                              Path cwd) {
-        RiskCategorizer categorizer = new RiskCategorizer(DefaultRules.all());
         GrantsStorage storage = new GrantsStorage();
-        ConsentChecker checker = new ConsentChecker(
-                categorizer,
-                new org.aethercode.permission.flow.GrantResolver(storage),
-                userHome, projectId, cwd);
         GrantsAuditLog audit = GrantsAuditLog.forUserHome(userHome);
-        return new PermissionMethods(checker, storage, audit, userHome, projectId, cwd);
+        return new PermissionMethods(storage, audit, userHome, projectId, cwd);
     }
 
     // ------------------------------------------------------------------
@@ -159,58 +140,9 @@ public final class PermissionMethods {
 
     public void registerAll(JsonRpcDispatcher dispatcher) {
         Objects.requireNonNull(dispatcher, "dispatcher");
-        dispatcher.register(METHOD_CHECK,  this::check);
-        dispatcher.register(METHOD_PROMPT, this::prompt);
         dispatcher.register(METHOD_LIST,   this::list);
         dispatcher.register(METHOD_REVOKE, this::revoke);
         dispatcher.register(METHOD_CLEAR,  this::clear);
-    }
-
-    // ------------------------------------------------------------------
-    //  T-270 / T-271 — permission/check + permission/prompt
-    // ------------------------------------------------------------------
-
-    /**
-     * {@code permission/check}. Returns a {@code {allow, reason,
-     * requiresPrompt, risk, categories}} object. Pure — does not
-     * write to the audit log (the daemon is expected to ask
-     * {@code permission/prompt} when the user actually faces a
-     * prompt).
-     */
-    public Map<String, Object> check(Object params) {
-        CheckArgs args = parseCheckArgs(params);
-        ToolCall call = new ToolCall(args.tool, args.args);
-        ConsentDecision decision = checker.check(call, args.sessionId);
-        return decisionToMap(decision, /*writeAudit=*/ false, null);
-    }
-
-    /**
-     * {@code permission/prompt}. Like {@code check} but also
-     * records a {@code PROMPTED} audit entry. The
-     * {@code actor} field on the audit entry is sourced from
-     * the {@code actor} param (defaults to {@code "system"}).
-     */
-    public Map<String, Object> prompt(Object params) {
-        CheckArgs args = parseCheckArgs(params);
-        ToolCall call = new ToolCall(args.tool, args.args);
-        ConsentDecision decision = checker.check(call, args.sessionId);
-        // Write audit — only for allow/deny outcomes (the
-        // PROMPT case itself doesn't need an entry yet; one
-        // is written when the user actually answers).
-        if (decision.outcome() != ConsentDecision.Outcome.PROMPT) {
-            auditLog.logPrompted(
-                    scopeFor(decision),
-                    scopeIdFor(decision),
-                    firstCategory(decision),
-                    decision.isAllow()
-                            ? org.aethercode.permission.grants.GrantDecision.ALLOW
-                            : org.aethercode.permission.grants.GrantDecision.DENY,
-                    decision.reason(),
-                    null,
-                    summariseCall(call),
-                    args.actor);
-        }
-        return decisionToMap(decision, /*writeAudit=*/ true, args.actor);
     }
 
     // ------------------------------------------------------------------
@@ -409,61 +341,6 @@ public final class PermissionMethods {
     //  helpers
     // ------------------------------------------------------------------
 
-    /** Map a {@link ConsentDecision} to the wire shape used by
-     *  both {@code permission/check} and {@code permission/prompt}.
-     */
-    private static Map<String, Object> decisionToMap(ConsentDecision d, boolean writeAudit, String actor) {
-        Map<String, Object> m = new LinkedHashMap<>();
-        m.put("allow", d.isAllow());
-        m.put("requiresPrompt", d.isPrompt());
-        m.put("reason", d.reason());
-        m.put("risk", d.risk().wire());
-        m.put("categories", d.categories());
-        if (d instanceof ConsentDecision.Allow a) {
-            a.drivingGrantOpt().ifPresent(g -> m.put("drivingGrantId", g.id()));
-        } else if (d instanceof ConsentDecision.Deny den) {
-            den.drivingGrantOpt().ifPresent(g -> m.put("drivingGrantId", g.id()));
-        }
-        m.put("outcome", d.outcome().name().toLowerCase());
-        return m;
-    }
-
-    private CheckArgs parseCheckArgs(Object params) {
-        String tool;
-        Map<String, Object> args;
-        String sessionId;
-        String actor;
-        if (!(params instanceof Map<?, ?> m)) {
-            throw new JsonRpcProtocolException(
-                    "permission/check: params must be an object",
-                    JsonRpcError.invalidParams("expected object"));
-        }
-        Object t = m.get("tool");
-        if (t == null) {
-            throw new JsonRpcProtocolException(
-                    "permission/check: tool is required",
-                    JsonRpcError.invalidParams("missing tool"));
-        }
-        tool = String.valueOf(t);
-        Object a = m.get("args");
-        if (a == null) {
-            args = Map.of();
-        } else if (a instanceof Map<?, ?> am) {
-            @SuppressWarnings("unchecked")
-            Map<String, Object> cast = (Map<String, Object>) am;
-            args = cast;
-        } else {
-            throw new JsonRpcProtocolException(
-                    "permission/check: args must be an object",
-                    JsonRpcError.invalidParams("args must be an object"));
-        }
-        Object sid = m.get("sessionId");
-        sessionId = sid == null ? null : String.valueOf(sid);
-        Object ac = m.get("actor");
-        actor = ac == null ? "system" : String.valueOf(ac);
-        return new CheckArgs(tool, args, sessionId, actor);
-    }
-
     /** Resolve the on-disk file for {@code scope} (and an
      *  optional sessionId for the session layer). */
     private Path grantsFileFor(GrantScope scope, String sessionId) {
@@ -474,38 +351,6 @@ public final class PermissionMethods {
                     ? null
                     : GrantPaths.sessionGrantsFile(cwd, sessionId);
         };
-    }
-
-    private static GrantScope scopeFor(ConsentDecision d) {
-        if (d instanceof ConsentDecision.Allow a) {
-            return a.drivingGrantOpt().map(Grant::scope).orElse(GrantScope.SESSION);
-        }
-        if (d instanceof ConsentDecision.Deny den) {
-            return den.drivingGrantOpt().map(Grant::scope).orElse(GrantScope.SESSION);
-        }
-        return GrantScope.SESSION;
-    }
-
-    private static String scopeIdFor(ConsentDecision d) {
-        if (d instanceof ConsentDecision.Allow a) {
-            return a.drivingGrantOpt().map(Grant::scopeId).orElse("");
-        }
-        if (d instanceof ConsentDecision.Deny den) {
-            return den.drivingGrantOpt().map(Grant::scopeId).orElse("");
-        }
-        return "";
-    }
-
-    private static String firstCategory(ConsentDecision d) {
-        return d.categories().isEmpty() ? "" : d.categories().get(0);
-    }
-
-    private static String summariseCall(ToolCall call) {
-        Object cmd = call.args().get("command");
-        if (cmd != null) return call.tool() + " " + cmd;
-        Object p = call.args().get("path");
-        if (p != null) return call.tool() + " " + p;
-        return call.tool();
     }
 
     private static Map<String, Object> grantToMap(Grant g) {
@@ -521,9 +366,4 @@ public final class PermissionMethods {
         return m;
     }
 
-    /** Mutable holder for permission/check params. */
-    private record CheckArgs(String tool,
-                             Map<String, Object> args,
-                             String sessionId,
-                             String actor) {}
 }

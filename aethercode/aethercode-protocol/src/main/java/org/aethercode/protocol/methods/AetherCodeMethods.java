@@ -285,12 +285,9 @@ public class AetherCodeMethods {
         m.put("loopAck",                               new String[]{TAG_WRITE, TAG_LOOP});
         m.put("getSkipStats",                          new String[]{TAG_READ, TAG_PERMISSION});
         // R437 (B18): the permission/* + grants/* surface (R367's
-        // second transport). `permission/check` only ASKS -- it does
-        // not record a decision (the RPC passes writeAudit=false)
-        // => it is a read.
-        m.put("permission/check",                     new String[]{TAG_READ, TAG_PERMISSION});
+        // second transport). `permission/list` only READS -- it does
+        // not record a decision => it is a read.
         m.put("permission/list",                      new String[]{TAG_READ, TAG_PERMISSION});
-        m.put("permission/prompt",                    new String[]{TAG_WRITE, TAG_PERMISSION});
         m.put("permission/clear",                     new String[]{TAG_WRITE, TAG_PERMISSION});
         m.put("permission/revoke",                    new String[]{TAG_WRITE, TAG_PERMISSION});
         m.put("grants/list",                          new String[]{TAG_READ, TAG_PERMISSION});

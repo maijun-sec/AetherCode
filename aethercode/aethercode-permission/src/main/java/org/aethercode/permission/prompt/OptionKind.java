@@ -31,7 +31,7 @@ package org.aethercode.permission.prompt;
  * category-specific wildcard options are {@link #WILDCARD}
  * (9-10). The "once" options are a sub-kind of STANDARD — they
  * are differentiated by scope = SESSION but never persisted to
- * disk (the runtime uses {@code SessionMemory} instead).
+ * disk (the runtime keeps the session cache in memory instead).
  */
 public enum OptionKind {
     /** Options 1-2: ephemeral, per-call only. */

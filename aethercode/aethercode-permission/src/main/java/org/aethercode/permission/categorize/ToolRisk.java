@@ -43,9 +43,10 @@ import java.util.Map;
  * <p>★ WHAT IT IS NOT ★ this is the ask path's level, not the rule
  * table's.  The rule table ({@link RiskCategorizer} + {@link DefaultRules})
  * answers a different question -- "which rules fired, and what categories do
- * they emit?" -- and its per-rule severity drives the CONSENT POLICY
- * (auto-allow / prompt-once / always-prompt) on the
- * {@code permission/check} path.  R444 already made the ask path publish
+ * they emit?" -- and its per-rule severity used to drive the CONSENT
+ * POLICY (auto-allow / prompt-once / always-prompt) on the
+ * {@code permission/check} path, which R474 retired (the judgement
+ * program that read it had no client).  R444 already made the ask path publish
  * the table's categories and matched rules as the EXPLANATION and drop the
  * table's level, so on the live path there is exactly ONE level: this one.
  *

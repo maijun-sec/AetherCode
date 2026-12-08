@@ -47,7 +47,7 @@ import java.util.Set;
  * {@link Risk#LOW} as the default when no rule matched (which is
  * the right answer for an unknown tool — we don't know it is
  * risky, so we let the rest of the pipeline decide; the
- * downstream {@code ConsentChecker} will still treat an unknown
+ * downstream risk consumers will still treat an unknown
  * tool as medium by default).
  */
 public final class CategoryResult {
@@ -77,7 +77,7 @@ public final class CategoryResult {
     /** True when at least one rule fired. A result with no
      *  matched rules means the categorizer couldn't classify
      *  the call — the downstream consent checker will treat it
-     *  as medium by default (see {@code ConsentChecker}). */
+     *  as medium by default. */
     public boolean hasMatch() {
         return !matchedRules.isEmpty();
     }

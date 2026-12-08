@@ -1354,8 +1354,6 @@ public final class HttpJsonRpcServer {
             // calls. Both are needed: a method reachable on stdio and
             // missing here is a desktop-only -32601, which is exactly
             // how the memory/* surface shipped broken in R720.
-            case "permission/check"                  -> routePermission(m -> m.check(params));
-            case "permission/prompt"                 -> routePermission(m -> m.prompt(params));
             case "permission/list"                   -> routePermission(m -> m.list(params));
             case "permission/revoke"                 -> routePermission(m -> m.revoke(params));
             case "permission/clear"                  -> routePermission(m -> m.clear(params));

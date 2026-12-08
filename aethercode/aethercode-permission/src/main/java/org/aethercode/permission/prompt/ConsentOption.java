@@ -79,7 +79,7 @@ public record ConsentOption(
 
     /** The scope the runtime should write to. For
      *  {@link OptionKind#ONCE} the runtime does NOT write any
-     *  grant — it consults {@code SessionMemory} instead. The
+     *  grant — the live ask consults the session cache instead. The
      *  scope is still populated (as {@code SESSION}) so the
      *  JSON log can record "ephemeral-session" for analytics. */
     public Optional<GrantScope> persistedScope() {

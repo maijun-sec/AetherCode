@@ -142,14 +142,14 @@ class PermissionGrantWiringR367Test {
     // --- the surface exists -----------------------------------------------
 
     @Test
-    void permissionMethodsRegistersItsFiveNames(@TempDir Path tmp) {
+    void permissionMethodsRegistersItsThreeNames(@TempDir Path tmp) {
         JsonRpcDispatcher d = newDispatcher(new ArrayList<>());
         PermissionMethods.defaults(tmp, "p", tmp).registerAll(d);
 
-        assertEquals(5, d.methodNames().size(),
-                "PermissionMethods registers exactly five methods — got " + d.methodNames());
+        assertEquals(3, d.methodNames().size(),
+                "PermissionMethods registers exactly three methods — got " + d.methodNames());
         for (String name : new String[]{
-                "permission/check", "permission/prompt", "permission/list",
+                "permission/list",
                 "permission/revoke", "permission/clear"}) {
             assertTrue(d.hasMethod(name), "expected " + name + " to be registered");
         }

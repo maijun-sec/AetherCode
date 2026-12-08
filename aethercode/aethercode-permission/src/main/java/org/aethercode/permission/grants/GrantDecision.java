@@ -28,7 +28,7 @@ import com.fasterxml.jackson.annotation.JsonValue;
 /**
  * T-201 / design.md §3.1.1: the two terminal decisions a grant
  * records. A {@code DENY} wins over any {@code ALLOW} during
- * resolution (see {@link GrantResolver}).
+ * resolution (see {@link org.aethercode.permission.grants.GrantsStorage}).
  *
  * <p>Jackson is configured to use the lower-case wire format on
  * both write and read; see {@link GrantScope} for the rationale.

@@ -23,11 +23,6 @@
 package org.aethercode.protocol.methods;
 
 import org.aethercode.permission.audit.GrantsAuditLog;
-import org.aethercode.permission.categorize.Risk;
-import org.aethercode.permission.categorize.RiskCategorizer;
-import org.aethercode.permission.flow.ConsentChecker;
-import org.aethercode.permission.flow.GrantResolver;
-import org.aethercode.permission.flow.SessionMemory;
 import org.aethercode.permission.grants.Grant;
 import org.aethercode.permission.grants.GrantDecision;
 import org.aethercode.permission.grants.GrantPaths;
@@ -44,16 +39,13 @@ import java.util.List;
 import java.util.Map;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
-import static org.junit.jupiter.api.Assertions.assertFalse;
-import static org.junit.jupiter.api.Assertions.assertNotNull;
-import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 /**
- * T-275 / design.md §3.6: round-trip the five
+ * T-275 / design.md §3.6: round-trip the three
  * {@code permission/*} JSON-RPC methods through a
  * {@link JsonRpcDispatcher} and a {@link PermissionMethods}
- * backed by real {@code ConsentChecker} + {@code GrantsStorage}
+ * backed by the real {@code GrantsStorage}
  * + {@code GrantsAuditLog}. Every method is exercised in
  * isolation; the dispatcher test only checks the registration
  * names, not the body.
@@ -75,17 +67,9 @@ class PermissionMethodsTest {
         storage = new GrantsStorage();
         // Custom resolver so we can read grants from the
         // test's project directory.
-        GrantResolver resolver = new GrantResolver(storage) {
-            @Override protected Path cwd() { return projectDir; }
-        };
-        ConsentChecker checker = new ConsentChecker(
-                new RiskCategorizer(),
-                resolver,
-                new SessionMemory(),
-                userHome, "test-proj", projectDir);
         Path auditPath = userHome.resolve(".aethercode/grants.log.jsonl");
         audit = new GrantsAuditLog(auditPath);
-        perm = new PermissionMethods(checker, storage, audit, userHome, "test-proj", projectDir);
+        perm = new PermissionMethods(storage, audit, userHome, "test-proj", projectDir);
     }
 
     // ------------------------------------------------------------------
@@ -93,104 +77,12 @@ class PermissionMethodsTest {
     // ------------------------------------------------------------------
 
     @Test
-    void registersAll5PermissionMethods() {
+    void registersTheThreeRemainingPermissionMethods() {
         JsonRpcDispatcher d = new JsonRpcDispatcher(msg -> {});
         perm.registerAll(d);
-        assertTrue(d.hasMethod(PermissionMethods.METHOD_CHECK));
-        assertTrue(d.hasMethod(PermissionMethods.METHOD_PROMPT));
         assertTrue(d.hasMethod(PermissionMethods.METHOD_LIST));
         assertTrue(d.hasMethod(PermissionMethods.METHOD_REVOKE));
         assertTrue(d.hasMethod(PermissionMethods.METHOD_CLEAR));
-    }
-
-    // ------------------------------------------------------------------
-    //  T-270 — permission/check
-    // ------------------------------------------------------------------
-
-    @Test
-    void check_lowRisk_returnsAllow() {
-        Map<String, Object> r = perm.check(Map.of(
-                "tool", "read_file",
-                "args", Map.of("path", "foo.txt")));
-        assertEquals(Boolean.TRUE, r.get("allow"));
-        assertEquals(Boolean.FALSE, r.get("requiresPrompt"));
-        assertEquals("low", r.get("risk"));
-    }
-
-    @Test
-    void check_highRisk_returnsPrompt() {
-        // `rm -rf` triggers the shell.destructive high-risk rule.
-        Map<String, Object> r = perm.check(Map.of(
-                "tool", "bash",
-                "args", Map.of("command", "rm -rf /tmp/foo")));
-        assertEquals(Boolean.FALSE, r.get("allow"));
-        assertEquals(Boolean.TRUE, r.get("requiresPrompt"));
-        assertEquals("high", r.get("risk"));
-    }
-
-    @Test
-    void check_highRiskDeniedByGrant_returnsDeny() {
-        // Pre-seed a high-priority deny grant.
-        Grant g = Grant.create(GrantScope.USER, "global",
-                "shell.destructive", GrantDecision.DENY, "no rm -rf", null);
-        storage.appendGrant(GrantPaths.userGrantsFile(userHome), g);
-
-        Map<String, Object> r = perm.check(Map.of(
-                "tool", "bash",
-                "args", Map.of("command", "rm -rf /tmp/foo")));
-        assertEquals(Boolean.FALSE, r.get("allow"));
-        assertEquals(Boolean.FALSE, r.get("requiresPrompt"));
-        assertNotNull(r.get("drivingGrantId"));
-        assertEquals(g.id(), r.get("drivingGrantId"));
-    }
-
-    @Test
-    void check_missingTool_throws() {
-        try {
-            perm.check(Map.of("args", Map.of()));
-            org.junit.jupiter.api.Assertions.fail("expected exception");
-        } catch (RuntimeException e) {
-            assertTrue(e.getMessage().contains("tool is required"), e.getMessage());
-        }
-    }
-
-    @Test
-    void check_paramsNotMap_throws() {
-        try {
-            perm.check(List.of("read_file"));
-            org.junit.jupiter.api.Assertions.fail("expected exception");
-        } catch (RuntimeException e) {
-            assertTrue(e.getMessage().contains("params must be an object"),
-                    e.getMessage());
-        }
-    }
-
-    // ------------------------------------------------------------------
-    //  T-271 — permission/prompt (with audit log)
-    // ------------------------------------------------------------------
-
-    @Test
-    void prompt_writesAuditEntryOnAllow() {
-        // Auto-allow for low risk → audit entry recorded.
-        perm.prompt(Map.of(
-                "tool", "read_file",
-                "args", Map.of("path", "foo.txt"),
-                "actor", "alice"));
-        // Audit log: one PROMPTED entry.
-        List<GrantsAuditLog.Entry> all = audit.readAll();
-        assertEquals(1, all.size());
-        assertEquals(GrantsAuditLog.EventKind.PROMPTED, all.get(0).kind());
-        assertEquals("alice", all.get(0).user());
-    }
-
-    @Test
-    void prompt_doesNotWriteAuditOnPromptOutcome() {
-        // High-risk → returns PROMPT. No audit entry yet (we
-        // only audit the user's final decision).
-        perm.prompt(Map.of(
-                "tool", "bash",
-                "args", Map.of("command", "rm -rf /tmp/foo")));
-        assertEquals(0, audit.count());
     }
 
     // ------------------------------------------------------------------
@@ -370,21 +262,5 @@ class PermissionMethodsTest {
         GrantsFile b = storage.read(GrantPaths.sessionGrantsFile(projectDir, "sess-B"));
         assertEquals(0, a.grants().size());
         assertEquals(1, b.grants().size());
-    }
-
-    // ------------------------------------------------------------------
-    //  defaults() factory
-    // ------------------------------------------------------------------
-
-    @Test
-    void defaults_factory_works() {
-        // Sanity check: the convenience factory returns a
-        // working PermissionMethods.
-        PermissionMethods p = PermissionMethods.defaults(userHome, "x", projectDir);
-        assertNotNull(p);
-        Map<String, Object> r = p.check(Map.of(
-                "tool", "read_file",
-                "args", Map.of("path", "foo.txt")));
-        assertEquals(Boolean.TRUE, r.get("allow"));
     }
 }

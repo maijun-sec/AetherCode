@@ -29,7 +29,17 @@ surface manifest as ``permission_risk_levels``.
      implementation of "how risky is this call?";
   4. the levels are ONE list -- the manifest's category, the Java enum,
      the desktop's TypeScript union and the TUI's TypeScript union all
-     name the same levels.
+     name the same levels;
+  5. the permission module contains no consent DECISION program -- it
+     computes a level and explains a call; deciding allow / deny / ask
+     is the ask path's job.
+
+★ INVARIANT 5 EXISTS BECAUSE OF A HOLE R474 FOUND ★ invariant 3
+watches for a second LEVEL implementation, and the judgement program
+R474 retired was NOT that shape -- it consumed the rule table's
+``CategoryResult.risk()`` and returned a ``ConsentDecision``, one layer
+above the level.  A second decision program could therefore walk
+straight past the gate that was supposed to own this territory.
 
 ★ WHY THE RULES ARE THIS NARROW ★ the first draft said "the fork-bomb
 literal appears only in the owner".  Measuring the hit set showed TWO
@@ -343,6 +353,39 @@ def run_checks(root: Path):
         else:
             checked += 1
 
+    # -- 5. no consent DECISION program in the permission module -------
+    #  ★ THE SHAPE OF A DECISION PROGRAM ★ a method that RETURNS a
+    #    `*Decision` type.  The hit set was measured before the rule was
+    #    written: exactly ONE, `GrantDecision.fromWire` -- the wire
+    #    decoder in the enum itself, which decodes, it does not decide.
+    #    A predicate that fires on a legitimate carrier trains people to
+    #    ignore it, so the decoder is the one named exception.
+    decision_returns = []
+    if base.is_dir():
+        for path in sorted(base.rglob("*.java")):
+            try:
+                text = strip_comments(path.read_text(encoding="utf-8",
+                                                     errors="replace"))
+            except OSError:
+                continue
+            for m in re.finditer(r"\b([A-Z]\w*Decision)\s+(\w+)\s*\(", text):
+                if m.group(1) == "GrantDecision" and m.group(2) == "fromWire":
+                    continue
+                decision_returns.append("%s#%s"
+                                       % (path.relative_to(root).as_posix(),
+                                          m.group(2)))
+    if decision_returns:
+        problems.append(
+            "5. %d method(s) in the permission module RETURN a decision type "
+            "-- %s -- the permission module computes a level (the owner's "
+            "job) and EXPLAINS a call (the rule table's job); it does not "
+            "DECIDE (the ask path's job).  A second decision program is a "
+            "second answer to 'allow, deny, or ask?', and the two copies "
+            "drift."
+            % (len(decision_returns), ", ".join(sorted(decision_returns))))
+    else:
+        checked += 1
+
     return checked, problems
 
 
@@ -361,9 +404,9 @@ REVERSE_MUTATIONS = [
      "the level must be the TYPED one"),
     ("3. a second implementation appears in the permission module",
      "aethercode/aethercode-permission/src/main/java/org/aethercode/permission"
-     "/flow/ConsentChecker.java",
-     "public final class ConsentChecker {",
-     "public final class ConsentChecker {\n"
+     "/categorize/RiskCategorizer.java",
+     "public final class RiskCategorizer {",
+     "public final class RiskCategorizer {\n"
      "    static Risk level(String toolName, Map<String, Object> input) {\n"
      "        return Risk.HIGH;\n    }",
      "SECOND answer"),
@@ -382,6 +425,14 @@ REVERSE_MUTATIONS = [
      'riskLevel: "low" | "medium" | "high" | "critical";',
      'riskLevel: "low" | "medium" | "high" | "critical" | "extreme";',
      "does not list"),
+    ("7. a consent DECISION program appears in the permission module",
+     "aethercode/aethercode-permission/src/main/java/org/aethercode/permission"
+     "/categorize/RiskCategorizer.java",
+     "public final class RiskCategorizer {",
+     "public final class RiskCategorizer {\n"
+     "    static ConsentDecision decide(ToolCall call) {\n"
+     "        return null;\n    }",
+     "DECIDE"),
 ]
 
 

@@ -1064,8 +1064,8 @@ coupling it was meant to remove. Slug uniqueness is checkable from the
 register; "this slug still points at the thing we registered" is checkable
 only by the human who chose it.
 
-**Why it is its own round:** 154 item-level rows carry an identity today
-  (§2.3 8 + §三 17 + §四 6 + §五 1 + §7.2 122). Each needs a slug **chosen on
+**Why it is its own round:** 155 item-level rows carry an identity today
+  (§2.3 8 + §三 17 + §四 6 + §五 1 + §7.2 123). Each needs a slug **chosen on
 purpose**, and a bulk-generated set would be derived from the current text --
 i.e. the failure, spelled differently. One round, one decision for every row
 that does not have one yet, plus the uniqueness gate.
@@ -3660,7 +3660,7 @@ the existing tests check are untouched.
 the repair addresses: the two fields are one promise, so the promise has to
 say so.
 
-### B48 -- TWO risk classifiers, and the rule table is the MORE LENIENT one
+### B48 · CLOSED (R474) -- TWO risk classifiers, and the rule table is the MORE LENIENT one
 
 **Shape:** the daemon classifies a tool call's risk TWICE, by two
 independent implementations, on two different paths:
@@ -3734,6 +3734,51 @@ new gate `scripts/check-permission-risk-level.py` pins all of it.
 RPCs and `ConsentChecker` — that shrinks the published RPC surface by two
 methods), or **keep it apart** (name the two roles and keep the order
 explicit).  ⇒ asked the user; not decided here.
+
+★ **R474 (wave 95) — THE RULING: RETIRE IT** ⇒ the choice is **retire**
+(**not** wire, **not** keep apart), and the ground is three measured facts,
+not a preference:
+① **zero consumers** — `ConsentChecker` is reachable only through
+   `permission/check` / `permission/prompt`, and no client calls either
+   (the TUI calls `permission/list` + `permission/revoke`; the desktop
+   calls no `permission/*` at all).  It is a decision procedure with no
+   consumer — the same shape as the dead components R439/R450 deleted;
+② ★ **its verdict was the LENIENT one** — the table says `medium` where
+   the live path says `high`, and `high` where the live path says
+   `critical` ⇒ keeping it would have left TWO answers to "how risky is
+   this call?", and an external caller connecting to it would have got
+   the looser one;
+③ **the live path never used it** — `JsonRpcPermissionPrompter` asks
+   `ToolRisk` for the level itself, and the rule table contributes only
+   the `RiskExplanation` ⇒ retiring it **changes no live behaviour**.
+
+⇒ **what was retired**: the two RPCs (`dispatcher.register` on stdio **and**
+the `case` labels on HTTP — both), plus `ConsentChecker` /
+`ConsentDecision` / `GrantResolver` and the permission module's
+`SessionMemory`.  ⇒ **what was kept**: the rule table itself
+(`RiskCategorizer` + `DefaultRules`), because it is the live path's
+EXPLAINABILITY surface.  ⇒ the published RPC surface shrank by two names
+(`permission/list` / `permission/revoke` / `permission/clear` remain).
+
+★ **AND THE GATE HAD A HOLE OF ITS OWN ★ the R470 gate
+(`scripts/check-permission-risk-level.py`) watched for a second **LEVEL**
+implementation (a `(String, Map) -> Risk` method in the permission
+module).  `ConsentChecker` was **not** that shape: it CONSUMED the rule
+table's `CategoryResult.risk()` and returned a `ConsentDecision` — a
+second **DECISION**, one layer ABOVE the level ⇒ ⇒ the gate could not see
+it ⇒ ⇒ a fifth invariant was added: **no method in the permission module
+may RETURN a `*Decision` type** (the hit set was measured before the rule
+was written: exactly one, `GrantDecision.fromWire` — a wire decoder, not
+a decision — kept as the one named exception), with its own reverse
+mutation (put a `ConsentDecision decide(ToolCall)` back into the rule
+table's engine ⇒ the gate must go red).
+
+★ **WHAT R474 LEFT OPEN (this is NOT B48) ★ the rule table's own
+per-rule severity now has **no production reader at all**: `RiskCategorizer`
+computes it, `CategoryResult.risk()` returns it, and the only reader was
+the `ConsentChecker` that R474 deleted ⇒ the blog's 「那套分类规则和授权语义
+在生产里没有被验证过」 is **still true** ⇒ recorded in the gap register
+(§7.2 row 123 + the agent-permission section), not here.
 
 ★ **AND ONE HARD FACT THAT MAKES THE DECISION SHARP ★ the two levels are
 **ORDERED**: the live level is never LOWER than the table's severity for
@@ -4880,6 +4925,7 @@ starts from the truth):
 | 91 | **对方第 46 封（二）的两条发现，一半为真、一半是我方登记早就有的；而真正缺的不是「那一层」，是「清单管不到那个 runner」—— 本轮把 TUI 的可达门禁并进仓里唯一那份清单，修三处门禁自己的盲区，订正一处跨包不成立的措辞** —— 波次 92 / R471：① ★ **坐标**：对方第 46 封（二）核的上游是 `a6bd765d`（我方仓里 R420u 之后那笔提交）⇒ **可复现**：在那个提交上我方主源码 Java 文件数**正好是 1439** ⇒ ⇒ **读数方法没问题，坐标停在旧刻度** ⇒ 当前上游 HEAD 同一把尺（`scripts/daemon-reachability.py`）量到 **1444** ⇒ ⇒ 他们那组「主源码 1439 / 闭包 582」需要对着当前上游 HEAD 重算（「闭包」那个数是**他们自己的工具**算的，我方给不出同口径的数 ⇒ 只能给上游 HEAD 让他们重算）；② ★ 对方第 ① 条「分解门禁第 21 条只验『文件里有没有画』」**为真** —— 实测切掉 `RightPanel.tsx → TokenUsage` 的 import 边，那道门禁**依然全绿**；③ ★ 但「**你们确实缺这一层**」**不成立**，两侧都实测过：**桌面端** `scripts/check-desktop-reachability.py`（从 `main.tsx` 起算可达闭包）**当场变红**（「`components/TokenUsage.tsx` is under src/components/ and NOTHING reachable reaches it」）；**TUI 端**由 TUI 自己的 `aethercode-tui/scripts/test/reachability.mjs`（入口 `tui.tsx` ＋ `line.ts`）＋ `aethercode-tui/scripts/test/r450-dead-exports.test.mjs` 拥有 ⇒ 切掉 `tui.tsx → StatusBar` 的 import 边**当场变红**（「the exemption list has no stale entry」）；④ ⇒ ⇒ **真正缺的不是「那一层」，是「清单管不到那个 runner」** —— TUI 那道门禁**不在**仓里唯一那份门禁清单里 ⇒ 跑清单的人不跑 TUI 套件 ⇒ **「没人跑的门禁 = 没人量过」** ⇒ 本轮把**它**并进清单（新增 `node-test` 跑法）；⑤ ★ 而这一步**当场暴露了清单对账门禁自己的盲区**：`scripts/check-gate-manifest.py` 的解析正则写死了 `"(scripts/[^"]+)"` 且 runner 只认 `python\|node` ⇒ ⇒ **它看不见新加的那道门禁** ⇒ 清单里 37 道而它报「36 道」、且**报 0 问题** ⇒ ⇒ ⇒ **一道看不见某扇门的对账门禁，不是对账** ⇒ 修三处：路径不限 `scripts/`、runner 认 `node-test`、**新增一条不变量「清单里的每个门禁都必须被 git 跟踪」**（★ 这正是 R467 那个「门禁清单住在 gitignored 草稿目录」的原始缺陷 —— 当时只问了「清单在不在 git 里」，没问「**清单点的门禁**在不在 git 里」）＋ **第四条反向验**；⑥ ★ **对方点名的 `.js` → `.tsx` 陷阱**：我方 TUI 侧**早就处理了**（`aethercode-tui/scripts/test/reachability.mjs` 的 `spec.replace(/\.js$/, "")`）⇒ **但桌面端那道 `scripts/check-desktop-reachability.py` 的 `resolve()` 没有** ⇒ **那是一个真的潜在洞**（今天没咬到，只因为桌面端的 import 不带后缀）⇒ 修它，并加**一种新的反向验形状**：「这个突变必须让门禁保持**绿**」⇒ **证伪阳性**（探针已证会咬：撤掉修复它就变红）；⑦ ★ **分解门禁第 21 条的措辞订正**：它原来写「the gauges are still not on a screen」，而它只量「文件里画了」⇒ ⇒ **一句话声称了一件它没量的事**（与 R470 那轮 `check-blog-baseline` 同一个病，**这是第二次**）⇒ 现在它只说自己量到的东西，并写明「在屏幕上」那一层归谁管 ⇒ ★ **不把可达性抄成第二份**（一份真相只有一份拷贝）；⑧ ★ **对方第 ② 条（措辞跨包）为真**：登记里「两个渲染器画的是同一枚 ⇒ 键名只写一遍」**跨包不成立**（叶子模块住在 TUI 包、服务 TUI 内的两个渲染器；**桌面端不 import 它**，而是在 `aethercode-desktop/src/lib/methods.ts` 里**另有一份** `DecompositionMetrics` 键名声明 ⇒ 且我方门禁第 19 条**本来就要求**桌面端逐个声明 ⇒ 那两份是**设计**、不是疏漏）⇒ **两处措辞已订正**；⑨ ★ **对方要我方跟的「两格标签」：我方登记早已跟上**（§2.1 的 `agent-interop-protocols` 行 = 1 / 0 / 14、`task-decomposition` 行 = 3 / 3 / 8）⇒ 对方读到的是**我方登记的旧快照**；⑩ ★ **对方信里的 §2.1 = 27 / 12 / 95 与他们自己的工具对不上**：他们**自己的** `tools/check_gap_items.py` 在**他们自己的博客**（HEAD `f1fb2161`）上、对着**我方登记的 HEAD** 跑，输出 **134 / 34 / 11 / 89**，并报「逐篇读数与上游登记表 §2.1 一致（12 篇）」、`GAP_ITEM_PROBLEMS=0`，还明确打了一行「上游登记表的博客基准…指针**落后**…但上面那次逐篇对账证明**数字没漂**」⇒ ⇒ ⇒ **⇒ 我方不把自己的 §2.1 换成那个数**（那是另一个口径，而且他们自己的工具就不同意）⇒ ⇒ ★ 而且**我方 §2.1 的「已修」列是双轴的**（标签来自对方的文章，判定对着我方源码 —— §2.1 的表注把这条写明了）⇒ ⇒ ⇒ **「差 7 条」不是漂移，是两种口径的差**；⑪ ★ **一条量具的教训（我方的）**：`scripts/check-gate-shape-claims.py` 声称钉住「登记里『门禁形状』的那个数」⇒ **本轮它没抓住** —— 它只管「这个数有没有带轮次」，不管「数对不对」；而且 R467 那条形状是用**中文数字**写的（「三条不变量 ＋ 三项反向验」）⇒ **它只认阿拉伯数字 ⇒ 同一个事实，这条规则看不见** ⇒ ⇒ ⇒ **「一条只认一种写法的规则，等于没有规则」**（R469 那轮在「the three metrics-key categories」上撞过一次，这是第二次）⇒ ⇒ ⇒ **⇒ §7.2 第 87 行那处形状是 R467 的历史记录，本轮不动它**；当前形状写在**这一行**里并**指向门禁自己的输出**（R469 立的那条纪律：修法不是改成今天对的那个数，是改成指针）；⑫ ★ **B17 那份「item-level 行数」的第二份拷贝今天也过期了** —— 它在 §7.2 长到 119 行时当场过期（`scripts/check-blog-register-selfcheck.py` 红了）⇒ 已按门禁重算改成 **151**（§2.3 8 + §三 17 + §四 6 + §五 1 + §7.2 119）⇒ ⇒ ★ 而**同一段落里还有三处没人重算的散文拷贝**（「136」/「140」/「140」，都是历史轮次的读数）⇒ 它们**各有自己的轮次**，按 Lesson 1826（两份拷贝不一样 ≠ 有一份过期）**本轮不改它们的读数**；★ 但要记一笔：**「没人重算的数」不是「暂时对」，是「碰巧对」**（R469 那条纪律）；⑬ ★ **门禁清单的道数变了** —— 按 R467 的纪律，散文里**不许复述道数** ⇒ 指向 `scripts/run-all-gates.py` 即可 | `scripts/run-all-gates.py` / `scripts/check-gate-manifest.py` / `scripts/check-desktop-reachability.py` / `scripts/check-decomposition-gauges.py` / `aethercode-tui/scripts/test/r450-dead-exports.test.mjs` | 92 | *this round* |
 | 92 | **对方第 47 封的两条断言一条已过期、一条是真缺陷；而修那条的时候量出**更重**的一件事：我们那道门禁自己的 Java 扫描器把文本块按引号切成碎片 ⇒ 整个 model 面是**按碎片**量的** —— 波次 93 / R472：① ★ **坐标**：对方第 47 封回的是**我方第 30 封那封**（基线 `1f010a4e`），且**它自己的坐标也停在旧刻度**（自述 HEAD `bbf64574` ＝ 第四十六轮，它仓的真实 HEAD 是 `f1fb2161`，落后六轮）⇒ ⇒ **两边的坐标都要先回源核，再谈读数**；② ★ **它第 ⑤ 条已过期** —— `spawn_agent` 五处内部迭代痕迹 R464 已清（当前 HEAD `AgentTool` 剥注释后模型可见面 **0 处**），且我方门禁第 1 / 1b / 1c 三段覆盖 Java + TypeScript + Rust **全部生产源码的字符串字面量**（比「整份 schema」更宽）⇒ ⇒ **不得写成我方缺陷**；③ ★ **它第 ③ 条为真、我方登记过期** ⇒ §六「那一半仍然开着」已订正（那一半是 **R469** 关的，记成「**当时**仍然开着」＋ 现状）；④ ★ **它第 ⑥ 条为真** —— 那句在**模型可见的字符串**里，而 `SystemPrompt.toolingSection` 只写名字与描述、**不写 schema**（R408 的刻意决定）⇒ **改指向**，**不把 schema 写回 prompt**；⑤ ★★ **修它的时候量出更重的**：门禁的 Java 扫描器把文本块按引号切碎 ⇒ system prompt（**全是**文本块）**按碎片**被量 ⇒ ⇒ **整句级的规则看不见 model 面** ⇒ ⇒ 改成「一个文本块 = 一个字面量」＋ **量具自检**；⑥ ⇒ 新规则「**模型可见的段落不许把模型指向一处它找不到的 schema**」（形状是「指向必须真的承诺 schema」，**不是**「不许指向」—— prompt 本来就指向自己的 "Tools" / "Workflow section"，那是故意的）⇒ **命中面先量后写**：3 个提到 schema 的段落、**0** 个带指向；5 个带指向的段落、**全部不提到** schema ⇒ **改之前那一句会红** ⇒ 反向验第 10 条已证（且**是被这一条规则抓住**）⇒ ★ **前提也被检查，不被假设**（prompt 真的没有 JSON schema） | `SystemPrompt.defaultWorkflow` / `SystemPrompt.toolingSection` / `scripts/check-description-truth.py` / `scripts/check-description-truth.py::SCHEMA_AT_POINTER` | 93 | *this round* |
 | 93 | **三个待裁定项自裁并落地：提示词的身份块归一（R737 那条语言规则**第一次**到达守护进程的提示词）＋ 两个零调用方渲染器删除；会话级摘要**读回来了**（B12）；`accessCount` 的语义**钉死**为「被送到模型面前」而不是「模型采用了它」** —— 波次 94 / R473：① ★ **B58（已关）**：`SystemPrompt.defaultIdentity()` 成为**唯一一份**（SDK 那份第二拷贝**删掉** ⇒ 守护进程的提示词第一次带上 R737 的语言规则）；`renderDefaultSystemPrompt` 与 `rebuildSystemPrompt` 两个**零调用方**渲染器**删除**（后者的 javadoc 写着「watcher 会调它」，而 watcher 调的是 `defaultSystemPrompt` ⇒ **一个 javadoc 点名了不存在的调用方**）⇒ 活的渲染路径只剩两条（`defaultSystemPrompt` 与 `renderForTurn`）；② ★ **B12（已关）**：会话级摘要**读回来了** —— 写侧还有两个真缺陷（父进程用模型散文**覆写**了子代理写进文件的内容 ⇒ 文件里躺的是「done」不是摘要；文件按 **agentType** 分 ⇒ **每个会话覆盖上一个**，压根没有会话归属）⇒ 现在：模型直接返回摘要、父进程写、**按会话分文件**、路径由 `LayeredMemoryStore` 拥有（写读两侧同一份推导）、引擎作为**独立小段**注入提示词（限长 2000 字符、**不混进排序池**）⇒ 顺带修掉 `safeSegment` 允许 `..` 留在路径段里的**安全洞**；③ ★ **`accessCount` 的语义裁定**：三个候选（被召回即算 / 模型真采用才算 / 两个都记）⇒ **取「被召回即算」**，「模型真采用」**明确记为不度量**（本仓**没有任何东西**度量它 ⇒ 而一个猜出来的计数器比没有更坏：读者会把它当测量）⇒ 字段 javadoc 写准 ＋ 一条测试钉住「模型忽略它时计数照样动」 | `SystemPrompt.defaultIdentity` / `AetherCodeEngine.defaultIdentity`（已删） / `AetherCodeEngine.renderDefaultSystemPrompt`（已删） / `AetherCodeEngine.rebuildSystemPrompt`（已删） / `MemoryExtractor` / `LayeredMemoryStore.sessionSummaryFile` / `AetherCodeEngine.buildSessionSummarySection` / `FileBackedMemory.MemoryItem.accessCount` | 94 | *this round* |
+| 94 | **那条没有消费者的判决程序退役了：两个 RPC ＋ 四个类整体下线，而规则表本身留在活路径上当解释面；顺带量出门禁自己的一个洞 —— 它盯的是「第二个**等级**实现」，而退役的那条是第二个**判决**实现，比等级高一层，它看不见** —— 波次 95 / R474（收 **B48** 剩下那半）：① ★ **裁定：退役，不接线** —— B48 段给了三个选项（接线 / 退役 / 保持分离）⇒ 自裁选**退役**，依据是三条实测硬事实：**零消费者**（TUI 只调 `permission/list` 与 `permission/revoke`，桌面端一个 `permission/*` 都不调）／**它的判决比活路径宽松**（表 medium/high vs 活路径 high/critical ⇒ 留着就是两份真相、外部接上去会拿到**不同的答案**）／**活路径根本不用它**（`JsonRpcPermissionPrompter` 自己问 `ToolRisk` 要等级，规则表只出 `RiskExplanation`）⇒ ⇒ **退役不改变任何活行为**；② ★ **退役的范围**：两个 RPC（stdio 的 `dispatcher.register` 与 HTTP 的 `case` **两处都删**）＋ `ConsentChecker` / `ConsentDecision` / `GrantResolver` / permission 的 `SessionMemory` 四个类 ⇒ **规则表本身保留**（`RiskCategorizer` + `DefaultRules` 仍是活路径的解释面）＋ 公开面清单 `rpc_method_names` 少两个名字（`permission/list` / `permission/revoke` / `permission/clear` 三个还在）；③ ★ **顺带量出门禁自己的一个洞**：R470 那道门禁盯的是「permission 模块里**从（工具名, 参数）算出等级的方法**有且只有一个」⇒ 而退役的 `ConsentChecker` **不是那个形状** —— 它**消费**规则表的 `CategoryResult.risk()`、返回 `ConsentDecision` ⇒ 是比等级**高一层**的**判决**实现 ⇒ ⇒ **那道门禁看不见它** ⇒ ⇒ 补第 5 条不变量「permission 模块里**没有返回 `*Decision` 的方法**」（判据是**返回类型**的形状，不是名字 ⇒ 命中面**先量过**：全模块只有 `GrantDecision.fromWire` 一处，是解码器不是判决，作为唯一的点名例外）＋ 配一条反向验（把一个 `ConsentDecision decide(ToolCall)` 塞回规则表引擎 ⇒ 必须变红）⇒ ★ **「量到「没人调它」之后，下一步不是「统一它」，是「它要不要存在」** —— 这次是「它要不要存在」的答案；④ ★ **留下的那一半**：规则表自己的**每条规则的严重度**现在**零生产读者**（`CategoryResult.risk()` 的唯一读者就是刚退役的 `ConsentChecker`）⇒ 博客那条「那套分类规则和授权语义在生产里没有被验证过」**仍然成立** ⇒ 这半条记在 gap register（§7.2 第 123 行 ＋ agent-permission 那节），**不在 B48 里** | `PermissionMethods` / `JsonRpcPermissionPrompter` / `ToolRisk` / `CategoryResult.risk` / `scripts/check-permission-risk-level.py` / `public-surface.json` | 95 | *this round* |
 
 ★ **the Wave cell is the wave that added the row** -- that is what it is
 for rows 1-40 and for rows 60+. **For rows 41-59 it duplicates the row

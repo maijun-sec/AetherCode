@@ -87,7 +87,7 @@ public record Grant(
     }
 
     /** True if {@code now} (epoch ms) is past the TTL. Expired
-     *  grants are not active — {@link GrantResolver} filters them
+     *  grants are not active — the store filters them
      *  out before deny-wins resolution. A null TTL means "never
      *  expires". */
     public boolean isExpired(long now) {

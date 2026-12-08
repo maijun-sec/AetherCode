@@ -30,9 +30,9 @@
             <groupId>org.aethercode</groupId>
             <artifactId>aethercode-tasks</artifactId>
         </dependency>
-        <!-- T-275: PermissionMethods (permission/check,
-             permission/list, permission/revoke, permission/clear)
-             wires the JSON-RPC surface to the consent flow +
+        <!-- T-275: PermissionMethods (permission/list,
+             permission/revoke, permission/clear)
+             wires the JSON-RPC surface to the
              grants store + audit log. -->
         <dependency>
             <groupId>org.aethercode</groupId>

@@ -38,7 +38,7 @@ import java.util.Objects;
  * <p>The class is just a path factory; it does not touch the file
  * system. Resolution rules match design.md exactly so a session
  * grant is searched before a project grant which is searched before
- * a user grant (see {@link GrantResolver}).
+ * a user grant (see {@link org.aethercode.permission.grants.GrantsStorage}).
  *
  * <p>Passing a {@code null} {@code userHome} makes the user path
  * {@code null} rather than throwing — the caller is then expected

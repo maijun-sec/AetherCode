@@ -278,10 +278,6 @@ class JsonRpcInterfaceTest {
         });
 
         // permission/* — check / request
-        d.register("permission/check", params -> {
-            String tool = (String) params.get("tool");
-            return Map.of("tool", tool, "allowed", true);
-        });
         d.register("permission/request", params -> {
             String tool = (String) params.get("tool");
             String reason = (String) params.getOrDefault("reason", "");
@@ -475,19 +471,6 @@ class JsonRpcInterfaceTest {
     }
 
     /* --------------------- Permission endpoints --------------------- */
-
-    @Test
-    void permissionCheckReturnsAllowedFlag() {
-        EndpointHarness h = wireStandardEndpoints();
-        JsonRpcResponse r = h.dispatcher().dispatch(
-                new JsonRpcRequest(null, "1", "permission/check",
-                        Map.of("tool", "file_write")));
-        assertTrue(r.ok());
-        @SuppressWarnings("unchecked")
-        Map<String, Object> result = (Map<String, Object>) r.result();
-        assertEquals("file_write", result.get("tool"));
-        assertEquals(true, result.get("allowed"));
-    }
 
     @Test
     void permissionRequestRecordsPending() {

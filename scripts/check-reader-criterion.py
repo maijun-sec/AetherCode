@@ -62,12 +62,22 @@ DOCS = [
 # 「没有读者 / 没有调用方」的句式
 CLAIM_RE = re.compile(
     r"(零调用方|零构造点|没有任何代码读|没有任何地方\s*import|没有生产调用方|"
-    r"没有任何构造点|无人调用|没有调用方|生产路径零构造点|没有任何地方\s*引用)")
+    r"没有任何构造点|无构造点|无人调用|没有调用方|生产路径零构造点|没有任何地方\s*引用)")
 
 # 历史性标记：这些句子说的是过去，不参与「现在时」的判定
+#
+# ★ R474: THIS REGEX NOW MATCHES WHAT THE GATE'S OWN COMMENT SAYS IT MATCHES ★
+#   the comment says 「单元开头的状态标记（「修前」「已修（R419x）」…）管的是**整格**」
+#   -- but the regex only knew 「修前」 ⇒ nine rows written as
+#   「**已修（R454）** —— …」 were judged as PRESENT-TENSE claims about things
+#   that were deleted a dozen rounds earlier.  ⇒ added the round-record
+#   vocabulary this repo actually uses: 「已修 / 已关 / 已删 / 删除 / 删掉 /
+#   删了 / 退役 / 下线」.
+#   ⇒ THE HIT SET WAS MEASURED FIRST: nine rows flip, and every one of them
+#   is a round-record row (a row that says what a PAST round fixed).
 HISTORY_RE = re.compile(
     r"(修前|原来|原先|当时|曾经|早就|R41[0-9][0-9a-z]*\s*时|R4[0-9][0-9a-z]*\s*时|"
-    r"之前|此前|当时那|历史)")
+    r"之前|此前|当时那|历史|已修|已关|已删|删除|删掉|删了|退役|下线)")
 
 # 源码根：★ 不止 Maven —— idea-plugin 是 Gradle+Kotlin，桌面端有 TS，
 # src-tauri 是 Rust，仓根还有 TS 的 aethercode-memory。搜一个构建系统就下
@@ -114,6 +124,12 @@ def collect_sources():
     return out
 
 
+def class_files(sources, base: str):
+    """声明了 `base` 这个类型的文件。"""
+    cls = re.compile(rf"\b(?:class|interface|enum|record|object)\s+{re.escape(base)}\b")
+    return {p for p, s in sources if cls.search(s)}
+
+
 def declaring_files(sources, symbol: str):
     """符号**自己**的文件（声明所在）—— 那些文件里的命中不算引用。
 
@@ -122,19 +138,55 @@ def declaring_files(sources, symbol: str):
     ★ 裸方法名（文档里写 `` `asTool` `` 而不是 `` `McpPrompts.asTool` ``）没法
       从名字推出它属于哪个类 ⇒ 先看有没有同名**类**；没有 ⇒ 它就是方法 ⇒
       按**方法声明**找。
+
+    ★ R474: THE CLASS FIRST ★ 一个带点的符号是 `Class.member` —— 那个成员**声明
+      在类自己的文件里** ⇒ 先按**类**解析。★ 以前是直接全仓搜「有没有同名方法
+      的声明」⇒ **那个成员被删掉之后**，那次搜索落到**别的**文件上（本仓有 22 个
+      方法叫 `check(`）⇒ **类自己的文件没有被当成声明处排除** ⇒ 类自己那行
+      `new Class(` 于是被算成「调用方」⇒ **门禁报了一个不存在的矛盾**
+      （R474 退役 `PermissionMethods.check` 时当场撞上）。
     """
     base = symbol.split(".")[0]
     member = symbol.split(".")[1] if "." in symbol else None
     decl = re.compile(
         rf"(?<![\w.])(?:public|private|protected|static|final|suspend|internal|"
         rf"override|abstract|fun|def)\b[^\n=;()]*\b{re.escape(member or base)}\s*\(")
+    cls_files = class_files(sources, base)
     if member:
+        if cls_files:
+            return cls_files
         return {p for p, s in sources if decl.search(s)}
-    cls = re.compile(rf"\b(?:class|interface|enum|record|object)\s+{re.escape(base)}\b")
-    cls_files = {p for p, s in sources if cls.search(s)}
     if cls_files:
         return cls_files
     return {p for p, s in sources if decl.search(s)}
+
+
+def symbol_exists(sources, symbol: str) -> bool:
+    """★ THE THIRD STATE ★ 断言的主体**还在**源码里吗？
+
+    ★ WHY THIS IS A SEPARATE QUESTION ★ 一条「X 没有读者」的断言，当 X **被删掉**
+      之后，既不成立也不**不**成立 —— 它**过期**了。⇒ 没有这一问，那道门禁只能
+      在两种错里挑一个：把「主体没了」说成「主体有读者」（R474 撞上的那个假矛盾），
+      或者**让断言空过**（`X` 不存在 ⇒ 「X 没有读者」恒真 ⇒ 绿，而登记里躺着一条
+      **过期**的话）。
+    ⇒ 判据：类还在吗？带点的话，**那个成员名**在**类自己的文件**里还提得到吗？
+      （注释已被剥掉 ⇒ 一句只在 javadoc 里提到它的退役说明**不算**。）
+    """
+    base = symbol.split(".")[0]
+    member = symbol.split(".")[1] if "." in symbol else None
+    cls_files = class_files(sources, base)
+    if member:
+        if not cls_files:
+            return False            # the class itself is gone
+        mem = re.compile(rf"\b{re.escape(member)}\b")
+        return any(mem.search(s) for p, s in sources if p in cls_files)
+    if cls_files:
+        return True
+    # a bare name that is not a class may be a method
+    decl = re.compile(
+        rf"(?<![\w.])(?:public|private|protected|static|final|suspend|internal|"
+        rf"override|abstract|fun|def)\b[^\n=;()]*\b{re.escape(base)}\s*\(")
+    return any(decl.search(s) for p, s in sources)
 
 
 # ★ 判据要跟**断言的谓词**对齐 ★ 「零构造点」只认构造点；「没有调用方」才认调用；
@@ -162,14 +214,6 @@ ALLOWLIST = {
         "§八 那几行是**引对方 §4.9 的原话并当场驳掉**（我们自己已订正过）",
     ("blog-gap-status-2026-12-05.md", "SelfCorrectionLoop"):
         "同上：引文 + 订正记录",
-    ("blog-gap-status-2026-12-05.md", "HeuristicVerifier"):
-        "同上",
-    ("blog-gap-status-2026-12-05.md", "RuleVerifier"):
-        "同上",
-    ("blog-gap-status-2026-12-05.md", "SchemaVerifier"):
-        "同上",
-    ("blog-gap-status-2026-12-05.md", "HumanVerifier"):
-        "同上",
     ("blog-gap-status-2026-12-05.md", "WorkflowEval"):
         "同上",
     ("gap-register.md", "MetricsCollector"):
@@ -196,7 +240,71 @@ def is_test_path(p: Path) -> bool:
     return "test" in parts or "tests" in parts or "src/test" in str(p).replace("\\", "/")
 
 
+def self_check() -> bool:
+    """★ THE GAUGE'S OWN GAUGE ★ 三个状态必须**分得开**。
+
+    ★ WHY A SYNTHETIC FIXTURE ★ 这道自检若量的是仓里的真实符号，它就会跟仓一起
+      漂（哪天那个类被改名，自检就红了，而红的不是产品）⇒ ⇒ 用一份**人造的**源码
+      集合 ⇒ 它只会因为**量具**坏了而红。
+    ★ 三个状态 ★ ① 主体在、**有**读者 ⇒ 与断言不符；② 主体在、**没有**读者 ⇒ 与
+      断言相符；③ 主体**不在**了 ⇒ 断言过期（不是「与源码不符」）。
+    """
+    # ★ ZzOther declares a method named `present` TOO ★ -- that is the exact
+    #   trap R474 tripped: when the member is gone from ITS class, a
+    #   same-named method in ANOTHER class must not make it look present.
+    fixture = [
+        (Path("ZzFixture.java"),
+         "class ZzFixture {\n"
+         "    void present() {}\n"
+         "    static ZzFixture make() { return new ZzFixture(); }\n"
+         "}\n"),
+        (Path("ZzOther.java"),
+         "class ZzOther {\n"
+         "    void present() {}\n"
+         "}\n"),
+    ]
+    ok = True
+
+    if not symbol_exists(fixture, "ZzFixture.present"):
+        print("  X 自检：量具看不见一个**确实在**的成员")
+        ok = False
+    if symbol_exists(fixture, "ZzFixture.absent"):
+        print("  X 自检：量具看得见一个**不在**的成员")
+        ok = False
+    if symbol_exists(fixture, "ZzNoSuchClass.member"):
+        print("  X 自检：量具看得见一个**不在**的类")
+        ok = False
+    # ★ THE R474 TRAP ★ the member is gone from ITS class, and a same-named
+    #   method exists in ANOTHER class => still GONE.
+    if symbol_exists(fixture, "ZzOther.absent"):
+        print("  X 自检：别的类里有一个同名方法，就把这个类里**不在**的成员"
+              "算成在了（R474 踩的那个坑）")
+        ok = False
+
+    # ★ 带点符号的声明处 = **类自己的文件**（不是「全仓同名方法声明」的文件）
+    own = declaring_files(fixture, "ZzFixture.present")
+    if own != {Path("ZzFixture.java")}:
+        print("  X 自检：带点符号的声明处不是类自己的文件 "
+              "（⇒ 类自己那行 new 会被算成调用方）")
+        ok = False
+
+    # ★ 同一个方法名在**别的**类里声明过，不该把那些文件算成声明处
+    own2 = declaring_files(fixture, "ZzOther.present")
+    if own2 != {Path("ZzOther.java")}:
+        print("  X 自检：同名方法把别的类也算成了声明处")
+        ok = False
+
+    return ok
+
+
 def main() -> int:
+    print("=== 量具自检（三个状态必须分得开）===")
+    if not self_check():
+        print("NOT MEASURED —— 量具自己坏了（这不是产品的错）")
+        return 2
+    print("  OK 量具自检通过")
+    print()
+
     sources = collect_sources()
     print("=" * 78)
     print("「有没有人读 X」的断言 —— 按读者函数的判据重核")
@@ -235,6 +343,19 @@ def main() -> int:
     historical = [c for c in claims if c[4]]
     print(f"  断言句 {len(claims)}：现在时 {len(present)}，历史性 {len(historical)}")
     print()
+
+    # ---------------------------------------------------------- 豁免的过期自检
+    #  ★ 一条豁免是一句「回头再看」的承诺 ⇒ 当它**再也不会触发**时，
+    #   没有人会发现它（一条从不生效的豁免是隐形的）⇒ ⇒ 这里量出来并报出来。
+    #  ★ 判据不是「这一轮有没有触发」—— 那会把「只是那一行成了历史性」
+    #   的豁免也算成死的（可它的符号还在断言句里，那一行一旦回到现在时
+    #   它就会再触发 ⇒ 它还在干活）⇒ 判据是：**那个符号在本文件里还出现在
+    #   某个断言句中吗**。
+    expired_exemptions = []
+    for (doc_name, sym), reason in ALLOWLIST.items():
+        alive = any(c[0] == doc_name and sym in c[3] for c in claims)
+        if not alive:
+            expired_exemptions.append((doc_name, sym, reason))
 
     # ---------------------------------------------------------- 逐符号按判据搜
     def strong_hits(symbol: str, wanted, include_tests: bool):
@@ -284,6 +405,7 @@ def main() -> int:
         return out
 
     contradictions = []
+    gone = []
     checked = 0
     skipped_list = []
     for doc, lineno, sent, syms, hist in claims:
@@ -296,6 +418,10 @@ def main() -> int:
             if (doc, sym) in ALLOWLIST:
                 skipped_list.append((doc, lineno, sym, ALLOWLIST[(doc, sym)]))
                 continue
+            # ★ R474: 主体没了 ⇒ 这条断言**过期**了（不是「与源码不符」）
+            if not symbol_exists(sources, sym):
+                gone.append((doc, lineno, sym, sent))
+                continue
             checked += 1
             hits = strong_hits(sym, wanted, include_tests)
             if hits:
@@ -304,12 +430,25 @@ def main() -> int:
 
     print("=" * 78)
     print(f"现在时的断言：核了 {checked} 个符号（按谓词选判据），"
-          f"{len(contradictions)} 个**与断言不符**；白名单跳过 {len(skipped_list)} 个")
+          f"{len(contradictions)} 个**与断言不符**，{len(gone)} 个**主体已不存在**；"
+          f"白名单跳过 {len(skipped_list)} 个")
     print("=" * 78)
     if skipped_list:
         print("  ★ 白名单跳过的那几条（**逐条列出来** ⇒「看不见」不许是静默的）：")
         for doc, lineno, sym, reason in skipped_list:
             print(f"    - `{sym}`  ({doc}:{lineno})  理由：{reason}")
+        print()
+    if expired_exemptions:
+        print("  ★ 豁免**已过期**（那个符号在本文件的断言句里已经不见了 ⇒ 这条豁免"
+              "再也不会触发 ⇒ 它是一句没人回头看的承诺）：")
+        for doc_name, sym, reason in expired_exemptions:
+            print(f"    - `{sym}`  ({doc_name})  原理由：{reason}")
+        print()
+    if gone:
+        print("  ★ 断言的主体在源码里**已经不存在**（这条断言**过期**了 —— 它说的那个"
+              "东西被退役／被删了）：")
+        for doc, lineno, sym, sent in gone:
+            print(f"    - `{sym}`  ({doc}:{lineno})  断言：{sent[:110]}")
         print()
     for doc, lineno, sym, pred, sent, where in contradictions:
         print(f"  ✗ `{sym}`  (谓词：{pred})  ({doc}:{lineno})")
@@ -317,7 +456,7 @@ def main() -> int:
         print(f"      实测：{', '.join(where[:5])}")
         print()
 
-    if not contradictions:
+    if not contradictions and not gone and not expired_exemptions:
         print("  ✓ 没有与断言不符的地方")
         print()
         print("=" * 78)
@@ -325,9 +464,19 @@ def main() -> int:
         print("=" * 78)
         return 0
 
-    print("=" * 78)
-    print("BROKEN —— 下列断言与源码不符（要么改断言，要么改代码）")
-    print("=" * 78)
+    if contradictions:
+        print("=" * 78)
+        print("BROKEN —— 下列断言与源码不符（要么改断言，要么改代码）")
+        print("=" * 78)
+    if gone:
+        print("=" * 78)
+        print("BROKEN —— 下列断言的主体在源码里已经不存在（登记过期了：写清它被退役了，"
+              "或者删掉那条断言）")
+        print("=" * 78)
+    if expired_exemptions:
+        print("=" * 78)
+        print("BROKEN —— 有豁免**已过期**（删掉它，或者把那行改回值得豁免的样子）")
+        print("=" * 78)
     return 1
 
 
