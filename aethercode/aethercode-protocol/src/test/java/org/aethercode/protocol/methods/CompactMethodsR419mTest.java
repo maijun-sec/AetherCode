@@ -167,8 +167,15 @@ class CompactMethodsR419mTest {
 
     @Test
     void theHistoryCarriesTheRealEvent() {
+        // ★ R480: THE ENGINE OWNS THE EVENT ★ the RPC layer no longer
+        // keeps its own tally of an attempt that reached the
+        // compactor: the engine publishes the outcome (see
+        // QueryEngine.publishCompaction) and the history renders it.
+        // The manual run below produces an outcome the engine
+        // published, so the history holds ONE event -- not two.
         CompactMethods cm = new CompactMethods();
         cm.setCompactRunner(force -> compacted());
+        cm.recordEngineOutcome("s1", compacted());
         cm.run(Map.of("sessionId", "s1"));
 
         List<Map<String, Object>> hist = cm.history(Map.of());

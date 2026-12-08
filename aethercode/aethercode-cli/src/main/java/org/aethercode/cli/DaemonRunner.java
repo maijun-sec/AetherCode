@@ -517,6 +517,13 @@ final class DaemonRunner {
         // compacting anything.
         if (engine instanceof org.aethercode.sdk.AetherCodeEngine sdkCompact) {
             compactRpcs.setCompactRunner(force -> sdkCompact.compactNow(force));
+            // ★ R480: THE ENGINE'S COMPACTION EVENTS ★ the automatic
+            // pre-flight compaction used to announce nothing, so the
+            // compact history only ever held the compactions somebody
+            // asked for over RPC -- the ones that happen on their own
+            // (which is nearly all of them) were invisible.
+            sdkCompact.setOnCompaction(outcome ->
+                    compactRpcs.recordEngineOutcome(sdkCompact.sessionId(), outcome));
             // R419q (B6): the fidelity probe — the SECOND-LEVEL
             // gauge. Every stored compaction can be measured on
             // demand; the automatic measurement is opt-in because it
@@ -767,6 +774,17 @@ final class DaemonRunner {
         // user sent a follow-up message. The stdio path
         // installs the same store at line 159; the HTTP
         // path was missing it.
+        // ★ R480: THE COMPACT SURFACE IS REGISTERED OUTSIDE THE
+        // MEMORY TRY/CATCH ★ it used to sit inside it, so a failing
+        // memory install took the whole compact/* namespace down with
+        // it -- a capability that dies with an unrelated feature.
+        // (The same lesson the ensemble block below already applies.)
+        org.aethercode.protocol.methods.CompactMethods httpCompactRpcs =
+                new org.aethercode.protocol.methods.CompactMethods(
+                        engine instanceof org.aethercode.sdk.AetherCodeEngine sdkHttp
+                                ? sdkHttp.compactor()
+                                : null);
+        http.setCompactMethods(httpCompactRpcs);
         try {
             org.aethercode.memory.LayeredMemoryStore httpMemoryStore =
                     buildMemoryStore(http.methods(),
@@ -851,12 +869,6 @@ final class DaemonRunner {
             // the HTTP daemon, so a stdio-only registration would be
             // another desktop-only -32601 — the exact shape of R720's
             // memory/* and R367's permission/grants.
-            org.aethercode.protocol.methods.CompactMethods httpCompactRpcs =
-                    new org.aethercode.protocol.methods.CompactMethods(
-                            engine instanceof org.aethercode.sdk.AetherCodeEngine sdkHttp
-                                    ? sdkHttp.compactor()
-                                    : null);
-            http.setCompactMethods(httpCompactRpcs);
             // R419m: same runner on the HTTP path — the desktop
             // talks to the HTTP daemon, so a stdio-only wiring
             // would leave the real trigger unreachable.
@@ -871,6 +883,13 @@ final class DaemonRunner {
                         (sessionId, index, blocks, seed) ->
                                 sdkHttpCompact.probeCompactionFidelity(
                                         sessionId, index, blocks, seed));
+                // ★ R480: THE ENGINE'S COMPACTION EVENTS ★ on the HTTP
+                // path too -- it is the path the desktop and the TUI
+                // actually talk to, so a measurement only the stdio
+                // path can reach is a measurement nobody sees.
+                sdkHttpCompact.setOnCompaction(outcome ->
+                        httpCompactRpcs.recordEngineOutcome(
+                                sdkHttpCompact.sessionId(), outcome));
             }
             LOG.info("R371: compact/* (5) registered on http path");
         } catch (Exception memEx) {

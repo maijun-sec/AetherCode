@@ -53,8 +53,27 @@ public record CompactOutcome(
         int afterMessages,
         long beforeTokens,
         long afterTokens,
+        long elapsedMs,
         String reason,
         String strategy) {
+
+    /**
+     * ★ R480: THE SEVEN-ARGUMENT SHAPE STILL BUILDS ★ the timing is
+     * new; the outcome itself is not.  A caller that has no timing
+     * (a compaction that never ran) says {@code 0L} -- and that is
+     * TRUE rather than a placeholder: no compaction work was done.
+     */
+    public CompactOutcome(
+            boolean compacted,
+            int beforeMessages,
+            int afterMessages,
+            long beforeTokens,
+            long afterTokens,
+            String reason,
+            String strategy) {
+        this(compacted, beforeMessages, afterMessages, beforeTokens, afterTokens,
+                0L, reason, strategy);
+    }
 
     /** reason tag for "there is no compactor to run". */
     public static final String REASON_NO_COMPACTOR = "no_compactor";
@@ -62,6 +81,16 @@ public record CompactOutcome(
     public static final String REASON_BELOW_BAND = "below_trigger_band";
     /** reason tag for "the compactor was asked and declined". */
     public static final String REASON_DECLINED = "compactor_declined";
+    /**
+     * ★ R480: THE COMPACTION RAN AND BLEW UP ★
+     *
+     * <p>Before this round a failure came back as
+     * {@link #REASON_DECLINED} -- "the compactor was asked and
+     * declined" -- which is a DIFFERENT fact.  A panel that cannot
+     * tell "the summariser said no" from "the summariser threw" is a
+     * panel that cannot say anything useful when it breaks.
+     */
+    public static final String REASON_FAILED = "compaction_failed";
     /** reason tag for "the compaction ran". */
     public static final String REASON_OK = "ok";
     /** strategy name when nothing was configured. */
@@ -71,6 +100,49 @@ public record CompactOutcome(
     public static CompactOutcome skipped(
             String reason, int beforeMessages, long beforeTokens, String strategy) {
         return new CompactOutcome(
-                false, beforeMessages, beforeMessages, beforeTokens, beforeTokens, reason, strategy);
+                false, beforeMessages, beforeMessages, beforeTokens, beforeTokens,
+                0L, reason, strategy);
+    }
+
+    /**
+     * ★ R480: A COMPACTION THAT RAN AND FAILED ★
+     *
+     * <p>{@code compacted} is false (the transcript was not
+     * replaced) and the reason says why.  The elapsed time is real:
+     * the attempt did work before it broke.
+     */
+    public static CompactOutcome failed(
+            String reason,
+            int beforeMessages,
+            long beforeTokens,
+            long elapsedMs,
+            String strategy) {
+        return new CompactOutcome(
+                false, beforeMessages, beforeMessages, beforeTokens, beforeTokens,
+                elapsedMs, reason, strategy);
+    }
+
+    /**
+     * ★ R480: DID THE ENGINE ACTUALLY TRY TO COMPACT? ★
+     *
+     * <p>★ WHY THIS PREDICATE EXISTS ★ the pre-flight compaction runs
+     * on EVERY turn.  An attempt that never reached the compactor --
+     * no compactor configured, or the transcript still below the
+     * trigger band -- is "nothing happened", and publishing one of
+     * those per turn would fill the history with skips until the
+     * panel's "last compaction" was always a skip.
+     *
+     * <p>★ WHY IT LIVES HERE ★ the reason tag is the engine's own
+     * taxonomy: {@link #REASON_OK} / {@link #REASON_DECLINED} /
+     * {@link #REASON_FAILED} mean "the engine tried";
+     * {@link #REASON_NO_COMPACTOR} / {@link #REASON_BELOW_BAND} mean
+     * "it never did".  A second layer that re-derived the same split
+     * from the string would be a second copy of the taxonomy -- and a
+     * copy that drifts.
+     */
+    public boolean attempted() {
+        return REASON_OK.equals(reason)
+                || REASON_DECLINED.equals(reason)
+                || REASON_FAILED.equals(reason);
     }
 }

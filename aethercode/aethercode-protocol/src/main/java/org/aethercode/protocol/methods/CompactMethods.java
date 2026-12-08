@@ -229,8 +229,11 @@ public final class CompactMethods {
         // structured "skipped" reply to show a non-fatal
         // "auto-compact disabled" badge.
         if (Boolean.TRUE.equals(autoCompactDisabled.get(sessionId)) && !force) {
+            // ★ R480: ts is WHEN, elapsedMs is HOW LONG ★ the refusal
+            // never ran a compaction, so its duration is 0 and the
+            // timestamp is the moment it was refused.
             CompactEvent ev = new CompactEvent(
-                    "skipped", sessionId, 0, 0, t0, "auto-compact disabled");
+                    "skipped", sessionId, t0, 0, 0, 0L, "auto-compact disabled");
             recordEvent(ev);
             Map<String, Object> r = eventToMap(ev);
             r.put("ok", false);
@@ -245,7 +248,7 @@ public final class CompactMethods {
         CompactRunner compactRunner = runner;
         if (compactRunner == null) {
             CompactEvent ev = new CompactEvent(
-                    "skipped", sessionId, 0, 0, t0, "compactor not configured");
+                    "skipped", sessionId, t0, 0, 0, 0L, "compactor not configured");
             recordEvent(ev);
             Map<String, Object> r = eventToMap(ev);
             r.put("ok", false);
@@ -268,7 +271,7 @@ public final class CompactMethods {
             reportCompactFailure(sessionId, failures);
             long ms = System.currentTimeMillis() - t0;
             CompactEvent ev = new CompactEvent(
-                    "failed", sessionId, 0, 0, ms,
+                    "failed", sessionId, System.currentTimeMillis(), 0, 0, ms,
                     e.getMessage() == null ? e.toString() : e.getMessage());
             recordEvent(ev);
             Map<String, Object> r = eventToMap(ev);
@@ -280,7 +283,8 @@ public final class CompactMethods {
         }
         if (outcome == null) {
             CompactEvent ev = new CompactEvent(
-                    "failed", sessionId, 0, 0, System.currentTimeMillis() - t0,
+                    "failed", sessionId, System.currentTimeMillis(), 0, 0,
+                    System.currentTimeMillis() - t0,
                     "the compaction returned no outcome");
             recordEvent(ev);
             Map<String, Object> r = eventToMap(ev);
@@ -295,25 +299,52 @@ public final class CompactMethods {
             consecutiveFailures.remove(sessionId);
         }
         long ms = System.currentTimeMillis() - t0;
+        boolean failed = org.aethercode.core.compact.CompactOutcome.REASON_FAILED
+                .equals(outcome.reason());
         CompactEvent ev = new CompactEvent(
-                outcome.compacted() ? "compacted" : "skipped",
+                outcome.compacted() ? "compacted" : (failed ? "failed" : "skipped"),
                 sessionId,
+                System.currentTimeMillis(),
                 outcome.beforeTokens(),
                 outcome.afterTokens(),
                 ms,
                 outcome.reason());
-        recordEvent(ev);
-        Map<String, Object> r = eventToMap(ev);
+        // ★ R480: THE ENGINE OWNS THE EVENT ★ an attempt that reached
+        // the compactor was ALREADY published by the engine (see
+        // QueryEngine.publishCompaction) -- recording it here too
+        // would put the same compaction in the history twice, under
+        // two slightly different renderings.  An attempt that never
+        // reached the compactor was NOT published, so this layer
+        // records it, and says why.
+        if (!outcome.attempted()) {
+            recordEvent(ev);
+        }
+        // ★ R480: A FAILED COMPACTION IS A FAILURE ★ the engine
+        // reports it as REASON_FAILED; the reply must say so, and the
+        // circuit breaker must count it.  Before this round the SDK
+        // wrapper turned the exception into a plain decline, so the
+        // breaker never tripped and the panel's "auto-compact OFF"
+        // badge could never appear.
+        if (failed) {
+            int failures = consecutiveFailures
+                    .computeIfAbsent(sessionId, k -> new AtomicInteger())
+                    .incrementAndGet();
+            reportCompactFailure(sessionId, failures);
+        }
+        Map<String, Object> r = new LinkedHashMap<>();
         r.put("ok", outcome.compacted());
         r.put("compacted", outcome.compacted());
         r.put("layer", layerOf(outcome.strategy()));
         r.put("strategy", outcome.strategy());
         r.put("beforeMessages", outcome.beforeMessages());
         r.put("afterMessages", outcome.afterMessages());
+        r.put("beforeTokens", outcome.beforeTokens());
+        r.put("afterTokens", outcome.afterTokens());
+        r.put("ms", ms);
         r.put("reason", outcome.reason());
         if (!outcome.compacted()) {
-            r.put("skipped", true);
-            r.put("failed", false);
+            r.put("skipped", !failed);
+            r.put("failed", failed);
         }
         return r;
     }
@@ -501,6 +532,42 @@ public final class CompactMethods {
         }
     }
 
+    /**
+     * ★ R480: THE ENGINE'S COMPACTION EVENT, RENDERED ★
+     *
+     * <p>★ WHY THIS EXISTS ★ the engine compacts on its own initiative
+     * (the pre-flight run at the start of every turn) and used to
+     * announce nothing -- so the history only ever held the
+     * compactions somebody ASKED for over RPC.  The automatic ones,
+     * which are the ones that actually happen, were invisible.
+     *
+     * <p>★ THE ENGINE OWNS THE FACT ★ this method only RENDERS an
+     * outcome the engine produced; it never decides whether a
+     * compaction happened.  The engine's own taxonomy says whether
+     * an attempt reached the compactor at all
+     * ({@link org.aethercode.core.compact.CompactOutcome#attempted()}),
+     * and an attempt that did not is not an event.
+     *
+     * @param sessionId the session the compaction happened in
+     * @param outcome   the engine's outcome
+     */
+    public void recordEngineOutcome(
+            String sessionId,
+            org.aethercode.core.compact.CompactOutcome outcome) {
+        if (outcome == null) return;
+        if (!outcome.attempted()) return;
+        boolean failed = org.aethercode.core.compact.CompactOutcome.REASON_FAILED
+                .equals(outcome.reason());
+        recordEvent(new CompactEvent(
+                outcome.compacted() ? "compacted" : (failed ? "failed" : "skipped"),
+                sessionId == null ? "default" : sessionId,
+                System.currentTimeMillis(),
+                outcome.beforeTokens(),
+                outcome.afterTokens(),
+                outcome.elapsedMs(),
+                outcome.reason()));
+    }
+
     /** Engine hook: trip the circuit breaker for a session
      *  after the configured number of consecutive
      *  failures. The T-141 / §2.6 contract says
@@ -520,12 +587,29 @@ public final class CompactMethods {
     //  DTO
     // ------------------------------------------------------------------
 
-    /** Compact event shape. Kept tiny — the LogViewer /
-     *  TUI pair this with the existing stream_event
-     *  notification to render the full event detail. */
+    /**
+     * Compact event shape. Kept tiny — the LogViewer /
+     * TUI pair this with the existing stream_event
+     * notification to render the full event detail.
+     *
+     * <p>★ R480: THE EVENT CARRIES ITS OWN TIMESTAMP ★
+     *
+     * <p>★ WHY ★ the client reads {@code lastEvent.ts} to answer
+     * "when did the last compaction happen?" -- and the daemon never
+     * sent a {@code ts}.  The client's declared type had one, so the
+     * type read as if the field were there; on the wire it was not,
+     * and the panel's "last compaction" line stayed empty forever.
+     *
+     * <p>★ AND WHY {@code elapsedMs} IS NOT THE TIMESTAMP ★ the two
+     * are different facts: {@code ts} is WHEN, {@code elapsedMs} is
+     * HOW LONG.  The refusals used to pass a wall-clock millisecond
+     * into the {@code elapsedMs} slot, so the history claimed a
+     * compaction took 1.7 trillion milliseconds.
+     */
     public record CompactEvent(
             String kind,
             String sessionId,
+            long ts,
             long beforeTokens,
             long afterTokens,
             long elapsedMs,
@@ -536,6 +620,8 @@ public final class CompactMethods {
         Map<String, Object> r = new LinkedHashMap<>();
         r.put("kind",         ev.kind());
         r.put("sessionId",    ev.sessionId());
+        // ★ R480: the timestamp the client reads ★
+        r.put("ts",           ev.ts());
         r.put("beforeTokens", ev.beforeTokens());
         r.put("afterTokens",  ev.afterTokens());
         r.put("ms",           ev.elapsedMs());

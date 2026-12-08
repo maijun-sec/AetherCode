@@ -2696,11 +2696,36 @@ public class AetherCodeEngine implements Subagent.SubagentEngine {
         } catch (RuntimeException ex) {
             java.util.logging.Logger.getLogger(AetherCodeEngine.class.getName())
                     .warning("R419m compactNow failed: " + ex.getMessage());
-            return org.aethercode.core.compact.CompactOutcome.skipped(
-                    org.aethercode.core.compact.CompactOutcome.REASON_DECLINED,
+            // ★ R480: A FAILURE IS NOT A DECLINE ★ the engine has
+            // already published the failure as an event (see
+            // QueryEngine.publishCompaction), so this reply must say
+            // the same thing -- otherwise the history says "failed"
+            // and the reply says "declined", and the two stories
+            // disagree about the same attempt.
+            return org.aethercode.core.compact.CompactOutcome.failed(
+                    org.aethercode.core.compact.CompactOutcome.REASON_FAILED,
                     appState == null ? 0 : appState.transcript().size(), 0,
+                    0L,
                     org.aethercode.core.compact.CompactOutcome.STRATEGY_NONE);
         }
+    }
+
+    /**
+     * ★ R480: install the subscriber for the engine's compaction
+     * events. ★
+     *
+     * <p>The daemon points this at the compact history, so the
+     * AUTOMATIC pre-flight compaction lands in the same place as the
+     * manual one.  Before this round the automatic compaction was
+     * never announced at all, and the compact history only ever held
+     * the compactions somebody asked for over RPC.
+     *
+     * @param hook the subscriber, or null to clear it
+     */
+    public void setOnCompaction(
+            java.util.function.Consumer<org.aethercode.core.compact.CompactOutcome> hook) {
+        if (queryEngine == null) return;
+        queryEngine.setOnCompaction(hook);
     }
 
     /** per-process metrics collector. Returns counters and

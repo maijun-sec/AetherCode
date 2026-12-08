@@ -1055,6 +1055,59 @@ this row is open. (A gate that said "the whole CLI must be ASCII" would be
 **wrong**: the CLI legitimately prints Chinese category names, and a gate that
 misstates the product's contract is worse than no gate.)
 
+### B60 · CLOSED (R480) -- the engine OWNS the compaction events, so the history sees the compactions that actually happen
+
+**Shape:** the engine compacts on its own initiative -- the pre-flight run
+at the start of every turn -- and announced nothing.  The compact history
+therefore only ever held the compactions somebody ASKED for over RPC.
+
+⇒ **A history that cannot see the automatic compactions is not a history
+of compactions.**  It shows the rare case and hides the common one.
+
+⇒ **The owner is the layer that knows.**  `QueryEngine` publishes the
+outcome of every attempt that actually reached the compactor; the
+protocol layer only RENDERS it.  ⇒ the RPC layer keeps no second tally,
+so a compaction is not recorded twice under two renderings.
+
+⇒ **Three more breaks found on the way** (all measured, not guessed):
+
+1. **The event carried no timestamp.**  The client reads `lastEvent.ts`
+   -- and the daemon never sent one, so the panel's "last compaction"
+   was empty forever.  ⇒ the event carries its own `ts` now, and `ms`
+   says HOW LONG (the two refusals used to pass a wall-clock
+   millisecond into the duration slot, so the history claimed a
+   compaction took 1.7 trillion milliseconds).
+2. **A failure was a decline.**  The SDK wrapper turned the exception
+   into "the compactor declined", so the circuit breaker never tripped
+   and the panel's "auto-compact OFF" badge could never appear.  ⇒ there
+   is a separate `compaction_failed` reason now, and a failure is
+   counted and trips the breaker.
+3. **The HTTP path registered `compact/*` INSIDE the memory install's
+   try block.**  ⇒ a failing memory install took the whole `compact/*`
+   namespace down with it.  ⇒ it is registered outside it now (the
+   lesson the ensemble block already applies).
+
+**What it buys:** the status bar's "↓ compacted" hint and the
+`/context` panel's "last compaction" line are wired to a real number
+for the first time -- and the number is the automatic compaction, which
+is the one that actually happens.
+
+⇒ **AND A GATE, because the Java tests are not in the manifest.**
+`scripts/check-compaction-telemetry.py` -- nine invariants, eight
+reverse checks (one of which must stay GREEN): the engine publishes its
+outcome, the daemon wires it on BOTH transports, the event carries a
+timestamp, the RPC layer keeps no second tally, the HTTP registration
+sits outside the memory install's try block, and a failure has its own
+reason.  ⇒ ★ **an invariant only the Java tests know about is an
+invariant the fast gates cannot see** -- and R474 shipped with a RED TUI
+suite while the manifest reported every gate green.
+
+**★ AND WHAT THIS ROUND DID NOT CLOSE ★** the TUI's own compact client
+(`aethercode-tui/src/compact-rpc.ts`) has no production caller at all,
+declares a shape the daemon never sends, and subscribes to a
+`compact/event` push that nobody produces.  ⇒ that is now REGISTERED as
+its own row (§7.2 row 130), with the ruling: delete it, do not wire it.
+
 ### B59 · CLOSED (R479) -- every item-level row of the gap register carries a status, and the status is a FIELD the gate owns
 
 **Shape:** the state of a gap row used to live in its PROSE.  A §7.2 row
@@ -1151,8 +1204,8 @@ coupling it was meant to remove. Slug uniqueness is checkable from the
 register; "this slug still points at the thing we registered" is checkable
 only by the human who chose it.
 
-**Why it is its own round:** 160 item-level rows carry an identity today
-  (§2.3 8 + §三 17 + §四 6 + §五 1 + §7.2 128). Each needs a slug **chosen on
+**Why it is its own round:** 162 item-level rows carry an identity today
+  (§2.3 8 + §三 17 + §四 6 + §五 1 + §7.2 130). Each needs a slug **chosen on
 purpose**, and a bulk-generated set would be derived from the current text --
 i.e. the failure, spelled differently. One round, one decision for every row
 that does not have one yet, plus the uniqueness gate.
@@ -5142,6 +5195,7 @@ starts from the truth):
 | 97 | **十项同意矩阵接上了：守护进程成为答案的唯一主人并发布它，两个渲染面各画一份「已发布的答案」；三个 TUI 死组件与一个桌面死组件连同钉着它们的测试一起删掉** —— 波次 98 / R477（收 **B49**）：① ★ **缺陷属实**：那份十项矩阵**修前零调用方**，而两个渲染面各自维护了一份**自己的答案清单** ⇒ **两份拷贝已经漂了**（桌面活面四个按钮、TUI 活面八个键位，**两边都没有按范围区分的 deny，也没有那对通配**）；② ★ **裁定：接线** —— 守护进程在 `permission_request` 载荷里**发布**矩阵，渲染器只提供**措辞**；答案**按 `optionIndex` 回**、**scope 随答案上 wire** ⇒ 守护进程**自己装规则**（标准答案 ⇒ 工具规则；通配答案 ⇒ **类别规则**）⇒ **一扇门**而不是两扇；③ ★ **顺带修掉五个真 bug**：热键查表**大小写不敏感** ⇒ 全部「记住」类选项**不可达**；`permissionResponseParams` **收了 scope 却从不发** ⇒ 「从今以后」那一半**从来没到过运行时**；**通配主体取的是第一个类别**（＝「允许所有 bash 命令」）⇒ 现在取最具体那个（真实规则表的约定是「宽在前、窄在后」）；**守护进程注册日志里的「方法数」已经漂了三次**（写着 9 / 5 / 5，实际 11 / 3 / 7）⇒ 那是注册表的**第二份拷贝** ⇒ **数删掉、名字留下**（同一轮订正了 `DaemonRunner` 注释里那份**已删行为**的清单）；**客户端允许两个答案共用一个热键** ⇒ 第二个答案**永远选不到** ⇒ 这样的矩阵现在按**读不出来**处理；④ ★ **死组件删除而不是保留** ⇒ 桌面那条**只被设成 `null`** 的 `consentRequestId` 全套管线一并下线；⑤ ★ **新门禁** `scripts/check-consent-options.py`（**9 条不变量 + 12 条反向验**）—— 判据是「渲染面真的画了它」，不是「文件里提到矩阵」（第一版按 token 判 ⇒ **它自己的两条反向验活了下来**）；⑥ **代价**：那十项答案现在**真的摆在用户面前**了，而其中一粒是「允许全部 `shell.package_install`」⇒ 类别规则仍宽于单条规则；⑦ ★★ **顺带关掉一个测量洞**：TUI 那套门禁**既不在清单里也不在排除表里** ⇒ **R474 就带着一套红着的 TUI 提交**（十道断言红在两个文件里）⇒ ⇒ **「清单里的门禁全绿」是关于清单的证据，不是关于那套门禁的证据** ⇒ ⇒ TUI 套件（除变异电池外）现在**自己就是一道门禁**（`scripts/check-tui-suite.py`），变异电池进**排除表并写明为什么慢**，包内运行器按**自己的位置**解析包目录 ⇒ 「必须在包目录跑」变成**构造上不可能搞错** | `ConsentOptionMatrix` / `CategoryMatcher` / `AetherCodeMethods` / `PermissionPromptBanner` / `permissionOptions` / `check-consent-options.py` / `check-tui-suite.py` / `run-suite.mjs` | 98 | *this round* |
 | 98 | **登记册的每一行 item-level 缺口现在都有自己的稳定 slug，而键不再住在文章的文字里** —— 波次 99 / R478（收 **B17**）：① ★ **缺陷**：行的身份是 `<文章> <节> <序>` 与文章自己的标题 ⇒ 对方改一次文章，**键就失联**，而登记册的行数与计数**一个都不动** ⇒ ⇒ **什么都不会红** —— 这不是「过期」，是「键解析不出来了」；② ★ **修法**：159 行各给一个**短 ASCII slug**（`<scope>-<nn>-<claim>`），**取自该行的实质**、**只分配一次**、**永不重新推导** ⇒ 文章的节号 / 序 / 标题降级为**被记录的属性**；★ **scope 与 nn 全是我方自己的编号**（博客的编号一个都不进 slug —— 那正是要摆脱的耦合）；③ ★ **门禁** `scripts/check-item-slug-uniqueness.py`（**6 条不变量 + 6 项反向验**）—— **只读登记册**（★ 一道去文章里解析 slug 的门禁会把耦合又装回来）⇒ 它核「每一行都有 slug」「slug 是小写 ASCII kebab-case」「没有两行共用一个」「博客行的 slug 前缀是它自己的文章」「编号是登记册自己的序列」「行数与 slug 数相等」⇒ ⇒ ★ **其中一条反向验必须保持绿**：把 slug 改成另一个唯一的、形状正确的 slug，门禁**不许红** —— 「这个 slug 还指着当初那条缺口吗」**只有当初挑它的那个人能回答** ⇒ ⇒ ⇒ **★ 「措辞」那一半是人的，门禁只管「形状与唯一性」**；④ ★ **代价**：每张 item-level 表多一列；**slug 是冻结的**（行的措辞以后可以改，slug 不改）⇒ ⇒ 而这正是它要的：键不再随措辞漂 | `check-item-slug-uniqueness.py` / `blog-gap-status` / `gap-register-r419-backlog` | 99 | *this round* |
 | 99 | **登记册的每一行 item-level 缺口现在都带一个状态，而状态是一个字段 —— 不是散文里的一句话** —— 波次 100 / R479（收 **B59**）：① ★ **缺陷**：状态住在**散文**里 ⇒ 一轮关掉一个缺口，不必碰那句散文 ⇒ **什么都不会红** —— 回源核 §7.2 剩下那 20 行「未修 / 部分修」，**11 行其实早已修好、或原判据已过期**（R425 / R431 / R443 / R471 / R472 / R473 / R474 / R420u），而登记册仍写着相反的话 ⇒ ⇒ **真正的残余只有 9 条**（`compact/history` 收不到自动预检压缩 / `PermissionAuditLog` 零生产调用方 / TUI 没有 `setProfile` 入口 / 衰减的第二条触发路径 / `PERSIST_MARKERS` 只认落点词 / `PlanClassifier` 零生产调用方 / 「本轮没有摘要」的裁决 / 规则表的严重度零生产读者 / spring-ai 适配器没有 defense-in-depth）；② ★ **修法**：§7.2 加一列「状态」（四种词汇 **已修 / 部分修 / 未修 / 过期**，与 §2.4 同一套），**127 行的值全部从正文自己的标记里抽出来** ⇒ ★ **两份拷贝必须一致** ⇒ 新门禁 `scripts/check-blog-register-status.py`（**5 条不变量 + 6 项反向验**，含一条**必须保持绿**）⇒ ⇒ ⇒ **⇒ 一轮重读从此是「一列的 diff」**；③ ★ **顺带修掉三道门禁自己的一个洞**：它们按**列索引**读这张表 ⇒ **表结构的第二份拷贝** ⇒ 改成**按列名解析**（★ **静默读错列的门禁照样报绿**）；④ ★ **门禁当场抓出账本的一个真洞**：R419e 关掉了 §7.2 第 4 行，而**整个仓库里没有任何别处提到过它** ⇒ 账本补上（另一处洞是**门禁自己的**：它按整节切账本，把 §7.1d / §7.1e 也切掉了，而 R419h 恰恰记在那两节里 ⇒ 改成只切**表**）| `check-blog-register-status.py` / `blog-gap-status` / `gap-register-r419-backlog` | 100 | *this round* |
+| 100 | **压缩面现在说实话：引擎成为压缩事件的唯一主人，自动预检压缩第一次进 `compact/history`，事件自带 `ts`，失败不再被吞成「拒绝」** —— 波次 101 / R480（收 **B60**）：① ★ **缺陷**：引擎的自动压缩（每轮 query 之前那次 `QueryEngine.compactNow`）**从不发布任何事件** ⇒ `CompactMethods.recordEvent` 的唯一调用者是 `CompactMethods` 自己 ⇒ 环里只有「有人问过 RPC」的那些压缩 ⇒ ⇒ ★ **而自动压缩才是常态** ⇒ 一个只看得见手动那半边的历史，看见的正是**罕见的那一半**；② ★ **修法**：**引擎是唯一主人** —— `QueryEngine.onCompaction` 在**真正问过压缩器**的那一次尝试结束时发布 `CompactOutcome`（`attempted()` 为真的那几种），守护进程接到 `CompactMethods.recordEngineOutcome` ⇒ ⇒ ★ **RPC 层不再自己记一份** ⇒ ⇒ **一份事实只有一份拷贝** ⇒ 手动那半边也不再被记两次；③ ★ **顺带量到三处真断**：**事件没有时间戳**（客户端读 `lastEvent.ts`，守护进程从不发 ⇒ 面板永远空着）· **失败被吞成拒绝**（⇒ 断路器永远不跳、徽章永远不出现）· **HTTP 的 `compact/*` 注册在内存安装的 try 块里**（⇒ 一次无关的失败带走整个命名空间）；④ ★ **代价**：`CompactOutcome` 多了一个 `elapsedMs`（七参构造仍在 ⇒ 既有调用点不受影响）；⑤ ★ **测试**：core 的 `QueryEngineCompactionEventsR480Test`（4 例）＋ protocol 的 `CompactMethodsR480Test`（6 例）；⑥ ★ **新门禁** `scripts/check-compaction-telemetry.py`（**9 条不变量 + 8 项反向验**，含一条**必须保持绿**）⇒ ⇒ ★ **为什么要有这道门禁**：**Java 模块的测试不在门禁清单里** ⇒ ⇒ ⇒ **只被 Java 测试守着的变量，是快门禁看不见的变量**| `QueryEngine.publishCompaction` / `CompactMethods.recordEngineOutcome` / `AetherCodeEngine.setOnCompaction` | 101 | *this round* |
 
 ★ **the Wave cell is the wave that added the row** -- that is what it is
 for rows 1-40 and for rows 60+. **For rows 41-59 it duplicates the row

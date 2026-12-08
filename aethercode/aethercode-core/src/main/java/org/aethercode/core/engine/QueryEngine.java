@@ -231,6 +231,35 @@ public class QueryEngine {
     private volatile java.util.function.Consumer<String> onTurnBoundary = s -> {};
 
     /**
+     * ★ R480: THE ENGINE'S COMPACTION EVENTS ★
+     *
+     * <p>★ WHY THIS HOOK EXISTS ★ the engine compacts on its own
+     * initiative -- the pre-flight run at the start of every turn --
+     * and NOTHING announced it.  The compact history therefore only
+     * ever held the compactions somebody ASKED for over RPC: the
+     * automatic ones, which are the ones that actually happen, were
+     * invisible.  A panel that shows the manual ones and hides the
+     * automatic ones shows the rare case and hides the common one.
+     *
+     * <p>★ THE ENGINE IS THE OWNER ★ the outcome is published HERE,
+     * at the one place that knows what happened, and every consumer
+     * (the compact history, the status bar) renders THAT.  The
+     * alternative -- each layer keeping its own tally -- is how the
+     * surface ended up with a history that only saw RPC-driven
+     * compactions.
+     *
+     * <p>★ WHAT IS NOT PUBLISHED ★ an attempt that never reached the
+     * compactor ({@link org.aethercode.core.compact.CompactOutcome#attempted()}
+     * is false) is not an event: the pre-flight runs on every turn,
+     * so those would fill the history with skips.
+     *
+     * <p>Failures are swallowed -- a broken subscriber must never
+     * break a user's turn.
+     */
+    private volatile java.util.function.Consumer<org.aethercode.core.compact.CompactOutcome>
+            onCompaction = o -> {};
+
+    /**
      * R415: the engine's own CONSISTENCY PROBE, asked once at the end of a
      * turn.
      *
@@ -411,6 +440,21 @@ public class QueryEngine {
      */
     public void setOnTurnBoundary(java.util.function.Consumer<String> hook) {
         this.onTurnBoundary = hook == null ? s -> {} : hook;
+    }
+
+    /**
+     * ★ R480: install the subscriber for the engine's compaction
+     * events. ★
+     *
+     * <p>The daemon points this at the compact history, so the
+     * AUTOMATIC pre-flight compaction lands in the same place as the
+     * manual one -- one history, one story.
+     *
+     * @param hook the subscriber, or null to clear it
+     */
+    public void setOnCompaction(
+            java.util.function.Consumer<org.aethercode.core.compact.CompactOutcome> hook) {
+        this.onCompaction = hook == null ? o -> {} : hook;
     }
 
     /** ★ R416: THE TURN-COUNT CAP IS ENFORCED ★ this javadoc used to say
@@ -923,6 +967,8 @@ public class QueryEngine {
                 + "compactor=" + (compactor == null ? "null" : compactor.getClass().getSimpleName())
                 + ", appState.contextWindow=" + appState.contextWindow()
                 + ", transcriptSize=" + appState.transcript().size());
+        // ★ R480: the clock for the event's elapsed time ★
+        final long t0 = System.currentTimeMillis();
         int beforeMessages = appState.transcript().size();
         long beforeTokens = estimateTranscriptTokens();
         if (compactor == null) {
@@ -1041,11 +1087,29 @@ public class QueryEngine {
         // summarise anyway - otherwise the effective trigger
         // would be the larger of two numbers again.
         // A forced run skips the band entirely.
-        var spliced = force
-                ? compactor.summarizeNow(messages)
-                : compactor.compact(messages);
-        if (spliced == null && !force) {
-            spliced = compactor.summarizeNow(messages);
+        java.util.List<Message> spliced;
+        try {
+            spliced = force
+                    ? compactor.summarizeNow(messages)
+                    : compactor.compact(messages);
+            if (spliced == null && !force) {
+                spliced = compactor.summarizeNow(messages);
+            }
+        } catch (RuntimeException | Error compactorFailure) {
+            // ★ R480: A COMPACTION THAT BLEW UP IS AN EVENT ★
+            // Before this round the exception escaped with nothing
+            // published, so the history showed nothing at all -- and
+            // the caller could not tell "the summariser declined"
+            // from "the summariser threw".  Publish the failure,
+            // then let the exception take its usual course (the SDK
+            // wrapper turns it into a failed outcome, and the
+            // pre-flight catches it so a turn never dies of it).
+            publishCompaction(org.aethercode.core.compact.CompactOutcome.failed(
+                    org.aethercode.core.compact.CompactOutcome.REASON_FAILED,
+                    beforeMessages, current,
+                    System.currentTimeMillis() - t0,
+                    cfg.strategy().wire()));
+            throw compactorFailure;
         }
         boolean installed = false;
         if (spliced != null && spliced != messages) {
@@ -1100,16 +1164,44 @@ public class QueryEngine {
         }
         int afterMessages = appState.transcript().size();
         long afterTokens = estimateTranscriptTokens();
-        return new org.aethercode.core.compact.CompactOutcome(
-                installed,
-                beforeMessages,
-                afterMessages,
-                current,
-                afterTokens,
-                installed
-                        ? org.aethercode.core.compact.CompactOutcome.REASON_OK
-                        : org.aethercode.core.compact.CompactOutcome.REASON_DECLINED,
-                cfg.strategy().wire());
+        org.aethercode.core.compact.CompactOutcome outcome =
+                new org.aethercode.core.compact.CompactOutcome(
+                        installed,
+                        beforeMessages,
+                        afterMessages,
+                        current,
+                        afterTokens,
+                        System.currentTimeMillis() - t0,
+                        installed
+                                ? org.aethercode.core.compact.CompactOutcome.REASON_OK
+                                : org.aethercode.core.compact.CompactOutcome.REASON_DECLINED,
+                        cfg.strategy().wire());
+        // ★ R480: PUBLISH THE OUTCOME ★ this is the one place that
+        // knows what the compaction did, so it is the one place that
+        // says it.  Every path into this method either ends here or
+        // returns an outcome that was never attempted (and therefore
+        // is not an event).
+        publishCompaction(outcome);
+        return outcome;
+    }
+
+    /**
+     * ★ R480: publish one compaction outcome to the subscriber. ★
+     *
+     * <p>★ BEST EFFORT ★ a subscriber that throws must never break
+     * the user's turn -- the compaction already happened; failing to
+     * announce it is a reporting problem, not a reason to lose the
+     * transcript.
+     */
+    private void publishCompaction(org.aethercode.core.compact.CompactOutcome outcome) {
+        if (outcome == null) return;
+        if (!outcome.attempted()) return;
+        try {
+            onCompaction.accept(outcome);
+        } catch (RuntimeException subscriberFailure) {
+            LOG.warn("R480: the compaction subscriber failed: {}",
+                    subscriberFailure.getMessage());
+        }
     }
 
     /**
