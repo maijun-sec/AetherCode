@@ -533,6 +533,23 @@ export interface MetricsSnapshot {
   fidelityProbes?: number;
   /** the last probe's score, 0..1; 0.0 when no probe ran. */
   lastFidelityScore?: number;
+  /**
+   * R469: how many MEMORY-side compressions were fidelity-measured.
+   *
+   * ★ NOT THE TRANSCRIPT SIDE'S PROBE COUNT ★ that one is
+   * `fidelityProbes`. This one counts the MEMORY side's own retention
+   * measurements — deterministic, no model call, measured on every
+   * memory-side compression.
+   */
+  memoryFidelityProbes?: number;
+  /**
+   * R469: the last measured memory-side fidelity score, 0..1.
+   *
+   * ★ A DIFFERENT MEASUREMENT FROM `lastFidelityScore` ★ that one is a
+   * MODEL probe (could a summary be turned back into the original?); this
+   * one is the retention rate over the block's identity tokens.
+   */
+  lastMemoryFidelityScore?: number;
 }
 
 export interface TraceSummary {

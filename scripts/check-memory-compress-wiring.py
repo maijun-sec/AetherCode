@@ -37,13 +37,14 @@ regress into "the model is asked" being a claim rather than a fact:
 ★ R420r (B23): AND THE MEMORY SIDE MUST HAVE ITS OWN COUNTERS ★
 
 The blog's next sub-claim was "the memory-side compression still has no
-counters of its own" — and it was true: the transcript side has TWELVE
-compression counters and every one of them answers "how much", while the
-memory side had NONE. So "the memory side never compressed" and "the
-memory side compressed five times and every summary was a placeholder
-line" were the same number, and both looked like "nothing happened".
-The two failures have opposite fixes (a threshold problem vs a wiring
-problem), so they must not share a number.
+counters of its own" — and it was true: the transcript side has ELEVEN
+compression counters (the twelfth counter in the same class,
+``l3DedupHits``, belongs to the TOOL EXECUTOR) and every one of them
+answers "how much", while the memory side had NONE. So "the memory side
+never compressed" and "the memory side compressed five times and every
+summary was a placeholder line" were the same number, and both looked
+like "nothing happened". The two failures have opposite fixes (a threshold
+problem vs a wiring problem), so they must not share a number.
 
   8. the memory module declares the reporter seam
      (``MemoryCompressionReporter.record(boolean)``) — the place where
@@ -64,6 +65,28 @@ problem), so they must not share a number.
      into nothing, forever.  (R430: the collector arrives as a
      ``Supplier<MetricsCollector>`` ⇒ the gate requires the reporter's
      body to CALL that supplier, whatever the supplier is named.)
+
+★ R469 (B21 follow-up): AND THE MEMORY SIDE MUST MEASURE ITS OWN FIDELITY ★
+
+The three counters say WHERE a summary came from, never WHAT it kept — so
+"every summary kept everything" and "every summary kept nothing" travelled
+the same seam and looked the same on the wire. The peer session asked the
+question the numbers still could not answer: "after this round's
+compression, how much fidelity is left?"
+
+ 13. the reporter seam carries the whole compression — an EVENT with the
+     flags, the entry counts AND the fidelity score, not a bare boolean.
+     A seam that can only say "model or fallback" cannot answer the
+     question.
+ 14. BOTH compression decision points MEASURE the fidelity — the score is
+     computed where the compression happens, on every compression, with no
+     model call. A path that reports without measuring keeps the gauge at
+     zero forever, and a zero gauge reads like "nothing was kept".
+ 14. the collector publishes the memory side's fidelity pair — the probe
+     count and the last score — because a number nobody can read is a
+     number nobody has.
+ 15. the builder's reporter FORWARDS the measured score into the
+     collector — a score that stops at the seam is a score nobody has.
 
 ★ THREE STATES, NOT TWO ★ (same rule as ``check-blog-baseline.py``)
 
@@ -129,10 +152,12 @@ MEMORY = "aethercode/aethercode-memory/src/main/java/org/aethercode/memory/Proje
 MEMORY_STORE = "aethercode/aethercode-memory/src/main/java/org/aethercode/memory/ProjectMemoryStore.java"
 MEMORY_LAYERED = "aethercode/aethercode-memory/src/main/java/org/aethercode/memory/LayeredMemoryStore.java"
 MEMORY_REPORTER = "aethercode/aethercode-memory/src/main/java/org/aethercode/memory/MemoryCompressionReporter.java"
+MEMORY_FIDELITY = "aethercode/aethercode-memory/src/main/java/org/aethercode/memory/MemoryCompressionFidelity.java"
 JUDGE = "aethercode/aethercode-core/src/main/java/org/aethercode/core/eval/ChatClientJudge.java"
 
 ALL_FILES = (CORE_CHAT, CORE_METRICS, PROTOCOL, CLI, CLI_WIRING, MEMORY,
-             MEMORY_STORE, MEMORY_LAYERED, MEMORY_REPORTER, JUDGE)
+             MEMORY_STORE, MEMORY_LAYERED, MEMORY_REPORTER, MEMORY_FIDELITY,
+             JUDGE)
 
 
 # --------------------------------------------------------------- comment strip
@@ -390,9 +415,17 @@ def run_checks(root: Path):
     if not re.search(r"interface\s+MemoryCompressionReporter\s*\{", reporter_iface):
         problems.append("8. `MemoryCompressionReporter` no longer declares the seam the "
                         "memory-side compression reports into")
-    elif not re.search(r"void\s+record\s*\(\s*boolean\s+usedModelSummary\s*\)", reporter_iface):
+    elif not re.search(r"void\s+record\s*\(\s*Event\s+event\s*\)", reporter_iface):
         problems.append("8. `MemoryCompressionReporter` no longer declares "
-                        "`record(boolean usedModelSummary)` — the seam cannot say WHICH branch was taken")
+                        "`record(Event event)` — the seam must carry the WHOLE "
+                        "compression, not a bare flag")
+    elif not re.search(r"record\s+Event\s*\(", reporter_iface):
+        problems.append("8. `MemoryCompressionReporter` declares no `Event` — the seam "
+                        "has nowhere to put the fidelity score")
+    elif not (re.search(r"boolean\s+fidelityMeasured\s*[,)]", reporter_iface)
+              and re.search(r"double\s+fidelityScore\s*[,)]", reporter_iface)):
+        problems.append("8. the `Event` does not carry the fidelity fields — the seam "
+                        "still cannot say WHAT the summary kept")
     else:
         checked += 1
 
@@ -485,34 +518,143 @@ def run_checks(root: Path):
                 else:
                     checked += 1
 
+    # -- 13. BOTH decision points MEASURE the fidelity ------------------
+    # ★ WHY THIS IS ITS OWN INVARIANT ★ the reporters could report the
+    #   flag and no score, and every gauge would read zero — and a zero
+    #   gauge reads like "nothing was kept", which is a claim, not a
+    #   measurement.  The score has to be COMPUTED where the compression
+    #   happens, on every compression.
+    if store_body is None:
+        problems.append("13. could not locate `ProjectMemoryStore.compressChangeBlock`")
+    elif "MemoryCompressionFidelity.measure(" not in store_body:
+        problems.append("13. `ProjectMemoryStore.compressChangeBlock` REPORTS without "
+                        "MEASURING — the gauge would stay at zero, and a zero gauge "
+                        "reads like 'nothing was kept'")
+    elif comp_body is None:
+        problems.append("13. could not locate `ProjectMemoryCompressor.maybeCompress`")
+    elif "MemoryCompressionFidelity.measure(" not in comp_body:
+        problems.append("13. `ProjectMemoryCompressor.maybeCompress` REPORTS without "
+                        "MEASURING — a second decision point with a blind spot")
+    elif not re.search(r"static\s+Probe\s+measure\s*\(\s*List<String>\s+entries",
+                        sources[MEMORY_FIDELITY]):
+        problems.append("13. `MemoryCompressionFidelity` does not declare the measurement "
+                        "the two paths call — the gauge has no definition")
+    else:
+        checked += 1
+
+    # -- 14. the collector DECLARES and PUBLISHES the fidelity pair ----
+    for field, key in (("memoryFidelityProbes", "memoryFidelityProbes"),
+                       ("lastMemoryFidelityScore", "lastMemoryFidelityScore")):
+        if not re.search(r"AtomicLong\s+%s\s*=" % field, metrics):
+            problems.append("14. `MetricsCollector` has no `%s` counter — the memory "
+                            "side's fidelity score has nowhere to land" % field)
+            break
+        if ('m.put("%s",' % key) not in metrics:
+            problems.append("14. `MetricsCollector.snapshot()` does not publish `%s` — "
+                            "a score nobody can read is a score nobody has" % key)
+            break
+    else:
+        checked += 1
+
+    # -- 15. the builder FORWARDS the score into the collector ---------
+    # ★ THE SEAM IS NOT THE END OF THE LINE ★ the reporter in the
+    #   builder is the only production implementation of the seam, so if
+    #   it drops the score, the score never reaches the wire.
+    if not builders:
+        problems.append("15. could not locate the method that builds the LayeredMemoryStore")
+    else:
+        build_params, build_body = builders[0]
+        rep = re.search(r"MemoryCompressionReporter\s+reporter\s*=\s*", build_body)
+        if not rep:
+            problems.append("15. the store's builder declares no reporter — the memory-side "
+                            "compression reports into nothing")
+        else:
+            rep_body = body_after(build_body, rep.end() - 1)
+            if rep_body is None:
+                problems.append("15. could not read the reporter's body")
+            else:
+                # ★ THE SCORE MUST REACH THE COLLECTOR ★ asking "does
+                #   the body MENTION fidelityScore()" is not enough: the
+                #   reporter also LOGS it, so a mention says nothing about
+                #   the forwarding.  The gate asks what is handed to the
+                #   collector's `incMemoryCompression(...)`.
+                call = re.search(r"incMemoryCompression\s*\(([^;]*?)\)\s*;", rep_body, re.S)
+                if call is None:
+                    problems.append("15. the reporter never calls the collector's "
+                                    "`incMemoryCompression(...)` — the measured score "
+                                    "stops at the seam and nobody ever reads it")
+                elif ("fidelityScore" not in call.group(1)
+                      or "fidelityMeasured" not in call.group(1)):
+                    problems.append("15. the reporter does NOT hand the measured fidelity "
+                                    "score to the collector — the score stops at the seam "
+                                    "and nobody ever reads it")
+                else:
+                    checked += 1
+
     return checked, problems
 
 
 # ------------------------------------------------------------------ reverse
 REVERSE_MUTATIONS = [
+    # ★ THE EXPECTED FRAGMENT ★ every mutation names the problem it is
+    #   supposed to trigger -- because "the gate went red" is not a
+    #   conclusion: a mutation can turn the gate red for a DIFFERENT
+    #   reason (and then the invariant it claims to test was never
+    #   measured at all).  This gate's first version only asked "did any
+    #   problem appear", and a single stale invariant made every mutation
+    #   look caught.
     ("8. the reporter seam's `record` declaration",
-     MEMORY_REPORTER, "void record(boolean usedModelSummary);", ""),
+     MEMORY_REPORTER, "void record(Event event);", "",
+     "record(Event event)"),
+    ("8. the event's fidelity fields",
+     MEMORY_REPORTER, "double fidelityScore) { }", "double nothing) { }",
+     "does not carry the fidelity fields"),
     ("9. the store's report call",
-     MEMORY_STORE, "reporter.record(usedModelSummary);", ""),
+     MEMORY_STORE, "reporter.record(new MemoryCompressionReporter.Event(", "",
+     "compressChangeBlock` never REPORTS"),
     ("9. the compressor's report call",
-     MEMORY, "reporter.record(usedModelSummary);", ""),
+     MEMORY, "reporter.record(new MemoryCompressionReporter.Event(", "",
+     "maybeCompress` never REPORTS"),
+    ("13. the store's fidelity measurement",
+     MEMORY_STORE, "MemoryCompressionFidelity.measure(", "MemoryCompressionFidelity.measureLater(",
+     "compressChangeBlock` REPORTS without"),
+    ("13. the compressor's fidelity measurement",
+     MEMORY, "MemoryCompressionFidelity.measure(", "MemoryCompressionFidelity.measureLater(",
+     "maybeCompress` REPORTS without"),
+    ("14. one published fidelity key",
+     CORE_METRICS, 'm.put("lastMemoryFidelityScore", lastMemoryFidelityScore.get() / 1000.0);', "",
+     "does not publish `lastMemoryFidelityScore`"),
+    ("15. the reporter forwards the score",
+     CLI_WIRING, "event.fidelityScore());", ");",
+     "does NOT hand the measured fidelity score"),
     ("4. the compressor client lambda's one-shot call",
-     CLI_WIRING, "return c.complete(prompt);", "return java.util.Optional.empty();"),
+     CLI_WIRING, "return c.complete(prompt);", "return java.util.Optional.empty();",
+     "compressor client lambda never CALLS"),
     ("10. the compressor's reporter installation",
-     CLI_WIRING, "compressor.setCompressionReporter(reporter);", ""),
+     CLI_WIRING, "compressor.setCompressionReporter(reporter);", "",
+     "never installs a reporter on the compressor"),
     ("10. the layered store's reporter installation",
-     CLI_WIRING, "layered.setCompressionReporter(reporter);", ""),
+     CLI_WIRING, "layered.setCompressionReporter(reporter);", "",
+     "never installs a reporter on the layered store"),
     ("11. one snapshot key",
-     CORE_METRICS, "m.put(MEMORY_TAG_ONLY_FALLBACKS, memoryTagOnlyFallbacks.get());", ""),
+     CORE_METRICS, "m.put(MEMORY_TAG_ONLY_FALLBACKS, memoryTagOnlyFallbacks.get());", "",
+     "does not publish `MEMORY_TAG_ONLY_FALLBACKS`"),
     ("12. the collector is resolved at call time",
      CLI_WIRING,
      "MetricsCollector mc = metrics == null ? null : metrics.get();",
-     "MetricsCollector mc = null;"),
+     "MetricsCollector mc = null;",
+     "does NOT resolve the collector at call time"),
 ]
 
 
 def run_reverse(root: Path):
-    """Mutate a COPY of the tree once per invariant and assert it is caught."""
+    """Mutate a COPY of the tree once per invariant and assert it is caught.
+
+    ★ THE MUTATION MUST BE CAUGHT BY THE RULE IT CLAIMS TO TEST ★ a
+    mutation that turns the gate red for a DIFFERENT reason has not
+    measured anything -- so the expected fragment is checked, not just
+    "some problem appeared".
+    """
     print("reverse checks: each mutation must turn the gate RED")
     print()
     missed = []
@@ -523,7 +665,7 @@ def run_reverse(root: Path):
             dst.parent.mkdir(parents=True, exist_ok=True)
             shutil.copyfile(root / rel, dst)
 
-        for label, rel, old, new in REVERSE_MUTATIONS:
+        for label, rel, old, new, expect in REVERSE_MUTATIONS:
             path = base / rel
             text = path.read_text(encoding="utf-8")
             if old not in text:
@@ -532,19 +674,24 @@ def run_reverse(root: Path):
                 continue
             path.write_text(text.replace(old, new, 1), encoding="utf-8")
             _checked, problems = run_checks(base)
-            if problems:
-                print("  OK %-52s -> %d problem(s): %s"
-                      % (label, len(problems), problems[0][:90]))
-            else:
+            if not problems:
                 print("  X %-52s -> NOT CAUGHT (the mutation survived)" % label)
                 missed.append(label)
+            elif not any(expect in p for p in problems):
+                print("  X %-52s -> caught, but for the WRONG reason (%s) -- the "
+                      "invariant it claims to test was not measured" % (label, problems[0][:90]))
+                missed.append(label)
+            else:
+                print("  OK %-52s -> %d problem(s): %s"
+                      % (label, len(problems), problems[0][:90]))
             path.write_text(text, encoding="utf-8")
 
     print()
     if missed:
         print("REVERSE BROKEN: %d mutation(s) survived" % len(missed))
         return 1
-    print("OK: every mutation was caught (%d reverse check(s))" % len(REVERSE_MUTATIONS))
+    print("OK: every mutation was caught by the rule it claims to test (%d reverse check(s))"
+          % len(REVERSE_MUTATIONS))
     return 0
 
 

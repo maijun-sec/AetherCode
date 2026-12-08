@@ -135,6 +135,11 @@ export function TokenUsage({ sessionId }: TokenUsageProps = {}) {
   const l5 = metrics?.l5Compacts;
   const memCompactions = metrics?.memoryCompressions;
   const probes = metrics?.fidelityProbes;
+  // ★ R469: THE MEMORY SIDE'S OWN GAUGE ★ its own anchor, its own score.
+  // "Probes" / "Fidelity" below are the TRANSCRIPT side's (a model probe);
+  // these two are the memory side's retention rate over identity tokens —
+  // a different measurement, so it gets its own anchor and its own cells.
+  const memProbes = metrics?.memoryFidelityProbes;
 
   return (
     <div className="token-usage">
@@ -194,6 +199,8 @@ export function TokenUsage({ sessionId }: TokenUsageProps = {}) {
         <div className="token-cell"><div className="token-label">Mem tag-only</div><div className="token-value">{memCompactions === undefined ? '—' : fmtNum(metrics?.memoryTagOnlyFallbacks)}</div></div>
         <div className="token-cell"><div className="token-label">Probes</div><div className="token-value">{probes === undefined || probes <= 0 ? '—' : fmtNum(probes)}</div></div>
         <div className="token-cell"><div className="token-label">Fidelity</div><div className="token-value">{probes === undefined || probes <= 0 ? '—' : (metrics?.lastFidelityScore ?? 0).toFixed(2)}</div></div>
+        <div className="token-cell"><div className="token-label">Mem probes</div><div className="token-value">{memProbes === undefined || memProbes <= 0 ? '—' : fmtNum(memProbes)}</div></div>
+        <div className="token-cell"><div className="token-label">Mem fidelity</div><div className="token-value">{memProbes === undefined || memProbes <= 0 ? '—' : (metrics?.lastMemoryFidelityScore ?? 0).toFixed(2)}</div></div>
       </div>
     </div>
   );

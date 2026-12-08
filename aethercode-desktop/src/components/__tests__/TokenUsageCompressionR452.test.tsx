@@ -56,7 +56,7 @@ function readCode(rel: string): string {
   return stripComments(read(rel), 'ts');
 }
 
-/** The seventeen compression keys the daemon publishes. */
+/** The nineteen compression keys the daemon publishes. */
 const COMPRESSION_KEYS = [
   'l1Offloads',
   'l1CharsSaved',
@@ -75,6 +75,8 @@ const COMPRESSION_KEYS = [
   'memoryTagOnlyFallbacks',
   'fidelityProbes',
   'lastFidelityScore',
+  'memoryFidelityProbes',
+  'lastMemoryFidelityScore',
 ];
 
 describe('R451: the desktop panel draws the compression counters', () => {
@@ -107,6 +109,8 @@ describe('R451: the desktop panel draws the compression counters', () => {
       'Mem tag-only',
       'Probes',
       'Fidelity',
+      'Mem probes',
+      'Mem fidelity',
     ]) {
       expect(src).toContain(`>${label}</div>`);
     }
@@ -131,10 +135,16 @@ describe('R451: the desktop panel draws the compression counters', () => {
     expect(src).toMatch(/l5\s*=\s*metrics\?\.l5Compacts/);
     expect(src).toMatch(/memCompactions\s*=\s*metrics\?\.memoryCompressions/);
     expect(src).toMatch(/probes\s*=\s*metrics\?\.fidelityProbes/);
+    // ★ R469: THE MEMORY SIDE'S GAUGE HAS ITS OWN ANCHOR ★ it is a
+    // different measurement from the transcript side's model probe, so a
+    // daemon that publishes one and not the other must not draw a
+    // confident "0.00" for the missing one.
+    expect(src).toMatch(/memProbes\s*=\s*metrics\?\.memoryFidelityProbes/);
     // and every cell that depends on an anchor must be able to say "—"
     expect(src).toMatch(/l5 === undefined \? '—'/);
     expect(src).toMatch(/memCompactions === undefined \? '—'/);
     expect(src).toMatch(/probes === undefined \|\| probes <= 0 \? '—'/);
+    expect(src).toMatch(/memProbes === undefined \|\| memProbes <= 0 \? '—'/);
   });
 
   it('★ the panel does NOT divide two counters itself', () => {

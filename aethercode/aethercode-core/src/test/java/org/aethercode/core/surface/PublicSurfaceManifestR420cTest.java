@@ -165,7 +165,8 @@ class PublicSurfaceManifestR420cTest {
                 "intent_profile_names", "intent_kind_names",
                 "rpc_method_names", "rpc_method_names_not_served",
                 "metrics_snapshot_key_symbols", "metrics_fidelity_probe_keys",
-                "metrics_extras_container_keys", "eval_tiering_status_fields",
+                "metrics_memory_fidelity_keys", "metrics_extras_container_keys",
+                "eval_tiering_status_fields",
                 "eval_tiering_status_states", "eval_tiering_current_status",
                 "eval_tiering_constants", "eval_tiering_empty_slots")) {
             JsonNode node = categories.path(name);
@@ -482,10 +483,31 @@ class PublicSurfaceManifestR420cTest {
     private static final List<String> SESSION_SIDE_FIDELITY_KEYS =
             List.of("fidelityProbes", "lastFidelityScore");
 
+    /**
+     * R469: the MEMORY side's two compression-fidelity gauges.
+     *
+     * <p>★ WHY THEY ARE IN THEIR OWN CATEGORY TOO ★ they are the same
+     * KIND of thing as the session-side pair — the compression policy's
+     * own gauges, not ordinary counters — and the session-side ruling
+     * (2026-12-07) moved THOSE two out of {@code metrics_snapshot_keys}
+     * for exactly that reason. Registering the memory-side ones inside
+     * the snapshot-key list would make the manifest say "the transcript
+     * side's fidelity gauges are not snapshot keys but the memory side's
+     * are", and a reader could not tell why.
+     */
+    private static final List<String> MEMORY_SIDE_FIDELITY_KEYS =
+            List.of("lastMemoryFidelityScore", "memoryFidelityProbes");
+
+    /** Every key the snapshot publishes that is NOT a plain snapshot key. */
+    private static final List<String> COMPRESSION_POLICY_GAUGE_KEYS = List.of(
+            "fidelityProbes", "lastFidelityScore",
+            "lastMemoryFidelityScore", "memoryFidelityProbes");
+
     @Test
     void theMetricsSnapshotKeysAreExactlyTheOnesTheSnapshotPublishes() {
         Set<String> expected = new TreeSet<>(snapshotPublished().keySet());
         expected.removeAll(SESSION_SIDE_FIDELITY_KEYS);
+        expected.removeAll(MEMORY_SIDE_FIDELITY_KEYS);
 
         assertThat(declared("metrics_snapshot_keys"))
                 .as("★ A SNAPSHOT KEY IS A WIRE NAME ★ the value is what a client reads. "
@@ -534,6 +556,72 @@ class PublicSurfaceManifestR420cTest {
                 .as("★ THE RULED-OUT PAIR MUST NOT BE IN THE SNAPSHOT LIST ★ the ruling was "
                         + "about THIS list")
                 .doesNotContainAnyElementsOf(SESSION_SIDE_FIDELITY_KEYS);
+    }
+
+    /**
+     * R469: the MEMORY side's compression-fidelity gauges are published,
+     * they are registered in their own category, and they are not
+     * snapshot keys.
+     *
+     * <p>★ AND THE TWO SIDES ARE NOT THE SAME MEASUREMENT ★ the
+     * session-side pair is a MODEL probe; the memory-side pair is a
+     * deterministic retention rate. A downstream that quotes one of them
+     * has to say which side it is quoting — which is why they are two
+     * categories and not one list of four names.
+     */
+    @Test
+    void theMemorySideFidelityKeysAreTheMemorySideOnesAndAreStillPublished() {
+        assertThat(snapshotPublished().keySet())
+                .as("★ THE MEMORY-SIDE PAIR MUST STILL BE PUBLISHED ★ they are not in "
+                        + "metrics_snapshot_keys, so their own category is the only place "
+                        + "that would notice one of them being renamed")
+                .containsAll(MEMORY_SIDE_FIDELITY_KEYS);
+
+        assertThat(declared("metrics_memory_fidelity_keys"))
+                .as("★ THE MEMORY-SIDE PAIR IS ITS OWN CATEGORY ★ it says what it IS: the "
+                        + "memory side's compression-policy gauges")
+                .isEqualTo(new ArrayList<>(new TreeSet<>(MEMORY_SIDE_FIDELITY_KEYS)));
+
+        assertThat(declared("metrics_snapshot_keys"))
+                .as("★ AND THEY MUST NOT BE IN THE SNAPSHOT LIST ★ they are the same KIND of "
+                        + "thing as the session-side pair, so they get the same treatment")
+                .doesNotContainAnyElementsOf(MEMORY_SIDE_FIDELITY_KEYS);
+
+        assertThat(declared("metrics_fidelity_probe_keys"))
+                .as("★ AND THE TWO SIDES MUST NOT OVERLAP ★ a name in both categories would "
+                        + "make the two sides indistinguishable in the manifest")
+                .doesNotContainAnyElementsOf(MEMORY_SIDE_FIDELITY_KEYS);
+    }
+
+    /**
+     * R469: the gauge categories together with the snapshot-key list are
+     * exactly the published set — the union, and nothing else.
+     *
+     * <p>★ WHY THIS IS A TEST AND NOT A PROSE CLAIM ★ the peer session
+     * read two lists whose names both end in "keys", added them, and got a
+     * total that does not exist. The relation has to be checkable, not
+     * merely stated.
+     */
+    @Test
+    void thePublishedKeysAreExactlyTheSnapshotKeysPlusTheTwoGaugeCategories() {
+        Set<String> union = new TreeSet<>(declared("metrics_snapshot_keys"));
+        union.addAll(declared("metrics_fidelity_probe_keys"));
+        union.addAll(declared("metrics_memory_fidelity_keys"));
+
+        assertThat(union)
+                .as("★ THE UNION IS THE HONEST TOTAL ★ the published set is the snapshot "
+                        + "keys PLUS the two compression-policy gauge categories — and the "
+                        + "sum of the category SIZES is not that, because the symbol "
+                        + "category counts a subset a second way")
+                .isEqualTo(snapshotPublished().keySet());
+
+        Set<String> symbolKeys = new TreeSet<>();
+        manifest().path("categories").path("metrics_snapshot_key_symbols")
+                .fieldNames().forEachRemaining(symbolKeys::add);
+        assertThat(symbolKeys)
+                .as("★ THE SYMBOL CATEGORY IS A SUBSET ★ it is the same keys spelled a "
+                        + "second way, so it must not add to anything")
+                .isSubsetOf(union);
     }
 
     /**
@@ -814,12 +902,28 @@ class PublicSurfaceManifestR420cTest {
 
         Matcher count = Pattern.compile(
                 "\\b(one|two|three|four|five|six|seven|eight|nine|ten|[0-9]+)\\s+"
-                        + "categor(?:y|ies)\\b", Pattern.CASE_INSENSITIVE).matcher(note);
+                        + "(?:[A-Za-z][A-Za-z-]*\\s+)?categor(?:y|ies)\\b", Pattern.CASE_INSENSITIVE)
+                .matcher(note);
         assertThat(count.find())
                 .as("★ THE NOTE MUST NOT COUNT ITS OWN CATEGORIES ★ a count cannot be "
                         + "recomputed from the file it lives in, so it drifts silently — "
                         + "this note said three while four were added. Names are "
-                        + "checkable; counts are not")
+                        + "checkable; counts are not. ★ R469: THE MODIFIER IS ALLOWED "
+                        + "NOW ★ the first version of this rule only matched 'three "
+                        + "categories', so 'the three metrics-key categories' slipped "
+                        + "through — a count of the very thing this note is about, "
+                        + "hidden behind an adjective")
+                .isFalse();
+
+        Matcher keyCount = Pattern.compile(
+                "\\b[0-9]+\\s+(?:[A-Za-z][A-Za-z-]*\\s+)?keys\\b", Pattern.CASE_INSENSITIVE)
+                .matcher(note);
+        assertThat(keyCount.find())
+                .as("★ THE NOTE MUST NOT COUNT THE PUBLISHED KEYS ★ the peer session added "
+                        + "two lists whose names both end in 'keys' and got a total that "
+                        + "does not exist — because the note carried a count that no gate "
+                        + "recomputed. The relation is stated in WORDS; the categories "
+                        + "carry the names")
                 .isFalse();
     }
 
@@ -1193,7 +1297,8 @@ class PublicSurfaceManifestR420cTest {
                 "eval_tiering_status_fields", "eval_tiering_current_status",
                 "eval_tiering_constants", "eval_tiering_empty_slots",
                 "rpc_method_names", "rpc_method_names_not_served",
-                "metrics_snapshot_keys", "metrics_fidelity_probe_keys")) {
+                "metrics_snapshot_keys", "metrics_fidelity_probe_keys",
+                "metrics_memory_fidelity_keys")) {
             List<String> declared = declared(name);
             List<String> sorted = new ArrayList<>(declared);
             java.util.Collections.sort(sorted);

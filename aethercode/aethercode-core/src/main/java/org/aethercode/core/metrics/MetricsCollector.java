@@ -305,6 +305,22 @@ public final class MetricsCollector {
      *  the call failed, or the model answered with a blank. */
     private final AtomicLong memoryTagOnlyFallbacks      = new AtomicLong();
 
+    /** R469 (B21 follow-up): how many MEMORY-side compressions were
+     *  fidelity-MEASURED — the count of measurements, not of
+     *  compressions. Zero means "nobody ever asked how much the memory
+     *  side's summaries kept", which is the state the three counters
+     *  above could not tell apart from "every summary was a
+     *  placeholder". */
+    private final AtomicLong memoryFidelityProbes        = new AtomicLong();
+    /** R469 (B21 follow-up): the last measured memory-side fidelity
+     *  score, in thousandths (the counter is an integer; the snapshot
+     *  divides it back). ★ NOT THE TRANSCRIPT SIDE'S SCORE ★ that one is
+     *  {@code lastFidelityScore} — a MODEL probe that asks whether a
+     *  summary could be turned back into the original. This one is the
+     *  memory side's retention rate over identity tokens, measured on
+     *  every compression without a model call. */
+    private final AtomicLong lastMemoryFidelityScore     = new AtomicLong();
+
     /**
      * ★ R419z: THE SNAPSHOT KEYS, IN ONE PLACE ★
      *
@@ -535,9 +551,12 @@ public final class MetricsCollector {
 
     /** R420r (B23): record one MEMORY-side compression.
      *
-     * <p>★ WHY THIS IS A TRIPLE ★ the transcript side has twelve
-     * compression counters and every one of them answers "how much".
-     * The memory side had NONE — so "the memory side compressed zero
+     * <p>★ WHY THIS IS A TRIPLE ★ the transcript side has ELEVEN
+     * compression counters and every one of them answers "how much"
+     * (the twelfth counter in the same class, {@code l3DedupHits},
+     * belongs to the TOOL EXECUTOR — it dedupes repeated calls, not
+     * transcript content). When this seam did not exist the memory side
+     * had none of them, so "the memory side compressed zero
      * times" and "the memory side compressed three times and every
      * one of them was a placeholder line" looked identical, and both
      * looked like "nothing happened". The split matters because the
@@ -545,13 +564,51 @@ public final class MetricsCollector {
      * threshold problem; all-placeholder compression is a wiring
      * problem.
      *
+     * <p>★ R469: THE TRIPLE IS NOT ENOUGH ★ the three counters say WHERE
+     * a summary came from, never WHAT it kept — so "every summary kept
+     * everything" and "every summary kept nothing" still looked the same
+     * on the wire. The full shape carries the fidelity score as well;
+     * this one-argument form is the shape that has no score to carry,
+     * and it delegates so that the counters describing ONE compression
+     * always move together.
+     *
      * @param usedModelSummary true iff the summary came from the
      *        model; false iff it fell back to the tag-only line
      */
     public void incMemoryCompression(boolean usedModelSummary) {
+        incMemoryCompression(usedModelSummary, 0, false, 0.0);
+    }
+
+    /**
+     * R469 (B21 follow-up): record one MEMORY-side compression together
+     * with the fidelity score that was measured for it.
+     *
+     * <p>★ ONE EVENT, ONE METHOD ★ the counters that describe the SAME
+     * compression move together here, so a second name for the same event
+     * can never drift away from the first.
+     *
+     * @param usedModelSummary true iff the summary came from the
+     *        model; false iff it fell back to the tag-only line
+     * @param entriesCollapsed how many change-log entries the summary
+     *        replaced
+     * @param fidelityMeasured whether a fidelity score was measured at
+     *        all — false means the block had no identity tokens to lose,
+     *        which is NOT a score of zero
+     * @param fidelityScore the measured retention rate ∈ [0,1]
+     */
+    public void incMemoryCompression(boolean usedModelSummary,
+                                     int entriesCollapsed,
+                                     boolean fidelityMeasured,
+                                     double fidelityScore) {
         memoryCompressions.incrementAndGet();
         if (usedModelSummary) memoryModelSummaries.incrementAndGet();
         else memoryTagOnlyFallbacks.incrementAndGet();
+        if (fidelityMeasured) {
+            memoryFidelityProbes.incrementAndGet();
+            double clamped = Double.isNaN(fidelityScore)
+                    ? 0 : Math.max(0, Math.min(1, fidelityScore));
+            lastMemoryFidelityScore.set(Math.round(clamped * 1000.0));
+        }
     }
     /** R420r (B23): how many memory-side compressions ran. */
     public long memoryCompressions()      { return memoryCompressions.get(); }
@@ -559,6 +616,13 @@ public final class MetricsCollector {
     public long memoryModelSummaries()   { return memoryModelSummaries.get(); }
     /** R420r (B23): how many of them fell back to the tag-only line. */
     public long memoryTagOnlyFallbacks() { return memoryTagOnlyFallbacks.get(); }
+    /** R469 (B21 follow-up): how many memory-side compressions were
+     *  fidelity-MEASURED. */
+    public long memoryFidelityProbes()   { return memoryFidelityProbes.get(); }
+    /** R469 (B21 follow-up): the last measured memory-side fidelity
+     *  score ∈ [0,1] (0 when none ran). ★ NOT THE TRANSCRIPT SIDE'S
+     *  SCORE ★ that one is {@link #lastFidelityScore()}. */
+    public double lastMemoryFidelityScore() { return lastMemoryFidelityScore.get() / 1000.0; }
 
     /** R727: protocol-layer entry point for idle-turn
      *  detection. The {@code AetherCodeMethods.query()} and
@@ -745,6 +809,21 @@ public final class MetricsCollector {
         m.put(MEMORY_COMPRESSIONS,       memoryCompressions.get());
         m.put(MEMORY_MODEL_SUMMARIES,    memoryModelSummaries.get());
         m.put(MEMORY_TAG_ONLY_FALLBACKS, memoryTagOnlyFallbacks.get());
+        // R469 (B21 follow-up): the MEMORY side's fidelity gauge. ★ THE
+        // PAIR IS THE POINT, AND IT IS NOT THE TRANSCRIPT SIDE'S PAIR ★
+        // "memoryCompressions: 3" says the memory side compressed three
+        // times; "memoryModelSummaries: 0" says every one of them was a
+        // placeholder line; and NEITHER says what the summaries KEPT.
+        // "memoryFidelityProbes: 3" + "lastMemoryFidelityScore: 0.42"
+        // does. ★ NOT THE TRANSCRIPT SIDE'S GAUGE ★ that one is
+        // `fidelityProbes` / `lastFidelityScore`, and it is a MODEL
+        // probe: it asks whether a summary could be turned back into the
+        // original. This one is the memory side's retention rate over
+        // identity tokens — deterministic, measured on every compression,
+        // no model call ⇒ it answers "this round", which is the question
+        // the model probe cannot.
+        m.put("memoryFidelityProbes",    memoryFidelityProbes.get());
+        m.put("lastMemoryFidelityScore", lastMemoryFidelityScore.get() / 1000.0);
         return m;
     }
 

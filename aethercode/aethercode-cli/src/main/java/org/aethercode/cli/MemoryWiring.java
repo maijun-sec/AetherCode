@@ -198,9 +198,21 @@ final class MemoryWiring {
         // R420r (B23): the memory side's own counters. The collector is
         // resolved at CALL time -- the engine may not be attached yet when
         // this method runs.
-        MemoryCompressionReporter reporter = usedModelSummary -> {
+        // ★ R469: the event carries the fidelity score too ★ the flag
+        // alone could not tell "the summary kept everything" from "the
+        // summary kept nothing", and the tag-only fallback keeps NOTHING.
+        MemoryCompressionReporter reporter = event -> {
             MetricsCollector mc = metrics == null ? null : metrics.get();
-            if (mc != null) mc.incMemoryCompression(usedModelSummary);
+            if (mc != null) {
+                mc.incMemoryCompression(event.usedModelSummary(),
+                        event.entriesCollapsed(),
+                        event.fidelityMeasured(),
+                        event.fidelityScore());
+            }
+            LOG.info("R469: memory compression collapsed {} entries into {}; "
+                            + "fidelity={} (measured={})",
+                    event.entriesCollapsed(), event.entriesAfter(),
+                    event.fidelityScore(), event.fidelityMeasured());
         };
         compressor.setCompressionReporter(reporter);
         LayeredMemoryStore layered = new LayeredMemoryStore(

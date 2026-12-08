@@ -59,15 +59,16 @@ class MemoryCompressionMetricsR420rTest {
 
     /** A reporter that remembers every outcome it was told about. */
     private static final class Recorder implements MemoryCompressionReporter {
-        final List<Boolean> outcomes = new ArrayList<>();
+        final List<Event> outcomes = new ArrayList<>();
 
         @Override
-        public void record(boolean usedModelSummary) {
-            outcomes.add(usedModelSummary);
+        public void record(Event event) {
+            outcomes.add(event);
         }
 
         int count() { return outcomes.size(); }
-        boolean last() { return outcomes.get(outcomes.size() - 1); }
+        boolean last() { return outcomes.get(outcomes.size() - 1).usedModelSummary(); }
+        Event lastEvent() { return outcomes.get(outcomes.size() - 1); }
     }
 
     // ------------------------------------------------------------------

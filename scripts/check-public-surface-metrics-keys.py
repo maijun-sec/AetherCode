@@ -5,12 +5,17 @@
 ★ WHY THIS GATE EXISTS ★ 对方第 26 封提醒的那件事：清单里有三个跟指标键
 有关的类别，而把它们**摆成一道加法**会得到一个不存在的数：
 
-  metrics_snapshot_keys        48   发布的键（snapshot() 真正吐出来的）
-  metrics_snapshot_key_symbols 15   其中一部分的**常量名**（同一批键的另一种记法）
-  metrics_fidelity_probe_keys   2   两个会话侧保真探针，与上面 48 个**不相交**
+  metrics_snapshot_keys            发布的键（snapshot() 真正吐出来的）
+  metrics_snapshot_key_symbols     其中一部分的**常量名**（同一批键的另一种记法）
+  metrics_fidelity_probe_keys      会话侧的两个保真探针，与上面那批**不相交**
+  metrics_memory_fidelity_keys     记忆侧的两个保真探针（R469 加的），与上面两批都**不相交**
 
-  并集 = 48 + 2 = 50      ★ 诚实的数
-  朴素相加 = 48 + 15 + 2 = 65  ★ 不存在的数
+★ 这里**刻意不写道数** ★ 道数会漂 —— 而且**没有任何门禁能重算一个写在散文里的数**
+（这道门禁能核关系，核不了散文里的加减）⇒ 所以散文只说关系：「诚实的数 = 上面
+这几类的并集」「不存在的数 = 朴素相加（符号类把同一批键数了第二遍）」。
+R469 之前那段散文里写着「48 + 2 = 50」和「朴素相加 65」—— 对方的第 46 封正是
+读到了两个都叫「快照键」的数、以为能相加而算出了不存在的口径 ⇒ **散文里的可动数
+就是漂移的源头**，这一轮把它拿掉了。
 
 ⇒ 这道门禁把这条关系变成**可执行的**：它从清单**和源码**两边各算一遍这三个
   集合，然后断言「符号类是发布键的子集」「探针类与发布键不相交」「并集就是
@@ -70,6 +75,29 @@ METRICS = ("aethercode/aethercode-core/src/main/java/org/aethercode/core"
 #   category, so that renaming one of them is still caught.
 #   ⇒ the published set = `metrics_snapshot_keys` + these two.
 SESSION_SIDE_FIDELITY_KEYS = {"fidelityProbes", "lastFidelityScore"}
+
+# ★ R469 ★ the MEMORY side's two compression-fidelity gauges are the same
+#   KIND of thing as the session-side pair -- the compression policy's own
+#   gauges, not ordinary counters -- so they are ruled out of
+#   `metrics_snapshot_keys` for the same reason and live in their own
+#   category as well.
+MEMORY_SIDE_FIDELITY_KEYS = {"lastMemoryFidelityScore", "memoryFidelityProbes"}
+
+# every published key that is NOT a plain snapshot key
+GAUGE_KEYS = SESSION_SIDE_FIDELITY_KEYS | MEMORY_SIDE_FIDELITY_KEYS
+
+# ★ THE MANIFEST'S PUBLISHED-KEY CATEGORIES ★ the categories that carry
+#   the keys the metrics snapshot actually PUBLISHES.  The symbol
+#   category is deliberately NOT among them -- it spells the same keys a
+#   second way, so it adds nothing to the published set.
+#   ⇒ this tuple is the ONE copy of "which categories are published
+#   keys"; a sibling gate imports it instead of spelling its own list,
+#   because a second list is a second copy that drifts.
+PUBLISHED_KEY_CATEGORIES = (
+    "metrics_snapshot_keys",
+    "metrics_fidelity_probe_keys",
+    "metrics_memory_fidelity_keys",
+)
 
 
 def published_keys_all(root: Path):
@@ -140,7 +168,7 @@ def published_keys(root: Path):
     out = published_keys_all(root)
     if out is None:
         return None
-    return out[0] - SESSION_SIDE_FIDELITY_KEYS
+    return out[0] - GAUGE_KEYS
 
 
 def run_checks(root: Path):
@@ -154,8 +182,7 @@ def run_checks(root: Path):
         return 0, ["NOT MEASURED: the manifest does not parse: %s" % exc]
 
     cat = man.get("categories") or {}
-    for name in ("metrics_snapshot_keys", "metrics_snapshot_key_symbols",
-                 "metrics_fidelity_probe_keys"):
+    for name in ("metrics_snapshot_key_symbols",) + PUBLISHED_KEY_CATEGORIES:
         if name not in cat or not cat[name]:
             return 0, ["NOT MEASURED: the manifest has no '%s' -- the relation "
                        "cannot be measured" % name]
@@ -163,6 +190,7 @@ def run_checks(root: Path):
     keys = set(cat["metrics_snapshot_keys"])
     syms = set(cat["metrics_snapshot_key_symbols"].keys())
     probes = set(cat["metrics_fidelity_probe_keys"])
+    mem_probes = set(cat["metrics_memory_fidelity_keys"])
 
     problems = []
     checked = 0
@@ -179,16 +207,32 @@ def run_checks(root: Path):
     else:
         checked += 1
 
-    # -- ② the probe category is DISJOINT from the published keys --------
-    overlap = sorted(probes & keys)
-    if overlap:
-        problems.append("`metrics_fidelity_probe_keys` overlaps "
-                        "`metrics_snapshot_keys` on %d name(s) (%s) -- the upstream "
-                        "ruled (2026-12-07) that the session-side gauges are NOT "
-                        "part of the snapshot-key category (they have their own "
-                        "category), so an overlap means one of the two categories "
-                        "is wrong"
-                        % (len(overlap), ", ".join(overlap)))
+    # -- ② the probe categories are DISJOINT from the published keys ----
+    # ★ BOTH SIDES ★ the session-side gauges and the memory-side gauges
+    #   are the compression policy's own gauges, so both are ruled out of
+    #   the snapshot-key category -- and both must be disjoint from it.
+    for cat_name, probeset in (("metrics_fidelity_probe_keys", probes),
+                               ("metrics_memory_fidelity_keys", mem_probes)):
+        overlap = sorted(probeset & keys)
+        if overlap:
+            problems.append("`%s` overlaps "
+                            "`metrics_snapshot_keys` on %d name(s) (%s) -- the upstream "
+                            "ruled (2026-12-07) that the compression-policy gauges are NOT "
+                            "part of the snapshot-key category (they have their own "
+                            "categories), so an overlap means one of the two categories "
+                            "is wrong"
+                            % (cat_name, len(overlap), ", ".join(overlap)))
+        else:
+            checked += 1
+
+    # -- ②a the two gauge categories must not overlap each other -------
+    cross = sorted(probes & mem_probes)
+    if cross:
+        problems.append("the two compression-policy gauge categories overlap on %d "
+                        "name(s) (%s) -- the session-side and the memory-side gauges "
+                        "are different MEASUREMENTS, so a name in both makes them "
+                        "indistinguishable in the manifest"
+                        % (len(cross), ", ".join(cross)))
     else:
         checked += 1
 
@@ -199,16 +243,18 @@ def run_checks(root: Path):
                         "not be extracted from the source -- the relation was NOT "
                         "measured, which is not the same as 'no problem'")
     else:
-        not_published = sorted(probes - src_all)
-        if not_published:
-            problems.append("`metrics_fidelity_probe_keys` names %d key(s) the "
-                            "snapshot does NOT publish (%s) -- the category claims "
-                            "to cover the session-side gauges, so a name that is "
-                            "not published makes the category a promise the "
-                            "snapshot does not keep"
-                            % (len(not_published), ", ".join(not_published)))
-        else:
-            checked += 1
+        for cat_name, probeset in (("metrics_fidelity_probe_keys", probes),
+                                   ("metrics_memory_fidelity_keys", mem_probes)):
+            not_published = sorted(probeset - src_all)
+            if not_published:
+                problems.append("`%s` names %d key(s) the "
+                                "snapshot does NOT publish (%s) -- the category claims "
+                                "to cover the compression-policy gauges, so a name that is "
+                                "not published makes the category a promise the "
+                                "snapshot does not keep"
+                                % (cat_name, len(not_published), ", ".join(not_published)))
+            else:
+                checked += 1
 
         # -- ②c EVERY constant reference must be RESOLVABLE ----------------
         # ★ the peer session's 35th letter named the real failure mode:
@@ -232,12 +278,29 @@ def run_checks(root: Path):
             checked += 1
 
     # -- ③ the union is the honest total --------------------------------
-    union = len(keys | probes)
-    if union != len(keys) + len(probes):
-        problems.append("the union of the published keys and the probes is %d, but "
-                        "%d + %d = %d -- the two are not disjoint, so the union is "
-                        "not the honest total" % (union, len(keys), len(probes),
-                                                   len(keys) + len(probes)))
+    # ★ ALL THREE PUBLISHED-KEY SETS ★ the snapshot keys plus the two
+    #   compression-policy gauge categories are the published set, and the
+    #   symbol category adds nothing (it is a subset).
+    union = keys | probes | mem_probes
+    if len(union) != len(keys) + len(probes) + len(mem_probes):
+        problems.append("the union of the published keys and the two gauge "
+                        "categories is %d, but %d + %d + %d = %d -- they are not "
+                        "disjoint, so the union is not the honest total"
+                        % (len(union), len(keys), len(probes), len(mem_probes),
+                           len(keys) + len(probes) + len(mem_probes)))
+    else:
+        checked += 1
+
+    # -- ③b the union IS the published set --------------------------------
+    if src_all is not None and union != src_all:
+        only_src = sorted(src_all - union)
+        only_union = sorted(union - src_all)
+        problems.append("the union of the published-key categories does not match "
+                        "what the snapshot publishes -- the union has %d name(s) the "
+                        "source does not publish (%s) and misses %d the source does "
+                        "publish (%s)"
+                        % (len(only_union), ", ".join(only_union[:8]) or "-",
+                           len(only_src), ", ".join(only_src[:8]) or "-"))
     else:
         checked += 1
 
@@ -258,13 +321,31 @@ def run_checks(root: Path):
     else:
         checked += 1
 
-    # -- ⑤ the note says the three cannot be added ----------------------
+    # -- ⑤ the note says the categories cannot be added ------------------
     note = man.get("scope_note_added_after_r420c") or ""
     if "MUST NOT be ADDED" not in note:
-        problems.append("the manifest's scope note does not say that the three "
+        problems.append("the manifest's scope note does not say that the "
                         "metrics-key categories must not be added -- a downstream "
-                        "reading the three lists side by side would still be "
+                        "reading the lists side by side would still be "
                         "tempted to sum them")
+    else:
+        checked += 1
+
+    # -- ⑥ the note must not carry a COUNT of the published keys ---------
+    # ★ WHY ★ R469: the note used to say "48 published keys + 2 probes = 50
+    #   distinct names" and "a naive sum gives 65" -- and the peer session
+    #   read two lists whose names both end in "keys", added them, and got a
+    #   total that does not exist. A count written in prose is a SECOND COPY
+    #   of a moving fact, and this gate cannot recompute it -- so the note
+    #   must not carry one at all.
+    counted = re.findall(r"\b[0-9]+\s+(?:[A-Za-z][A-Za-z-]*\s+)?keys\b", note,
+                         re.IGNORECASE)
+    if counted:
+        problems.append("the manifest's scope note carries a COUNT of the published "
+                        "keys (%s) -- a count in prose is a second copy of a moving "
+                        "fact, and nothing can recompute it; state the RELATION in "
+                        "words and let the categories carry the names"
+                        % "; ".join(counted[:4]))
     else:
         checked += 1
 
@@ -302,6 +383,24 @@ REVERSE_MUTATIONS = [
      'public static final String MEMORY_COMPRESSIONS      = "memoryCompressions";',
      'public static final String MEMORY_COMPRESSIONS      = "memory" + "Compressions";',
      "CANNOT resolve"),
+    # ★ R469: the memory side's gauges are a SECOND gauge category ★
+    #   and they have to be disjoint from the published keys for the same
+    #   reason the session-side pair is -- so a name that leaks into the
+    #   snapshot-key list has to be caught.
+    ("5. the memory-side gauge category overlaps the published keys",
+     MANIFEST,
+     '"metrics_memory_fidelity_keys": [',
+     '"metrics_memory_fidelity_keys": [\n    "cacheHitRate",',
+     "overlaps"),
+    # ★ R469: a COUNT of the published keys in the note ★ the note used
+    #   to carry "48 published keys + 2 probes = 50", and the peer session
+    #   added two lists and got a total that does not exist.
+    ("6. the note carries a count of the published keys",
+     MANIFEST,
+     "the HONEST total is the UNION of the published-key categories",
+     "48 published keys + 2 probes = 50 distinct names; the HONEST total "
+     "is the UNION of the published-key categories",
+     "carries a COUNT of the published keys"),
 ]
 
 
@@ -369,8 +468,9 @@ def main():
     if problems:
         print("BROKEN: %d problem(s)" % len(problems))
         return 1
-    print("OK: the three metrics-key categories are NOT additive -- the symbol "
-          "category is a subset, the probes are disjoint, and the union is the "
+    print("OK: the metrics-key categories are NOT additive -- the symbol "
+          "category is a subset, the two compression-policy gauge categories "
+          "are disjoint from it and from each other, and the union is the "
           "honest total.")
     return 0
 

@@ -178,7 +178,14 @@ public class ProjectMemoryCompressor {
             // ★ R420r: report AFTER the write ★ a compression that
             // failed to persist did not compress anything — counting
             // it would make the counter disagree with the file.
-            reporter.record(usedModelSummary);
+            // ★ R469: the event carries the fidelity score too ★ the
+            // flag alone could not tell "the summary kept everything"
+            // from "the summary kept nothing".
+            MemoryCompressionFidelity.Probe probe =
+                    MemoryCompressionFidelity.measure(oldest, summary);
+            reporter.record(new MemoryCompressionReporter.Event(
+                    usedModelSummary, oldest.size(), keepRecent + 1,
+                    probe.measured(), probe.score()));
             LOG.info("compressed project memory {}: {} -> {} entries",
                     file, entryLines.size(), keepRecent + 1);
             return new CompressResult(true, entryLines.size(), keepRecent + 1, "ok");

@@ -34,7 +34,7 @@
 //
 // ## The rule
 //
-// The leaf module `src/compressionMetrics.ts` reads the seventeen
+// The leaf module `src/compressionMetrics.ts` reads the nineteen
 // compression keys, and it says "not published" (null) rather than "zero"
 // when the daemon does not publish them.  This gate runs the REAL module
 // -- compiled out of `src/`, not re-implemented here -- so a test of a
@@ -87,10 +87,12 @@ const full = {
   memoryTagOnlyFallbacks: 2,
   fidelityProbes: 2,
   lastFidelityScore: 0.61,
+  memoryFidelityProbes: 3,
+  lastMemoryFidelityScore: 0.42,
 };
 
-test("the module reads exactly the seventeen compression keys", () => {
-  assert.equal(COMPRESSION_KEYS.length, 17);
+test("the module reads exactly the nineteen compression keys", () => {
+  assert.equal(COMPRESSION_KEYS.length, 19);
   const expected = [
     "l1Offloads",
     "l1CharsSaved",
@@ -109,6 +111,8 @@ test("the module reads exactly the seventeen compression keys", () => {
     "memoryTagOnlyFallbacks",
     "fidelityProbes",
     "lastFidelityScore",
+    "memoryFidelityProbes",
+    "lastMemoryFidelityScore",
   ];
   assert.deepEqual([...COMPRESSION_KEYS].sort(), expected.sort());
   // no duplicates -- a repeated key would make the count a lie
@@ -121,7 +125,7 @@ test("a daemon that publishes no compression counters yields nothing at all", ()
   assert.deepEqual(formatCompressionBlock(m), []);
 });
 
-test("a daemon that publishes the counters yields all three groups", () => {
+test("a daemon that publishes the counters yields all four groups", () => {
   const m = readCompressionMetrics(full);
   assert.ok(m, "the reader must return the metrics");
   assert.equal(m.transcript.l5Compacts, 7);
@@ -132,6 +136,31 @@ test("a daemon that publishes the counters yields all three groups", () => {
   assert.equal(m.memory.tagOnlyFallbacks, 2);
   assert.equal(m.fidelity.probes, 2);
   assert.equal(m.fidelity.score, 0.61);
+  // ★ R469: THE MEMORY SIDE'S OWN GAUGE ★ a different measurement from
+  // the transcript side's, so it has its own group and its own numbers.
+  assert.equal(m.memoryFidelity.probes, 3);
+  assert.equal(m.memoryFidelity.score, 0.42);
+});
+
+test("★ THE TWO SIDES ARE NOT THE SAME MEASUREMENT ★", () => {
+  // The transcript gauge is a MODEL probe; the memory gauge is a
+  // deterministic retention rate.  A reader that swapped them would
+  // answer a question nobody asked.
+  const m = readCompressionMetrics(full);
+  assert.notEqual(m.fidelity.probes, m.memoryFidelity.probes);
+  assert.notEqual(m.fidelity.score, m.memoryFidelity.score);
+  // ★ and the memory gauge must not be derived from the transcript one ★
+  const swapped = readCompressionMetrics({
+    ...full,
+    fidelityProbes: 0,
+    lastFidelityScore: 0,
+  });
+  assert.equal(swapped.fidelity.score, null, "no transcript probe, no transcript score");
+  assert.equal(
+    swapped.memoryFidelity.score,
+    0.42,
+    "the memory gauge must survive a transcript gauge that never ran",
+  );
 });
 
 test("★ NOT MEASURED IS NOT ZERO ★ a missing anchor means the daemon has no such counter", () => {
@@ -156,13 +185,14 @@ test("★ NOT MEASURED IS NOT ZERO ★ a missing anchor means the daemon has no 
     "the groups that ARE published must still be drawn",
   );
 
-  // ★ ALL THREE anchors missing: the daemon has no compression counters
+  // ★ ALL FOUR anchors missing: the daemon has no compression counters
   //   at all -- so there is nothing to draw, and the reader says so by
   //   handing back null rather than an empty block of zeros.
   const none = { ...full };
   delete none.l5Compacts;
   delete none.memoryCompressions;
   delete none.fidelityProbes;
+  delete none.memoryFidelityProbes;
   assert.equal(readCompressionMetrics(none), null);
   assert.deepEqual(formatCompressionBlock(readCompressionMetrics(none)), []);
 });
@@ -171,6 +201,22 @@ test("a probe count of zero means no score -- the daemon publishes 0.0 for both"
   const m = readCompressionMetrics({ ...full, fidelityProbes: 0, lastFidelityScore: 0 });
   assert.equal(m.fidelity.probes, 0);
   assert.equal(m.fidelity.score, null, "no probe ran, so there is no score to report");
+
+  // ★ R469: the memory side's gauge obeys the same rule ★ and it has its
+  // OWN anchor -- a daemon that publishes the transcript gauge but not the
+  // memory one must not draw a confident "0.00".
+  const memZero = readCompressionMetrics({
+    ...full,
+    memoryFidelityProbes: 0,
+    lastMemoryFidelityScore: 0,
+  });
+  assert.equal(memZero.memoryFidelity.probes, 0);
+  assert.equal(memZero.memoryFidelity.score, null);
+
+  const memMissing = { ...full };
+  delete memMissing.memoryFidelityProbes;
+  const m2 = readCompressionMetrics(memMissing);
+  assert.equal(m2.memoryFidelity, null, "a missing anchor is null, not zeros");
 });
 
 test("the block is the readable form -- the labels a reader needs", () => {
@@ -193,10 +239,13 @@ test("the block is the readable form -- the labels a reader needs", () => {
     "memory tag-only",
     "fidelity probes",
     "fidelity score",
+    "memory probes",
+    "memory fidelity",
   ]) {
     assert.ok(text.includes(label), "the block must carry the label: " + label);
   }
   // ★ the numbers are in there, not just the labels
   assert.ok(text.includes("3532"), "the L5 input-token count must be drawn");
   assert.ok(text.includes("0.61"), "the fidelity score must be drawn");
+  assert.ok(text.includes("0.42"), "the memory side's fidelity score must be drawn");
 });

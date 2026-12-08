@@ -352,9 +352,9 @@ public final class LayeredMemoryStore {
                     // daemon installs the reporter after constructing
                     // this store — so the lambda must NOT capture the
                     // reporter itself, only this store's current one.
-                    store.setCompressionReporter(usedModelSummary -> {
+                    store.setCompressionReporter(event -> {
                         MemoryCompressionReporter r = compressionReporter;
-                        r.record(usedModelSummary);
+                        r.record(event);
                     });
                     return store;
                 });

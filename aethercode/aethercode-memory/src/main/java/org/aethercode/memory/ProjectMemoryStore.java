@@ -422,7 +422,16 @@ public final class ProjectMemoryStore {
             writeFile(sb.toString());
             // ★ R420r: report AFTER the write ★ a compression that
             // failed to persist did not compress anything.
-            reporter.record(usedModelSummary);
+            // ★ R469: the event carries the fidelity score too ★ the
+            // flag alone could not tell "the summary kept everything"
+            // from "the summary kept nothing" - and the tag-only
+            // fallback keeps NOTHING, which is the case the gauge has to
+            // make visible.
+            MemoryCompressionFidelity.Probe probe =
+                    MemoryCompressionFidelity.measure(oldest, summary);
+            reporter.record(new MemoryCompressionReporter.Event(
+                    usedModelSummary, oldest.size(), keep + 1,
+                    probe.measured(), probe.score()));
             return new CompressOutcome(true, true, body.size(), keep + 1, "ok");
         } catch (IOException e) {
             LOG.warn("compress change block failed: {} — {}", file, e.getMessage());

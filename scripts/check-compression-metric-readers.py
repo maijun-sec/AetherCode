@@ -74,7 +74,10 @@ DESKTOP_TYPES = "aethercode-desktop/src/lib/methods.ts"
 DESKTOP_PANEL = "aethercode-desktop/src/components/TokenUsage.tsx"
 
 # ★ 推导 A：字段声明的 javadoc 里带这些轮次标记 ★
-MARKERS = ("R718", "R719", "R419q", "R420r")
+# ★ R469 加了 "R469" ★ 记忆侧自己的保真量具（memoryFidelityProbes /
+#   lastMemoryFidelityScore）是这一轮加的，它的字段注释带着 R469 标记 ⇒
+#   它属于这个家族 ⇒ 它也必须有一个读者。
+MARKERS = ("R718", "R719", "R419q", "R420r", "R469")
 
 # ★ 推导 B：这些递增方法累加的字段 ★
 INC_PREFIXES = ("incL1", "incL2", "incL3", "incL4", "incL5",
@@ -227,6 +230,13 @@ def run_checks(root: Path):
             cat = man.get("categories") or {}
             registered = set(cat.get("metrics_snapshot_keys") or [])
             registered |= set(cat.get("metrics_fidelity_probe_keys") or [])
+            # ★ R469: THE THIRD GAUGE CATEGORY ★ the memory side's own
+            #   compression-fidelity gauges are ruled out of
+            #   `metrics_snapshot_keys` (they are the compression policy's
+            #   own gauges, like the session-side pair) and live in their
+            #   own category — so a manifest that only unions the first
+            #   two would say this family is unregistered.
+            registered |= set(cat.get("metrics_memory_fidelity_keys") or [])
             missing = sorted(family - registered)
             if missing:
                 problems.append("%d member(s) of the compression family are NOT in "

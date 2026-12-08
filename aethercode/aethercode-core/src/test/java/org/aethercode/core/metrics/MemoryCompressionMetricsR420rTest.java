@@ -32,7 +32,7 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 /**
  * R420r (B23): the MEMORY side gets its own compression counters.
  *
- * <p>★ WHAT THIS PINS ★ the transcript side's twelve compression
+ * <p>★ WHAT THIS PINS ★ the transcript side's ELEVEN compression
  * counters all answer "how much"; the memory side had none, so
  * "the memory side never compressed" and "the memory side compressed
  * five times and every summary was a placeholder line" were the same
@@ -42,6 +42,11 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
  * <p>★ WHY THE SNAPSHOT KEYS ARE CHECKED ★ a counter that is not in
  * the snapshot is a counter nobody can read — the whole point of the
  * round is that the memory side becomes visible.
+ *
+ * <p>★ R469: AND THE FIDELITY PAIR ★ the three counters say WHERE a
+ * summary came from, never WHAT it kept — so a second pair was added:
+ * how many memory-side compressions were fidelity-MEASURED, and the last
+ * measured score.
  */
 class MemoryCompressionMetricsR420rTest {
 
@@ -113,5 +118,84 @@ class MemoryCompressionMetricsR420rTest {
         Map<String, Object> snap = m.snapshot();
         assertEquals(0L, snap.get("l5Compacts"));
         assertTrue(snap.containsKey("memoryCompressions"));
+    }
+
+    // ------------------------------------------------------------------
+    // R469: the memory side's fidelity pair
+    // ------------------------------------------------------------------
+
+    @Test
+    void theFidelityPairStartsAtZero() {
+        MetricsCollector m = new MetricsCollector();
+        assertEquals(0, m.memoryFidelityProbes());
+        assertEquals(0.0, m.lastMemoryFidelityScore());
+    }
+
+    @Test
+    void aMeasuredCompressionBumpsTheProbeCountAndTheLastScore() {
+        MetricsCollector m = new MetricsCollector();
+        m.incMemoryCompression(true, /* entriesCollapsed */ 12, true, 0.42);
+
+        assertEquals(1, m.memoryFidelityProbes());
+        assertEquals(0.42, m.lastMemoryFidelityScore(), 1e-9);
+    }
+
+    @Test
+    void anUnmeasuredCompressionDoesNotBumpTheProbeCount() {
+        // ★ "NOT MEASURED" IS NOT A SCORE OF ZERO ★ a block with no
+        // identity tokens to lose must not be counted as a probe, and it
+        // must not overwrite the last real score with a zero.
+        MetricsCollector m = new MetricsCollector();
+        m.incMemoryCompression(true, /* entriesCollapsed */ 3, true, 0.8);
+        m.incMemoryCompression(false, /* entriesCollapsed */ 3, false, 0.0);
+
+        assertEquals(1, m.memoryFidelityProbes());
+        assertEquals(0.8, m.lastMemoryFidelityScore(), 1e-9);
+    }
+
+    @Test
+    void theFidelityPairIsInTheSnapshotUnderItsOwnNames() {
+        MetricsCollector m = new MetricsCollector();
+        m.incMemoryCompression(true, /* entriesCollapsed */ 12, true, 0.42);
+        Map<String, Object> snap = m.snapshot();
+
+        assertEquals(1L, snap.get("memoryFidelityProbes"));
+        assertEquals(0.42, (Double) snap.get("lastMemoryFidelityScore"), 1e-9);
+    }
+
+    @Test
+    void theMemorySideScoreIsNotTheTranscriptSideScore() {
+        // ★ THE TWO GAUGES ARE DIFFERENT MEASUREMENTS ★ the transcript
+        // side's is a MODEL probe; the memory side's is a deterministic
+        // retention rate. A reader that confuses them reads a number
+        // that answers a different question.
+        MetricsCollector m = new MetricsCollector();
+        m.incFidelityProbe(0.9);
+        m.incMemoryCompression(true, /* entriesCollapsed */ 5, true, 0.2);
+
+        Map<String, Object> snap = m.snapshot();
+        assertEquals(0.9, (Double) snap.get("lastFidelityScore"), 1e-9);
+        assertEquals(0.2, (Double) snap.get("lastMemoryFidelityScore"), 1e-9);
+    }
+
+    @Test
+    void aScoreOutsideTheUnitIntervalIsClamped() {
+        MetricsCollector m = new MetricsCollector();
+        m.incMemoryCompression(true, 1, true, 1.7);
+        assertEquals(1.0, m.lastMemoryFidelityScore(), 1e-9);
+        m.incMemoryCompression(true, 1, true, -0.4);
+        assertEquals(0.0, m.lastMemoryFidelityScore(), 1e-9);
+    }
+
+    @Test
+    void theOneArgumentFormStillWorksAndMeasuresNothing() {
+        // ★ THE OLD SHAPE DELEGATES ★ the counters that describe ONE
+        // compression move together, so the legacy one-argument call
+        // must not skip the others.
+        MetricsCollector m = new MetricsCollector();
+        m.incMemoryCompression(true);
+        assertEquals(1, m.memoryCompressions());
+        assertEquals(1, m.memoryModelSummaries());
+        assertEquals(0, m.memoryFidelityProbes());
     }
 }

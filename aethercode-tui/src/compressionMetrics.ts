@@ -96,6 +96,25 @@ export interface FidelityGauge {
   score: number | null;
 }
 
+/**
+ * R469: the MEMORY side's own fidelity gauge.
+ *
+ * ★ A DIFFERENT MEASUREMENT FROM `FidelityGauge` ★ that one is the
+ * transcript side's MODEL probe (it masks the original turns, asks a
+ * model to rebuild them from the summary, and scores the
+ * reconstruction). This one is the memory side's retention rate over the
+ * compressed block's IDENTITY tokens — deterministic, no model call,
+ * measured on every memory-side compression. So it gets its own anchor,
+ * its own group and its own rows; reading one and calling it the other
+ * would answer a different question than the reader thinks.
+ */
+export interface MemoryFidelityGauge {
+  /** how many memory-side compressions were fidelity-MEASURED */
+  probes: number;
+  /** the last measured score, 0..1; null when nothing was measured */
+  score: number | null;
+}
+
 export interface CompressionMetrics {
   /** null when the daemon does not publish the transcript counters */
   transcript: TranscriptCompression | null;
@@ -103,6 +122,8 @@ export interface CompressionMetrics {
   memory: MemoryCompression | null;
   /** null when the daemon does not publish the fidelity gauges */
   fidelity: FidelityGauge | null;
+  /** null when the daemon does not publish the memory-side fidelity gauge */
+  memoryFidelity: MemoryFidelityGauge | null;
 }
 
 /**
@@ -132,6 +153,8 @@ export const COMPRESSION_KEYS = [
   "memoryTagOnlyFallbacks",
   "fidelityProbes",
   "lastFidelityScore",
+  "memoryFidelityProbes",
+  "lastMemoryFidelityScore",
 ] as const;
 
 /** Read a number out of the snapshot; `undefined` when it is not a number. */
@@ -155,8 +178,11 @@ export function readCompressionMetrics(snapshot: unknown): CompressionMetrics | 
   const l5 = num(m.l5Compacts);
   const mem = num(m.memoryCompressions);
   const probes = num(m.fidelityProbes);
+  const memProbes = num(m.memoryFidelityProbes);
 
-  if (l5 === undefined && mem === undefined && probes === undefined) return null;
+  if (l5 === undefined && mem === undefined && probes === undefined && memProbes === undefined) {
+    return null;
+  }
 
   return {
     transcript:
@@ -193,6 +219,16 @@ export function readCompressionMetrics(snapshot: unknown): CompressionMetrics | 
             // denominator is 0 — so "no probe ran" and "the score was
             // zero" look identical, and only the counter tells them apart.
             score: probes > 0 ? (num(m.lastFidelityScore) ?? null) : null,
+          },
+    // ★ R469: THE MEMORY SIDE'S OWN GAUGE ★ its own anchor, so a daemon
+    // that publishes the transcript gauge but not the memory one does not
+    // get a confident "0.00" for a measurement that never ran.
+    memoryFidelity:
+      memProbes === undefined
+        ? null
+        : {
+            probes: memProbes,
+            score: memProbes > 0 ? (num(m.lastMemoryFidelityScore) ?? null) : null,
           },
   };
 }
@@ -241,6 +277,10 @@ export function formatCompressionBlock(m: CompressionMetrics | null): string[] {
   if (m.fidelity) {
     row("fidelity probes", m.fidelity.probes);
     row("fidelity score", m.fidelity.score === null ? "—" : m.fidelity.score.toFixed(2));
+  }
+  if (m.memoryFidelity) {
+    row("memory probes", m.memoryFidelity.probes);
+    row("memory fidelity", m.memoryFidelity.score === null ? "—" : m.memoryFidelity.score.toFixed(2));
   }
   return out;
 }

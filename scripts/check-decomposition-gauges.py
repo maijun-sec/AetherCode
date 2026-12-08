@@ -37,9 +37,10 @@ two places is either counted twice or not at all:
  11. the shape recorder moves the sample size, the total, the maximum
      and the re-plan counters TOGETHER — a step total without its sample
      size is a number nobody can divide;
- 12. the manifest's key count equals the number of keys the snapshot
-     actually publishes (the fidelity probe keys live in their own
-     category — that is why "39 + 2 = 41" was true);
+ 12. the number of key sites the snapshot publishes equals the size of
+     the manifest's published-key categories (the compression-policy
+     gauges live in their own categories, so the published set is a
+     UNION of categories, never a sum of them);
  13. the controller does not know about the metrics layer — the drain is
      the only place the two meet.
 
@@ -112,6 +113,7 @@ Usage:
 # SOFTWARE.
 
 import argparse
+import importlib.util
 import json
 import os
 import re
@@ -121,6 +123,27 @@ import tempfile
 from pathlib import Path
 
 _DEFAULT_ROOT = Path(__file__).resolve().parent.parent
+
+# ★ THE SHARED SOURCE OF TRUTH ★ "which manifest categories carry the
+#   keys the metrics snapshot publishes" is owned by the sibling gate
+#   that checks the relation between those categories.  Spelling the
+#   list here would be a SECOND COPY of a moving fact -- and that is
+#   exactly how this gate went red in R469: the list it carried did not
+#   know about the category that round opened.
+#   ⇒ load it instead of copying it (same pattern as
+#   `check-blog-gap-labels.py`).
+_HERE = Path(__file__).resolve().parent
+PUBLISHED_KEY_CATEGORIES = None
+PUBLISHED_KEY_CATEGORIES_ERROR = None
+try:
+    _spec = importlib.util.spec_from_file_location(
+        "check_public_surface_metrics_keys",
+        _HERE / "check-public-surface-metrics-keys.py")
+    _pkm_mod = importlib.util.module_from_spec(_spec)
+    _spec.loader.exec_module(_pkm_mod)
+    PUBLISHED_KEY_CATEGORIES = _pkm_mod.PUBLISHED_KEY_CATEGORIES
+except Exception as exc:  # pragma: no cover -- a missing sibling is NOT MEASURED
+    PUBLISHED_KEY_CATEGORIES_ERROR = str(exc)
 
 COLLECTOR = r"aethercode/aethercode-core/src/main/java/org/aethercode/core/metrics/MetricsCollector.java"
 CONTROLLER = r"aethercode/aethercode-core/src/main/java/org/aethercode/core/engine/TodoRunController.java"
@@ -532,14 +555,26 @@ def run_checks(root: Path):
             checked += 1
 
     # -- 12. the manifest's count equals what the snapshot publishes ------
-    if snapshot is not None and cats:
+    #  ★ THE PUBLISHED SET IS A UNION ★ the compression-policy gauges
+    #    live in their own categories, so the registered count is the
+    #    size of the UNION of those categories -- never a sum of lists
+    #    that merely look disjoint (a sum would double-count a name
+    #    that appears in two of them).
+    #  ★ AND IT IS COMPARED AGAINST KEY SITES ★ the snapshot's number of
+    #    `put` sites is what catches a key published twice.
+    if PUBLISHED_KEY_CATEGORIES is None:
+        problems.append("12. NOT MEASURED: the manifest's published-key categories could "
+                        "not be loaded from the sibling gate (%s) -- the count was NOT "
+                        "measured, which is not the same as 'no problem'"
+                        % PUBLISHED_KEY_CATEGORIES_ERROR)
+    elif snapshot is not None and cats:
         published = len(re.findall(r"m\.put\(\s*(?:\"[^\"]+\"|[A-Z][A-Z0-9_]+)\s*,", snapshot))
-        registered = len(cats.get("metrics_snapshot_keys", [])) + len(
-            cats.get("metrics_fidelity_probe_keys", []))
+        registered = len(set().union(*[set(cats.get(c) or []) for c in PUBLISHED_KEY_CATEGORIES]))
         if published != registered:
             problems.append("12. the snapshot publishes %d key(s) but the manifest registers %d "
-                            "(the fidelity probe keys live in their own category — that is why "
-                            "'N + 2' was the whole sum)" % (published, registered))
+                            "(the published set is the UNION of the published-key categories, "
+                            "never a sum of them -- a key published twice, or a published key "
+                            "that no category names, shows up here)" % (published, registered))
         else:
             checked += 1
 
