@@ -1055,6 +1055,58 @@ this row is open. (A gate that said "the whole CLI must be ASCII" would be
 **wrong**: the CLI legitimately prints Chinese category names, and a gate that
 misstates the product's contract is worse than no gate.)
 
+### B59 · CLOSED (R479) -- every item-level row of the gap register carries a status, and the status is a FIELD the gate owns
+
+**Shape:** the state of a gap row used to live in its PROSE.  A §7.2 row
+opened with a marker (`**已修（R419d）—— …`), and **a round that closed a
+gap did not have to touch that prose**.  ⇒ eleven rows still read as "not
+fixed" long after the round that fixed them (R425, R431, R443, R471, R472,
+R473, R474, R420u), and **nothing was red**.
+
+⇒ **A state you can only recover by parsing prose is not a field.**  ⇒ the
+state is now a COLUMN, and a gate owns it.
+
+**What this round did.**
+
+1. **Re-read every open row against the source.**  Twenty rows were still
+   listed as "not fixed" or "partly fixed"; three read-only passes over the
+   permission side, the memory / intent side, and the TUI / compaction side
+   produced a verdict per row -- *still open*, *fixed, the register was
+   stale*, or *the claim itself no longer holds*.  ⇒ **eleven rows were
+   stale**; **nine are still open**, and each of those now carries a
+   `未修` / `部分修` cell plus a note that says what is missing.
+2. **The 状态 column.**  §7.2 grew a second column; its vocabulary is the
+   one §2.4 already uses (已修 / 部分修 / 未修 / 过期), and **every value
+   was read back out of the row's own marker** rather than typed out again.
+3. **The gate** `scripts/check-blog-register-status.py` -- five invariants,
+   six reverse checks: the column exists and every row has it; the value is
+   one of the four states; **the column and the row's own marker agree**;
+   the round a cell names is a round the repository has actually talked
+   about; and an open row names something checkable.  ⇒ one reverse check
+   must stay GREEN (rewording a row's body, leaving its marker alone, must
+   not turn the gate red).
+4. **Three gates were reading that table BY COLUMN INDEX** (the slug gate
+   and the baseline gate among them).  ⇒ the index was a second copy of the
+   schema, and the second copy is what goes stale the moment a column is
+   added -- **a gate that reads the wrong cell still reports green**.  ⇒
+   they now resolve their columns **by name**.
+5. **The gate found a hole in the round ledger on its first run:** R419e
+   closed §7.2's row 4 and *nothing outside §7.2 had ever mentioned it* --
+   the D table recorded the work and the commit, but not the round.  ⇒ the
+   ledger now says so.  (The other hole was the gate's own: it cut the
+   whole §7.2 section, and that took §7.1d / §7.1e with it -- and R419h is
+   documented in exactly those two subsections.)
+
+**What it buys:** a re-read is now a **diff of one column** instead of a
+prose hunt, and a row's state can no longer quietly disagree with the row's
+own text.
+
+**★ AND THE HONEST LIMIT ★** the gate cannot tell whether a state is
+TRUE -- that is a conclusion from reading the source, and no rule can
+recompute it.  ⇒ the gate owns the **shape and the agreement**; the truth
+is the human's.  ⇒ ⇒ ⇒ **★ 两件要分开写，才不会有人把门禁的绿当成事实的绿**.
+
+
 ### B17 · CLOSED (R478) -- every item-level row of the gap register now carries its own stable identifier
 
 **Shape:** the register addresses a gap by **where the article puts it**, not
@@ -1099,8 +1151,8 @@ coupling it was meant to remove. Slug uniqueness is checkable from the
 register; "this slug still points at the thing we registered" is checkable
 only by the human who chose it.
 
-**Why it is its own round:** 159 item-level rows carry an identity today
-  (§2.3 8 + §三 17 + §四 6 + §五 1 + §7.2 127). Each needs a slug **chosen on
+**Why it is its own round:** 160 item-level rows carry an identity today
+  (§2.3 8 + §三 17 + §四 6 + §五 1 + §7.2 128). Each needs a slug **chosen on
 purpose**, and a bulk-generated set would be derived from the current text --
 i.e. the failure, spelled differently. One round, one decision for every row
 that does not have one yet, plus the uniqueness gate.
@@ -4992,7 +5044,7 @@ starts from the truth):
 
 | # | Item | Where | Wave | Commit |
 |---|---|---|---|---|
-| 1 | A2's two cheapest wins (`SnapshotStore`, `DeterministicEvaluator`) | — | 1a / 1b | `7cfd1b6c` / `56a7180a` |
+| 1 | A2's two cheapest wins (`SnapshotStore`, `DeterministicEvaluator`) | — | 1a / 1b (**R419e** / **R419f**) | `7cfd1b6c` / `56a7180a` |
 | 2 | A5 + A6 (the hook layer) | — | 2 | `5f7bb7ca` |
 | 3 | B3 (the recall scoring) | — | 4 | `4dc34852` |
 | 4 | A8 + A10 + A7 (hooks, worktrees) | — | 5 | `8004b35a` |
@@ -5089,6 +5141,7 @@ starts from the truth):
 | 96 | **eval CLI 的文本输出强制 UTF-8：JVM 把 stdout 建成平台原生字符集，而 CLI 合法地打印中文类目名 ⇒ 那些字节以 GBK 出货，UTF-8 消费者读到乱码，且输出里没有任何地方说明编码** —— 波次 97 / R476（收 **B16**）：① ★ **根因不在源编码**（class 文件里的字节是对的，`project.build.sourceEncoding=UTF-8` 也设了）⇒ 是 **print 这一步**（本机 `stdout.encoding=GBK`；`-Dfile.encoding=UTF-8` **只改 file.encoding，不改 stdout**）；② ★ **修法选「强制 UTF-8」而不是「文本面纯 ASCII」** —— 后者会**误述产品契约**（CLI 合法地打印中文类目名 ⇒ 「整个 CLI 必须 ASCII」是**错的规则**，而**误述契约的门禁比没有门禁更坏**）⇒ `Cli.main` 把 stdout（与 stderr）显式包成 UTF-8 `PrintStream`；③ ★ **代价如实写**：GBK 控制台（cmd 的 936 代码页）上中文会变乱码，除非控制台本身是 UTF-8（`chcp 65001` / Windows Terminal）⇒ **把猜测从消费者挪到生产者**，不是零成本；④ ★ **测试在**任何**主机上都咬**：捕获流用**显式 ISO-8859-1**（一个装不下中文的字节坑）⇒ 未修的 CLI 会把类目名写成 `?` 字节 ⇒ 且走 `Cli.main(String[])` 那个**决定编码**的入口（直接调命令只量到调用方的流）⇒ **反向验实测**：摘掉修法 ⇒ 3 条里 2 条变红；⑤ ★ **顺带量到自己断言的语义坑**：AssertJ 的 `contains(byte[])` 是「**这些字节逐个都出现过**」，不是「这段字节序列在里面」⇒ 第一版用它写 ⇒ 「不含 GBK 字节」那条**假失败**（GBK 那段明明不在输出里，只是其中两个字节单独出现过）⇒ 改用序列语义（`containsSequence`；负向版本本仓没有 ⇒ 自己按序列找）⇒ ★ **假失败是好的噪音**：它把量具的语义**显形**了 | `Cli.main` / `Cli.utf8` / `CliUtf8OutputR476Test` / `EvalCategories` | 97 | *this round* |
 | 97 | **十项同意矩阵接上了：守护进程成为答案的唯一主人并发布它，两个渲染面各画一份「已发布的答案」；三个 TUI 死组件与一个桌面死组件连同钉着它们的测试一起删掉** —— 波次 98 / R477（收 **B49**）：① ★ **缺陷属实**：那份十项矩阵**修前零调用方**，而两个渲染面各自维护了一份**自己的答案清单** ⇒ **两份拷贝已经漂了**（桌面活面四个按钮、TUI 活面八个键位，**两边都没有按范围区分的 deny，也没有那对通配**）；② ★ **裁定：接线** —— 守护进程在 `permission_request` 载荷里**发布**矩阵，渲染器只提供**措辞**；答案**按 `optionIndex` 回**、**scope 随答案上 wire** ⇒ 守护进程**自己装规则**（标准答案 ⇒ 工具规则；通配答案 ⇒ **类别规则**）⇒ **一扇门**而不是两扇；③ ★ **顺带修掉五个真 bug**：热键查表**大小写不敏感** ⇒ 全部「记住」类选项**不可达**；`permissionResponseParams` **收了 scope 却从不发** ⇒ 「从今以后」那一半**从来没到过运行时**；**通配主体取的是第一个类别**（＝「允许所有 bash 命令」）⇒ 现在取最具体那个（真实规则表的约定是「宽在前、窄在后」）；**守护进程注册日志里的「方法数」已经漂了三次**（写着 9 / 5 / 5，实际 11 / 3 / 7）⇒ 那是注册表的**第二份拷贝** ⇒ **数删掉、名字留下**（同一轮订正了 `DaemonRunner` 注释里那份**已删行为**的清单）；**客户端允许两个答案共用一个热键** ⇒ 第二个答案**永远选不到** ⇒ 这样的矩阵现在按**读不出来**处理；④ ★ **死组件删除而不是保留** ⇒ 桌面那条**只被设成 `null`** 的 `consentRequestId` 全套管线一并下线；⑤ ★ **新门禁** `scripts/check-consent-options.py`（**9 条不变量 + 12 条反向验**）—— 判据是「渲染面真的画了它」，不是「文件里提到矩阵」（第一版按 token 判 ⇒ **它自己的两条反向验活了下来**）；⑥ **代价**：那十项答案现在**真的摆在用户面前**了，而其中一粒是「允许全部 `shell.package_install`」⇒ 类别规则仍宽于单条规则；⑦ ★★ **顺带关掉一个测量洞**：TUI 那套门禁**既不在清单里也不在排除表里** ⇒ **R474 就带着一套红着的 TUI 提交**（十道断言红在两个文件里）⇒ ⇒ **「清单里的门禁全绿」是关于清单的证据，不是关于那套门禁的证据** ⇒ ⇒ TUI 套件（除变异电池外）现在**自己就是一道门禁**（`scripts/check-tui-suite.py`），变异电池进**排除表并写明为什么慢**，包内运行器按**自己的位置**解析包目录 ⇒ 「必须在包目录跑」变成**构造上不可能搞错** | `ConsentOptionMatrix` / `CategoryMatcher` / `AetherCodeMethods` / `PermissionPromptBanner` / `permissionOptions` / `check-consent-options.py` / `check-tui-suite.py` / `run-suite.mjs` | 98 | *this round* |
 | 98 | **登记册的每一行 item-level 缺口现在都有自己的稳定 slug，而键不再住在文章的文字里** —— 波次 99 / R478（收 **B17**）：① ★ **缺陷**：行的身份是 `<文章> <节> <序>` 与文章自己的标题 ⇒ 对方改一次文章，**键就失联**，而登记册的行数与计数**一个都不动** ⇒ ⇒ **什么都不会红** —— 这不是「过期」，是「键解析不出来了」；② ★ **修法**：159 行各给一个**短 ASCII slug**（`<scope>-<nn>-<claim>`），**取自该行的实质**、**只分配一次**、**永不重新推导** ⇒ 文章的节号 / 序 / 标题降级为**被记录的属性**；★ **scope 与 nn 全是我方自己的编号**（博客的编号一个都不进 slug —— 那正是要摆脱的耦合）；③ ★ **门禁** `scripts/check-item-slug-uniqueness.py`（**6 条不变量 + 6 项反向验**）—— **只读登记册**（★ 一道去文章里解析 slug 的门禁会把耦合又装回来）⇒ 它核「每一行都有 slug」「slug 是小写 ASCII kebab-case」「没有两行共用一个」「博客行的 slug 前缀是它自己的文章」「编号是登记册自己的序列」「行数与 slug 数相等」⇒ ⇒ ★ **其中一条反向验必须保持绿**：把 slug 改成另一个唯一的、形状正确的 slug，门禁**不许红** —— 「这个 slug 还指着当初那条缺口吗」**只有当初挑它的那个人能回答** ⇒ ⇒ ⇒ **★ 「措辞」那一半是人的，门禁只管「形状与唯一性」**；④ ★ **代价**：每张 item-level 表多一列；**slug 是冻结的**（行的措辞以后可以改，slug 不改）⇒ ⇒ 而这正是它要的：键不再随措辞漂 | `check-item-slug-uniqueness.py` / `blog-gap-status` / `gap-register-r419-backlog` | 99 | *this round* |
+| 99 | **登记册的每一行 item-level 缺口现在都带一个状态，而状态是一个字段 —— 不是散文里的一句话** —— 波次 100 / R479（收 **B59**）：① ★ **缺陷**：状态住在**散文**里 ⇒ 一轮关掉一个缺口，不必碰那句散文 ⇒ **什么都不会红** —— 回源核 §7.2 剩下那 20 行「未修 / 部分修」，**11 行其实早已修好、或原判据已过期**（R425 / R431 / R443 / R471 / R472 / R473 / R474 / R420u），而登记册仍写着相反的话 ⇒ ⇒ **真正的残余只有 9 条**（`compact/history` 收不到自动预检压缩 / `PermissionAuditLog` 零生产调用方 / TUI 没有 `setProfile` 入口 / 衰减的第二条触发路径 / `PERSIST_MARKERS` 只认落点词 / `PlanClassifier` 零生产调用方 / 「本轮没有摘要」的裁决 / 规则表的严重度零生产读者 / spring-ai 适配器没有 defense-in-depth）；② ★ **修法**：§7.2 加一列「状态」（四种词汇 **已修 / 部分修 / 未修 / 过期**，与 §2.4 同一套），**127 行的值全部从正文自己的标记里抽出来** ⇒ ★ **两份拷贝必须一致** ⇒ 新门禁 `scripts/check-blog-register-status.py`（**5 条不变量 + 6 项反向验**，含一条**必须保持绿**）⇒ ⇒ ⇒ **⇒ 一轮重读从此是「一列的 diff」**；③ ★ **顺带修掉三道门禁自己的一个洞**：它们按**列索引**读这张表 ⇒ **表结构的第二份拷贝** ⇒ 改成**按列名解析**（★ **静默读错列的门禁照样报绿**）；④ ★ **门禁当场抓出账本的一个真洞**：R419e 关掉了 §7.2 第 4 行，而**整个仓库里没有任何别处提到过它** ⇒ 账本补上（另一处洞是**门禁自己的**：它按整节切账本，把 §7.1d / §7.1e 也切掉了，而 R419h 恰恰记在那两节里 ⇒ 改成只切**表**）| `check-blog-register-status.py` / `blog-gap-status` / `gap-register-r419-backlog` | 100 | *this round* |
 
 ★ **the Wave cell is the wave that added the row** -- that is what it is
 for rows 1-40 and for rows 60+. **For rows 41-59 it duplicates the row

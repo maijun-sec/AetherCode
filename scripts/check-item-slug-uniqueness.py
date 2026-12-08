@@ -138,6 +138,20 @@ def unquote(cell):
     return cell.strip().strip("`").strip()
 
 
+def column_index(header_cells, name):
+    """The index of the column whose header starts with ``name``.
+
+    ★ WHY BY NAME ★ the header is the ONE place that says which column is
+    which; an index written down here is a second copy of the schema, and
+    the second copy is what goes stale when a column is added.
+    """
+    for i, h in enumerate(header_cells):
+        h = h.strip()
+        if h == name or h.startswith(name):
+            return i
+    return None
+
+
 def article_slug(key_cell):
     """The article a row belongs to, from its key cell.
 
@@ -151,14 +165,22 @@ def article_slug(key_cell):
     return tok
 
 
-# table, section start, section end, key column, text column, kind
+# table, section start, section end, KEY column NAME, TEXT column NAME, kind
 #   key column None  -> the table has no article (the register's own rows)
+#
+# ★ THE COLUMNS ARE NAMED, NOT INDEXED ★ (R479)  the header is the one
+#   place that says which column is which; an index here is a SECOND COPY
+#   of the schema, and the second copy is what silently reads the wrong
+#   cell the moment a column is added (R479 added 状态 to §7.2).
+#   A name is matched by PREFIX, because one table's header is
+#   "博客原话（核查时的版本）" and another's is "博客原话".
+SLUG_HEADER = "slug"
 PLANS = [
-    ("2.3", "### 2.3 ", "### 2.4", 0, 1, "backlog"),
-    ("3", "## 三、", "## 四、", 1, 2, "article"),
-    ("4", "## 四、", "## 五、", 1, 2, "article"),
-    ("5", "## 五、", "## 六、", 0, 1, "article"),
-    ("7.2", "### 7.2 ", "\n---", None, 1, "scope"),
+    ("2.3", "### 2.3 ", "### 2.4", "文章", "缺口", "backlog"),
+    ("3", "## 三、", "## 四、", "文章", "博客原话", "article"),
+    ("4", "## 四、", "## 五、", "文章", "博客原话", "article"),
+    ("5", "## 五、", "## 六、", "文章", "博客原话", "article"),
+    ("7.2", "### 7.2 ", "\n---", None, "缺口", "scope"),
 ]
 
 
@@ -167,7 +189,7 @@ def read_rows(text):
     slug.  Returns (rows, problems)."""
     rows = []
     problems = []
-    for table, start_mark, end_mark, key_col, text_col, kind in PLANS:
+    for table, start_mark, end_mark, key_name, text_name, kind in PLANS:
         seg = section(text, start_mark, end_mark)
         if seg is None:
             problems.append("the register has no %r section" % start_mark)
@@ -177,6 +199,22 @@ def read_rows(text):
             problems.append("the %r section has no table with rows" % start_mark)
             continue
         ncols = len(cells(table_lines[0]))
+        hdr = [h.strip() for h in cells(table_lines[0])]
+        slug_col = column_index(hdr, SLUG_HEADER)
+        text_col = column_index(hdr, text_name)
+        key_col = column_index(hdr, key_name) if key_name else None
+        if slug_col is None or text_col is None:
+            problems.append(
+                "the %r table has no %r column (or no %r column) -- the gate "
+                "resolves columns BY NAME, so a renamed column is visible "
+                "instead of silently mis-read"
+                % (start_mark, SLUG_HEADER if slug_col is None else text_name))
+            continue
+        if key_name and key_col is None:
+            problems.append(
+                "the %r table has no %r column -- the gate resolves columns BY "
+                "NAME" % (start_mark, key_name))
+            continue
         for ln in table_lines[2:]:
             c = cells(ln)
             if len(c) < 2:
@@ -191,7 +229,7 @@ def read_rows(text):
                 "article": article_slug(key) if key_col is not None else "",
                 "ncells": len(c),
                 "ncols": ncols,
-                "slug": unquote(c[-1]) if len(c) >= ncols else "",
+                "slug": unquote(c[slug_col]) if len(c) > slug_col else "",
                 "text": c[text_col].strip() if len(c) > text_col else "",
                 "line": ln,
             })

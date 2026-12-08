@@ -111,6 +111,8 @@ GATES = [
      "the consent matrix has one owner and both renderers render it"),
     ("scripts/check-item-slug-uniqueness.py", "python",
      "every item-level row of the gap register carries its own stable slug"),
+    ("scripts/check-blog-register-status.py", "python",
+     "every item-level row of the gap register carries a status, and the two copies agree"),
     ("scripts/check-register-public-surface-readings.py", "python",
      "every published-surface reading has an owner (a round)"),
     ("scripts/check-rpc-published-surface.py", "python",

@@ -142,6 +142,7 @@ def has_reading(text):
 #   B) the older rows:  "**已修（R419d）—— …**"
 # ★ The cell has a leading space (GFM writes "| 121 | … |"), so the
 #   leading-marker shape has to be matched against the STRIPPED cell. ★
+ROW_TITLE_HEADER = "缺口"
 ROW_ROUND_WAVE = re.compile(r"波次\s*\d+\s*/\s*R(\d{3})")
 ROW_ROUND_LEAD = re.compile(r"^\*\*[^*]{0,40}（\s*R(\d{3})")
 
@@ -460,14 +461,31 @@ def check_provenance(reg_text, problems):
         return
     axis_round = int(m.group(1))
     sec72 = section(reg_text, "### 7.2 ", "\n## ")
+    sec72_lines = sec72.split("\n")
+    # ★ THE TITLE COLUMN IS FOUND BY NAME, NOT BY INDEX ★ (R479)  the
+    #   header is the one place that says which column is which; R479 added
+    #   a 状态 column to this table, and an index would have gone on
+    #   reading the STATUS as the row's title -- silently.
+    title_idx = None
+    for kind_of_block, hdr_at, _rws in table_blocks(sec72_lines):
+        if kind_of_block != "table":
+            continue
+        hdr = [h.strip() for h in cells(sec72_lines[hdr_at])]
+        if ROW_TITLE_HEADER in hdr:
+            title_idx = hdr.index(ROW_TITLE_HEADER)
+        break
+    if title_idx is None:
+        problems.append("the §7.2 table has no %r column -- the gate cannot "
+                        "find the row's own round" % ROW_TITLE_HEADER)
+        return
     rows = []
-    for ln in sec72.split("\n"):
+    for ln in sec72_lines:
         if not re.match(r"^\|\s*\d+\s*\|", ln):
             continue
         cs = cells(ln)
-        if len(cs) < 2:
+        if len(cs) <= title_idx:
             continue
-        rows.append((cs[0].strip(), cs[1]))
+        rows.append((cs[0].strip(), cs[title_idx]))
     if not rows:
         problems.append("no §7.2 row could be read -- the product axis "
                         "has nothing to be compared against")
