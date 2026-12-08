@@ -710,7 +710,16 @@ def run_checks(root: Path):
     if "decompositionChipParts" not in line:
         undrawn.append("the line-mode status line does not draw the chip")
     if undrawn:
-        problems.append("21. the gauges are still not on a screen — %s"
+        problems.append("21. the gauges are not even DRAWN in the files that are "
+                        "supposed to draw them — %s.  ★ THIS RULE MEASURES THE "
+                        "DRAWING, NOT THE RENDERING: whether the drawing file is "
+                        "REACHABLE from the production entry point belongs to the "
+                        "reachability gates -- the desktop's is "
+                        "scripts/check-desktop-reachability.py, the TUI's is "
+                        "aethercode-tui/scripts/test/r450-dead-exports.test.mjs "
+                        "-- and this gate does not copy that logic.  (R471: the "
+                        "message used to claim 'not on a screen' while the rule "
+                        "only looked inside the file.)"
                         % "; ".join(undrawn))
     else:
         checked += 1

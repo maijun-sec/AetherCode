@@ -160,6 +160,20 @@ class Tree:
 
 
 def resolve(base: Path, spec: str):
+    """The file an import specifier points at, or None.
+
+    ★ R471: AN ESM SPEC MAY CARRY THE COMPILED SUFFIX ★ the TUI writes
+    its imports as ``./StatusBar.js`` while the source file is
+    ``StatusBar.tsx`` (ESM's "the specifier names the build output"
+    convention).  ⇒ resolving ``Foo.js`` by trying ``Foo.js.tsx`` finds
+    nothing ⇒ **the edge silently disappears** ⇒ a file that IS imported
+    looks unreachable ⇒ the gate reports a live component as dead weight.
+    ⇒ the peer hit exactly this in their own gate; ours had the same hole
+    and merely did not bite, because the desktop's imports carry no suffix
+    today.  ⇒ "does not bite today" is not "cannot bite".
+    """
+    if spec.endswith(".js"):
+        spec = spec[:-3]
     cand = (base.parent / spec)
     for ext in (".tsx", ".ts"):
         if cand.with_name(cand.name + ext).exists():
@@ -317,6 +331,21 @@ REVERSE_MUTATIONS = [
      "Header"),
 ]
 
+# ★ R471: THE INVERSE SHAPE ★ a mutation that must NOT turn the gate RED.
+#   Writing a REAL import in the ESM `.js` form is not a change in the
+#   product -- the edge is still there, the component is still on screen --
+#   ⇒ the gate must stay GREEN.  ⇒ before the `.js` fix this mutation
+#   turned the gate RED ("nothing reachable reaches TokenUsage.tsx"), i.e.
+#   the resolver was REPORTING A LIVE COMPONENT AS DEAD WEIGHT.
+#   ⇒ "the mutation must turn the gate red" cannot express that, so this
+#   second list exists: it probes for FALSE POSITIVES.
+REVERSE_FALSE_POSITIVES = [
+    ("a real import written in the ESM `.js` form",
+     "components/RightPanel.tsx",
+     "import { TokenUsage } from './TokenUsage';",
+     "import { TokenUsage } from './TokenUsage.js';"),
+]
+
 
 def run_reverse(root: Path):
     print("reverse checks: each mutation must turn the gate RED")
@@ -353,10 +382,41 @@ def run_reverse(root: Path):
                   % (label, len(problems), problems[0][:100]))
 
     print()
+    # ── the inverse shape: mutations that must NOT turn the gate RED ──
+    print("false-positive probes: each mutation must leave the gate GREEN")
+    print()
+    false_positives = []
+    for label, rel, old, new in REVERSE_FALSE_POSITIVES:
+        path = src / rel
+        if not path.exists():
+            print("  X SETUP BROKEN: %s does not exist" % rel)
+            false_positives.append(label)
+            continue
+        text = path.read_text(encoding="utf-8")
+        if old not in text:
+            print("  X SETUP BROKEN: %s -- the mutation anchor is not in %s" % (label, rel))
+            false_positives.append(label)
+            continue
+        mutated = text.replace(old, new, 1)
+        _c, problems, _n = run_checks(root, {rel: mutated})
+        if problems:
+            print("  X %-52s -> turned the gate RED (%s) -- the gate reports a "
+                  "live component as dead" % (label, problems[0][:90]))
+            false_positives.append(label)
+        else:
+            print("  OK %-52s -> the gate stayed GREEN" % label)
+
+    print()
     if missed:
         print("REVERSE BROKEN: %d mutation(s) survived" % len(missed))
         return 1
-    print("OK: every mutation was caught (%d reverse check(s))" % len(REVERSE_MUTATIONS))
+    if false_positives:
+        print("FALSE-POSITIVE PROBE BROKEN: %d mutation(s) turned the gate red"
+              % len(false_positives))
+        return 1
+    print("OK: every mutation was caught (%d reverse check(s)) and every "
+          "false-positive probe stayed green (%d probe(s))"
+          % (len(REVERSE_MUTATIONS), len(REVERSE_FALSE_POSITIVES)))
     return 0
 
 

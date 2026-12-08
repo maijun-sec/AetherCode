@@ -123,6 +123,8 @@ GATES = [
      "every desktop component is reachable from the entry point"),
     ("scripts/check-desktop-dead-exports.py", "python",
      "every desktop export has a production caller"),
+    ("aethercode-tui/scripts/test/r450-dead-exports.test.mjs", "node-test",
+     "every TUI component export has a production caller"),
     ("scripts/check-desktop-dead-css.py", "python",
      "no dead CSS class in the desktop shell"),
     ("scripts/check-desktop-ui-promises.py", "python",
@@ -185,6 +187,8 @@ def _interpreter(runner):
         return sys.executable
     if runner == "node":
         return "node"
+    if runner == "node-test":
+        return "node"
     return runner
 
 
@@ -197,9 +201,16 @@ def _command(runner, rel):
     do with what it checks.  ★ A gate that fails for the wrong reason
     trains people to ignore it, so the flag belongs to the interpreter
     that understands it.
+
+    ★ ★ "node-test" RUNS A TEST FILE ★ Node's own test runner needs the
+    ``--test`` flag; a plain ``node file.mjs`` would execute the file's
+    top level and never run a single test.  ⇒ A gate listed as
+    ``node-test`` is run as ``node --test <file>``.
     """
     if runner == "python":
         return [sys.executable, "-B", rel]
+    if runner == "node-test":
+        return [_interpreter(runner), "--test", rel]
     return [_interpreter(runner), rel]
 
 

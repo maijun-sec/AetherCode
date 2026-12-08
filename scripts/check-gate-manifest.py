@@ -156,9 +156,17 @@ def manifest_entries(root: Path):
         text = path.read_text(encoding="utf-8")
     except (OSError, UnicodeDecodeError):
         return None, None
-    listed = re.findall(r'^\s*\(\s*"(scripts/[^"]+)"\s*,\s*"(python|node)"',
+    # ★ THE PATH IS NOT RESTRICTED TO scripts/ ★ the first draft read only
+    #   entries whose path starts with "scripts/" and whose runner is
+    #   "python" or "node" -- so when R471 added a gate that lives in the
+    #   TUI package (the TUI's dead-export gate), THIS CHECKER COULD NOT
+    #   SEE IT.  ⇒ A checker that cannot see a gate is not auditing it:
+    #   the manifest would have said "36 gates" while the manifest listed
+    #   37, and nothing would have been red.  ⇒ the path is ANY path, and
+    #   the runner is ANY runner kind the manifest knows.
+    listed = re.findall(r'^\s*\(\s*"([^"]+)"\s*,\s*"(python|node|node-test)"',
                          text, re.M)
-    excluded = re.findall(r'^\s*\(\s*"(scripts/[^"]+)"\s*,\s*\n?\s*"', text, re.M)
+    excluded = re.findall(r'^\s*\(\s*"([^"]+)"\s*,\s*\n?\s*"', text, re.M)
     return [a for a, _b in listed], sorted(set(excluded) - set(a for a, _b in listed))
 
 
@@ -185,14 +193,22 @@ def self_check(root: Path):
     if "EXCLUDED = [" not in text:
         problems.append("the manifest has no EXCLUDED list")
     # the reader must be able to find a literal entry
-    if not re.search(r'^\s*\(\s*"scripts/[^"]+"\s*,\s*"(python|node)"',
+    if not re.search(r'^\s*\(\s*"[^"]+"\s*,\s*"(python|node|node-test)"',
                      text, re.M):
         problems.append("the reader cannot find a single manifest entry")
     return problems
 
 
-def check(root: Path):
-    """Return (problems, counts)."""
+def check(root: Path, tracked_override=None):
+    """Return (problems, counts).
+
+    ``tracked_override`` replaces the answer git would give.  It exists for
+    ONE reason: the reverse checks run on a COPY of the tree, and a copy is
+    not a git repository -- so "is this gate tracked?" cannot be asked there
+    at all, and a rule that cannot be reverse-checked is a rule nobody has
+    proved bites.  The copy therefore hands the checker a fabricated
+    "tracked" set, and one mutation removes one gate from it.
+    """
     text = (root / MANIFEST)
     try:
         manifest_src = text.read_text(encoding="utf-8")
@@ -243,13 +259,33 @@ def check(root: Path):
     # GIT IS ASKED ★ and it is asked only in the real repository (the
     # reverse copy has no git, so it is skipped there rather than reported
     # as a failure).
-    if (root / ".git").exists():
-        tracked = git_tracked(root, ["scripts", MANIFEST])
-        if tracked is None:
+    if tracked_override is not None:
+        tracked = list(tracked_override)
+    elif (root / ".git").exists():
+        tracked = git_tracked(root, ["scripts", MANIFEST] + list(listed))
+    else:
+        tracked = None
+    if tracked is None:
+        if (root / ".git").exists():
             problems.append("git could not be asked which files are tracked "
                             "-- NOT MEASURED")
-        elif MANIFEST not in tracked:
-            problems.append("the manifest %s is not tracked by git" % MANIFEST)
+    elif MANIFEST not in tracked:
+        problems.append("the manifest %s is not tracked by git" % MANIFEST)
+    else:
+        # ★ R471: A LISTED GATE THAT GIT DOES NOT TRACK IS A GATE THAT
+        #   EXISTS ONLY IN THIS WORKING COPY ★ the defect this whole
+        #   gate was born from was a gate LIST that lived in a
+        #   GITIGNORED scratch directory -- the list was fine, but the
+        #   gates it named were not in the repository at all.  ⇒ the
+        #   question "is the MANIFEST tracked?" was asked; the question
+        #   "is each gate it names tracked?" was NOT.  ⇒ a manifest
+        #   entry can now point at a file that only this machine has.
+        tracked_set = set(tracked)
+        for rel in sorted(r for r in listed if r not in tracked_set):
+            problems.append(
+                "the manifest lists a gate that git does not track: %s "
+                "-- a gate that exists only in this working copy is a gate "
+                "nobody else can run" % rel)
 
     # ── direction 3: the prose POINTS at the manifest, it does not
     #    RESTATE the count ───────────────────────────────────────────
@@ -280,6 +316,8 @@ def check(root: Path):
 
     counts_summary = {
         "listed": len(listed),
+        "listed_outside_scripts": sorted(
+            r for r in listed if not r.startswith("scripts/")),
         "excluded": len(excluded),
         "on_disk": len(on_disk),
         "prose_counts": sorted(set(v for hits in counts.values() for v, _l in hits)),
@@ -305,11 +343,29 @@ REVERSE_MUTATIONS = [
      [('("scripts/check-blog-baseline.py", "python"',
        '("scripts/check-does-not-exist.py", "python"')],
      "does not exist"),
+    # ★ R471: the tracked check cannot be asked on a COPY (a copy is not a
+    #   git repository) ⇒ the mutation drops one gate from a FABRICATED
+    #   "tracked" set instead of touching the real index.
+    ("a listed gate is not tracked by git",
+     ["scripts/run-all-gates.py"],
+     [],
+     "git does not track"),
 ]
 
 
 def _copy_tree(root: Path, base: Path):
-    """Copy the pieces this gate reads: scripts/ and the prose files."""
+    """Copy the pieces this gate reads: scripts/, the prose files, and EVERY
+    gate the manifest names.
+
+    ★ R471: the manifest may name a gate OUTSIDE scripts/ (the TUI
+    package's dead-export gate lives in aethercode-tui/scripts/test/) ⇒
+    if the copy does not carry it, the copy's manifest points at a file
+    that is not there ⇒ the checker reports a spurious "the manifest lists
+    a gate that does not exist" for EVERY mutation ⇒ and that spurious
+    problem even CONTAINS the expected reason of one of the mutations ⇒
+    ⇒ a reverse check that passes for the wrong reason.  ⇒ the copy has
+    to be able to see every gate the manifest names.
+    """
     for rel in ("scripts",):
         src = root / rel
         if not src.is_dir():
@@ -330,6 +386,17 @@ def _copy_tree(root: Path, base: Path):
             d = base / name
             d.parent.mkdir(parents=True, exist_ok=True)
             shutil.copyfile(s, d)
+    # every gate the manifest names, wherever it lives
+    listed, _excluded = manifest_entries(root)
+    for rel in listed or []:
+        s = root / rel
+        if not s.exists():
+            continue
+        d = base / rel
+        if d.exists():
+            continue
+        d.parent.mkdir(parents=True, exist_ok=True)
+        shutil.copyfile(s, d)
 
 
 def run_reverse(root: Path):
@@ -367,7 +434,18 @@ def run_reverse(root: Path):
                     path.write_bytes(original)
                 continue
             try:
-                problems, _counts = check(base)
+                # ★ the "tracked" set is FABRICATED for the copy ★ a copy is
+                #   not a git repository, so the real question cannot be
+                #   asked there -- and the rule it would ask is exactly the
+                #   one that has to be reverse-checked ("a listed gate that
+                #   only exists in this working copy").  ⇒ every gate the
+                #   (mutated) manifest names is treated as tracked EXCEPT
+                #   one, and that one must be caught.
+                base_listed, _base_excluded = manifest_entries(base)
+                override = [MANIFEST] + list(base_listed or [])
+                if expect == "git does not track" and base_listed:
+                    override.remove(base_listed[0])
+                problems, _counts = check(base, tracked_override=override)
                 if not problems:
                     print("  X %-56s -> NOT CAUGHT (the mutation survived)" % label)
                     missed.append(label)
@@ -421,6 +499,13 @@ def main():
           "%d gate-shaped file(s) tracked in scripts/; prose count(s) found: %s"
           % (counts.get("listed", 0), counts.get("excluded", 0),
              counts.get("on_disk", 0), counts.get("prose_counts", [])))
+    # ★ the on-disk scan is scoped to scripts/ -- say so, and say WHICH
+    #   listed gates live outside it, so a reader cannot mistake "37 listed"
+    #   for "37 files under scripts/" (they are different sets that happen
+    #   to have the same size).
+    outside = counts.get("listed_outside_scripts") or []
+    print("  (the on-disk scan covers scripts/ only -- %d listed gate(s) live "
+          "elsewhere: %s)" % (len(outside), ", ".join(outside) or "none"))
     print()
     if problems:
         print("GATE_MANIFEST_PROBLEMS=%d" % len(problems))
