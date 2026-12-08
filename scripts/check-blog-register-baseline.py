@@ -31,7 +31,11 @@ the "fixed" judgement is made against our own source (product axis).
      re-read counter;
   3. the product axis must not be **older** than the newest round §7.2
      records (that round is recomputed from §7.2, never typed in);
-  4. the baseline hash itself must live in **exactly one** place.
+  4. the baseline hash itself must live in **exactly one** place;
+  5. every reading inside §2.1 must **belong to a named round** — a paragraph
+     that carries a reading must open with a dated round header (the current
+     one is the table's subtotal row).  ⇒ A peer quoted a round-26 value as
+     our current one, and the gap that produced looked real on both sides.
 
 ★ WHY THIS CHECK EXISTS — TABLE SHAPE ★
 Both documents' main tables had stopped rendering: a **blank line inside a
@@ -110,6 +114,27 @@ TABLE_STATE_MARK = "这张表是「当前状态」"
 CURRENT_STATE_MARK = "当前状态（"
 SUMMARY_MARK = "**博客条目**："
 BASELINE_MARK = "博客基准："
+
+# ★ A READING IS A VALUE **AND** ITS ROUND ★ a triple like "23 / 11 / 100"
+#   is a point-in-time value.  The current one lives in the table's subtotal
+#   row; every other one belongs to a re-read, and a reader who scans the
+#   section for "the number" must be able to see WHICH round it belongs to.
+READING = re.compile(r"\d+\s*/\s*\d+\s*/\s*\d+")
+# ★ the gate's own tri-state code ("0 / 1 / 2") looks exactly like a reading
+#   ⇒ it must not be mistaken for one.
+TRISTATE = re.compile(r"0\s*/\s*1\s*/\s*2")
+ROUND_HEADER = re.compile(
+    r"^\s*>\s.*\d{4}-\d{2}-\d{2}.*(?:R\d{3}|" + REREREAD.pattern + r")")
+# ★ a baseline (a commit hash) or a round marker -- what a reading needs to
+#   be able to name.
+BASELINE_OR_ROUND = re.compile(
+    r"`[0-9a-f]{7,40}`|R\d{3}|" + REREREAD.pattern + r"|\u57fa\u7ebf")
+
+
+def has_reading(text):
+    """True when the text carries a reading (and not merely the tri-state code)."""
+    stripped = TRISTATE.sub(" ", text)
+    return bool(READING.search(stripped))
 
 
 def cells(line):
@@ -243,6 +268,103 @@ def check_tables(lines, label, problems):
                     break
 
 
+def section_line_range(lines, start_prefix, end_prefix):
+    """The [start, end) line range of a section, by its heading prefixes."""
+    s = None
+    e = len(lines)
+    for i, ln in enumerate(lines):
+        if s is None:
+            if ln.startswith(start_prefix):
+                s = i
+            continue
+        if ln.startswith(end_prefix):
+            e = i
+            break
+    if s is None:
+        return None
+    return s, e
+
+
+def check_reading_ownership(lines, problems):
+    """★ EVERY READING MUST BELONG TO A NAMED ROUND ★
+
+    The current reading is the table's subtotal row.  Every other triple in
+    the section is a point-in-time value that belongs to a re-read -- and a
+    reader (or a peer across the fence) who scans for "the number" must be
+    able to see WHICH round each one belongs to.  That is only true when every
+    paragraph that carries a reading opens with a dated round header.
+
+    ⇒ This is not pedantry: a peer quoted a round-26 value as our current
+    one, and the gap that produced looked real on both sides.
+    """
+    rng = section_line_range(lines, "### 2.1 ", "### 2.2 ")
+    if rng is None:
+        problems.append("the register's §2.1 section was not found")
+        return
+    s, e = rng
+    para = []
+
+    def flush(para):
+        if not para:
+            return
+        body = "\n".join(ln for _, ln in para)
+        if not has_reading(body):
+            return
+        first_line, first = para[0]
+        if first.startswith("|"):
+            return                      # the table: its subtotal row is the current one
+        if not ROUND_HEADER.search(first):
+            problems.append(
+                "register line %d: this paragraph carries a reading (%s) but does not "
+                "open with a dated round header -- a reading without its round is a "
+                "piece of history that looks like the current one"
+                % (first_line + 1, READING.search(TRISTATE.sub(" ", body)).group(0)))
+
+    for i in range(s, e):
+        ln = lines[i]
+        if not ln.strip():
+            flush(para)
+            para = []
+            continue
+        para.append((i, ln))
+    flush(para)
+
+
+def check_reading_baselines(lines, label, problems):
+    """★ EVERY READING MUST BE ABLE TO NAME ITS BASELINE ★
+
+    In both documents a paragraph that quotes a reading must open with a line
+    that names a baseline (a commit hash) or a round.  Without that, the
+    reading has no owner: a reader cannot tell whether it is the current one
+    or a piece of history -- and the two look the same.
+    """
+    para = []
+
+    def flush(para):
+        if not para:
+            return
+        body = "\n".join(ln for _, ln in para)
+        if not has_reading(body):
+            return
+        first_line, first = para[0]
+        if first.startswith("|"):
+            return                      # a table: its subtotal row is the current one
+        if not BASELINE_OR_ROUND.search(body):
+            problems.append(
+                "%s line %d: this paragraph carries a reading (%s) but names no baseline "
+                "and no round anywhere in it -- a reading without its owner is a piece "
+                "of history that looks like the current one"
+                % (label, first_line + 1, READING.search(TRISTATE.sub(" ", body)).group(0)))
+
+    for i, ln in enumerate(lines):
+        if not ln.strip():
+            flush(para)
+            para = []
+            continue
+        para.append((i, ln))
+    flush(para)
+
+
 def check_provenance(reg_text, problems):
     # 1) the §2.1 header must name both axes
     head = section(reg_text, "### 2.1 ", "\n### 2.2")
@@ -334,8 +456,13 @@ def check_provenance(reg_text, problems):
 def run_checks(reg_text, bkl_text):
     problems = []
     check_provenance(reg_text, problems)
-    check_tables(reg_text.split("\n"), "register", problems)
-    check_tables(bkl_text.split("\n"), "backlog", problems)
+    reg_lines = reg_text.split("\n")
+    bkl_lines = bkl_text.split("\n")
+    check_reading_ownership(reg_lines, problems)
+    check_reading_baselines(reg_lines, "register", problems)
+    check_reading_baselines(bkl_lines, "backlog", problems)
+    check_tables(reg_lines, "register", problems)
+    check_tables(bkl_lines, "backlog", problems)
     return problems
 
 
@@ -462,6 +589,38 @@ def reverse_checks(reg_text, bkl_text):
         lines[a] = lines[a].replace("| 79 |", "| 80 |", 1)
         lines[b] = lines[b].replace("| 80 |", "| 79 |", 1)
 
+    def unowned_reading(lines):
+        # the round header of a paragraph that carries a reading loses its date
+        # and its round marker -> the reading belongs to no round any more
+        s = None
+        for i, ln in enumerate(lines):
+            if ln.startswith("### 2.1 "):
+                s = i
+                break
+        if s is None:
+            raise AssertionError("the 2.1 section was not found")
+        e = len(lines)
+        for i in range(s, len(lines)):
+            if lines[i].startswith("### 2.2"):
+                e = i
+                break
+        para = []
+        for i in range(s, e + 1):
+            if i < e and lines[i].strip():
+                para.append(i)
+                continue
+            if para:
+                body = "\n".join(lines[k] for k in para)
+                if has_reading(body) and ROUND_HEADER.search(lines[para[0]]):
+                    head = lines[para[0]]
+                    head = re.sub(r"\d{4}-\d{2}-\d{2}", "that day", head)
+                    head = re.sub(r"R\d{3}", "that round", head)
+                    head = re.sub(REREREAD.pattern, "that re-read", head)
+                    lines[para[0]] = head
+                    return
+                para = []
+        raise AssertionError("no dated round header carrying a reading was found")
+
     cases = [
         (mutate_reg(drop_article_axis,
                     "the §2.1 header stops naming the article axis"),
@@ -490,6 +649,9 @@ def reverse_checks(reg_text, bkl_text):
         (mutate_bkl(out_of_order,
                     "a numbered table's rows are out of order"),
          "ascending order"),
+        (mutate_reg(unowned_reading,
+                    "a reading loses the round it belongs to"),
+         "does not open with a dated round header"),
     ]
 
     failures = []
