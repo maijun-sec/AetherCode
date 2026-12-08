@@ -468,9 +468,15 @@ final class DaemonRunner {
         permRpcs.registerAll(server.dispatcher());
         LOG.info("R367: permission/* RPCs registered on stdio dispatcher (5 methods)");
 
+        // R459: the preset applier is the engine's, and the engine is
+        // what owns the policy AND the document the preset lives in.
+        // Wiring it here is what makes `grants/setPreset` install the
+        // preset instead of only recording the choice.
         org.aethercode.protocol.methods.GrantMethods grantRpcs =
                 org.aethercode.protocol.methods.GrantMethods.from(
-                        permRpcs, aethercodeHome.resolve("permissions.json"));
+                        permRpcs,
+                        aethercodeHome.resolve("permissions.json"),
+                        methods::applyPermissionPreset);
         grantRpcs.registerAll(server.dispatcher());
         LOG.info("R367: grants/* RPCs registered on stdio dispatcher (4 methods)");
 
@@ -817,10 +823,15 @@ final class DaemonRunner {
             org.aethercode.protocol.methods.PermissionMethods httpPermRpcs =
                     org.aethercode.protocol.methods.PermissionMethods.defaults(
                             httpAethercodeHome, httpProjectLabel, httpProjectDir);
+            // R459: the same preset applier as the stdio path -- the
+            // HTTP+WS daemon is what the desktop talks to, so a preset
+            // that only worked over stdio would be a preset the desktop
+            // could not apply.
             org.aethercode.protocol.methods.GrantMethods httpGrantRpcs =
                     org.aethercode.protocol.methods.GrantMethods.from(
                             httpPermRpcs,
-                            httpAethercodeHome.resolve("permissions.json"));
+                            httpAethercodeHome.resolve("permissions.json"),
+                            http.methods()::applyPermissionPreset);
             http.setPermissionMethods(httpPermRpcs);
             http.setGrantMethods(httpGrantRpcs);
             LOG.info("R367: permission/* (5) + grants/* (4) registered on http path");

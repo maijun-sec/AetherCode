@@ -130,9 +130,12 @@ class PermissionGrantWiringR367Test {
         PermissionMethods perm =
                 PermissionMethods.defaults(aethercodeHome, "r367-test", cwd);
         perm.registerAll(d);
-        // null permissionsFile = "don't write the preset", documented
-        // in GrantMethods.from. Nothing else in this test writes.
-        GrantMethods.from(perm, null).registerAll(d);
+        // R459: the preset applier is REQUIRED -- a preset that
+        // records the choice without installing anything is a fake
+        // success, so there is no shape without one. This test only
+        // exercises the wiring, so the applier is a stub.
+        GrantMethods.from(perm, null,
+                id -> Map.of("ok", true, "preset", id, "applied", 0)).registerAll(d);
         return d;
     }
 
@@ -156,7 +159,8 @@ class PermissionGrantWiringR367Test {
     void grantMethodsRegistersItsFourNames(@TempDir Path tmp) {
         JsonRpcDispatcher d = newDispatcher(new ArrayList<>());
         PermissionMethods perm = PermissionMethods.defaults(tmp, "p", tmp);
-        GrantMethods.from(perm, null).registerAll(d);
+        GrantMethods.from(perm, null,
+                id -> Map.of("ok", true, "preset", id, "applied", 0)).registerAll(d);
 
         assertEquals(4, d.methodNames().size(),
                 "GrantMethods registers exactly four methods — got " + d.methodNames());

@@ -93,12 +93,41 @@ describe('Phase 3 / T-3-04: mutations.ts (source-level)', () => {
     expect(src).toMatch(/['"]deleteSession['"]/);
   });
 
-  it('useSetPreset calls grants/setPreset', () => {
+  it('useSetPreset hands the id to the daemon — it keeps NO catalogue', () => {
     const src = read('src/rpc/mutations.ts');
-    expect(src).toMatch(/client\.call<\{\s*ok:\s*true;\s*preset/);
-    expect(src).toMatch(/['"]permissive['"]/);
-    expect(src).toMatch(/['"]cautious['"]/);
-    expect(src).toMatch(/['"]strict['"]/);
+    expect(src).toMatch(/client\.call<SetPresetResult>\(\s*['"]grants\/setPreset['"]/);
+    // ★ THE CLIENT HAS NO CATALOGUE ★ the three preset ids used to
+    // be literals in this file, and `isPresetId` refused any name
+    // outside them — a second copy of the daemon's catalogue, which
+    // could only ever agree with the daemon by luck (and the daemon
+    // is the one that validates the name: it answers
+    // `unknown preset: …`). ⇒ the id travels as an opaque string and
+    // the client has no list to check it against.
+    const code = stripComments(src);
+    expect(code).not.toMatch(/['"]permissive['"]/);
+    expect(code).not.toMatch(/['"]cautious['"]/);
+    expect(code).not.toMatch(/['"]strict['"]/);
+    expect(code).not.toMatch(/isPresetId/);
+    expect(code).not.toMatch(/PRESET_IDS/);
+  });
+
+  it('the daemon owns the preset catalogue AND the current preset', () => {
+    // ★ ONE SOURCE ★ the catalogue, the id of the preset that is
+    // current, and the answer shape of a pick all come from the
+    // daemon. The desktop's copy of the first two is what made the
+    // "current preset" badge able to disagree with the process that
+    // actually enforces the rules.
+    const types = read('src/rpc/types.ts');
+    expect(types).toMatch(/interface\s+PermissionPreset\b/);
+    expect(types).toMatch(/interface\s+GrantsListResult\b/);
+    expect(types).toMatch(/activePreset:\s*string\s*\|\s*null/);
+    expect(types).toMatch(/interface\s+SetPresetResult\b/);
+    expect(types).toMatch(/applied:\s*number/);
+    // ...and the page renders the daemon's rows, not its own.
+    const page = stripComments(read('src/pages/SettingsPage.tsx'));
+    expect(page).not.toMatch(/['"]permissive['"]/);
+    expect(page).not.toMatch(/['"]cautious['"]/);
+    expect(page).not.toMatch(/['"]strict['"]/);
   });
 
   it('the four zero-consumer hooks are gone — here AND in the re-export', () => {

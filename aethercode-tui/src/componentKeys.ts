@@ -608,39 +608,31 @@ export const COMPONENT_KEYS: readonly ComponentKeyTable[] = [
         via: "handler",
       },
       { id: "apply", label: "Enter: apply", tokens: ["return"], via: "handler" },
-      { id: "quick", label: "1/2/3: quick-select", tokens: ["1", "2", "3"], via: "handler" },
+      // R459: the "1/2/3: quick-select" row is GONE.  It claimed the
+      // catalogue has three entries -- a fact the DAEMON owns, and the
+      // client no longer has a catalogue to claim it from.  Worse: this
+      // component is rendered inside `GrantsManager`, whose handler
+      // binds "1".."4" for the scope filter, so one keystroke both
+      // filtered the list AND applied a permission preset.  A filter
+      // key must not change the permission posture.
     ],
     prose: [
       // The narrow-terminal variant repeats one line under EVERY
       // preset, so it stays short.
       {
         id: "compact",
-        text: "Enter to apply · 1/2/3 quick",
-        tokens: [
-          { token: "return", via: "handler" },
-          { token: "1", via: "handler" },
-          { token: "2", via: "handler" },
-          { token: "3", via: "handler" },
-        ],
+        text: "Enter to apply",
+        tokens: [{ token: "return", via: "handler" }],
       },
       {
         id: "card-hi",
-        text: "[ Enter / 1-3 to apply ]",
-        tokens: [
-          { token: "return", via: "handler" },
-          { token: "1", via: "handler" },
-          { token: "2", via: "handler" },
-          { token: "3", via: "handler" },
-        ],
+        text: "[ Enter to apply ]",
+        tokens: [{ token: "return", via: "handler" }],
       },
       {
         id: "card-idle",
-        text: "[ 1-3 to apply ]",
-        tokens: [
-          { token: "1", via: "handler" },
-          { token: "2", via: "handler" },
-          { token: "3", via: "handler" },
-        ],
+        text: "Enter to apply",
+        tokens: [{ token: "return", via: "handler" }],
       },
       { id: "card-applied", text: "[ applied ]", tokens: [] },
     ],

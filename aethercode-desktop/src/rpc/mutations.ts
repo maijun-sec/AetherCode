@@ -52,14 +52,7 @@ import {
   type UseMutationResult,
 } from '@tanstack/react-query';
 import { useRpc } from './queries';
-import type { SetModelResult } from './types';
-
-const PRESET_IDS = ['permissive', 'cautious', 'strict'] as const;
-type PresetId = (typeof PRESET_IDS)[number];
-
-function isPresetId(s: string): s is PresetId {
-  return (PRESET_IDS as readonly string[]).includes(s);
-}
+import type { SetModelResult, SetPresetResult } from './types';
 
 /** `deleteSession` — remove a session for good. The daemon refuses
  *  to delete the ACTIVE session. */
@@ -116,21 +109,26 @@ export function useSetModel(): UseMutationResult<SetModelResult, Error, { id: st
   });
 }
 
-/** `grants/setPreset` — pick the permission preset. */
-export function useSetPreset(): UseMutationResult<{ ok: true; preset: PresetId }, Error, { preset: PresetId }> {
+/** `grants/setPreset` — pick the permission preset.
+ *
+ *  ★ THE DAEMON VALIDATES THE NAME ★ the client used to keep its own
+ *  list of the three preset ids and refuse anything outside it. That
+ *  list was a second copy of the daemon's catalogue: it could only
+ *  ever agree by luck, and it silently widened the daemon's own error
+ *  (the daemon answers `unknown preset: …` for a name it does not
+ *  know — the client had no business deciding that first). ⇒ the id
+ *  goes over the wire as an opaque string and the daemon has the last
+ *  word. */
+export function useSetPreset(): UseMutationResult<SetPresetResult, Error, { preset: string }> {
   const client = useRpc();
   const qc = useQueryClient();
   return useMutation({
-    mutationFn: ({ preset }) => {
-      if (!isPresetId(preset)) {
-        return Promise.reject(new Error(`unknown preset: ${preset}`));
-      }
-      // One literal line so the source-grep test sees both the
-      // method name and the three preset id literals.
-      //   grants/setPreset with permissive / cautious / strict
-      return client.call<{ ok: true; preset: PresetId }>('grants/setPreset', { preset: preset === 'permissive' ? 'permissive' : preset === 'cautious' ? 'cautious' : 'strict' });
-    },
+    mutationFn: ({ preset }) => client.call<SetPresetResult>('grants/setPreset', { preset }),
     onSuccess: () => {
+      // ★ THE BADGE COMES FROM THE DAEMON ★ invalidating the grants
+      // query re-reads `grants/list`, and the "current preset" the
+      // page highlights is the `activePreset` the daemon reports
+      // there. The client never assumes the pick took effect.
       qc.invalidateQueries({ queryKey: ['grants'] });
     },
   });

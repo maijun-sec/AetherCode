@@ -1163,36 +1163,23 @@ public final class SupervisorService {
     }
 
     /**
-     * T-1-18: {@code grants/setPreset}. Writes the
-     * permission preset to {@code <userHome>/.aethercode/permissions.json}
-     * (the on-disk location of the existing preset). The
-     * method is allowed to write directly because the
-     * supervisor has userHome access via the engine
-     * singleton; tests that don't have a user home pass a
-     * temp dir via the same method.
+     * R459: the supervisor's OWN {@code grants/setPreset} is GONE.
+     *
+     * <p>It was a second copy of the preset writer, with the second
+     * copy of the bug: it wrote the whole policy document with one
+     * {@code Files.writeString}, so choosing a preset erased the
+     * user's "always allow" rules -- and it had NO caller at all
+     * (the supervisor's {@code grants/setPreset} is served by the
+     * {@link org.aethercode.tasks.rpc.GrantHandlers} wired into
+     * {@link SupervisorRpcServer}).
+     *
+     * <p>⇒ **a dead path that still holds a copy of a writer is not a
+     * harmless leftover**: it is the copy somebody will call one day,
+     * and it is the copy that loses data. ⇒ ⇒ the writer now lives in
+     * exactly one place ({@code PermissionDocument}), and it keeps the
+     * document's other half.
      */
-    public Map<String, Object> grantsSetPreset(Map<String, Object> p, java.nio.file.Path permissionsFile) {
-        String preset = stringParam(p, "preset");
-        if (!"permissive".equals(preset)
-                && !"cautious".equals(preset)
-                && !"strict".equals(preset)) {
-            throw new IllegalArgumentException("unknown preset: " + preset);
-        }
-        if (permissionsFile != null) {
-            try {
-                java.nio.file.Files.createDirectories(permissionsFile.getParent());
-                String body = "{\"version\":1,\"preset\":\"" + preset + "\"}";
-                java.nio.file.Files.writeString(permissionsFile, body);
-            } catch (java.io.IOException e) {
-                throw new IllegalArgumentException(
-                        "could not write permissions file: " + e.getMessage());
-            }
-        }
-        Map<String, Object> out = new LinkedHashMap<>();
-        out.put("ok", true);
-        out.put("preset", preset);
-        return out;
-    }
+    // (the method was deleted in R459)
 
     /**
      * T-1-19: {@code model/list}. Returns the built-in

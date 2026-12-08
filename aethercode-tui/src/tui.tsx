@@ -218,6 +218,14 @@ import { ModePicker } from "./components/ModePicker.js";
 // daemon does not have.
 import { ModelSelector } from "./components/models/ModelSelector.js";
 import { currentModelName, readModelRows } from "./modelRows.js";
+// R459: the permission-preset catalogue. The rows are the daemon's own
+// (read by `src/presetRows.ts`), so the picker cannot offer a preset
+// the daemon does not publish -- and the "(current)" badge lights up
+// on the daemon's word.
+import { readActivePreset, readPresetRows, type PresetRow } from "./presetRows.js";
+// R459: the preset picker itself -- the narrow-terminal fallback draws
+// it too, so narrowing the terminal does not take the capability away.
+import { PresetSelector } from "./components/permissions/PresetSelector.js";
 // R388n — the CHECKPOINT menu (Claude Code's `/rewind` / `Esc Esc`
 // menu). It offers the six actions; two of them ("Restore code",
 // "Summarize from here") had no backend before R388n.
@@ -1253,9 +1261,12 @@ const PanelShell: React.FC<{
  */
 const GrantsCompact: React.FC<{
   grants: Grant[];
+  presets: PresetRow[];
+  activePreset: string | null;
   width: number;
   onRevoke: (id: string) => void;
-}> = ({ grants, width, onRevoke }) => {
+  onApplyPreset: (presetId: string) => void;
+}> = ({ grants, presets, activePreset, width, onRevoke, onApplyPreset }) => {
   const [focus, setFocus] = useState(0);
   const [scope, setScope] = useState<"all" | "session" | "project" | "user">("all");
   const filtered = React.useMemo(() => filterGrants(grants, scope, ""), [grants, scope]);
@@ -1322,6 +1333,11 @@ const GrantsCompact: React.FC<{
         ))
       )}
       <Text dimColor> {`${flat.length} shown · ↑/↓ navigate · r revoke · 1-4 scope`}</Text>
+      {/* R459: the narrow layout carries the preset picker too.  A
+          capability that exists only in the wide layout is a capability
+          the user loses by narrowing the terminal -- and the badge
+          would still have to light up here. */}
+      <PresetSelector presets={presets} active={activePreset} onApply={onApplyPreset} compact />
     </Box>
   );
 };
@@ -2435,21 +2451,44 @@ const App: React.FC<{
 
     if (panel === "grants") {
       begin();
+      // R459: `grants/list` is the surface that carries the preset
+      // catalogue and the preset on record BESIDE the grants -- one
+      // answer, "what does this daemon think the consent posture is".
+      // The older `permission/list` answers with a bare array of grants
+      // and has no preset to publish, so it is the FALLBACK: asking it
+      // first is exactly how the "(current)" badge stayed dark.
+      const applyGrants = (method: string, raw: unknown) => {
+        if (cancelled) return;
+        const envErr = envelopeError(raw);
+        if (envErr) {
+          dispatch({ type: "setGrants", grants: [] });
+          dispatch({ type: "setPresetRows", rows: [], active: null });
+          fail(method, envErr);
+          return;
+        }
+        const arr = Array.isArray(raw) ? raw : ((raw as { grants?: unknown[] })?.grants ?? []);
+        dispatch({ type: "setGrants", grants: (arr as unknown[]).map(normalizeGrantRow) });
+        dispatch({
+          type: "setPresetRows",
+          rows: readPresetRows(raw),
+          active: readActivePreset(raw),
+        });
+        done();
+      };
       void client
-        .request("permission/list", {} as RpcValue)
-        .then((raw) => {
+        .request("grants/list", {} as RpcValue)
+        .then((raw) => applyGrants("grants/list", raw))
+        .catch((e: unknown) => {
           if (cancelled) return;
-          const envErr = envelopeError(raw);
-          if (envErr) {
-            dispatch({ type: "setGrants", grants: [] });
-            fail("permission/list", envErr);
+          if (!isMissingMethod(e)) {
+            fail("grants/list", e);
             return;
           }
-          const arr = Array.isArray(raw) ? raw : ((raw as { grants?: unknown[] })?.grants ?? []);
-          dispatch({ type: "setGrants", grants: (arr as unknown[]).map(normalizeGrantRow) });
-          done();
-        })
-        .catch((e: unknown) => fail("permission/list", e));
+          void client
+            .request("permission/list", {} as RpcValue)
+            .then((raw) => applyGrants("permission/list", raw))
+            .catch((e2: unknown) => fail("permission/list", e2));
+        });
       return () => {
         cancelled = true;
       };
@@ -5916,13 +5955,58 @@ const App: React.FC<{
             })
             .catch((e: unknown) => setPanelError(`permission/revoke failed: ${errMsg(e)}`));
         };
+        // R459: applying a preset goes to the DAEMON, and what the panel
+        // shows afterwards is the daemon's answer -- the client never
+        // assumes the preset took effect.  The answer is followed by a
+        // re-read, because the "(current)" badge must show what the
+        // daemon NOW has on record, not what we asked for.
+        const onApplyPreset = (presetId: string) => {
+          dispatch({
+            type: "setPanelStatus",
+            status: { loading: true, error: null, notice: null },
+          });
+          void client
+            .request("grants/setPreset", { preset: presetId } as RpcValue)
+            .then((raw) => {
+              const answer = (raw ?? {}) as { ok?: boolean; preset?: string; applied?: number };
+              const which = typeof answer.preset === "string" ? answer.preset : presetId;
+              const applied = typeof answer.applied === "number" ? answer.applied : 0;
+              return client.request("grants/list", {} as RpcValue).then((list) => {
+                dispatch({
+                  type: "setPresetRows",
+                  rows: readPresetRows(list),
+                  active: readActivePreset(list),
+                });
+                setNotice(`applied preset ${which} (${applied} rules)`);
+                dispatch({
+                  type: "pushToast",
+                  kind: "ok",
+                  text: `applied preset ${which}`,
+                });
+              });
+            })
+            .catch((e: unknown) => setPanelError(`grants/setPreset failed: ${errMsg(e)}`));
+        };
         // GrantsManager hard-codes a ~112-column 3-column layout;
         // below that it wraps into unreadable columns. Swap in the
         // single-column fallback rather than ship a broken frame.
         return cols >= GRANTS_WIDE_MIN_COLS ? (
-          <GrantsManager grants={grants} onRevoke={onRevoke} />
+          <GrantsManager
+            grants={grants}
+            presets={state.presetRows}
+            activePreset={state.activePreset}
+            onRevoke={onRevoke}
+            onApplyPreset={onApplyPreset}
+          />
         ) : (
-          <GrantsCompact grants={grants} width={panelWidth - 4} onRevoke={onRevoke} />
+          <GrantsCompact
+            grants={grants}
+            presets={state.presetRows}
+            activePreset={state.activePreset}
+            width={panelWidth - 4}
+            onRevoke={onRevoke}
+            onApplyPreset={onApplyPreset}
+          />
         );
       }
 

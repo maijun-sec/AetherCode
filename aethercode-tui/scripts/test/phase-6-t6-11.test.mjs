@@ -18,94 +18,90 @@
 // OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 // SOFTWARE.
 
-// T-6-11 (Phase 6.2): PresetSelector — 3 preset cards.
+// T-6-11 (Phase 6.2): PresetSelector — the preset cards.
 //
-// 4 tests:
-//   1. file exists + exports the public API
-//   2. pure: PRESETS catalog has permissive/cautious/strict
+// 5 tests:
+//   1. file exists + exports the picker (and carries NO catalogue)
+//   2. R459: the catalogue is read from the DAEMON's answer
 //   3. R454: the two helpers that had NO caller are gone
-//   4. source: PresetSelector renders 3 cards + onApply + Enter/1/2/3
+//   4. source: the cards come from the `presets` prop + onApply + Enter/←/→
 //   5. tsc: PresetSelector.tsx compiles cleanly
+//
+// R459: the component used to carry a HAND-WRITTEN catalogue (`PRESETS`)
+// whose tool categories named `fs.read`, `shell.command.*` and friends --
+// not one of which is a tool name the product has.  The daemon publishes
+// the real catalogue over `grants/list`, so the cards now ARRIVE from the
+// host and this component renders what it is given.
+//
+// The digit quick-select ("1/2/3 picks the n-th preset") is gone with it:
+// it claimed a catalogue size the client no longer knows, and it collided
+// with the scope filter of the panel that renders these cards -- one
+// keystroke both filtered the list AND applied a permission preset.
 
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import { existsSync, readFileSync } from "node:fs";
 import { spawnSync } from "node:child_process";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
-import { compileShim, importCompiled } from "./shim-compile.mjs";
+import { loadTsModule } from "./load-ts-module.mjs";
 
 const here = dirname(fileURLToPath(import.meta.url));
 const root = join(here, "..", "..");
 
 // ----- 1. File exists + public API -------------------------------------
 
-test("T-6-11: PresetSelector.tsx exists and exports the picker + PRESETS", () => {
+test("T-6-11: PresetSelector.tsx exists, exports the picker, and carries NO catalogue", () => {
   const path = join(root, "src", "components", "permissions", "PresetSelector.tsx");
   assert.ok(existsSync(path), `expected ${path}`);
   const src = readFileSync(path, "utf-8");
   assert.match(src, /export const PresetSelector/);
   assert.match(src, /export default PresetSelector/);
-  // The catalog is the one export that has a caller.
-  assert.match(src, /export const PRESETS/);
-  assert.match(src, /export type PresetId/);
+  // R459: the catalogue and the preset-id union are GONE.  The daemon
+  // publishes the catalogue over `grants/list`; the client keeps no
+  // copy of it, and a preset-id union in a client is a copy that
+  // cannot be right.
+  assert.doesNotMatch(src, /export const PRESETS/);
+  assert.doesNotMatch(src, /export type PresetId/);
+  assert.doesNotMatch(src, /export interface PresetDefinition/);
 });
 
-// ----- 2. Pure: PRESETS catalog ----------------------------------------
+// ----- 2. Pure: the catalogue is the DAEMON's ----------------------------
 
-// R388d: the shim is compiled in a TEMP MIRROR of `src/`, not
-// in the checked-in tree. See `./shim-compile.mjs` — fifteen gates
-// used to overwrite a TRACKED source file with a generated one-liner
-// and never restored it, so every run of this suite silently
-// stripped the licence header from it.
-const tmp = join(root, "tmp-t6-11-tsc");
-const shimRel = ["components", "permissions", "_t6_11_helpers.ts"];
-const shim = [`export { PRESETS } from "./PresetSelector.js";`, ""].join("\n");
-const compiledShim = compileShim({
-  root,
-  tmp: join(root, "tmp-t6-11-tsc"),
-  shimRel: shimRel.join("/"),
-  body: shim,
-  extraArgs: [],
-});
-const helpers = await importCompiled(compiledShim);
-// R388d: the SECOND compile — the REAL component, read-only. It
-// writes to its own out dir so it cannot collide with the shim
-// compile's output, and it never writes into the checked-in tree.
-const tscBin = join(root, "node_modules", ".bin", process.platform === "win32" ? "tsc.cmd" : "tsc");
-const tscArgs = [
-  "--outDir",
-  join(tmp, "out2"),
-  "--target",
-  "ES2022",
-  "--module",
-  "ES2022",
-  "--moduleResolution",
-  "bundler",
-  "--jsx",
-  "react",
-  "--esModuleInterop",
-  "true",
-  "--skipLibCheck",
-  "true",
-  "--rootDir",
-  join(root, "src"),
-];
+// R459: the catalogue is not in this package any more.  The reader
+// lives in `src/presetRows.ts` -- ONE reader, two renderers -- and it
+// is compiled out of `src/` into a temp dir; the checked-in tree is
+// never written to.  See `./load-ts-module.mjs`.
+const presetRows = await loadTsModule(root, "src/presetRows.ts");
 
-const { PRESETS } = helpers;
-
-test("T-6-11: PRESETS catalog has permissive/cautious/strict with tool categories", () => {
-  const ids = PRESETS.map((p) => p.id);
-  assert.deepEqual(ids, ["permissive", "cautious", "strict"]);
-  for (const p of PRESETS) {
-    assert.ok(p.name && p.description && p.summary);
-    assert.ok(Array.isArray(p.toolCategories) && p.toolCategories.length > 0);
-  }
-  // Permissive covers read tools.
-  assert.ok(PRESETS[0].toolCategories.some((c) => c.includes("read") || c.includes("glob")));
-  // Strict mentions shell + write.
-  assert.ok(PRESETS[2].toolCategories.some((c) => c.includes("shell")));
-  assert.ok(PRESETS[2].toolCategories.some((c) => c.includes("write")));
+test("T-6-11: the preset catalogue is read from the daemon's answer", () => {
+  const answer = {
+    grants: [],
+    activePreset: "strict",
+    presets: [
+      {
+        id: "permissive",
+        summary: "reading never asks",
+        rules: [{ tool: "file_read", decision: "allow" }],
+      },
+      {
+        id: "strict",
+        summary: "the shell is denied",
+        rules: [{ tool: "bash", decision: "deny" }],
+      },
+    ],
+  };
+  const rows = presetRows.readPresetRows(answer);
+  assert.deepEqual(
+    rows.map((r) => r.id),
+    ["permissive", "strict"],
+  );
+  assert.deepEqual(rows[0].rules, [{ tool: "file_read", decision: "allow" }]);
+  assert.equal(presetRows.readActivePreset(answer), "strict");
+  // No catalogue, no preset -- and NO guess.
+  assert.deepEqual(presetRows.readPresetRows({}), []);
+  assert.deepEqual(presetRows.readPresetRows(null), []);
+  assert.equal(presetRows.readActivePreset({}), null);
 });
 
 // ----- 3. R454: the two helpers that had NO caller are gone ------------
@@ -128,13 +124,14 @@ test("T-6-11: the preset selector exports no helper without a caller", () => {
 
 // ----- 4. Source: PresetSelector wiring -------------------------------
 
-test("T-6-11: PresetSelector.tsx renders 3 cards + onApply + Enter/1/2/3", () => {
+test("T-6-11: PresetSelector.tsx renders the cards it is GIVEN + onApply + Enter/←/→", () => {
   const src = readFileSync(
     join(root, "src", "components", "permissions", "PresetSelector.tsx"),
     "utf-8",
   );
-  // 3 cards.
-  assert.match(src, /PRESETS\.map/);
+  // The cards come from the prop -- there is no catalogue in this file.
+  assert.match(src, /presets\.map/);
+  assert.doesNotMatch(src, /PRESETS/);
   // Active marker.
   assert.match(src, /\(current\)/);
   // onApply.
@@ -144,15 +141,38 @@ test("T-6-11: PresetSelector.tsx renders 3 cards + onApply + Enter/1/2/3", () =>
   assert.match(src, /key\.return/);
   assert.match(src, /key\.leftArrow/);
   assert.match(src, /key\.rightArrow/);
-  // 1/2/3 quick-select.
-  assert.match(src, /input === "1"/);
-  assert.match(src, /input === "2"/);
-  assert.match(src, /input === "3"/);
+  // R459: NO digit quick-select.  "1".."4" are the scope filter of the
+  // panel that renders these cards, and two live handlers on one key
+  // meant a filter keystroke also APPLIED a permission preset.
+  assert.doesNotMatch(src, /input === "1"/);
+  assert.doesNotMatch(src, /input === "2"/);
+  assert.doesNotMatch(src, /input === "3"/);
   // compact prop for the GrantsManager integration.
   assert.match(src, /compact\?/);
 });
 
 // ----- 5. tsc: PresetSelector.tsx compiles cleanly ---------------------
+
+const tmp = join(root, "tmp-t6-11-tsc");
+const tscBin = join(root, "node_modules", ".bin", process.platform === "win32" ? "tsc.cmd" : "tsc");
+const tscArgs = [
+  "--outDir",
+  join(tmp, "out2"),
+  "--target",
+  "ES2022",
+  "--module",
+  "ES2022",
+  "--moduleResolution",
+  "bundler",
+  "--jsx",
+  "react",
+  "--esModuleInterop",
+  "true",
+  "--skipLibCheck",
+  "true",
+  "--rootDir",
+  join(root, "src"),
+];
 
 test("T-6-11: TypeScript compile of PresetSelector.tsx is clean", () => {
   const r = spawnSync(

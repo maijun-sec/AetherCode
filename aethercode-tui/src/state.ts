@@ -56,6 +56,11 @@ import type { TodoItemData } from "./todoSnapshot.js";
 // R458: the model row shape comes from ONE module too -- the
 // daemon's own row (`src/modelRows.ts`), not a client copy.
 import type { ModelRow } from "./modelRows.js";
+// R459: the permission-preset row shape comes from ONE module too --
+// the daemon's own catalogue (`src/presetRows.ts`), published over
+// `grants/list`.  The client used to keep a hand-written catalogue
+// whose tool names the product does not have.
+import type { PresetRow } from "./presetRows.js";
 // R383: the stop-reason taxonomy lives in `src/stopKind.ts` — the ONE
 // place that knows how a finished run is classified. The VERDICT comes
 // from the daemon (`isError` on the wire, R750d) and the canonical kind
@@ -977,6 +982,17 @@ export interface State {
   threads: ThreadRow[];
   /** R362: consent grants, from `permission/list`. */
   grants: GrantRow[];
+  /**
+   * R459: the permission-preset catalogue the DAEMON published over
+   * `grants/list` (`PermissionPresets`).  There is no client copy --
+   * the old one named tool names the product does not have.
+   */
+  presetRows: PresetRow[];
+  /**
+   * R459: the preset the daemon says is on record (`activePreset`).
+   * null when the daemon has none -- never a guess.
+   */
+  activePreset: string | null;
   /** R388c: the worktree list + the daemon's verdict on
    *  whether real git isolation is available. */
   worktrees: WorktreeRow[];
@@ -1391,6 +1407,11 @@ export type Action =
       rows: ModelRow[];
       currentModel: string | null;
     } // R458
+  | {
+      type: "setPresetRows";
+      rows: PresetRow[];
+      active: string | null;
+    } // R459
   | { type: "showSearch"; show: boolean; query?: string } // R40: Ctrl-F opens/closes the search bar
   | { type: "setSearchQuery"; query: string } // R40: update the query + match list
   | { type: "pushToast"; kind: "info" | "ok" | "warn" | "err" | "rpc"; text: string } // R41
@@ -1555,6 +1576,8 @@ export const INITIAL: State = {
   recentTasks: [],
   modelRows: [],
   currentModel: null,
+  presetRows: [],
+  activePreset: null,
   showSearch: false,
   searchQuery: "",
   toasts: [],
@@ -2869,6 +2892,13 @@ export function reducer(state: State, action: Action): State {
 
     case "setGrants":
       return { ...state, grants: action.grants };
+
+    case "setPresetRows":
+      // R459: the catalogue AND the preset on record travel together --
+      // they are one answer ("what does this daemon think the consent
+      // posture is").  The badge reads the daemon's word; it is never
+      // derived from the rows.
+      return { ...state, presetRows: action.rows, activePreset: action.active };
 
     case "setWorktrees":
       return {

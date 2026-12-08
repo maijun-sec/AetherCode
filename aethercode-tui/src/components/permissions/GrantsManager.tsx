@@ -56,7 +56,8 @@ import { emptyNoteFor, hintFor } from "../../componentKeys.js";
 import React, { useState, useMemo } from "react";
 import { Box, Text, useInput } from "ink";
 import { t, icon } from "../../theme.js";
-import { PresetSelector, PRESETS, type PresetId } from "./PresetSelector.js";
+import { PresetSelector } from "./PresetSelector.js";
+import type { PresetRow } from "../../presetRows.js";
 
 // --------------------------------------------------------------------
 //  Types
@@ -79,19 +80,28 @@ export interface Grant {
 
 export interface GrantsManagerProps {
   grants: Grant[];
-  /** Currently active preset. R454: there is NO wire for it --
-   *  `grants/list` returns only `{ grants: [...] }` and the
-   *  daemon serves no `grants/getActivePreset`, so the host has
-   *  nothing to pass and the "(current)" badge never lights up.
-   *  Registered as a gap rather than invented: a badge the
-   *  daemon cannot back would be a claim the product cannot
-   *  keep. */
-  activePreset?: PresetId | null;
+  /**
+   * R459: the preset catalogue the DAEMON published over `grants/list`
+   * (`PermissionPresets`).  The component keeps no catalogue of its
+   * own -- the old `PRESETS` array named tool names the product does
+   * not have (`fs.read`, `shell.command.*`), so a preset the daemon
+   * added could never show up here and one it dropped stayed on
+   * screen.
+   */
+  presets: PresetRow[];
+  /**
+   * R459: the preset the daemon says is on record.  Before this there
+   * was NO wire for it -- `grants/list` published only `{ grants }`,
+   * and the daemon served no `grants/getActivePreset` -- so the
+   * "(current)" badge never lit up.  The daemon publishes it now
+   * (`activePreset`), and the badge lights up on the daemon's word.
+   */
+  activePreset?: string | null;
   /** Fired when the user presses `r` on a focused row. */
   onRevoke?: (grantId: string) => void;
   /** Fired when the user picks a preset in the
    *  {@link PresetSelector}. */
-  onApplyPreset?: (preset: PresetId) => void;
+  onApplyPreset?: (presetId: string) => void;
   /** Optional: scope filter ("all" by default). */
   initialScopeFilter?: "all" | "session" | "project" | "user";
   /** Optional: category filter (substring match, empty = all). */
@@ -171,6 +181,7 @@ function fmtRel(ts: number, now: number = Date.now()): string {
 
 export const GrantsManager: React.FC<GrantsManagerProps> = ({
   grants,
+  presets,
   activePreset = null,
   onRevoke,
   onApplyPreset,
@@ -388,12 +399,12 @@ export const GrantsManager: React.FC<GrantsManagerProps> = ({
             <Text color="cyan">{categoryFilter || "(any)"}</Text>
           </Text>
           <Text> </Text>
-          <PresetSelector active={activePreset} onApply={onApplyPreset} compact />
+          <PresetSelector presets={presets} active={activePreset} onApply={onApplyPreset} compact />
         </Box>
       </Box>
       <Text> </Text>
       <Text dimColor>
-        {hintFor("components/permissions/GrantsManager.tsx", { presets: PRESETS.length })}
+        {hintFor("components/permissions/GrantsManager.tsx", { presets: presets.length })}
       </Text>
     </Box>
   );

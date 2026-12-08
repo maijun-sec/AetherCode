@@ -131,9 +131,42 @@ describe('Phase 3 / T-3-09: SettingsPage', () => {
     const list = await screen.findByTestId('grants-list');
     expect(within(list).getByTestId('grant-g-1')).toBeDefined();
     expect(within(list).getByTestId('grant-g-2')).toBeDefined();
+    // ★ THE CARDS ARE THE DAEMON'S ★ the catalogue arrives with
+    // `grants/list`; the page used to carry its own hand-written
+    // list of presets instead.
     expect(screen.getByTestId('preset-permissive')).toBeDefined();
     expect(screen.getByTestId('preset-cautious')).toBeDefined();
     expect(screen.getByTestId('preset-strict')).toBeDefined();
+    // ...and the card shows the daemon's own wording and rules.
+    const strict = screen.getByTestId('preset-strict');
+    expect(strict.textContent).toContain('the shell and the file writers are denied');
+    expect(strict.textContent).toContain('bash: deny');
+  });
+
+  it('the current preset is the one the daemon has on record', async () => {
+    // ★ THE BADGE IS THE DAEMON'S ★ the page used to keep its own
+    // `permissionPreset` (persisted to localStorage), so the badge
+    // could claim a preset the daemon had never applied.
+    const seeded = createFixture({
+      seed: { grants: grantsFixture, providers: providersFixture, activePreset: 'strict' },
+    });
+    seeded.render(<SettingsPage />);
+    await flush();
+    await screen.findByTestId('grants-list');
+    expect(screen.getByTestId('preset-strict').className).toContain('active');
+    expect(screen.getByTestId('preset-cautious').className).not.toContain('active');
+    expect(screen.getByTestId('preset-permissive').className).not.toContain('active');
+  });
+
+  it('no preset is highlighted when the daemon has none on record', async () => {
+    const seeded = createFixture({
+      seed: { grants: grantsFixture, providers: providersFixture, activePreset: null },
+    });
+    seeded.render(<SettingsPage />);
+    await flush();
+    await screen.findByTestId('grants-list');
+    expect(screen.getByTestId('preset-strict').className).not.toContain('active');
+    expect(screen.getByTestId('preset-cautious').className).not.toContain('active');
   });
 
   it('clicking a preset card fires grants/setPreset', async () => {
@@ -144,6 +177,23 @@ describe('Phase 3 / T-3-09: SettingsPage', () => {
     const called = fixture.server.callLog.find((c) => c.method === 'grants/setPreset');
     expect(called).toBeDefined();
     expect((called?.params as { preset: string }).preset).toBe('strict');
+  });
+
+  it('the badge moves only after the daemon confirms the pick', async () => {
+    // ★ NOT OPTIMISTIC ★ the page does not assume the pick took
+    // effect: the highlight follows the `activePreset` the daemon
+    // reports on the re-read of `grants/list`.
+    fixture.render(<SettingsPage />);
+    await flush();
+    await screen.findByTestId('grants-list');
+    expect(screen.getByTestId('preset-strict').className).not.toContain('active');
+    fireEvent.click(screen.getByTestId('preset-strict'));
+    await flush();
+    await waitFor(() => {
+      expect(screen.getByTestId('preset-strict').className).toContain('active');
+    });
+    // ...and the page re-read the daemon rather than guessing.
+    expect(fixture.server.callLog.filter((c) => c.method === 'grants/list').length).toBeGreaterThan(1);
   });
 
   it('models tab lists models from providers that have hasApiKey=true', async () => {

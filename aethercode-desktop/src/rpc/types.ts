@@ -196,7 +196,46 @@ export interface Grant {
   expiresAt?: number;
 }
 
-export type PermissionPreset = 'permissive' | 'cautious' | 'strict';
+/** One rule of a permission preset: the tool it decides about, and
+ *  how. The decision vocabulary is the daemon's (`allow` / `deny`). */
+export interface PermissionPresetRule {
+  tool: string;
+  decision: 'allow' | 'deny';
+}
+
+/** One preset, as the daemon publishes it over `grants/list`.
+ *
+ *  ★ THE CATALOGUE IS THE DAEMON'S ★ the desktop used to keep its own
+ *  hand-written list of presets (id / label / description) — a second
+ *  copy that could only ever agree with the daemon by luck: a preset
+ *  the daemon adds never showed up, and one it dropped stayed on
+ *  screen. ⇒ the id is an opaque `string` here, because the client
+ *  has no catalogue left to check it against — the daemon is the one
+ *  that validates a preset name (`grants/setPreset` answers
+ *  `unknown preset: …` for a name it does not know). */
+export interface PermissionPreset {
+  id: string;
+  summary: string;
+  rules: PermissionPresetRule[];
+}
+
+/** The daemon's `grants/list` envelope: the grant rows, the preset
+ *  the daemon currently has on record, and the catalogue. */
+export interface GrantsListResult {
+  grants: Grant[];
+  /** The preset id the daemon records as the current one; null when
+   *  it has none on record. */
+  activePreset: string | null;
+  presets: PermissionPreset[];
+}
+
+/** The daemon's `grants/setPreset` answer: which preset it applied
+ *  and how many of that preset's rules took effect. */
+export interface SetPresetResult {
+  ok: boolean;
+  preset: string;
+  applied: number;
+}
 
 /** One model row, as the daemon's `model/list` (a.k.a.
  *  `listAvailableModels`) sends it: the pricing is PER 1K TOKENS,

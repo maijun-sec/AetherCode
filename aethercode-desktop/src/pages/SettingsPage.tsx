@@ -42,7 +42,7 @@ import {
   useSetModel,
   useSetPreset,
 } from '../rpc/mutations';
-import type { Grant, PermissionPreset, WorkflowSummary } from '../rpc/types';
+import type { Grant, WorkflowSummary } from '../rpc/types';
 // R312: SDD is no longer a desktop-managed flow at all —
 //   it lives entirely in chat, driven by the Mavis agent
 //   (see doc/user-guide/SDD.md). The old SsdDriver / SddPhaseBar
@@ -76,24 +76,6 @@ const TABS: { id: Tab; label: string }[] = [
   //   control surface; they are different things.
 ];
 
-const PRESETS: { id: PermissionPreset; label: string; description: string }[] = [
-  {
-    id: 'permissive',
-    label: 'Permissive',
-    description: 'Allow read_file, glob_files, grep_files; prompt for everything else.',
-  },
-  {
-    id: 'cautious',
-    label: 'Cautious',
-    description: 'Prompt for everything except read_file and glob_files. (Recommended)',
-  },
-  {
-    id: 'strict',
-    label: 'Strict',
-    description: 'Deny bash and write_file until explicitly allowed. Power-user default.',
-  },
-];
-
 export interface SettingsPageProps {
   /** Optional callback when the user navigates away. The router
    *  wires this to `navigate(-1)`. */
@@ -107,7 +89,6 @@ export interface SettingsPageProps {
 }
 
 export function SettingsPage({ onClose, initialTab = 'permissions' }: SettingsPageProps) {
-  const { permissionPreset, setPermissionPreset } = useApp();
   const [tab, setTab] = useState<Tab>(initialTab);
 
   return (
@@ -142,12 +123,7 @@ export function SettingsPage({ onClose, initialTab = 'permissions' }: SettingsPa
         ))}
       </nav>
       <div className="settings-page-body">
-        {tab === 'permissions' && (
-          <PermissionsTab
-            activePreset={permissionPreset}
-            onSelectPreset={setPermissionPreset}
-          />
-        )}
+        {tab === 'permissions' && <PermissionsTab />}
         {tab === 'models' && <ModelsTab />}
         {tab === 'workflows' && <WorkflowsTab />}
       </div>
@@ -157,18 +133,31 @@ export function SettingsPage({ onClose, initialTab = 'permissions' }: SettingsPa
 
 // --- Tabs ------------------------------------------------------------------
 
-function PermissionsTab({
-  activePreset,
-  onSelectPreset,
-}: {
-  activePreset: PermissionPreset;
-  onSelectPreset: (p: PermissionPreset) => void;
-}) {
+/** The permissions tab.
+ *
+ *  ★ THE PRESET CATALOGUE IS THE DAEMON'S ★ the cards are rendered
+ *  from the `presets` the daemon publishes over `grants/list`. The
+ *  page used to carry its own hand-written list (id / label /
+ *  description) — a second copy that could only ever agree with the
+ *  daemon by luck: a preset the daemon adds never showed up, and one
+ *  it dropped stayed on screen.
+ *
+ *  ★ THE "CURRENT" BADGE IS THE DAEMON'S TOO ★ it is the
+ *  `activePreset` the daemon has on record. The page used to keep a
+ *  `permissionPreset` of its own (persisted to localStorage), so the
+ *  badge could claim a preset the daemon had never applied — while
+ *  the daemon, which is what actually enforces the rules, knew
+ *  nothing about it. Clicking a card calls `grants/setPreset` and
+ *  then waits for the re-read of `grants/list`: the highlight moves
+ *  when the daemon says so, never because the page assumed it. */
+function PermissionsTab() {
   const setPreset = useSetPreset();
   const grants = useGrantsList();
   const revoke = useRevokeGrant();
   const clear = useClearGrants();
-  const grants_ = grants.data ?? [];
+  const grants_ = grants.data?.grants ?? [];
+  const presets = grants.data?.presets ?? [];
+  const activePreset = grants.data?.activePreset ?? null;
   // R443: the filter state and the filtered list. The rule that
   // decides which grants pass lives in `matchesGrantFilter` --
   // beside the control that states it.
@@ -183,23 +172,28 @@ function PermissionsTab({
     <section className="settings-tab" data-testid="settings-permissions">
       <h2>Permission preset</h2>
       <div className="settings-preset-list">
-        {PRESETS.map((p) => (
+        {presets.map((p) => (
           <button
             key={p.id}
             type="button"
             data-testid={`preset-${p.id}`}
             className={`settings-preset ${activePreset === p.id ? 'active' : ''}`}
             disabled={setPreset.isPending}
-            onClick={() => {
-              onSelectPreset(p.id);
-              setPreset.mutate({ preset: p.id });
-            }}
+            onClick={() => setPreset.mutate({ preset: p.id })}
           >
-            <strong>{p.label}</strong>
-            <span>{p.description}</span>
+            <strong>{p.id}</strong>
+            <span>{p.summary}</span>
+            {p.rules.map((rule) => (
+              <span key={rule.tool} className="settings-preset-rule">
+                {rule.tool}: {rule.decision}
+              </span>
+            ))}
           </button>
         ))}
       </div>
+      {!grants.isLoading && presets.length === 0 && (
+        <p data-testid="presets-empty">No permission presets available.</p>
+      )}
       <h2>Active grants</h2>
       <GrantsFilter
         value={filter}

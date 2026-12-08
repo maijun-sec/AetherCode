@@ -108,6 +108,16 @@ describe('Phase 3 / T-3-03: queries.ts (source-level)', () => {
     expect(store).toMatch(/rpc\.listTasks\(\)/);
   });
 
+  it('useGrantsList hands back the WHOLE envelope, not just the rows', () => {
+    // ★ THE ENVELOPE ★ the daemon sends the grant rows together with
+    // the preset catalogue and the preset it has on record. The hook
+    // used to keep only the rows and drop the other two — which is
+    // why the page had to keep copies of them itself.
+    const src = read('src/rpc/queries.ts');
+    expect(src).toMatch(/client\.call<GrantsListResult>\(\s*['"]grants\/list['"]/);
+    expect(src).not.toMatch(/res\.grants\s*\?\?\s*\[\]/);
+  });
+
   it('useWorkflowList calls listWorkflows', () => {
     const src = read('src/rpc/queries.ts');
     expect(src).toMatch(/['"]listWorkflows['"]/);

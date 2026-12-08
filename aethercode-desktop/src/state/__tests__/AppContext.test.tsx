@@ -44,10 +44,18 @@ describe('Phase 3 / T-3-07: AppContext', () => {
   it('initial state matches the documented defaults', () => {
     expect(INITIAL_STATE.currentSessionId).toBeNull();
     expect(INITIAL_STATE.theme).toBe('light');
-    expect(INITIAL_STATE.permissionPreset).toBe('cautious');
     expect(INITIAL_STATE.autoScroll).toBe(true);
     expect(INITIAL_STATE.detailsDrawerOpen).toBe(false);
     expect(INITIAL_STATE.trashDrawerOpen).toBe(false);
+  });
+
+  it('the current permission preset is NOT state of this app', () => {
+    // ★ THE DAEMON OWNS IT ★ the context used to carry a
+    // `permissionPreset` of its own (its own value, its own setter,
+    // its own localStorage field), so the "current preset" badge
+    // could show a preset the daemon had never applied. The daemon
+    // reports the current one as `activePreset` over `grants/list`.
+    expect('permissionPreset' in INITIAL_STATE).toBe(false);
   });
 
   it('useApp throws when used outside a provider', () => {
@@ -69,10 +77,9 @@ describe('Phase 3 / T-3-07: AppContext', () => {
     act(() => result.current.setTheme('dark'));
     rerender();
     expect(result.current.theme).toBe('dark');
-    expect(result.current.setPermissionPreset).toBeDefined();
-    act(() => result.current.setPermissionPreset('strict'));
-    rerender();
-    expect(result.current.permissionPreset).toBe('strict');
+    // ★ NO PRESET SETTER ★ the preset is the daemon's to apply and
+    // to report — the renderer does not keep a copy to write.
+    expect('setPermissionPreset' in result.current).toBe(false);
   });
 
   it('hydrates from localStorage on mount when a persisted state exists', () => {
@@ -85,7 +92,11 @@ describe('Phase 3 / T-3-07: AppContext', () => {
     );
     const { result } = renderHook(() => useApp(), { wrapper });
     expect(result.current.theme).toBe('high-contrast');
-    expect(result.current.permissionPreset).toBe('strict');
+    // ★ THE STALE KEY IS DROPPED ★ the bag on disk was written by a
+    // build that kept its own `permissionPreset`. Hydrating it back
+    // would resurrect the renderer's second copy of the current
+    // preset — and the persist effect would write it out again.
+    expect('permissionPreset' in result.current).toBe(false);
   });
 
   it('useAppSelector returns only the selected slice', () => {
@@ -99,9 +110,16 @@ describe('Phase 3 / T-3-07: AppContext', () => {
   it('hydrate action merges the partial state without dropping keys', () => {
     const next = appReducer(
       { ...INITIAL_STATE, theme: 'dark' },
-      { type: 'hydrate', state: { permissionPreset: 'strict' } },
+      { type: 'hydrate', state: { theme: 'light' } },
     );
-    expect(next.theme).toBe('dark');
-    expect(next.permissionPreset).toBe('strict');
+    expect(next.theme).toBe('light');
+    // ★ ONLY THE KEYS THE STATE HAS ★ a bag written by an older build
+    // still carries the fields that build had (e.g. the renderer's
+    // own `permissionPreset`); those must not come back.
+    const stale = appReducer(
+      INITIAL_STATE,
+      { type: 'hydrate', state: { permissionPreset: 'strict' } as never },
+    );
+    expect('permissionPreset' in stale).toBe(false);
   });
 });

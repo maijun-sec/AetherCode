@@ -57,6 +57,12 @@ import { todoSnapshotFromNotification, type TodoItemData } from "./todoSnapshot.
 // R458: the model rows come from the daemon, read by the SAME leaf
 // module the Ink picker uses -- one reader, two renderers.
 import { currentModelName, readModelRows } from "./modelRows.js";
+// R459: the permission-preset catalogue comes from the daemon, read by
+// the SAME leaf module the Ink panel uses -- one reader, two renderers.
+// Before this the line renderer had no preset surface at all, while the
+// Ink one drew a hand-written catalogue: the two renderers disagreed
+// about what a preset even is.
+import { readActivePreset, readPresetRows } from "./presetRows.js";
 // R457: the envelope readers. The Ink renderer uses the same ones, so the
 // two cannot disagree about how a list-shaped answer unwraps -- and the
 // cwd reconciliation below reads the daemon's answer the same way the
@@ -3090,7 +3096,15 @@ async function panelConsents(ctx: PanelCtx): Promise<void> {
     );
     return;
   }
-  const grants = asRows(r.value);
+  const grants = Array.isArray(r.value)
+    ? r.value
+    : (((r.value ?? {}) as { grants?: unknown[] }).grants ?? []);
+  // R459: the catalogue and the preset on record travel with the grants
+  // -- one answer ("what does this daemon think the consent posture
+  // is").  The older `permission/list` publishes neither, so against it
+  // there is simply no preset to show.
+  const active = readActivePreset(r.value);
+  const presets = readPresetRows(r.value);
   const idOf = (g: unknown): string => fieldStr(g, ["id", "grantId"], "");
   const rows: PanelCell[][] = grants.map((g) => {
     const decision = fieldStr(g, ["decision"], "allow");
@@ -3108,7 +3122,7 @@ async function panelConsents(ctx: PanelCtx): Promise<void> {
     renderPanel({
       title: "stored tool grants",
       subtitle: "review and revoke",
-      note: `${grants.length} stored`,
+      note: `${grants.length} stored · preset ${active ?? "none"}`,
       noColor: nc,
       columns: [
         { header: "id", min: 6 },
@@ -3123,6 +3137,37 @@ async function panelConsents(ctx: PanelCtx): Promise<void> {
       hint: "revoking re-prompts on the next matching tool call",
     }),
   );
+  // ---- the preset --------------------------------------------------
+  // R459: the catalogue is the DAEMON's, so the picker offers what the
+  // daemon published -- a preset the daemon added shows up here, and
+  // one it dropped disappears.  Applying it asks the daemon, and what
+  // is reported afterwards is the daemon's answer.
+  if (presets.length > 0) {
+    const pickedPreset = await choose(ctx, {
+      options: presets.map((p) => ({
+        label: `${p.id}  ${p.summary}`,
+        value: p.id,
+      })),
+      initial: Math.max(
+        0,
+        presets.findIndex((p) => p.id === active),
+      ),
+      title: "Apply a permission preset",
+      alt: "the full TUI's grants panel applies presets too",
+    });
+    repaint(ctx);
+    if (pickedPreset !== null) {
+      const res = await probe(ctx, "grants/setPreset", { preset: pickedPreset } as RpcValue);
+      if (res.ok) {
+        const answer = (res.value ?? {}) as { preset?: string; applied?: number };
+        const which = typeof answer.preset === "string" ? answer.preset : pickedPreset;
+        const applied = typeof answer.applied === "number" ? answer.applied : 0;
+        ctx.logAbove(colorize(`  ✓ applied preset ${which} (${applied} rules)`, C.green, nc));
+      } else {
+        ctx.logAbove(colorize(`  ✗ preset failed: ${res.reason}`, C.red, nc));
+      }
+    }
+  }
   const picked = await choose(ctx, {
     options: grants.map((g) => ({
       label: `${fieldStr(g, ["category"])}  ${fieldStr(g, ["decision"])}  ${fieldStr(g, ["reason", "tool"], "")}`,

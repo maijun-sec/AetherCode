@@ -46,6 +46,7 @@ import {
   type Grant,
   type ModelCatalog,
   type ModelInfo,
+  type PermissionPreset,
   type RpcEvent,
   type RpcEventKind,
   type RpcRequest,
@@ -113,6 +114,14 @@ export interface MockSeed {
   /** The sessions, in the daemon's `listSessions` row shape. */
   sessions?: SessionListItem[];
   grants?: Grant[];
+  /** The preset catalogue the daemon publishes over `grants/list`.
+   *  Defaults to {@link DEFAULT_PRESETS} — the daemon's own
+   *  catalogue, mirrored here so the renderer is tested against the
+   *  shape a real daemon sends. */
+  presets?: PermissionPreset[];
+  /** The preset the daemon currently has on record (its
+   *  `activePreset`). null = the daemon has none on record. */
+  activePreset?: string | null;
   /** The model rows the catalog carries. */
   models?: ModelInfo[];
   /** R282: provider catalog returned by listProviders +
@@ -219,6 +228,44 @@ const DEFAULT_FILES_COVERAGE: MockCheckpointFilesCoverage = {
     'writes made through the shell are not listed',
 };
 
+/** The preset catalogue the DAEMON publishes (the daemon's
+ *  `org.aethercode.permission.preset.PermissionPresets`).
+ *
+ *  ★ WHY THE MOCK CARRIES IT ★ the daemon is the only place that can
+ *  say what a preset actually does — the renderer used to keep its
+ *  own hand-written list, which named tools the product does not
+ *  have. ⇒ the mock mirrors the daemon's catalogue verbatim, so the
+ *  renderer is exercised against the wire shape a real daemon sends. */
+const DEFAULT_PRESETS: PermissionPreset[] = [
+  {
+    id: 'permissive',
+    summary: 'reading and searching never ask; everything else asks',
+    rules: [
+      { tool: 'file_read', decision: 'allow' },
+      { tool: 'glob', decision: 'allow' },
+      { tool: 'grep', decision: 'allow' },
+    ],
+  },
+  {
+    id: 'cautious',
+    summary: 'reading and globbing never ask; everything else asks',
+    rules: [
+      { tool: 'file_read', decision: 'allow' },
+      { tool: 'glob', decision: 'allow' },
+    ],
+  },
+  {
+    id: 'strict',
+    summary: 'the shell and the file writers are denied until you allow them',
+    rules: [
+      { tool: 'bash', decision: 'deny' },
+      { tool: 'file_write', decision: 'deny' },
+      { tool: 'file_edit', decision: 'deny' },
+      { tool: 'notebook_edit', decision: 'deny' },
+    ],
+  },
+];
+
 /** The in-process mock. Tests construct one per `it()` block so
  *  state doesn't leak between cases. */
 export class MockRpcServer {
@@ -230,6 +277,10 @@ export class MockRpcServer {
   private store: {
     sessions: SessionListItem[];
     grants: Grant[];
+    /** The preset catalogue the daemon publishes. */
+    presets: PermissionPreset[];
+    /** The preset the daemon currently has on record. */
+    activePreset: string | null;
     models: ModelInfo[];
     providers: MockProviderInfo[];
     workflows: WorkflowSummary[];
@@ -284,6 +335,8 @@ export class MockRpcServer {
     providers: [], workflows: [], tasks: [],
     tokens: {},
     snapshots: {},
+    presets: [],
+    activePreset: null,
     // R402: the checkpoint points. A seeded field the
     // constructor does NOT copy is a field the mock silently
     // ignores — so the seed has to land here, cloned like the
@@ -307,6 +360,13 @@ export class MockRpcServer {
       // mock's behaviour predictable across test cases.
       sessions: seed.sessions ? JSON.parse(JSON.stringify(seed.sessions)) : [],
       grants: seed.grants ? JSON.parse(JSON.stringify(seed.grants)) : [],
+      // The preset catalogue. A seed that does not mention it gets
+      // the daemon's own catalogue — the mock's job is to send the
+      // shape a real daemon sends, not an empty one.
+      presets: seed.presets
+        ? JSON.parse(JSON.stringify(seed.presets))
+        : JSON.parse(JSON.stringify(DEFAULT_PRESETS)),
+      activePreset: seed.activePreset ?? null,
       models: seed.models ? JSON.parse(JSON.stringify(seed.models)) : [],
       providers: seed.providers ? JSON.parse(JSON.stringify(seed.providers)) : [],
       workflows: seed.workflows ? JSON.parse(JSON.stringify(seed.workflows)) : [],
@@ -713,7 +773,15 @@ export class MockRpcServer {
     });
 
     // ---- grants --------------------------------------------------------
-    this.handle('grants/list', () => ({ grants: this.store.grants }));
+    // ★ THE ENVELOPE ★ the daemon sends the grant rows AND the
+    // preset catalogue AND the preset it currently has on record —
+    // all three in one answer, so the renderer never has to keep a
+    // copy of any of them.
+    this.handle('grants/list', () => ({
+      grants: this.store.grants,
+      activePreset: this.store.activePreset,
+      presets: this.store.presets,
+    }));
     this.handle('grants/revoke', (params) => {
       const { id } = (params ?? {}) as { id: string };
       this.store.grants = this.store.grants.filter((g) => g.id !== id);
@@ -726,11 +794,16 @@ export class MockRpcServer {
       return { ok: true, revoked: before - this.store.grants.length, scope: scope ?? '' };
     });
     this.handle('grants/setPreset', (params) => {
-      const { preset } = (params ?? {}) as { preset: 'permissive' | 'cautious' | 'strict' };
-      if (!['permissive', 'cautious', 'strict'].includes(preset)) {
+      // ★ THE DAEMON VALIDATES THE NAME ★ the mock does it against
+      // the catalogue it publishes, exactly like the daemon does —
+      // the client has no catalogue of its own to check against.
+      const { preset } = (params ?? {}) as { preset: string };
+      const found = this.store.presets.find((p) => p.id === preset);
+      if (!found) {
         throw new RpcError('grants/setPreset', -32602, `unknown preset: ${preset}`);
       }
-      return { ok: true, preset };
+      this.store.activePreset = found.id;
+      return { ok: true, preset: found.id, applied: found.rules.length };
     });
 
     // ---- models --------------------------------------------------------

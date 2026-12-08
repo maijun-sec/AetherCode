@@ -52,22 +52,21 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 class GrantMethodsT118Test {
 
     @TempDir Path tmp;
-    private Path permissionsFile;
     private List<Map<String, Object>> stubGrants;
     private AtomicInteger stubRevokeCount;
     private AtomicInteger stubClearCount;
+    private List<String> appliedPresets;
     private GrantHandlers handlers;
 
     @BeforeEach
     void setUp() {
-        permissionsFile = tmp.resolve(".aethercode/permissions.json");
         stubGrants = new ArrayList<>();
         stubGrants.add(grant("g-1", "user", "bash", "ALLOW"));
         stubGrants.add(grant("g-2", "user", "file.read", "ALLOW"));
         stubRevokeCount = new AtomicInteger();
         stubClearCount = new AtomicInteger();
+        appliedPresets = new ArrayList<>();
         handlers = new GrantHandlers(
-                permissionsFile,
                 p -> {
                     // Apply the optional category filter.
                     Object cat = p.get("category");
@@ -89,14 +88,25 @@ class GrantMethodsT118Test {
                     String id = (String) p.get("id");
                     stubGrants.removeIf(g -> id.equals(g.get("id")));
                 },
-                (file, preset, ignored) -> {
-                    if (file == null) return;
-                    try {
-                        java.nio.file.Files.createDirectories(file.getParent());
-                        java.nio.file.Files.writeString(file,
-                                "{\"version\":1,\"preset\":\"" + preset + "\"}\n");
-                    } catch (java.io.IOException e) {
-                        throw new IllegalArgumentException(e.getMessage());
+                // R459: the preset side arrives as callbacks -- the
+                // catalogue, the preset on record, and the applier.
+                // The handler itself writes no file: it used to, and
+                // that write is what erased the user's rules.
+                new GrantHandlers.PresetSource() {
+                    @Override public List<Map<String, Object>> catalogue() {
+                        return List.of(
+                                Map.of("id", "permissive", "summary", "p", "rules", List.of()),
+                                Map.of("id", "cautious", "summary", "c", "rules", List.of()),
+                                Map.of("id", "strict", "summary", "s", "rules", List.of()));
+                    }
+                    @Override public String active() { return "cautious"; }
+                    @Override public Map<String, Object> apply(String presetId) {
+                        appliedPresets.add(presetId);
+                        Map<String, Object> out = new LinkedHashMap<>();
+                        out.put("ok", Boolean.TRUE);
+                        out.put("preset", presetId);
+                        out.put("applied", 4);
+                        return out;
                     }
                 });
     }
@@ -142,14 +152,35 @@ class GrantMethodsT118Test {
     }
 
     @Test
-    void grantsSetPresetWritesFile() throws Exception {
+    void grantsListPublishesThePresetCatalogueAndThePresetOnRecord() {
+        @SuppressWarnings("unchecked")
+        Map<String, Object> r = (Map<String, Object>) handlers.list(Map.of());
+        assertEquals("cautious", r.get("activePreset"));
+        @SuppressWarnings("unchecked")
+        List<Map<String, Object>> rows = (List<Map<String, Object>>) r.get("presets");
+        assertNotNull(rows);
+        assertEquals(3, rows.size());
+        assertEquals("permissive", rows.get(0).get("id"));
+    }
+
+    @Test
+    void grantsSetPresetDelegatesToTheApplier() {
         @SuppressWarnings("unchecked")
         Map<String, Object> r = (Map<String, Object>) handlers.setPreset(
                 Map.of("preset", "strict"));
         assertEquals(Boolean.TRUE, r.get("ok"));
         assertEquals("strict", r.get("preset"));
-        assertTrue(java.nio.file.Files.exists(permissionsFile));
-        String body = java.nio.file.Files.readString(permissionsFile);
-        assertTrue(body.contains("strict"));
+        assertEquals(List.of("strict"), appliedPresets);
+    }
+
+    @Test
+    void grantsSetPresetRejectsAPresetTheCatalogueDoesNotCarry() {
+        // The catalogue is the DAEMON's: a client can only produce an
+        // id the daemon published, so the check is against it rather
+        // than against a second list of names written here.
+        assertThrows(IllegalArgumentException.class, () -> handlers.setPreset(
+                Map.of("preset", "nonsense")));
+        assertTrue(appliedPresets.isEmpty(),
+                "a rejected preset must not reach the applier");
     }
 }

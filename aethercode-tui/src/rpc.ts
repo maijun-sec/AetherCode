@@ -76,9 +76,18 @@ export interface SessionTokensResult {
 //  grants/*  (Phase 6 §9)
 // --------------------------------------------------------------------
 
-/** `grants/setPreset` — request params. */
+/** `grants/setPreset` — request params.
+ *
+ *  R459: the preset id is an OPAQUE STRING.  It used to be the union
+ *  `"permissive" | "cautious" | "strict"` -- a client-side COPY of the
+ *  daemon's catalogue, in a package that must not carry one: the
+ *  daemon publishes the real catalogue over `grants/list`, and it is
+ *  the daemon that validates the name (`grants/setPreset` answers
+ *  `unknown preset: …`).  A union here would also have made a preset
+ *  the daemon adds impossible to ask for.
+ */
 export interface GrantsSetPresetParams {
-  preset: "permissive" | "cautious" | "strict";
+  preset: string;
 }
 
 /** `grants/revoke` — request params. */

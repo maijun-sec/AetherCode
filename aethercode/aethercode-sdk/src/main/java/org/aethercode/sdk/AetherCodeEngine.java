@@ -42,6 +42,8 @@ import org.aethercode.permission.ProjectPermissionPolicy;
 import org.aethercode.permission.SettingsPermissions;
 import org.aethercode.permission.Rule;
 import org.aethercode.permission.ToolPermissionPrompter;
+import org.aethercode.permission.policy.PermissionDocument;
+import org.aethercode.permission.preset.PermissionPresets;
 import org.aethercode.prompts.SystemPrompt;
 import org.aethercode.tools.StandardTools;
 import org.slf4j.Logger;
@@ -4479,26 +4481,21 @@ public class AetherCodeEngine implements Subagent.SubagentEngine {
      */
     private static void mergePersistedRules(SettingsPermissions perms) {
         java.util.List<java.nio.file.Path> files = java.util.List.of(
-                java.nio.file.Paths.get(System.getProperty("user.dir"))
-                        .resolve(".aethercode").resolve("permissions.json"),
-                java.nio.file.Paths.get(System.getProperty("user.home"))
-                        .resolve(".aethercode").resolve("permissions.json")
+                PermissionDocument.projectDocument(
+                        java.nio.file.Paths.get(System.getProperty("user.dir"))),
+                PermissionDocument.userDocument(
+                        java.nio.file.Paths.get(System.getProperty("user.home")))
         );
         java.util.List<Rule> appended = new java.util.ArrayList<>(perms.allow == null ? java.util.List.of() : perms.allow);
+        String preset = null;
         for (var file : files) {
-            if (!java.nio.file.Files.exists(file)) continue;
+            if (file == null || !java.nio.file.Files.exists(file)) continue;
             try {
                 String body = java.nio.file.Files.readString(file);
-                @SuppressWarnings("unchecked")
-                java.util.Map<String, Object> raw = new com.fasterxml.jackson.databind.ObjectMapper()
-                        .readValue(body, java.util.Map.class);
-                Object arr = raw.get("rules");
-                if (!(arr instanceof java.util.List<?> list)) continue;
-                for (Object e : list) {
-                    if (!(e instanceof java.util.Map)) continue;
-                    @SuppressWarnings("unchecked")
-                    java.util.Map<String, Object> m = (java.util.Map<String, Object>) e;
-                    appended.add(Rule.fromMap(m));
+                PermissionDocument.Document doc = PermissionDocument.parse(body);
+                appended.addAll(doc.rules());
+                if (preset == null && doc.preset() != null && !doc.preset().isBlank()) {
+                    preset = doc.preset();
                 }
             } catch (Exception ex) {
                 // Skip a malformed file rather than abort the
@@ -4509,6 +4506,104 @@ public class AetherCodeEngine implements Subagent.SubagentEngine {
             }
         }
         perms.allow = appended;
+        // R459: the preset's rules are a TEMPLATE -- derived from the
+        // id every time, never written into the document's rules
+        // array. That is what keeps the preset and the user's own
+        // rules from overwriting each other, and why switching presets
+        // cannot leave the old preset's rules behind.
+        applyPresetRules(perms, preset);
+    }
+
+    /**
+     * R459: add a preset's template rules to a policy's buckets.
+     *
+     * <p>The rules come from the CATALOGUE ({@link PermissionPresets}),
+     * so there is one answer to "what does this preset do" and not one
+     * per caller. An id the catalogue does not know is ignored (with a
+     * warning) rather than guessed at.
+     */
+    private static void applyPresetRules(SettingsPermissions perms, String presetId) {
+        if (presetId == null || presetId.isBlank()) return;
+        if (PermissionPresets.byId(presetId).isEmpty()) {
+            LOG.warn("R459: ignoring an unknown preset id in the policy document: {}", presetId);
+            return;
+        }
+        java.util.List<Rule> allow = new java.util.ArrayList<>(perms.allow == null ? java.util.List.of() : perms.allow);
+        java.util.List<Rule> deny  = new java.util.ArrayList<>(perms.deny  == null ? java.util.List.of() : perms.deny);
+        for (Rule r : PermissionPresets.rulesFor(presetId)) {
+            if ("deny".equals(PermissionPresets.decisionOf(r))) {
+                deny.add(r);
+            } else {
+                allow.add(r);
+            }
+        }
+        perms.allow = allow;
+        perms.deny = deny;
+    }
+
+    /**
+     * R459: apply a permission preset.
+     *
+     * <p>The DOCUMENT is the truth: the preset id is written into the
+     * user-scope policy document -- keeping the rules the user has --
+     * and the live policy is then re-derived from it. The preset's
+     * rules are a template, so they are never written into the
+     * document's rules array; that is why switching presets cannot
+     * leave the old preset's rules behind, and why the user's own
+     * "always allow" rules survive a preset change.
+     *
+     * <p>Before R459 {@code grants/setPreset} wrote the whole file
+     * with one {@code Files.writeString}: choosing a preset erased
+     * every "always allow" rule the user had, and nothing ever read
+     * the preset back, so the preset had no effect either.
+     */
+    public java.util.Map<String, Object> applyPermissionPreset(String presetId) {
+        if (PermissionPresets.byId(presetId).isEmpty()) {
+            throw new IllegalArgumentException("unknown preset: " + presetId);
+        }
+        java.nio.file.Path file = PermissionDocument.userDocument(
+                java.nio.file.Paths.get(System.getProperty("user.home")));
+        if (file == null) {
+            throw new IllegalStateException("no user home: the preset cannot be persisted");
+        }
+        try {
+            PermissionDocument.writePreset(file, presetId);
+        } catch (java.io.IOException e) {
+            throw new IllegalStateException("could not persist the preset: " + e.getMessage(), e);
+        }
+        // The live policy is a PROJECTION of the document: drop the
+        // rules the previous preset installed (they carry the marker),
+        // add this one's, and leave every other rule alone.
+        if (!(this.policy instanceof ProjectPermissionPolicy ppp)) {
+            throw new IllegalStateException("policy is " + this.policy.getClass().getSimpleName()
+                    + ", not ProjectPermissionPolicy");
+        }
+        SettingsPermissions existing = ppp.rules();
+        SettingsPermissions updated = new SettingsPermissions();
+        updated.allow = withoutPresetRules(existing.allow);
+        updated.deny  = withoutPresetRules(existing.deny);
+        updated.ask   = withoutPresetRules(existing.ask);
+        java.util.List<Rule> presetRules = PermissionPresets.rulesFor(presetId);
+        for (Rule r : presetRules) {
+            if ("deny".equals(PermissionPresets.decisionOf(r))) {
+                updated.deny.add(r);
+            } else {
+                updated.allow.add(r);
+            }
+        }
+        swapPolicy(ppp.withRules(updated));
+        LOG.info("R459 permission preset applied: preset={} rules={}", presetId, presetRules.size());
+        return java.util.Map.of("ok", Boolean.TRUE, "preset", presetId, "applied", presetRules.size());
+    }
+
+    /** Drop the rules a preset installed -- they carry the marker. */
+    private static java.util.List<Rule> withoutPresetRules(java.util.List<Rule> rules) {
+        java.util.List<Rule> out = new java.util.ArrayList<>();
+        if (rules == null) return out;
+        for (Rule r : rules) {
+            if (!PermissionPresets.isPresetRule(r)) out.add(r);
+        }
+        return out;
     }
 
     @Override public String sessionId() { return appState.sessionId(); }

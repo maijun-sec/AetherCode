@@ -156,24 +156,12 @@ export interface TaskEvent {
   ts: number;
 }
 
-export interface Grant {
-  id: string;
-  scope: "session" | "project" | "user";
-  scopeId: string;
-  category: string;
-  decision: "allow" | "deny";
-  reason: string;
-  createdAt: number;
-}
-
 export interface MockRpcState {
   sessions: Map<string, Session>;
   events: TaskEvent[];
-  grants: Map<string, Grant>;
   nextSeq: number;
   currentSessionId: string | null;
   modelName: string;
-  presets: Set<"permissive" | "cautious" | "strict">;
 }
 
 export class MockRpcServer extends EventEmitter {
@@ -202,11 +190,9 @@ export class MockRpcServer extends EventEmitter {
     this.state = {
       sessions: new Map(),
       events: [],
-      grants: new Map(),
       nextSeq: 1,
       currentSessionId: null,
       modelName: "claude-sonnet-4-5",
-      presets: new Set(),
     };
   }
 
@@ -644,29 +630,22 @@ export class MockRpcServer extends EventEmitter {
   }
 
   // -- grants ---------------------------------------------------------
-
-  /** `grants/list` — list active grants (all scopes). */
-  async grantsList(): Promise<Grant[]> {
-    return Array.from(this.state.grants.values());
-  }
-
-  /** `grants/revoke` — remove a grant by id. */
-  async grantsRevoke(opts: { id: string }): Promise<{ ok: true; id: string }> {
-    if (!this.state.grants.has(opts.id)) {
-      throw new Error(`unknown grant: ${opts.id}`);
-    }
-    this.state.grants.delete(opts.id);
-    return { ok: true, id: opts.id };
-  }
-
-  /** `grants/setPreset` — record the active preset. */
-  async grantsSetPreset(opts: {
-    preset: "permissive" | "cautious" | "strict";
-  }): Promise<{ ok: true }> {
-    this.state.presets.clear();
-    this.state.presets.add(opts.preset);
-    return { ok: true };
-  }
+  //
+  // R459: this section used to carry `grantsList` / `grantsRevoke` /
+  // `grantsSetPreset` and a `presets: Set<"permissive" | "cautious" |
+  // "strict">` -- a HARD-WRITTEN COPY of the daemon's preset catalogue,
+  // in a client package, on a path with NO CALLER AT ALL.
+  //
+  // ⇒ it was deleted, not patched.  A dead path that holds a copy of a
+  // list is the copy somebody calls one day; and a copy of the
+  // catalogue in the client is exactly what this round is about
+  // removing.  The mock's contract is unchanged: a test that wants
+  // `grants/list` answers it with the fixture IT wants
+  // (`server.handle("grants/list", …)`) -- which is more honest than a
+  // built-in catalogue that can drift from the daemon's.
+  //
+  // The DAEMON publishes the catalogue and the preset on record over
+  // `grants/list`; the TUI reads them (`src/presetRows.ts`).
 
   // -- model ----------------------------------------------------------
 

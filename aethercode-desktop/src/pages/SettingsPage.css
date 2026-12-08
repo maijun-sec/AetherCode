@@ -119,6 +119,12 @@
   font-size: 12px;
   color: var(--text-dim);
 }
+/* The preset's own rules — the daemon's wording, tool by tool. They
+ * read as code (tool names), not as prose, so they get the mono face
+ * instead of the summary's plain 12px. */
+.settings-preset-rule {
+  font-family: var(--font-mono, ui-monospace, "Cascadia Mono", "JetBrains Mono", Menlo, Consolas, monospace);
+}
 
 /* ----- grants list ---------------------------------------------------- */
 

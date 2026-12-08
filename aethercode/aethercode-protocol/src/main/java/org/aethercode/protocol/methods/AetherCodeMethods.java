@@ -5142,34 +5142,30 @@ public class AetherCodeMethods {
     private static java.nio.file.Path persistedRulesFile(String scope) {
         if ("project".equals(scope)) {
             java.nio.file.Path cwd = java.nio.file.Paths.get(System.getProperty("user.dir"));
-            return cwd.resolve(".aethercode").resolve("permissions.json");
+            return org.aethercode.permission.policy.PermissionDocument.projectDocument(cwd);
         }
         // user
         String home = System.getProperty("user.home");
-        return java.nio.file.Paths.get(home, ".aethercode", "permissions.json");
+        return org.aethercode.permission.policy.PermissionDocument.userDocument(
+                java.nio.file.Paths.get(home));
     }
 
     /**
      * load existing rules from a persisted file. Returns an
-     * empty list if the file doesn't exist or is unreadable —     * permissions.json is best-effort, not load-bearing for
+     * empty list if the file doesn't exist or is unreadable —
+     * permissions.json is best-effort, not load-bearing for
      * the rest of the engine.
+     *
+     * <p>R459: the document's FORMAT lives in
+     * {@link org.aethercode.permission.policy.PermissionDocument}, which
+     * is also what the engine reads it with. Two readers of one file
+     * is two copies of the format, and the copies drift.
      */
-    @SuppressWarnings("unchecked")
     private static java.util.List<org.aethercode.permission.Rule> loadPersistedRules(java.nio.file.Path file) {
         if (!java.nio.file.Files.exists(file)) return new java.util.ArrayList<>();
         try {
             String body = java.nio.file.Files.readString(file);
-            java.util.Map<String, Object> raw = new com.fasterxml.jackson.databind.ObjectMapper()
-                    .readValue(body, java.util.Map.class);
-            Object arr = raw.get("rules");
-            if (!(arr instanceof java.util.List<?> list)) return new java.util.ArrayList<>();
-            java.util.List<org.aethercode.permission.Rule> out = new java.util.ArrayList<>();
-            for (Object e : list) {
-                if (e instanceof java.util.Map) {
-                    out.add(org.aethercode.permission.Rule.fromMap((java.util.Map<String, Object>) e));
-                }
-            }
-            return out;
+            return org.aethercode.permission.policy.PermissionDocument.parse(body).rules();
         } catch (Exception ex) {
             LOG.warn("R86 failed to load persisted rules from {}: {}", file, ex.toString());
             return new java.util.ArrayList<>();
@@ -5183,25 +5179,31 @@ public class AetherCodeMethods {
      * alongside without breaking older readers. The file is
      * created if missing; the parent directory is created
      * too (idempotent).
+     *
+     * <p>R459: the writer KEEPS the document's other half. It used to
+     * write a fresh document every time, which dropped the
+     * {@code preset} key — so an "always allow" rule erased the
+     * user's chosen preset, and (the other way round) choosing a
+     * preset erased the rules.
      */
     private static void savePersistedRules(
             java.nio.file.Path file,
             java.util.List<org.aethercode.permission.Rule> rules) throws java.io.IOException {
-        java.nio.file.Files.createDirectories(file.getParent());
-        java.util.List<java.util.Map<String, Object>> arr = new java.util.ArrayList<>();
-        for (org.aethercode.permission.Rule r : rules) {
-            java.util.Map<String, Object> entry = new java.util.LinkedHashMap<>();
-            entry.put("tool", r.tool());
-            entry.put("prompt", r.promptMatcher());
-            entry.put("reason", r.reason());
-            arr.add(entry);
-        }
-        java.util.Map<String, Object> doc = new java.util.LinkedHashMap<>();
-        doc.put("version", 1);
-        doc.put("rules", arr);
-        com.fasterxml.jackson.databind.ObjectMapper mapper =
-                new com.fasterxml.jackson.databind.ObjectMapper();
-        mapper.writerWithDefaultPrettyPrinter().writeValue(file.toFile(), doc);
+        org.aethercode.permission.policy.PermissionDocument.writeRules(file, rules);
+    }
+
+    /**
+     * R459: apply a permission preset — the applier behind
+     * {@code grants/setPreset}.
+     *
+     * <p>The engine owns the document AND the live policy, so the work
+     * belongs there; this method only hands the call over. The daemon
+     * wires it into {@code GrantMethods} as the preset applier, which
+     * is what makes the preset a real effect instead of a line in a
+     * file nobody reads.
+     */
+    public java.util.Map<String, Object> applyPermissionPreset(String presetId) {
+        return engine.applyPermissionPreset(presetId);
     }
 
     // ------------------------------------------------------------------

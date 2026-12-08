@@ -24,7 +24,6 @@
 //
 //   - currentSessionId   (string | null) — the active session
 //   - theme              ('light' | 'dark' | 'solarized-light' | 'solarized-dark' | 'high-contrast')
-//   - permissionPreset   ('permissive' | 'cautious' | 'strict')
 //
 // We also carry a few derived helpers (`taskControl`, `selectedModelId`)
 // so the rest of the tree doesn't have to thread props. The reducer is
@@ -39,6 +38,15 @@
 // does. ⇒ dead state with a wrong vocabulary is worse than no state:
 // it looks like the truth. The vocabulary now lives in ONE module,
 // `state/rightPanelTabs.ts`.
+//
+// ★ THE PERMISSION PRESET IS NOT HERE EITHER ★ this context used to
+// carry a `permissionPreset` (its own value, its own setter, its own
+// localStorage field). The daemon is the one that applies presets and
+// the one that records which preset is current — it reports that as
+// `activePreset` over `grants/list`. A second copy in the renderer
+// could only ever disagree with it (it did: the badge showed a preset
+// the daemon had never applied). ⇒ the current preset is read from
+// the daemon, never remembered here.
 
 import {
   createContext,
@@ -49,7 +57,6 @@ import {
   useReducer,
   type ReactNode,
 } from 'react';
-import type { PermissionPreset } from '../rpc/types';
 
 export type ThemeName =
   | 'light'
@@ -61,7 +68,6 @@ export type ThemeName =
 export interface AppState {
   currentSessionId: string | null;
   theme: ThemeName;
-  permissionPreset: PermissionPreset;
   selectedModelId: string | null;
   /** Tristate: 'idle' when no model call is in flight; the rest mirror
    *  the ChatView's auto-scroll behaviour. */
@@ -77,10 +83,39 @@ export interface AppState {
   trashDrawerOpen: boolean;
 }
 
+/** The state keys a persisted bag may carry.
+ *
+ *  ★ WHY A WHITELIST ★ the bag on disk outlives the code that wrote
+ *  it: an older build's bag still holds `permissionPreset`, the
+ *  renderer's own copy of the current preset. Hydrating that key
+ *  back in would keep a stale second copy of the truth alive — and
+ *  the persist effect would write it straight back out. ⇒ a key the
+ *  state no longer has is dropped on the way in. */
+const STATE_KEYS = [
+  'currentSessionId',
+  'theme',
+  'selectedModelId',
+  'streaming',
+  'autoScroll',
+  'consentRequestId',
+  'detailsDrawerOpen',
+  'trashDrawerOpen',
+] as const satisfies readonly (keyof AppState)[];
+
+/** Keep only the keys the state still has. */
+function pickKnownState(raw: unknown): Partial<AppState> {
+  if (!raw || typeof raw !== 'object') return {};
+  const src = raw as Record<string, unknown>;
+  const out: Record<string, unknown> = {};
+  for (const key of STATE_KEYS) {
+    if (key in src) out[key] = src[key];
+  }
+  return out as Partial<AppState>;
+}
+
 export const INITIAL_STATE: AppState = {
   currentSessionId: null,
   theme: 'light',
-  permissionPreset: 'cautious',
   selectedModelId: null,
   streaming: false,
   autoScroll: true,
@@ -92,7 +127,6 @@ export const INITIAL_STATE: AppState = {
 export type AppAction =
   | { type: 'set-current-session'; id: string | null }
   | { type: 'set-theme'; theme: ThemeName }
-  | { type: 'set-permission-preset'; preset: PermissionPreset }
   | { type: 'set-selected-model'; id: string | null }
   | { type: 'set-streaming'; streaming: boolean }
   | { type: 'set-auto-scroll'; on: boolean }
@@ -110,8 +144,6 @@ export function appReducer(state: AppState, action: AppAction): AppState {
       return { ...state, currentSessionId: action.id };
     case 'set-theme':
       return { ...state, theme: action.theme };
-    case 'set-permission-preset':
-      return { ...state, permissionPreset: action.preset };
     case 'set-selected-model':
       return { ...state, selectedModelId: action.id };
     case 'set-streaming':
@@ -125,7 +157,10 @@ export function appReducer(state: AppState, action: AppAction): AppState {
     case 'set-trash-drawer':
       return { ...state, trashDrawerOpen: action.open };
     case 'hydrate':
-      return { ...state, ...action.state };
+      // ★ ONLY THE KEYS THE STATE HAS ★ see `STATE_KEYS` — a bag
+      // written by an older build must not resurrect a field the
+      // state no longer carries.
+      return { ...state, ...pickKnownState(action.state) };
     default:
       return state;
   }
@@ -134,7 +169,6 @@ export function appReducer(state: AppState, action: AppAction): AppState {
 export interface AppContextValue extends AppState {
   setCurrentSessionId: (id: string | null) => void;
   setTheme: (theme: ThemeName) => void;
-  setPermissionPreset: (preset: PermissionPreset) => void;
   setSelectedModelId: (id: string | null) => void;
   setStreaming: (streaming: boolean) => void;
   setAutoScroll: (on: boolean) => void;
@@ -197,7 +231,6 @@ export function AppProvider({ children, initial, persistKey = 'aethercode.appSta
     ...state,
     setCurrentSessionId: (id) => dispatch({ type: 'set-current-session', id }),
     setTheme: (theme) => dispatch({ type: 'set-theme', theme }),
-    setPermissionPreset: (preset) => dispatch({ type: 'set-permission-preset', preset }),
     setSelectedModelId: (id) => dispatch({ type: 'set-selected-model', id }),
     setStreaming: (s) => dispatch({ type: 'set-streaming', streaming: s }),
     setAutoScroll: (on) => dispatch({ type: 'set-auto-scroll', on }),
@@ -237,7 +270,6 @@ export function useAppDispatch() {
     switch (action.type) {
       case 'set-current-session': return ctx.setCurrentSessionId(action.id);
       case 'set-theme': return ctx.setTheme(action.theme);
-      case 'set-permission-preset': return ctx.setPermissionPreset(action.preset);
       case 'set-selected-model': return ctx.setSelectedModelId(action.id);
       case 'set-streaming': return ctx.setStreaming(action.streaming);
       case 'set-auto-scroll': return ctx.setAutoScroll(action.on);

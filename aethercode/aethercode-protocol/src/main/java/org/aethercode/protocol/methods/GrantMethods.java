@@ -44,11 +44,12 @@ import java.util.Objects;
  *
  * <p>Wire format matches the spec:
  * <pre>
- *   grants/list    { scope?, category?, sessionId? } -> { grants: [...] }
+ *   grants/list    { scope?, category?, sessionId? }
+ *                -> { grants: [...], activePreset, presets }
  *   grants/revoke  { id } -> { ok, id }
  *   grants/clear   { scope, sessionId? } -> { ok, revoked, scope }
  *   grants/setPreset { preset: "permissive"|"cautious"|"strict" }
- *                  -> { ok, preset }
+ *                  -> { ok, preset, applied }
  * </pre>
  */
 public final class GrantMethods {
@@ -121,9 +122,64 @@ public final class GrantMethods {
      * pass {@code null} to disable writing (tests, sandboxed
      * daemons).
      */
-    public static GrantMethods from(PermissionMethods perm, java.nio.file.Path permissionsFile) {
+    /**
+     * Convenience: build a {@link GrantMethods} that
+     * delegates to the given {@link PermissionMethods}. The
+     * caller is expected to have set up the
+     * {@code userHome} / {@code projectId} / {@code cwd}
+     * on the permission methods.
+     *
+     * <p>R459: the preset side is wired HERE, where the daemon's
+     * modules are visible:
+     * <ul>
+     *   <li>the CATALOGUE comes from {@link PermissionPresets} -- the
+     *       one copy. The clients used to keep their own, naming tool
+     *       names the product does not have ({@code fs.read},
+     *       {@code shell.command.*});</li>
+     *   <li>the preset ON RECORD comes from the policy document
+     *       ({@link PermissionDocument}), which is the same file the
+     *       engine reads the policy from;</li>
+     *   <li>the APPLIER is the caller's, because it must install the
+     *       preset for real -- a preset that records the choice and
+     *       installs nothing is a fake success.</li>
+     * </ul>
+     *
+     * <p>{@code permissionsFile} is the user-scope policy document
+     * ({@code <userHome>/.aethercode/permissions.json}). The preset
+     * key lives in it, beside the user's own rules.
+     */
+    public static GrantMethods from(PermissionMethods perm,
+                                    java.nio.file.Path permissionsFile,
+                                    java.util.function.Function<String, java.util.Map<String, Object>> presetApplier) {
+        Objects.requireNonNull(presetApplier, "presetApplier");
+        GrantHandlers.PresetSource presets = new GrantHandlers.PresetSource() {
+            @Override public java.util.List<java.util.Map<String, Object>> catalogue() {
+                java.util.List<java.util.Map<String, Object>> rows = new java.util.ArrayList<>();
+                for (org.aethercode.permission.preset.PermissionPresets.Definition d
+                        : org.aethercode.permission.preset.PermissionPresets.catalogue()) {
+                    java.util.Map<String, Object> row = new java.util.LinkedHashMap<>();
+                    row.put("id", d.id());
+                    row.put("summary", d.summary());
+                    java.util.List<java.util.Map<String, Object>> rules = new java.util.ArrayList<>();
+                    for (org.aethercode.permission.preset.PermissionPresets.RuleSpec spec : d.rules()) {
+                        java.util.Map<String, Object> r = new java.util.LinkedHashMap<>();
+                        r.put("tool", spec.tool());
+                        r.put("decision", spec.decision());
+                        rules.add(r);
+                    }
+                    row.put("rules", rules);
+                    rows.add(row);
+                }
+                return rows;
+            }
+            @Override public String active() {
+                return org.aethercode.permission.policy.PermissionDocument.readPreset(permissionsFile);
+            }
+            @Override public java.util.Map<String, Object> apply(String presetId) {
+                return presetApplier.apply(presetId);
+            }
+        };
         GrantHandlers handlers = new GrantHandlers(
-                permissionsFile,
                 perm::list,
                 (scope, sessionId) -> {
                     java.util.Map<String, Object> p = new java.util.LinkedHashMap<>();
@@ -139,20 +195,8 @@ public final class GrantMethods {
                     return 0;
                 },
                 perm::revoke,
-                GrantMethods::defaultPresetWriter);
+                presets);
         return new GrantMethods(handlers);
-    }
-
-    private static void defaultPresetWriter(java.nio.file.Path file, String preset, Object ignored) {
-        if (file == null) return;
-        try {
-            java.nio.file.Files.createDirectories(file.getParent());
-            String body = "{\"version\":1,\"preset\":\"" + preset + "\"}\n";
-            java.nio.file.Files.writeString(file, body);
-        } catch (java.io.IOException e) {
-            throw new IllegalArgumentException(
-                    "could not write permissions file: " + e.getMessage());
-        }
     }
 
     /** Direct access for callers that want the underlying

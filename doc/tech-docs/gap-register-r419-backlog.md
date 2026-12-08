@@ -1005,10 +1005,10 @@ coupling it was meant to remove. Slug uniqueness is checkable from the
 register; "this slug still points at the thing we registered" is checkable
 only by the human who chose it.
 
-**Why it is its own round:** 138 item-level rows carry an identity today
-  (§2.3 8 + §三 17 + §四 6 + §五 1 + §7.2 106). Each needs a slug **chosen on
+**Why it is its own round:** 139 item-level rows carry an identity today
+  (§2.3 8 + §三 17 + §四 6 + §五 1 + §7.2 107). Each needs a slug **chosen on
 purpose**, and a bulk-generated set would be derived from the current text --
-i.e. the failure, spelled differently. One round, 138 decisions, plus the
+i.e. the failure, spelled differently. One round, 139 decisions, plus the
 uniqueness gate.
 
 ★ **R420x: the counts moved because §7.2 grew** (rows 67-74: the two
@@ -2783,7 +2783,10 @@ are B49's (the consent dialogs).  ⇒ **one decision, not three.**
 **=> ORDERING:** B52's exemption list is now **eight** (16 minus the five
 of R453 and the three of R454).  The remaining five are the "wire it up"
 batch, and the two `activePreset` / "current badge" promises above are
-registered rather than faked.
+registered rather than faked.  => => **R459 closed those two promises --
+see B57**: the daemon publishes `activePreset` and `presets`, and the
+preset is INSTALLED rather than recorded.  => => **a promise with no
+pointer is half a registration.**
 
 ---
 ### B52 #3 · CLOSED (R457) -- FOUR dead components, and the LIVE surface that carries each one had to be repaired FIRST
@@ -2905,6 +2908,156 @@ check**: the copy stayed wrong for as long as the door was shut.
 trio (B49's), which is a different round's business.
 
 
+### B57 · CLOSED (R459) -- the permission preset was a LINE in a file nobody read, and choosing one ERASED the user's "always allow" rules
+
+**Shape:** B52 #2 registered two promises it could not keep -- the daemon
+publishes no `activePreset`, so the "(current)" badge can never light up,
+and the preset card's Apply does nothing because the host passes no
+`onApplyPreset`.  This entry closes them.  ⇒ the round found that the
+surface UNDERNEATH them was worse than "a badge that never lights".
+
+⇒ ⇒ **three defects, and they could not be fixed apart:**
+
+1. **the preset had no reader and no effect.**  `grants/setPreset` wrote
+   `{"version":1,"preset":"strict"}` into the policy document and
+   NOTHING ever read that key back ⇒ the user's choice was a line in a
+   file.
+
+2. **choosing a preset ERASED the user's rules.**  That same write
+   replaced the whole document, and the document's other half IS the
+   user's "always allow" list (`AetherCodeMethods.savePersistedRules`
+   writes `{"version":1,"rules":[...]}`) ⇒ ⇒ the file kept its name and
+   its `version` and simply lost its `rules` array.  ⇒ ⇒ ★ **the other
+   writer had the same disease in the other direction**: adding an
+   "always allow" rule wrote a fresh document ⇒ ⇒ it dropped the
+   `preset` key ⇒ ⇒ ★ **two writers, one file, each dropping the
+⇒ ⇒ ★ **and the copy had already appeared TWICE.**  The second one was
+`SupervisorService.grantsSetPreset` -- a DEAD method with NO CALLER that
+carried the same whole-file writer ⇒ ⇒ ⇒ **a dead path that still holds a
+copy of a writer is not a harmless leftover**: it is the copy somebody
+will call one day, and it is the copy that loses data ⇒ ⇒ it was deleted
+(the supervisor's `grants/setPreset` is served by the `GrantHandlers` it
+wires), and the gate now searches the daemon's modules for the hand-built
+document body -- the FINGERPRINT of the bug -- so that a third copy cannot
+appear without the gate noticing.
+
+   other's half.**
+
+3. **the catalogue was a hand-written copy that named tools the product
+   does not have.**  The TUI's `PresetSelector.tsx` carried `PRESETS`
+   with `toolCategories: ["fs.read","fs.glob","search.*",
+   "shell.command.*","fs.write"]` ⇒ ⇒ ★ **not one of those is a tool
+   name** -- the product's are `file_read` / `glob` / `grep` / `bash` /
+   `file_write` / `file_edit` / `notebook_edit` (the `NAME` constants of
+   aethercode-tools) ⇒ and the desktop kept a second copy in
+   `rpc/types.ts` ⇒ ⇒ ⇒ **the same disease R458 found in the model
+   picker, one round later, in the next panel over.**
+
+4. **and the panel's OWN key bindings applied a preset while the user was
+   only filtering a list.**  The catalogue's digits ("1" / "2" / "3" pick
+   the n-th preset) were the SAME keys as the grants panel's scope filter
+   ("1".."4"), and Ink fans every keystroke out to every mounted hook ⇒ ⇒
+   pressing a SCOPE FILTER also APPLIED a permission preset ⇒ ⇒ ⇒ **a
+   filter key changed the permission posture.**  ⇒ ⇒ ★ **and the digit
+   quick-select was itself a claim about how many presets the daemon
+   has** -- a claim the client cannot make once the catalogue is the
+   daemon's ⇒ ⇒ and the model picker (R458) -- the other daemon-owned
+   catalogue -- binds no digits at all ⇒ ⇒ ⇒ **the digits are gone**: the
+   cards are navigated with ←/→ and applied with Enter, and the scope
+   filter owns "1".."4" alone.
+
+⇒ ⇒ **⇒ the fix is: the DAEMON owns the preset.**
+
+- `PermissionPresets` (aethercode-permission) is the ONE catalogue: the
+  three ids, their summaries, and the rules each installs -- **named with
+  the product's real tool names**.
+- `PermissionDocument` (aethercode-permission) is the ONE reader and the
+  ONE writer of the policy document ⇒ `writeRules` keeps the preset and
+  `writePreset` keeps the rules ⇒ ★ **the two writers can no longer
+  destroy each other, because there is only one place that knows the
+  format.**
+- the preset's rules are a **TEMPLATE**: derived from the id every time
+  it is applied (at daemon start and when the user picks one) and
+  **never written into the document's rules array** ⇒ ⇒ ★ that is what
+  makes "the user's rules" and "the chosen preset" two facts in ONE
+  document instead of two writers fighting over one file -- and why
+  switching presets cannot leave the old preset's rules behind (they
+  carry a marker, `PermissionPresets.RULE_REASON_PREFIX`).
+- `AetherCodeEngine.applyPermissionPreset` installs the template into the
+  **LIVE** policy (`swapPolicy`) ⇒ ⇒ **the preset has an effect**, not a
+  record.
+- `grants/list` now publishes `activePreset` + `presets` ⇒ ⇒ **the badge
+  and the card's contents are the daemon's answer**, and the clients keep
+  no copy.
+
+⇒ ⇒ ★ **and the clients lose their copies**: the TUI's `PRESETS` array
+and the desktop's `rpc/types.ts` catalogue are gone, and so is the
+desktop's `permissionPreset` in the app state (a React value persisted
+to `localStorage` -- the daemon never knew it existed) ⇒ ⇒ **a client
+that keeps a copy of a daemon-owned fact is a client whose badge can be
+wrong** ⇒ ★ **the same class as R458's model catalogue, and the same
+fix.**
+
+⇒ ⇒ ★ **and two MORE copies went with them.**  The TUI's own mock
+carried `presets: Set<"permissive" | "cautious" | "strict">` -- a THIRD
+copy of the ids, in a client package, on a path with **NO CALLER AT ALL**
+⇒ ⇒ **deleted, not patched** (a dead path that holds a copy of a list is
+the copy somebody calls one day).  And `src/rpc.ts`'s
+`GrantsSetPresetParams` spelled the same three ids out as a TYPE ⇒ ⇒ now
+an opaque `string`, because the daemon is the one that validates a preset
+name (`grants/setPreset` answers `unknown preset: …`) ⇒ ⇒ ⇒ **a union of
+preset ids in a client is a catalogue with a narrower door.**
+
+
+⇒ ⇒ **the wire**: `grants/list` → `{ grants, activePreset, presets }`,
+`grants/setPreset {preset}` → `{ ok, preset, applied }` ⇒ `activePreset`
+is the id on record (or null) and `presets` is the catalogue.
+
+⇒ ⇒ ★ **and one stale comment was corrected**: `GrantHandlers`'s
+javadoc claimed "aethercode-tasks already depends on aethercode-protocol"
+⇒ **the dependency runs the OTHER way** (aethercode-protocol depends on
+aethercode-tasks) ⇒ ⇒ a reader who believed the comment would
+"simplify" the class into a reactor cycle ⇒ ⇒ ★ **the wrong direction
+is not a cosmetic slip: it is the reason the class takes callbacks
+instead of types**, and this round added a third callback (the preset
+source).
+
+⇒ ⇒ **the tests**: `PermissionPresetsR459Test` (the catalogue, and the
+document's two writers not destroying each other) + `ApplyPermissionPresetR459Test`
+(the live policy, and the user's own rules surviving a preset) +
+`GrantMethodsT118Test` (the handler delegates instead of writing files) ⇒
+⇒ and a gate that reconciles the catalogue against the tools module's
+real tool names -- **the check that would have caught `fs.read`**.
+
+⇒ ⇒ ★ **and the gate's own INSTRUMENT had to be replaced.**  The first
+version of this gate measured the CLIENTS with a Java-flavoured "strip the
+comments" scanner ⇒ ⇒ that scanner has no notion of a REGEX LITERAL, so
+the backticks in `line.ts`'s fence regex opened a "template literal" that
+swallowed two thousand lines of code ⇒ ⇒ the gate reported **"the line
+renderer does not call grants/setPreset"** about code that was sitting
+right there ⇒ ⇒ ⇒ **a gate that mis-measures reports in an ARBITRARY
+direction** (it may say "too much" or "too little") ⇒ ⇒ ⇒ **only reading
+red/green turns that into a product bug** ⇒ ⇒ the clients are measured
+with the **TypeScript compiler's own parser** now, and the instrument has
+TWO self-checks (a regex literal with a backtick inside, and an
+apostrophe in prose) that must not change what it measures ⇒ ⇒ ★ **and
+the same file's Java side keeps its own scanner**, because that scanner
+has a self-check too.
+
+⇒ ⇒ ★ **and the TUI reads the catalogue through ONE leaf module.**
+`src/presetRows.ts` is the single reader (`readPresetRows` /
+`readActivePreset`), and BOTH renderers use it: the Ink panel asks
+`grants/list` first and falls back to `permission/list` only for an older
+daemon (which publishes no preset ⇒ the panel then shows none, instead of
+guessing), and the LINE renderer -- which had NO preset surface at all
+until this round -- now offers the daemon's catalogue and applies a
+preset with `grants/setPreset` ⇒ ⇒ ★ **the two renderers disagreed most
+here**: one drew a hand-written catalogue and the other had nothing.
+
+
+⇒ ⇒ **=> ORDERING:** B52 #2's two promises are closed by this entry ⇒ ⇒
+B52 #2 now points here (a promise with no pointer is half a
+registration).
 ---
 ### B54 -- a TRACKED backup file, and it was the ONLY copy of that guard
 
@@ -4485,6 +4638,10 @@ starts from the truth):
 | 75 | **技能那组实测数是从一个被上游自己污染过的样本数出来的；而那场「+4 个字符」的争论，结论是：样本没变、文章改过两轮、真正的原因是那条规则被抄成了第二种语言** —— 波次 76 / R455 收 B55：★ **对方第 32 封信说「是样本变了，不是文章变了」⇒ 回源核完，那条不成立** —— ① 文章**自己改过两轮**（第 36 轮 `4e9b6169` 改成 20,742 / 3,117，第 37 轮 `ba4805f9` 改回 20,738 / 3,113，`git log -S'20,742'` 逐个点名）⇒ 「文章没改」不成立；② **样本一个字节都没动** —— 22 个 `SKILL.md` 的 mtime **全部 ≤ 2026-11-06**，两轮重读之间没有任何一次写入 ⇒ 「样本变了」也不成立；③ 真正的成因是**对方自己读错了我们的实现** —— 第 36 轮写「`Frontmatter.parse` 不剥引号」，第 37 轮自己订正为「`parseHeader` 的末支会调 `stripQuotes`」⇒ ★ **「同一个规则写两遍，它迟早会不一样」**（抄成 Python 时**抄漏了一支** ⇒ 同一个样本被读出两个数）⇒ ⇒ **改法不是「再核一遍」，是「让那组数只有一份来源」** —— 新增 `SkillSampleMeasurement`（`aethercode-core` 测试作用域，**用 `SkillRegistry` 与 `Frontmatter` 的真实实现**，含 240 截断与 `escapeXml`，**故意用反射调实现自己那个私有方法**，因为**重写它就是出事的那一步**）+ `SkillSampleMeasurementTest`（把工具自己的算术钉在实现上，含 `41 + 59*N + 名字 + 描述` 的分解）；★ **顺带清掉残留**：样本 22 个里 **12 个是 R234 冒烟脚本用 `addSkill` 写进真实技能目录的测试残留**（脚本后来删了、**残留留下**）⇒ 仓内项目层 **10 个已清**（进回收站）、用户层 2 个（`r234-global-skill` / `user-skill`）**被运行时回收站策略挡住**（不收工作区外目标，永久删除不在允许手段里）⇒ **登记成精确豁免 + 过期自检**（豁免项若已不在活目录里 ⇒ 门禁报「豁免过期」）⇒ ★ **那两个是用户层唯一没有 `<name>.md` 孪生的技能目录**（十个真技能**两种形态都有**）⇒ ⇒ ★ **门禁** `scripts/check-skill-sample-clean.py`（**两节各自独立** ＋ 三态 ＋ 量具自检 ＋ 反向验）：**§1 复发路径**（仓内脚本不得驱动写技能的 RPC；Java 测试调 `addSkill` 必须用 `@TempDir` 且**不得解析出活目录** —— ⇒ ★ **只清残留不堵路径，等于每跑一轮测试就再脏一次**）、**§2 残留数**（活的技能目录里测试残留数必须为 0）；★ **清完之后那组数变了，但核心发现一个数没变** ⇒ **丢掉的那 17,625 个字符在三种状态下完全相同**（被删的技能描述都没到截断线）⇒ 「被截断的描述读不回来」**仍字面成立** ⇒ **仍判未修** | `aethercode/aethercode-core/src/test/java/org/aethercode/core/skill/SkillSampleMeasurement.java` / `aethercode/aethercode-core/src/test/java/org/aethercode/core/skill/SkillSampleMeasurementTest.java` / `scripts/check-skill-sample-clean.py` | 76 | *this round* |
 | 76 | **公开面清单的「通用承诺」与它自己声明的例外分处两个字段，而承诺不指向那个字段 ⇒ 一个认真的读者会把清单读成「这一类就是全部」** —— 波次 77 / R456 收 B14 #1：对方第 33 封一边请我方裁定、一边报出「`metrics_snapshot_keys` 只有 39 个，而 `snapshot()` 发布 41 个，差的正好是那两个保真探针键 ⇒ 按 `scope` 自己那句『闭集就要发布全部』，这一类不是闭集」⇒ ⇒ **回源核完：发现属实，但两个数都不对** —— `snapshot()` 实际发布 **50** 个键（35 个字面量 ＋ 15 个常量键），清单里 **48** 个 ⇒ 差的**确实正好是**那两个 ⇒ ★ **而那个排除早就是声明过的**：它是 **B14 自己那道裁定**（2026-12-07）做的 —— 那两个会话侧保真探针**被有意移出** `metrics_snapshot_keys`，另给一类 `metrics_fidelity_probe_keys`（改名照样抓得到），而 `scope_note_added_after_r420c` **逐字写着**这件事，两道门禁还**双向钉住**它 ⇒ ⇒ ★ **所以这条发现真正的形状是**：读者**无从知道那个 note 存在** —— 承诺在 `scope`，例外在 `scope_note_added_after_r420c`，而承诺**不指向**它 ⇒ ★ **一条认真的读者能读错的承诺，本身就是缺陷**（哪怕背后每个数都是对的）⇒ ⇒ **修法取对方的 ① 不取 ②**：`scope` 改成「闭集发布全部 —— **减去 `scope_note_added_after_r420c` 明确点名的例外**」（承诺把读者送到例外所在的地方）＋ note **点名键名**（`fidelityProbes` / `lastFidelityScore`，而不是只说「那两个会话侧探针」—— **散文里的概念名不是可机核的**，读者 diff 清单时必须能不读裁定就认出例外）＋ note **不再数它们**（数会漂，它自己已经漂过一次：「three categories」）＋ **新门禁** `theScopePointsAtTheNoteWhereTheExceptionsAreNamed`（承诺点名那个 note ＋ note 点名每个被排除的键）⇒ ⇒ ★ **② 不可选**：它与 2026-12-07 的裁定冲突、会让 `metrics_fidelity_probe_keys` 变成某子集的重复、而且**下游在读那个类别**（对方的 `tools/verify_online_claims.py` 与两篇文章按名字引用它）⇒ ⇒ ★ **类别本身一个字没改**（两个探针照样发布、照样另有一类、照样不在那个列表里）⇒ ⇒ ★ **顺带答掉对方挂了两轮的那四个问题**：传输数口径 = **2**（stdio ＋ HTTP/WS，共用同一份注册表）；`METHOD_TAGS` 的差集 = **空**（R437 起覆盖全部 166 个被服务的名字）；`theme/*` 那六个 ＋ `context/info` = **R437 已撤下**（不是「待核」）；`paperCompat.*` 那八个 = **R429 已拉平**到 HTTP+WS（不是「只在 stdio」）⇒ ⇒ ★ **另有一处对方自己的数对不上**：他们那本 §2.1 记 **23 / 11 / 100**，而**他们自己文章里**同批 134 条按同一口径合出来是 **34 / 11 / 89**（我方门禁逐篇逐条对过，exit 0）⇒ 差 11 条 ⇒ **差在他们那本笔记，不在文章** ⇒ 我方 §2.1 跟的是**文章** | `public-surface.json` / `aethercode/aethercode-core/src/test/java/org/aethercode/core/surface/PublicSurfaceManifestR420cTest.java` / `doc/tech-docs/gap-register-r419-backlog.md` | 77 | *this round* |
 | 78 | **模型选择器接上了 —— 而它显示的那份目录，一直是守护进程那份目录的手抄副本** —— 波次 79 / R458 收 B52 第四批：★ **豁免名单里最后那个不是同意类的** —— `models/ModelSelector.tsx` 没人能打开，但守护进程**既发布**目录（`model/list` → `listAvailableModels`）**又服务**写入（`setModel`）⇒ 缺的只是渲染器画它；⇒ ★ **而它显示的那份目录是手抄的** —— 组件里有一份 `MODELS`：六个模型、上下文窗口、价格、能力徽章全是手打 ⇒ 守护进程的行说的是 `context` / `inputPer1k` / `outputPer1k`，手抄那份说的是 `contextWindow` / `priceIn` / `priceOut`；守护进程**根本不发 capabilities** ⇒ 那几个能力徽章是**客户端自己发明的**；tier 更是**从模型名猜出来的** ⇒ ⇒ ★ **一份没人能打开的目录，就是一份没人能核对的目录** —— 手抄那份从来没跟守护进程对过账，而 `phase-6-t6-12` 那道门禁**正在钉着那份拷贝**（它断言组件导出 `MODELS`、带 `contextWindow` / `priceIn` / `priceOut` / `priceCached` 和一个 `ModelCapabilities`）⇒ **修法**：手抄目录、客户端自造的行类型、猜出来的 tier 全删；新叶模块 `src/modelRows.ts` 收口**一份**读者（`MODEL_WIRE_FIELDS` 线上字段名、`MODEL_FIELDS_NOT_SHOWN` 点名被丢掉的那个字段、`readModelRows` / `currentModelName` / `pricePerMillion` —— **唯一的一次单位换算**：线上是 $/1K，面板印 $/M）；两个渲染器都画它（`/model` 不带参数开选择器，带参数仍直接走 `setModel`；徽章改成守护进程真会说的三件事：默认模型、没有 key、在哪压缩）；⇒ ★ **门禁** `aethercode-tui/scripts/test/r458-model-picker.test.mjs`（跨语言对账 + **七项反向验**）⇒ ★ **门禁量代码之前先剥注释** —— 选择器自己的 docstring 解释了它**以前**带 `contextWindow` / `priceIn` / `priceOut`，按原文匹配的门禁会把**那段解释**当成缺陷报出来 | `aethercode-tui/src/modelRows.ts` / `aethercode-tui/src/components/models/ModelSelector.tsx` / `aethercode-tui/scripts/test/r458-model-picker.test.mjs` | 79 | *this round* |
+| 79 | **权限预设终于是个真的东西了 —— 而它此前是「文件里没人读的一行」，且选一次就把用户的「always allow」规则抹掉** —— 波次 80 / R459 收 B57（兑现 B52 #2 登记的两条承诺）：★ **三个缺陷必须一起修** —— ① `grants/setPreset` 往策略文档写 `{"version":1,"preset":"strict"}`，而**没有任何地方读回这个键** ⇒ 用户的选择只是文件里的一行；② 那次写是**整份覆盖**，而文档的另一半**就是**用户的「always allow」列表（`AetherCodeMethods.savePersistedRules` 写 `{"version":1,"rules":[...]}`）⇒ ⇒ **文件保住了名字和 `version`，丢了 `rules` 数组** ⇒ ⇒ ★ **另一个写手同病反过来**：加一条「always allow」规则时写一份全新文档 ⇒ ⇒ 它把 `preset` 键丢了 ⇒ ⇒ ★ **一个文件、三个写手（其中一个零调用方），各丢对方那一半**；③ **目录是手抄的，而且点名的工具名一个都不存在** —— TUI 的 `PresetSelector.tsx` 里 `PRESETS` 的 `toolCategories` 写的是 `fs.read` / `fs.glob` / `search.*` / `shell.command.*` / `fs.write`（产品真名是 `file_read` / `glob` / `grep` / `bash` / `file_write` / `file_edit` / `notebook_edit`），桌面端 `rpc/types.ts` 还有第二份 ⇒ ⇒ ⇒ **与 R458 的模型目录同病，隔一轮、隔一个面板** ⇒ ⇒ **⇒ 修法是「守护进程拥有这个预设」**：新叶 `PermissionPresets`（唯一目录，用真工具名）+ 新叶 `PermissionDocument`（策略文档的**唯一**读写口 ⇒ `writeRules` 保留 preset、`writePreset` 保留 rules ⇒ ★ **两个写手从此不可能互相抹掉，因为只有一处知道格式**）+ **预设的规则是「模板」**（每次应用时按 id 现算，**从不写进文档的 rules 数组** ⇒ ★ 这才让「用户的规则」与「选中的预设」成为同一份文档里的两个事实，而不是两个写手抢一个文件 ⇒ 换预设也不会留下旧预设的规则 —— 它们带标记 `PermissionPresets.RULE_REASON_PREFIX`）+ `AetherCodeEngine.applyPermissionPreset` 把模板装进**活策略**（`swapPolicy` ⇒ **预设有了效果，不只是记录**）+ `grants/list` 发布 `activePreset` 与 `presets` ⇒ ⇒ **徽章与卡片内容都是守护进程的答案**；⇒ ★ **客户端的拷贝全部删掉**（TUI 的 `PRESETS`、桌面端的 `rpc/types.ts` 目录、以及桌面端 app state 里那个存进 `localStorage` 的 `permissionPreset` —— **守护进程从不知道它存在**）⇒ ⇒ ★ **留着一份守护进程事实的拷贝，就是一个徽章可能说错的客户端**；⇒ ★ **顺带订正一句假注释**：`GrantHandlers` 的 javadoc 说「aethercode-tasks 依赖 aethercode-protocol」⇒ **方向正好相反**（protocol 依赖 tasks）⇒ ⇒ 信它的读者会把本类「简化」成 reactor 环 ⇒ ⇒ ★ **方向写错不是排版问题**：这正是本类用回调而不是用类型的原因，而本轮又加了第三个回调（预设源）；⇒ ⇒ **测试**：`PermissionPresetsR459Test` + `ApplyPermissionPresetR459Test` + `GrantMethodsT118Test`，外加一道**把目录与工具模块的真名对账**的门禁 —— **那正是能抓住 `fs.read` 的检查** ⇒ ⇒ ★ **而本轮还查出一条真缺陷：同一个面板里两处绑了同一批数字键** —— 预设卡片的「1/2/3 快速选第 n 个」与授权面板的「1-4 范围过滤」**是同一批键**，而 Ink 把每次按键发给**每一个**挂载的 hook ⇒ ⇒ **按一次范围过滤，同时就把一个权限预设应用了** ⇒ ⇒ ⇒ **一个过滤键改了权限姿态** ⇒ ⇒ ★ **而那个数字快捷键本身就是在客户端声称「目录有几项」** —— 目录归守护进程之后，客户端没有依据再声称 ⇒ ⇒ R458 的模型选择器（另一份归守护进程的目录）**根本没有数字快捷键** ⇒ ⇒ 数字键删掉：卡片用 ←/→ 导航、Enter 应用，范围过滤独占「1-4」；
+⇒ ⇒ ★ **还有两份拷贝跟着走**：TUI 自己的 mock 里 `presets: Set<"permissive"|"cautious"|"strict">` —— **第三份**，在客户端包里，在一条**零调用方**的路径上 ⇒ ⇒ **删掉，不是打补丁**（死路径上的一份拷贝，就是 somebody 哪天会调的那份）；`src/rpc.ts` 的 `GrantsSetPresetParams` 把同样三个 id 写成**类型联合** ⇒ ⇒ 现在是不透明的 `string`（校验预设名的是守护进程，`grants/setPreset` 答 `unknown preset: …`）；
+⇒ ⇒ ★ **连门禁自己的量具也换了** —— 第一版用 Java 味的「剥注释」扫描器去量 TypeScript：**它不认识正则字面量** ⇒ ⇒ `line.ts` 里围栏正则的反引号被当成模板串开头 ⇒ ⇒ **吞掉两千行代码** ⇒ ⇒ 门禁报「line 渲染器没有调用 grants/setPreset」，而**那段代码就在那儿** ⇒ ⇒ ⇒ **量错的门禁报错方向是任意的**（可能说多了，也可能说少了）⇒ ⇒ **只看红绿会把它读成产品的问题** ⇒ ⇒ 客户端改用 **TypeScript 编译器自己的 AST** 量 ⇒ ⇒ 量具配两条自检（正则里的反引号、散文里的撇号）—— **它们不许改变量到的结果**；
+⇒ ⇒ ★ **TUI 侧收口到一个叶模块** —— 新叶 `src/presetRows.ts` 是唯一的读者（`readPresetRows` / `readActivePreset`），**两个渲染器都用它**：Ink 面板先问 `grants/list`，只对老守护进程回落 `permission/list`（老守护进程不发布预设 ⇒ 面板就显示没有，**不猜**）；而 **line 渲染器此前压根没有预设面**，现在也会用守护进程的目录并调 `grants/setPreset` ⇒ ⇒ ★ **两个渲染器在这里差得最远**：一个画着手抄目录，另一个什么都没有。 | `aethercode/aethercode-permission/src/main/java/org/aethercode/permission/preset/PermissionPresets.java` / `aethercode/aethercode-permission/src/main/java/org/aethercode/permission/policy/PermissionDocument.java` / `aethercode/aethercode-sdk/src/main/java/org/aethercode/sdk/AetherCodeEngine.java` / `aethercode/aethercode-tasks/src/main/java/org/aethercode/tasks/rpc/GrantHandlers.java` / `aethercode/aethercode-protocol/src/main/java/org/aethercode/protocol/methods/GrantMethods.java` / `aethercode/aethercode-cli/src/main/java/org/aethercode/cli/DaemonRunner.java` | 80 | *this round* |
 | 77 | **四个「没人能打开」的组件删掉了，而它们各自承载的规格都有一个活着的对应物 —— 那个活着的对应物本轮先坏了** —— 波次 78 / R457 收 B52 第三批 + 登记 B56：★ **判据仍然是「活着的面上是不是已经有了」** —— `TaskPanel`（活面：`Sidebar` 的 tasks 段）**它自己的注释就写着「用 `task/list` 枚举」「形状照 `task/list`」，而 `task/list` 在 `public-surface.json` 的 `rpc_method_names_not_served` 里** —— 守护进程服务的是 `listTasks`（走 `TaskRegistry`），不是 supervisor 的 `task/*`；它给的四个动作（`task/attach` / `kill` / `resume` / `retry`）**全在同一个不被服务的名单里**；`StaleWarning`（活面：`SessionDetailsPanel` 的 stale 徽章）—— **同一个 30 分钟判据写了两遍**（`shouldWarnStale` 与 `isStale`）；`WelcomeBanner`（活面：`Welcome`）—— **它的注释说「`tutorialOpen` 走新 banner」，而 `tutorialOpen` 走的是旧的 `Welcome`**，另一半说「空滚动区回落到 `Welcome`」—— 那条路 R388h 已经换成了单行 `EmptyState`；它独有的那几行（tracing / replica / thread / mcp）**没有生产者**（守护进程没有 MCP RPC，`state.mcpServers` 没有任何 dispatch 点）；`NotificationDetail`（活面：`NotificationCenter`）—— 它多出来的那点能力是「在一行的动作里**挑一个**」，而每一行只有**一个**动作（`Dismiss`）⇒ **没得挑**；它的 `actionId` 还与 hub 的**不是同一个类型**（`string` vs `ActionId`）⇒ ⇒ ★ **删之前，活着的那个面必须先修好** —— 侧栏的 tasks 段**永远显示不了任何一行**（见下）⇒ ⇒ ★ **它们承载的承诺没有跟着消失**：re-attach 那个动作是 `task/attach`（守护进程不服务）⇒ 守护进程侧缺口；欢迎横幅的 MCP 那几行要守护进程有 MCP RPC；通知详情要守护进程有 notification RPC ⇒ **登记，不编 wire** | `aethercode-tui/src/rpcEnvelope.ts` / `aethercode-tui/scripts/test/r457-rpc-envelope.test.mjs` / `aethercode-tui/src/components/Sidebar.tsx` / `aethercode-tui/src/components/Welcome.tsx` / `aethercode-tui/scripts/test/r37-sidebar.test.mjs` / `scripts/smoke-test.mjs` | 78 | *this round* |
 
 ★ **the Wave cell is the wave that added the row** -- that is what it is

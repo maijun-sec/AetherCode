@@ -34,7 +34,7 @@ import { useQuery, type UseQueryResult } from '@tanstack/react-query';
 import { createElement, createContext, useContext, type ReactNode } from 'react';
 import { defaultRpcClient, JsonRpcClient } from './client';
 import type {
-  Grant,
+  GrantsListResult,
   ModelCatalog,
   SessionDetail,
   SessionListResult,
@@ -156,16 +156,20 @@ export function useSessionTokens(id: string | null): UseQueryResult<SessionToken
   });
 }
 
-/** `grants/list` — permissions page. The daemon answers
- *  `{ grants: [...] }`. */
-export function useGrantsList(scope?: string): UseQueryResult<Grant[]> {
+/** `grants/list` — permissions page. The daemon answers the WHOLE
+ *  envelope: `{ grants, activePreset, presets }`.
+ *
+ *  ★ THE ENVELOPE, NOT JUST THE ROWS ★ the preset catalogue and the
+ *  preset the daemon currently has on record travel with the grant
+ *  rows. The page used to read the rows and keep its own copy of
+ *  both other facts — so the "current preset" badge could disagree
+ *  with the daemon, which is the one that actually applies the
+ *  rules. */
+export function useGrantsList(scope?: string): UseQueryResult<GrantsListResult> {
   const client = useRpc();
   return useQuery({
     queryKey: qkeys.grants(scope),
-    queryFn: async () => {
-      const res = await client.call<{ grants: Grant[] }>('grants/list', { scope });
-      return res.grants ?? [];
-    },
+    queryFn: () => client.call<GrantsListResult>('grants/list', { scope }),
   });
 }
 
