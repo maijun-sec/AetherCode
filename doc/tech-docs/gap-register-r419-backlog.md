@@ -1055,6 +1055,94 @@ this row is open. (A gate that said "the whole CLI must be ASCII" would be
 **wrong**: the CLI legitimately prints Chinese category names, and a gate that
 misstates the product's contract is worse than no gate.)
 
+### B63 · CLOSED (R483) -- the second tool-execution path is gated too, and it carries the real session id
+
+**Shape:** the register's row 6 said the spring-ai `ToolAdapter`
+"bypasses the permission check".  The re-read found the premise gone: the
+client sets `proxyToolCalls(true)`, so spring-ai reports the model's
+tool-call request instead of executing it, and the engine's
+`StreamingToolExecutor` owns the execution (it asks the policy first).
+⇒ That premise was MEASURED from the framework's bytecode, not from a
+comment: `OpenAiChatOptions.Builder.proxyToolCalls(true)` sets
+`internalToolExecutionEnabled = false`, so `OpenAiChatModel.internalCall`
+never reaches `ToolCallingManager.executeToolCalls`.
+
+⇒ What was left was a real seam, in two halves.  The adapter is the SECOND
+tool-execution path -- the one that runs if the proxy switch is ever turned
+off -- and it ran the tool with nobody's permission.  It also never
+consulted the tool's own `checkPermissions`, so a tool that guards itself
+was not guarded on that path either.
+
+⇒ **And the context carried a fake session.**  The adapter built its
+`CallContext` with the literal `"spring-ai"`, while the permission policy
+keys its skip-confirmation registry by `ctx.sessionId()` -- the matrix
+policy calls `skipRegistry.consumeOne(ctx.sessionId())` and reports
+`onSkipLow(ctx.sessionId(), ...)`.  ⇒ A call that went through the adapter
+would have filed the skip rounds under a session that does not exist, and
+the skip notification would have named that session to the user.  ⇒ The
+adapter now builds the context from `appState.sessionId()`, exactly like
+the executor does.
+
+⇒ **The gate has the same shape as the executor's.**  The policy is asked
+first; a policy that took no position (or threw) falls through to the
+tool's own `checkPermissions`; a DENY stops the call and says why; an ASK
+stops the call too (this path cannot put a question in front of the user,
+so it fails closed); an ALLOW may rewrite the input, and the rewritten
+input is what the tool receives.
+
+⇒ **The policy is handed over LIVE.**  `AetherCodeEngine` gives the client
+a SUPPLIER (`() -> this.policy`), not a snapshot: the engine swaps its
+policy when the user changes the permission mode, and a captured reference
+would keep judging by the policy that was current at wiring time.  ⇒ That
+also avoided a THIRD push site -- the engine already pushes the policy to
+the executor at two of them.
+
+⇒ **The wiring is per-CLIENT, not per-ENGINE.**  The engine prepares the
+spring-ai client in TWO places -- the constructor and `setChatClient` (the
+provider switch installs a fresh client).  Both hand it the live policy: a
+client that arrives later would otherwise carry no policy at all, which is
+the same class of bug as the executor's stale snapshot.  ⇒ ⇒ **The gate
+counts the two sites** (a client prepared without a policy is a client with
+no gate) **and checks that every one of them is LIVE**.
+
+⇒ **THE JUDGEMENT IS BEHAVIOURAL.**  `ToolAdapterPermissionR483Test`
+(seven cases) injects a deny-all policy and asserts that the TOOL NEVER
+RAN; it also pins that the policy is read at CALL time (a captured policy
+would keep denying after the swap) and that the context carries the real
+session id.
+
+**★ AND A GATE ★** `scripts/check-tool-adapter-permission.py` -- eight
+invariants, eight reverse checks, one of which must stay GREEN.  It
+measures the WIRING: the check happens BEFORE `tool.call`; the tool's own
+check is not skipped; a DENY and an ASK both return before the tool runs;
+the client really hands the policy down; the engine hands over a LIVE
+policy (a supplier, not a snapshot) at EVERY site where it prepares the
+client; the `CallContext`'s session id is not a literal; and the engine's
+own executor still asks the policy, so the two paths cannot collapse into
+one ungated path.  ⇒ ⇒ **Every anchor is a CALL
+expression, and the ORDER between the check and the tool call is part of
+the judgement.**
+
+**★ AND WHAT THIS ROUND DID NOT CLOSE ★** two findings are REGISTERED as
+their own rows (§7.2 rows 137 and 138, both `未修`):
+
+1. **The adapter's execution path has no production caller.**  The proxy
+   switch is off, so the gate this round added is INSURANCE, not a live
+   door -- and nothing measures it against a live model.  The switch is a
+   single point of failure for the permissions (fixed here) and still one
+   for the event stream and the transcript (not fixed).
+2. **The permission gate is written TWICE.**  The adapter and the executor
+   now each implement the same judgement.  Two copies drift, and neither
+   side goes red when they do.  Extracting one shared `PermissionGate` in
+   core is its own round: the executor's copy carries side effects (the
+   deny / auto-approve counters, the audit trail), so the boundary between
+   "the judgement" and "the side effects" has to be drawn first.
+
+**What it buys:** a tool call is now judged by the permission policy on
+BOTH execution paths, the adapter's context carries the session the policy
+keys its skip registry by, and the seam has a gate that measures the wiring
+rather than the prose.
+
 ### B62 · CLOSED (R482) -- the TUI has a profile override, and the catalogue it shows is the daemon's
 
 **Shape:** the daemon has served `setProfile` on BOTH transports since R401
@@ -1368,8 +1456,8 @@ coupling it was meant to remove. Slug uniqueness is checkable from the
 register; "this slug still points at the thing we registered" is checkable
 only by the human who chose it.
 
-**Why it is its own round:** 168 item-level rows carry an identity today
-  (§2.3 8 + §三 17 + §四 6 + §五 1 + §7.2 136). Each needs a slug **chosen on
+**Why it is its own round:** 171 item-level rows carry an identity today
+  (§2.3 8 + §三 17 + §四 6 + §五 1 + §7.2 139). Each needs a slug **chosen on
 purpose**, and a bulk-generated set would be derived from the current text --
 i.e. the failure, spelled differently. One round, one decision for every row
 that does not have one yet, plus the uniqueness gate.
@@ -5362,6 +5450,7 @@ starts from the truth):
 | 100 | **压缩面现在说实话：引擎成为压缩事件的唯一主人，自动预检压缩第一次进 `compact/history`，事件自带 `ts`，失败不再被吞成「拒绝」** —— 波次 101 / R480（收 **B60**）：① ★ **缺陷**：引擎的自动压缩（每轮 query 之前那次 `QueryEngine.compactNow`）**从不发布任何事件** ⇒ `CompactMethods.recordEvent` 的唯一调用者是 `CompactMethods` 自己 ⇒ 环里只有「有人问过 RPC」的那些压缩 ⇒ ⇒ ★ **而自动压缩才是常态** ⇒ 一个只看得见手动那半边的历史，看见的正是**罕见的那一半**；② ★ **修法**：**引擎是唯一主人** —— `QueryEngine.onCompaction` 在**真正问过压缩器**的那一次尝试结束时发布 `CompactOutcome`（`attempted()` 为真的那几种），守护进程接到 `CompactMethods.recordEngineOutcome` ⇒ ⇒ ★ **RPC 层不再自己记一份** ⇒ ⇒ **一份事实只有一份拷贝** ⇒ 手动那半边也不再被记两次；③ ★ **顺带量到三处真断**：**事件没有时间戳**（客户端读 `lastEvent.ts`，守护进程从不发 ⇒ 面板永远空着）· **失败被吞成拒绝**（⇒ 断路器永远不跳、徽章永远不出现）· **HTTP 的 `compact/*` 注册在内存安装的 try 块里**（⇒ 一次无关的失败带走整个命名空间）；④ ★ **代价**：`CompactOutcome` 多了一个 `elapsedMs`（七参构造仍在 ⇒ 既有调用点不受影响）；⑤ ★ **测试**：core 的 `QueryEngineCompactionEventsR480Test`（4 例）＋ protocol 的 `CompactMethodsR480Test`（6 例）；⑥ ★ **新门禁** `scripts/check-compaction-telemetry.py`（**9 条不变量 + 8 项反向验**，含一条**必须保持绿**）⇒ ⇒ ★ **为什么要有这道门禁**：**Java 模块的测试不在门禁清单里** ⇒ ⇒ ⇒ **只被 Java 测试守着的变量，是快门禁看不见的变量**| `QueryEngine.publishCompaction` / `CompactMethods.recordEngineOutcome` / `AetherCodeEngine.setOnCompaction` | 101 | *this round* |
 | 101 | **权限裁决终于留痕：每一次工具调用的许可/拒绝都写进一条轨迹，而「是谁决定的」由知道答案的那一层来写** —— 波次 102 / R481（收 **B61**）：① ★ **缺陷**：`PermissionAuditLog` 整类零生产调用方 ⇒ 守护进程对每一次工具调用都做了裁决（规则 / 模式 / 矩阵 / skip-confirmation / 风险自动放行 / 人的回答），而**任何地方都没有一个字记下这些裁决** ⇒ ⇒ ★ **类在、机制没接上**；② ★ **裁定：接线，不退役** —— 退役只删症状 ⇒ ★ **谁知道答案，谁写**：策略自己做的裁决由 `ProjectPermissionPolicy` 与 `MatrixPermissionPolicy` 写（`system`），问询那一段只有 prompter 知道（风险自动放行 = `system`、人真的回答了 = `user`、超时没人回答 = `system` —— **那不是任何人的决定**）⇒ ⇒ **一条轨迹、一个主人**（进程级 `PermissionAuditLog.current()` ⇒ 策略被复制时丢不掉它，也永远不会有第二个文件讲略微不同的故事）；③ ★ **覆盖面是量出来的**：`MatrixPermissionPolicy.check` 有**四条早退路径**根本不经过父类的 `check()` ⇒ 只在父类接线会漏掉矩阵裁决 ⇒ ⇒ **只接一半的线比不接更坏**；④ ★ **顺带修掉审计类自己的三个洞**（落盘没有 0600 · 一行坏行会清空整份历史 · `Map.copyOf` 会在权限判定里 NPE）；⑤ ★ **门禁** `scripts/check-permission-audit-wiring.py`（**7 条不变量 + 10 项反向验**，含一条**必须保持绿**）⇒ ⇒ **Java 模块的测试不在门禁清单里** ⇒ 只被 Java 测试守着的接线，是快门禁看不见的接线；⑥ ★ **两个新发现登记为未修**（§7.2 第 131 / 132 行：同意答案记住的范围不留痕 / 轨迹没有产品读者）⇒ ⇒ **关门与登记是同一件事**；⑦ ★ **登记**：§7.2 第 7 行标已修（R481）、新增第 131 / 132 / 133 行、头部轴跟到 R481（波次 102）、B17 行数按门禁重算成 165、AGENTS.md 加 Lesson 1841；★ 本轮不发信（用户指令：不再给其他任务发消息、不再理会任何新的消息）| `PermissionAuditLog` / `ProjectPermissionPolicy.auditDecision` / `JsonRpcPermissionPrompter.audit` | 102 | *this round* |
 | 102 | **TUI 侧补上了档案覆盖入口：一条读者、两个渲染器、守护进程自己的清单** —— 波次 103 / R482（收 **B62**）：① ★ **缺陷**：`setProfile` 在整个 TUI 源码树里**零命中** —— 守护进程在 stdio 与 HTTP 两个传输上都注册它、`getState` 也发布着档案清单与生效中的覆盖，而 TUI 一个读者都没有 ⇒ ⇒ ★ **一个渲染器有、另一个没有的功能不是产品功能，是那个渲染器的功能**；② ★ **修法**：**一条读者、两个渲染器** —— `src/profileRows.ts` 读守护进程的答案（行字段沿用守护进程自己的 `name` / `label` / `description`），`src/components/ProfilePicker.tsx` 只负责画；`/profile` 走面板入口（带参数时仍走直连 RPC）；③ ★ **「auto」这一行是守护进程的话**（它不是一个档案，它是「没有覆盖」这件事本身，而 `setProfile` 自己认这个词）⇒ 文案写在**唯一一处**；④ ★ **顺带量到一处真陷阱**：**同一个事实，守护进程用两个名字发布**（`getState` 说 `profileOverride`，`setProfile` 的回答说 `profile`）⇒ 只读一个名字的读者会让**一半的回答看起来像「没有覆盖」**；⑤ ★ **一个被拒绝的覆盖不能本地生效** ⇒ TUI 把 `ok: false` 摊成错误提示；⑥ ★ **门禁** `aethercode-tui/scripts/test/r482-profile-picker.test.mjs`（**6 条不变量 + 10 项反向验 + 1 条必须保持绿**）⇒ ⇒ **它当场抓到四处「突变没落在它要测的那一处」** ⇒ ⇒ **判据要锚在「真的调用」上，不是锚在「提到过」上**；⑦ ★ **两个新发现登记为第 134 / 135 行（未修）**（能改不能看 / 从不显示判定）；★ **Java 侧一个字节都没动**（服务端早就服务这个能力，缺的是客户端）；★ 本轮不发信（用户指令：不再给其他任务发消息、不再理会任何新的消息） | `src/profileRows.ts` / `src/components/ProfilePicker.tsx` / `scripts/test/r482-profile-picker.test.mjs` | 103 | *this round* |
+| 103 | **the second tool-execution path is gated too** (the spring-ai `ToolAdapter` ran the tool with nobody's permission, never consulted the tool's own `checkPermissions`, and built its `CallContext` with a literal session id while the permission policy keys its skip registry by `ctx.sessionId()`) | `ToolAdapter.call` / `SpringAiChatClient.policySupplier` | 104 | *this round* |
 
 ★ **the Wave cell is the wave that added the row** -- that is what it is
 for rows 1-40 and for rows 60+. **For rows 41-59 it duplicates the row

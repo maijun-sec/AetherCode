@@ -249,6 +249,21 @@ public class SpringAiChatClient implements ChatClient {
     }
     private volatile org.aethercode.core.agent.Subagent.SubagentEngine subagentEngine;
 
+    /** ★ R483: the LIVE permission policy for the spring-ai tool path ★
+     *  A supplier, not a snapshot: the engine swaps its policy when the
+     *  user changes the permission mode, and a captured reference would
+     *  keep judging by the policy that was current at wiring time. */
+    private volatile java.util.function.Supplier<org.aethercode.core.engine.PermissionPolicy> policySupplier;
+
+    /** set the supplier of the live permission policy. The
+     *  {@link ToolAdapter} asks it before it runs a tool, so the
+     *  spring-ai path is gated by the same policy as the engine's own
+     *  executor. Set by {@code AetherCodeEngine} after construction;
+     *  null in test contexts that have no policy. */
+    public void policySupplier(java.util.function.Supplier<org.aethercode.core.engine.PermissionPolicy> s) {
+        this.policySupplier = s;
+    }
+
     @Override
     public Stream<StreamEvent> stream(List<Message> messages, String systemPrompt, List<Tool> tools) {
         BlockingQueue<Object> queue = new LinkedBlockingQueue<>();
@@ -335,7 +350,11 @@ public class SpringAiChatClient implements ChatClient {
                 // from inside the spring-ai tool loop. prior round: also pass the
                 // SubagentEngine so multi-step AgentTool can re-enter the
                 // engine loop.
-                callbacks.add(ToolAdapter.adapt(t, this.appState, this, this.subagentEngine));
+                // ★ R483: also pass the LIVE permission policy -- the
+                // adapter is the second tool-execution path, and it must
+                // be gated by the same policy as the engine's executor.
+                callbacks.add(ToolAdapter.adapt(t, this.appState, this, this.subagentEngine,
+                        this.policySupplier));
             }
         }
         var optsBuilder = OpenAiChatOptions.builder()

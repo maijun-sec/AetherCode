@@ -22,6 +22,8 @@
 
 package org.aethercode.engine.springai;
 
+import org.aethercode.core.engine.PermissionPolicy;
+import org.aethercode.core.permission.PermissionResult;
 import org.aethercode.core.tool.Tool;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
@@ -29,6 +31,7 @@ import org.springframework.ai.model.function.FunctionCallback;
 
 import java.util.Map;
 import java.util.concurrent.CompletableFuture;
+import java.util.function.Supplier;
 
 /**
  * adapts our {@link Tool} to spring-ai's M6
@@ -49,6 +52,19 @@ import java.util.concurrent.CompletableFuture;
  * our {@code Tool.call(Map, CallContext)}, join the future, and
  * return the textual result. Errors come back as
  * {@code "ERROR: ..."} strings.
+ *
+ * <p>★ R483 — THE ADAPTER IS A TOOL-EXECUTION PATH, SO IT IS GATED ★
+ * {@link SpringAiChatClient} registers these callbacks with
+ * {@code proxyToolCalls(true)}, so in the live product spring-ai does
+ * NOT execute them: it reports the model's tool-call request and the
+ * engine runs the tool through {@code StreamingToolExecutor}, which
+ * asks the permission policy first. This adapter is therefore the
+ * SECOND execution path — the one that runs if the proxy switch is
+ * ever turned off — and it used to run the tool with nobody's
+ * permission. It now asks the same policy the executor asks (see
+ * {@link #adapt(Tool, org.aethercode.core.app.AppState,
+ * org.aethercode.core.llm.ChatClient,
+ * org.aethercode.core.agent.Subagent.SubagentEngine, Supplier)}).
  */
 public final class ToolAdapter {
 
@@ -88,11 +104,51 @@ public final class ToolAdapter {
      *  multi-step {@code AgentTool} invocations can re-enter the full
      *  engine loop for recursive subagents. The {@code subagentEngine}
      *  extra is optional — when absent, AgentTool falls back to its
-     *  prior round single-shot path. */
+     *  prior round single-shot path.
+     *
+     *  <p>★ R483: this overload runs the tool WITHOUT asking anybody.
+     *  {@link SpringAiChatClient} sets {@code proxyToolCalls(true)}, so
+     *  spring-ai never calls this callback and the live execution
+     *  authority is the engine's {@code StreamingToolExecutor} (which
+     *  asks the permission policy first). Use
+     *  {@link #adapt(Tool, org.aethercode.core.app.AppState,
+     *  org.aethercode.core.llm.ChatClient,
+     *  org.aethercode.core.agent.Subagent.SubagentEngine, Supplier)}
+     *  instead: it gates the call on the same policy. */
     public static FunctionCallback adapt(Tool tool,
                                           org.aethercode.core.app.AppState appState,
                                           org.aethercode.core.llm.ChatClient chatClient,
                                           org.aethercode.core.agent.Subagent.SubagentEngine subagentEngine) {
+        return adapt(tool, appState, chatClient, subagentEngine, null);
+    }
+
+    /** ★ R483: the overload that GATES the call ★
+     *
+     *  <p>{@code policySupplier} hands over the LIVE permission policy
+     *  (a supplier, not a snapshot: the engine swaps its policy when the
+     *  user changes the mode, and a captured reference would keep
+     *  judging by the policy that was current at adapt time).
+     *
+     *  <p>The shape of the gate is the one the engine's
+     *  {@code StreamingToolExecutor} uses, so a tool call is judged the
+     *  same way whichever path executes it:
+     *
+     *  <ol>
+     *    <li>the policy is asked first; a policy that took no position
+     *        (or threw) falls through to the tool's own
+     *        {@code checkPermissions};</li>
+     *    <li>a {@code Deny} stops the call and says why;</li>
+     *    <li>an {@code Ask} stops the call too — this path cannot put a
+     *        question in front of the user, so it fails closed;</li>
+     *    <li>an {@code Allow} may rewrite the input, and the rewritten
+     *        input is what the tool receives.</li>
+     *  </ol>
+     */
+    public static FunctionCallback adapt(Tool tool,
+                                          org.aethercode.core.app.AppState appState,
+                                          org.aethercode.core.llm.ChatClient chatClient,
+                                          org.aethercode.core.agent.Subagent.SubagentEngine subagentEngine,
+                                          Supplier<PermissionPolicy> policySupplier) {
         String name = tool.name();
         String description = tool.description() == null ? "" : tool.description();
         String inputSchema = schemaString(tool.inputSchema());
@@ -119,7 +175,48 @@ public final class ToolAdapter {
                 if (appState != null) extras.put("app_state", appState);
                 if (chatClient != null) extras.put("chat_client", chatClient);
                 if (subagentEngine != null) extras.put("subagent_engine", subagentEngine);
-                Tool.CallContext ctx = new Tool.CallContext("spring-ai", null, extras);
+                // ★ R483: the CallContext carries the REAL session id ★ the
+                // engine's StreamingToolExecutor builds its context from
+                // appState.sessionId(), and the permission policy keys its
+                // skip-confirmation registry by ctx.sessionId() ⇒ a literal
+                // here would file the skip rounds under a session that does
+                // not exist.
+                String sessionId = appState == null ? "spring-ai" : appState.sessionId();
+                Tool.CallContext ctx = new Tool.CallContext(sessionId, null, extras);
+                // ★ R483: the permission gate ★ the same shape the engine's
+                // StreamingToolExecutor uses, so a tool call is judged the
+                // same way whichever path executes it: the policy first,
+                // then the tool's own check when the policy took no
+                // position (a policy that threw counts as no position).
+                PermissionResult pr = null;
+                PermissionPolicy policy = policySupplier == null ? null : policySupplier.get();
+                if (policy != null) {
+                    try {
+                        pr = policy.check(tool, args, ctx).get();
+                    } catch (Exception e) {
+                        LOG.warn("permission check threw for {}: {}", name, e.toString());
+                        pr = null;
+                    }
+                }
+                if (pr == null) {
+                    try {
+                        pr = tool.checkPermissions(args, ctx).get();
+                    } catch (Exception e) {
+                        return "ERROR: permission check failed: "
+                                + e.getClass().getSimpleName() + ": " + e.getMessage();
+                    }
+                }
+                if (pr instanceof PermissionResult.Deny d) {
+                    return "ERROR: permission denied: " + d.message();
+                }
+                if (pr instanceof PermissionResult.Ask a) {
+                    // this path cannot put a question in front of the user,
+                    // so an ASK fails closed.
+                    return "ERROR: permission required: " + a.question();
+                }
+                if (pr instanceof PermissionResult.Allow allow) {
+                    args = allow.updatedInput();
+                }
                 try {
                     Tool.ToolResult result;
                     CompletableFuture<Tool.ToolResult> fut = tool.call(args, ctx);

@@ -695,6 +695,14 @@ public class AetherCodeEngine implements Subagent.SubagentEngine {
             // SubagentEngine) so the spring-ai path can spawn
             // multi-step subagents.
             sac.subagentEngine(this);
+            // ★ R483: the spring-ai adapter is the SECOND tool-execution
+            // path (today the proxy switch keeps it out of the live path,
+            // and the engine's executor owns the execution). Hand it the
+            // LIVE policy -- a supplier reads the engine's current policy
+            // at call time, so a permission-mode change is observed
+            // WITHOUT a third push site (the engine already pushes to the
+            // executor at two of them).
+            sac.policySupplier(() -> this.policy);
         }
         this.costTracker = b.costTracker == null ? new CostTracker() : b.costTracker;
         // every engine has its own metrics collector. We never
@@ -1715,6 +1723,12 @@ public class AetherCodeEngine implements Subagent.SubagentEngine {
         }
         if (client instanceof org.aethercode.engine.springai.SpringAiChatClient sac) {
             sac.appState(this.appState);
+            // ★ R483: a swapped-in client needs the LIVE policy too ★ the
+            // constructor wires it, and a client that arrives later (a
+            // provider switch) would otherwise carry no policy at all --
+            // which is the same class of bug as the executor's stale
+            // snapshot: the wiring is per-CLIENT, not per-ENGINE.
+            sac.policySupplier(() -> this.policy);
         }
         // R419d: the TOOL EXECUTOR hands the chat client to tools that
         // need one (the "chat_client" CallContext extra — the
