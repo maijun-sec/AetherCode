@@ -165,6 +165,14 @@ export function Header({
     // not nagged forever.
     lastFailedStopReason, lastFailedAt,
     pickCwd, cwd,
+    // R475 / B50: the engine's memory-pressure state and the
+    // one-click profile switch. The Header's backpressure pill
+    // is the affordance its CSS always promised ("The button
+    // is clickable -> calls setConcurrencyProfile('low')"), and
+    // it is the only surface that offers the ACTION: the
+    // StatusBar's badge reports the same state but only opens
+    // Settings.
+    engineStats, requestConcurrencyProfile,
     // R396: WHICH conversation is this window showing? The
     // header carried the TASK name and the input bar carried the
     // CWD — but never the SESSION. With several sessions under
@@ -452,6 +460,24 @@ export function Header({
       </div>
       <div className="header-right">
         <span className="header-status" style={{ color: statusText.color }}>{statusText.text}</span>
+        {/* R475 / B50: the backpressure pill -- the ONE-CLICK
+            "lower the concurrency" affordance the CSS has always
+            promised ("The button is clickable -> calls
+            setConcurrencyProfile('low')"). It renders only when the
+            daemon says the engine is under memory pressure, and it
+            is the only surface that offers the action: the
+            StatusBar's badge reports the same state and only opens
+            Settings. */}
+        {engineStats?.backpressured ? (
+          <button
+            className="header-backpressure"
+            onClick={() => void requestConcurrencyProfile('low')}
+            title={`内存背压 ${engineStats.memPct}% · 新查询会被拒绝 —— 点击把并发档案调低（当前: ${engineStats.concurrencyProfile}）`}
+            data-testid="header-backpressure-pill"
+          >
+            ⛔ 内存背压 {engineStats.memPct}%
+          </button>
+        ) : null}
         {/* R350: model pill now uses the same fade transition
             as the active label. Two independent phases so a
             fast session switch + late model update don't get

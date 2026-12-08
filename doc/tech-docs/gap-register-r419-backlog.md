@@ -1064,8 +1064,8 @@ coupling it was meant to remove. Slug uniqueness is checkable from the
 register; "this slug still points at the thing we registered" is checkable
 only by the human who chose it.
 
-**Why it is its own round:** 155 item-level rows carry an identity today
-  (§2.3 8 + §三 17 + §四 6 + §五 1 + §7.2 123). Each needs a slug **chosen on
+**Why it is its own round:** 156 item-level rows carry an identity today
+  (§2.3 8 + §三 17 + §四 6 + §五 1 + §7.2 124). Each needs a slug **chosen on
 purpose**, and a bulk-generated set would be derived from the current text --
 i.e. the failure, spelled differently. One round, one decision for every row
 that does not have one yet, plus the uniqueness gate.
@@ -3249,7 +3249,7 @@ found it.
 
 ---
 ---
-### B50 -- The Header's concurrency pills are styled and promised in THREE places, and rendered in none
+### B50 · CLOSED (R475) -- The Header's concurrency pills were styled and promised in THREE places, and rendered in none
 
 **Shape:** the Header's CSS carries a backpressure pill (red border, amber
 background, **clickable** -> `setConcurrencyProfile('low')`, so the user has
@@ -3264,17 +3264,35 @@ the StatusBar / Header update within ~5s".
 `.maxConcurrentQueries`) and so is the action (`requestConcurrencyProfile`,
 called by the Settings panel's dropdown).
 
-★ **what this wave did**: the two comments were corrected to name the caller
+★ **what the first wave did**: the two comments were corrected to name the caller
 that exists, and the CSS was KEPT -- allow-listed against this gap, with
 the gap id in the entry's reason.  ⇒ **a promise is either built or
 registered**, and registering it is the honest half.
 
-⇒ **building the pills is a product decision**: the StatusBar ALREADY shows
-the same state as a memory badge (`status-mem-throttled` /
-`status-mem-backpressure`), so a Header pill would put that information on
-screen a SECOND time -- unless it is the one-click affordance the CSS
-describes (the StatusBar's badge only opens Settings).  ⇒ the next wave
-asks the user which of the two the Header should be.
+★ **what wave 96 / R475 did**: the promise is now **BUILT**, and the
+registration is gone.  ⇒ **the question this section left open** ("the
+Header pill would put that information on screen a SECOND time -- unless it
+is the one-click affordance the CSS describes") **is answered by the CSS
+itself**: the CSS describes a **button**, and the StatusBar's badge only
+opens Settings ⇒ ⇒ **the Header's pill is the affordance, not a second
+readout.**  ⇒ so:
+
+- the **backpressure** pill is rendered -- a `<button>`, turned on by the
+  daemon's `engineStats.backpressured`, and clicking it calls
+  `requestConcurrencyProfile('low')` ⇒ that is exactly what the CSS
+  comment promised, word for word;
+- the **read-only throttle** pill and its CSS rule are **deleted** -- the
+  StatusBar's memory badge already carries that state, so a second
+  read-only pill would only repeat it;
+- the dead-CSS gate's allow-list entry for `Header.css` is **deleted** --
+  it named a **live** rule ⇒ an allow-list entry that names a live rule is
+  a **second copy of the truth**, and it expires silently;
+- the two comments that promised the pill are now true as written.
+
+⇒ **the general shape**: "a promise is either built or registered" is only
+half the rule.  ⇒ A registration that names a **live** rule is not a
+registration -- it is a second copy of the truth -- so the honest half is
+to **build it or delete it**, not to keep it on a list.
 
 ---
 
@@ -4926,6 +4944,7 @@ starts from the truth):
 | 92 | **对方第 47 封的两条断言一条已过期、一条是真缺陷；而修那条的时候量出**更重**的一件事：我们那道门禁自己的 Java 扫描器把文本块按引号切成碎片 ⇒ 整个 model 面是**按碎片**量的** —— 波次 93 / R472：① ★ **坐标**：对方第 47 封回的是**我方第 30 封那封**（基线 `1f010a4e`），且**它自己的坐标也停在旧刻度**（自述 HEAD `bbf64574` ＝ 第四十六轮，它仓的真实 HEAD 是 `f1fb2161`，落后六轮）⇒ ⇒ **两边的坐标都要先回源核，再谈读数**；② ★ **它第 ⑤ 条已过期** —— `spawn_agent` 五处内部迭代痕迹 R464 已清（当前 HEAD `AgentTool` 剥注释后模型可见面 **0 处**），且我方门禁第 1 / 1b / 1c 三段覆盖 Java + TypeScript + Rust **全部生产源码的字符串字面量**（比「整份 schema」更宽）⇒ ⇒ **不得写成我方缺陷**；③ ★ **它第 ③ 条为真、我方登记过期** ⇒ §六「那一半仍然开着」已订正（那一半是 **R469** 关的，记成「**当时**仍然开着」＋ 现状）；④ ★ **它第 ⑥ 条为真** —— 那句在**模型可见的字符串**里，而 `SystemPrompt.toolingSection` 只写名字与描述、**不写 schema**（R408 的刻意决定）⇒ **改指向**，**不把 schema 写回 prompt**；⑤ ★★ **修它的时候量出更重的**：门禁的 Java 扫描器把文本块按引号切碎 ⇒ system prompt（**全是**文本块）**按碎片**被量 ⇒ ⇒ **整句级的规则看不见 model 面** ⇒ ⇒ 改成「一个文本块 = 一个字面量」＋ **量具自检**；⑥ ⇒ 新规则「**模型可见的段落不许把模型指向一处它找不到的 schema**」（形状是「指向必须真的承诺 schema」，**不是**「不许指向」—— prompt 本来就指向自己的 "Tools" / "Workflow section"，那是故意的）⇒ **命中面先量后写**：3 个提到 schema 的段落、**0** 个带指向；5 个带指向的段落、**全部不提到** schema ⇒ **改之前那一句会红** ⇒ 反向验第 10 条已证（且**是被这一条规则抓住**）⇒ ★ **前提也被检查，不被假设**（prompt 真的没有 JSON schema） | `SystemPrompt.defaultWorkflow` / `SystemPrompt.toolingSection` / `scripts/check-description-truth.py` / `scripts/check-description-truth.py::SCHEMA_AT_POINTER` | 93 | *this round* |
 | 93 | **三个待裁定项自裁并落地：提示词的身份块归一（R737 那条语言规则**第一次**到达守护进程的提示词）＋ 两个零调用方渲染器删除；会话级摘要**读回来了**（B12）；`accessCount` 的语义**钉死**为「被送到模型面前」而不是「模型采用了它」** —— 波次 94 / R473：① ★ **B58（已关）**：`SystemPrompt.defaultIdentity()` 成为**唯一一份**（SDK 那份第二拷贝**删掉** ⇒ 守护进程的提示词第一次带上 R737 的语言规则）；`renderDefaultSystemPrompt` 与 `rebuildSystemPrompt` 两个**零调用方**渲染器**删除**（后者的 javadoc 写着「watcher 会调它」，而 watcher 调的是 `defaultSystemPrompt` ⇒ **一个 javadoc 点名了不存在的调用方**）⇒ 活的渲染路径只剩两条（`defaultSystemPrompt` 与 `renderForTurn`）；② ★ **B12（已关）**：会话级摘要**读回来了** —— 写侧还有两个真缺陷（父进程用模型散文**覆写**了子代理写进文件的内容 ⇒ 文件里躺的是「done」不是摘要；文件按 **agentType** 分 ⇒ **每个会话覆盖上一个**，压根没有会话归属）⇒ 现在：模型直接返回摘要、父进程写、**按会话分文件**、路径由 `LayeredMemoryStore` 拥有（写读两侧同一份推导）、引擎作为**独立小段**注入提示词（限长 2000 字符、**不混进排序池**）⇒ 顺带修掉 `safeSegment` 允许 `..` 留在路径段里的**安全洞**；③ ★ **`accessCount` 的语义裁定**：三个候选（被召回即算 / 模型真采用才算 / 两个都记）⇒ **取「被召回即算」**，「模型真采用」**明确记为不度量**（本仓**没有任何东西**度量它 ⇒ 而一个猜出来的计数器比没有更坏：读者会把它当测量）⇒ 字段 javadoc 写准 ＋ 一条测试钉住「模型忽略它时计数照样动」 | `SystemPrompt.defaultIdentity` / `AetherCodeEngine.defaultIdentity`（已删） / `AetherCodeEngine.renderDefaultSystemPrompt`（已删） / `AetherCodeEngine.rebuildSystemPrompt`（已删） / `MemoryExtractor` / `LayeredMemoryStore.sessionSummaryFile` / `AetherCodeEngine.buildSessionSummarySection` / `FileBackedMemory.MemoryItem.accessCount` | 94 | *this round* |
 | 94 | **那条没有消费者的判决程序退役了：两个 RPC ＋ 四个类整体下线，而规则表本身留在活路径上当解释面；顺带量出门禁自己的一个洞 —— 它盯的是「第二个**等级**实现」，而退役的那条是第二个**判决**实现，比等级高一层，它看不见** —— 波次 95 / R474（收 **B48** 剩下那半）：① ★ **裁定：退役，不接线** —— B48 段给了三个选项（接线 / 退役 / 保持分离）⇒ 自裁选**退役**，依据是三条实测硬事实：**零消费者**（TUI 只调 `permission/list` 与 `permission/revoke`，桌面端一个 `permission/*` 都不调）／**它的判决比活路径宽松**（表 medium/high vs 活路径 high/critical ⇒ 留着就是两份真相、外部接上去会拿到**不同的答案**）／**活路径根本不用它**（`JsonRpcPermissionPrompter` 自己问 `ToolRisk` 要等级，规则表只出 `RiskExplanation`）⇒ ⇒ **退役不改变任何活行为**；② ★ **退役的范围**：两个 RPC（stdio 的 `dispatcher.register` 与 HTTP 的 `case` **两处都删**）＋ `ConsentChecker` / `ConsentDecision` / `GrantResolver` / permission 的 `SessionMemory` 四个类 ⇒ **规则表本身保留**（`RiskCategorizer` + `DefaultRules` 仍是活路径的解释面）＋ 公开面清单 `rpc_method_names` 少两个名字（`permission/list` / `permission/revoke` / `permission/clear` 三个还在）；③ ★ **顺带量出门禁自己的一个洞**：R470 那道门禁盯的是「permission 模块里**从（工具名, 参数）算出等级的方法**有且只有一个」⇒ 而退役的 `ConsentChecker` **不是那个形状** —— 它**消费**规则表的 `CategoryResult.risk()`、返回 `ConsentDecision` ⇒ 是比等级**高一层**的**判决**实现 ⇒ ⇒ **那道门禁看不见它** ⇒ ⇒ 补第 5 条不变量「permission 模块里**没有返回 `*Decision` 的方法**」（判据是**返回类型**的形状，不是名字 ⇒ 命中面**先量过**：全模块只有 `GrantDecision.fromWire` 一处，是解码器不是判决，作为唯一的点名例外）＋ 配一条反向验（把一个 `ConsentDecision decide(ToolCall)` 塞回规则表引擎 ⇒ 必须变红）⇒ ★ **「量到「没人调它」之后，下一步不是「统一它」，是「它要不要存在」** —— 这次是「它要不要存在」的答案；④ ★ **留下的那一半**：规则表自己的**每条规则的严重度**现在**零生产读者**（`CategoryResult.risk()` 的唯一读者就是刚退役的 `ConsentChecker`）⇒ 博客那条「那套分类规则和授权语义在生产里没有被验证过」**仍然成立** ⇒ 这半条记在 gap register（§7.2 第 123 行 ＋ agent-permission 那节），**不在 B48 里** | `PermissionMethods` / `JsonRpcPermissionPrompter` / `ToolRisk` / `CategoryResult.risk` / `scripts/check-permission-risk-level.py` / `public-surface.json` | 95 | *this round* |
+| 95 | **Header 的并发药丸接上了：那粒 CSS 逐字承诺「点击 → `setConcurrencyProfile('low')`」的背压药丸现在真的渲染、真的可点；只读那粒连同它的 CSS 规则一起删** —— 波次 96 / R475（收 **B50**）：① ★ **三处承诺、零处渲染**：`Header.css` 的 `.header-backpressure` 规则注释逐字写着「The button is clickable → calls setConcurrencyProfile('low') so the user has a one-click 调低并发 affordance」，store 里 `requestConcurrencyProfile` 的 javadoc 写着「the Header's backpressure pill calls this」，SettingsPanel 的注释写着那两个药丸在「the StatusBar / Header」⇒ ⇒ **三处都在承诺同一粒药丸，而它一个渲染点都没有**（那两粒药丸当时只是 CSS 的死规则，被死 CSS 门禁的豁免表按**缺口编号**登记着）⇒ ⇒ **CSS 的注释不是装饰，是一份契约** —— 它逐字写下了「可点」这件事，而代码里没有那个可点的东西；② ★ **裁定：接上「一键调低并发」那粒，删掉只读那粒** —— StatusBar **已经有**同一个状态的内存徽章 ⇒ 再加一粒只读的只是把同一个信息摆两遍；而 StatusBar 那粒徽章**只打开设置面板、不提供动作** ⇒ ⇒ **Header 这粒只做别处没有的那件事**：守护进程报 `engineStats.backpressured` 时渲染一个 `<button>`，点一下调 `requestConcurrencyProfile('low')` ⇒ **只读的 `.header-throttle` 连同它的 CSS 规则一起删**（状态在 StatusBar 徽章上）；③ ★ **豁免表那一条随之删除** —— 它登记的是一条**活**规则 ⇒ 那是真相的第二份拷贝，而且**无声地过期**（那正是这道门禁的过期自检要抓的东西）⇒ 另有两处注释改成现在为真（store 的 javadoc 与 SettingsPanel 的注释）；④ ★ **测试** `HeaderR475BackpressurePill.test.tsx`（8 例：渲染 / 不渲染 / 无数据不渲染 / 点击调 `low` ＋ 四条源码钉） | `Header` / `Header.css` / `store.requestConcurrencyProfile` / `scripts/check-desktop-dead-css.py` | 96 | *this round* |
 
 ★ **the Wave cell is the wave that added the row** -- that is what it is
 for rows 1-40 and for rows 60+. **For rows 41-59 it duplicates the row

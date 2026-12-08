@@ -262,10 +262,11 @@
   word-break: break-word;
 }
 
-/* backpressure pill. Red border + amber background
+/* backpressure pill (R475 / B50). Red border + amber background
  * so it reads as a warning even from across the room.
  * The button is clickable → calls setConcurrencyProfile("low")
- * so the user has a one-click "调低并发" affordance. */
+ * so the user has a one-click "调低并发" affordance — the
+ * Header renders it when the daemon reports memory backpressure. */
 .header-backpressure {
   font-size: 11px;
   font-weight: 600;
@@ -287,19 +288,4 @@
 @keyframes header-backpressure-pulse {
   0%, 100% { box-shadow: 0 0 0 0 rgba(244, 135, 113, 0.0); }
   50%      { box-shadow: 0 0 0 4px rgba(244, 135, 113, 0.10); }
-}
-
-/* throttle pill (between backpressure and idle).
- * Amber border, no animation, no click. The user sees
- * "限流中 · 85%" and knows the engine is still working
- * but on a slower path. */
-.header-throttle {
-  font-size: 11px;
-  font-weight: 500;
-  padding: 3px 9px;
-  border-radius: 10px;
-  background: rgba(240, 185, 90, 0.14);
-  color: #f0b95a;
-  border: 1px solid rgba(240, 185, 90, 0.40);
-  letter-spacing: 0.2px;
 }

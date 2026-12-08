@@ -108,17 +108,21 @@ OPAQUE_PSEUDO = (":not(", ":is(", ":where(", ":has(", ":matches(", "-webkit-any(
 # the allow-list: a dead rule that is KEPT ON PURPOSE
 # --------------------------------------------------------------------------
 # ★ WHY AN ALLOW-LIST ★ a rule that nothing renders is not always
-# garbage.  Three families in this tree are dead BY DECISION, and each one
-# says so in the file:
+# garbage.  The families in this tree that are dead BY DECISION each
+# say so in the file:
 #
 #   * `.left-bottom` -- "retained as a CSS rule even though the JSX slot is
 #     gone"; it documents a removed slot;
 #   * `.task-row` / `.task-label` / `.task-value*` -- "Legacy classes kept ...
 #     reserved for one release";
-#   * `.header-backpressure` / `.header-throttle` -- the Header's
-#     concurrency pills, which the CSS, the store's `requestConcurrencyProfile`
-#     javadoc and the SettingsPanel's comment all promise, and which the
-#     Header never renders (gap B50).
+#
+# ★ R475 / B50: the Header's `.header-backpressure` USED to be on this
+# list -- the concurrency pill that the CSS, the store's
+# `requestConcurrencyProfile` javadoc and the SettingsPanel's comment all
+# promised and that the Header never rendered.  It is RENDERED now (the
+# one-click "lower the concurrency" button), so its entry is GONE rather
+# than kept: an allow-list entry that names a live rule is a second copy
+# of the truth, and it expires silently.
 #
 # ★ THE EXPIRY SELF-CHECK ★ an allow-list entry is a promise to revisit.
 # Every entry names a MARKER -- a phrase that must still be in the file --
@@ -140,15 +144,6 @@ ALLOW_LIST = [
         "reason": "RESERVED: the legacy vertical layout's class names, reserved for "
                   "one release",
         "marker": "Legacy classes kept",
-    },
-    {
-        "file": "aethercode-desktop/src/components/Header.css",
-        "selectors": [".header-backpressure", ".header-backpressure:hover",
-                      ".header-throttle"],
-        "reason": "GAP B50: the Header's concurrency pills (a clickable backpressure "
-                  "pill and a throttle pill) are styled and promised in three "
-                  "places, but the Header never renders them",
-        "marker": "backpressure pill",
     },
 ]
 
@@ -783,6 +778,31 @@ def reverse_checks(root: Path) -> int:
             failures += 1
         else:
             print("  OK the allow-list entries are not stale on an untouched tree")
+
+        # (5) ★ R475 / B50: AN ALLOW-LIST ENTRY THAT NAMES A **LIVE** RULE ★
+        # ★ THE INVARIANT ALREADY EXISTED, BUT NOTHING EXERCISED IT ★ the gate
+        # reports such an entry as STALE ("the rule %r is no longer dead"),
+        # yet no mutation had ever driven that path -- so the rule was
+        # paper-only.  This is the exact case wave 96 ran into: the Header's
+        # backpressure pill was allow-listed as a dead rule (against gap B50)
+        # and then it was RENDERED -- which turned the entry into a second
+        # copy of the truth (one copy says "nothing renders this", the other
+        # says "it is a gap to build") and it would have expired SILENTLY.
+        probe_tsx.write_text(
+            'export const W69Probe = () => <div className="left-bottom" />;\n',
+            encoding="utf-8", newline="\n")
+        probe_css.write_text("", encoding="utf-8", newline="\n")
+        _dead, _scanned, stale, note = find_dead_css(tmp)
+        if stale is None:
+            print("  FAIL the mutated tree could not be measured: %s" % note)
+            return 1
+        stale_files = {e["file"] for e, _w in stale}
+        if "aethercode-desktop/src/components/LeftPanel.css" not in stale_files:
+            print("  FAIL an allow-list entry whose rule became LIVE was NOT "
+                  "reported stale (the invariant is paper-only)")
+            failures += 1
+        else:
+            print("  OK an allow-list entry whose rule became LIVE is reported stale")
     finally:
         shutil.rmtree(str(tmp), ignore_errors=True)
 

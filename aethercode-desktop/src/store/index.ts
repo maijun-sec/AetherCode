@@ -2533,9 +2533,10 @@ interface AppState {
    *  / SettingsPanel read. */
   refreshEngineStats: () => Promise<void>;
   /** one-click profile switch.  The Settings panel's
-   *  concurrency dropdown calls this; the Header's
-   *  backpressure pill -- which was styled for it and
-   *  never rendered -- is still missing (gap B50).
+   *  concurrency dropdown calls this, and so does the
+   *  Header's backpressure pill -- the affordance its CSS
+   *  always promised, and the only surface that offers the
+   *  action itself (R475 / B50).
    *  Writes the new profile via the daemon's
    *  {@code setConcurrencyProfile} RPC, then re-polls
    *  stats so the UI updates. */

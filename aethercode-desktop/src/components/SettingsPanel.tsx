@@ -488,8 +488,9 @@ export function SettingsPanel({ onClose }: SettingsPanelProps) {
               backpressure pill in the StatusBar updates
               within ~5s because
               refreshEngineStats is already on a 5s
-              timer. (The Header has no such pill of its
-              own -- gap B50.) */}
+              timer. (The Header has a backpressure pill
+              of its own since R475 / B50 -- it is the
+              one-click "lower the concurrency" button.) */}
           <label className="settings-field">
             <span>Concurrency profile</span>
             <select
