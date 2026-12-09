@@ -1908,6 +1908,12 @@ interface AppState {
    * decision looks wrong. It travels on the `run_start` frame AND on
    * the polled `getState` payload, under the same key. */
   intentReason: string | null;
+  /** R491: DID EITHER AXIS RECOGNISE SOMETHING? the daemon's own
+   *  verdict-level bit.  The label alone cannot answer it: the label is
+   *  the DOMAIN axis's kind, and the domain axis may say UNCERTAIN
+   *  while the capability axis matched.  `null` = the daemon did not
+   *  say (an older daemon) — which is NOT the same answer as `false`. */
+  intentRecognized: boolean | null;
   profileName: string | null;
   profileLabel: string | null;
   /** R401: the user's PROFILE OVERRIDE for this session. `null` = auto
@@ -3189,6 +3195,14 @@ export const useStore = create<AppState>((set, get) => {
           // reason says why it decided it — which is the thing a user
           // needs when the decision looks wrong.
           const kr = typeof (ev as any).intentReason === 'string' ? (ev as any).intentReason : null;
+          // R491: the VERDICT-LEVEL answer -- did either axis recognise
+          // something?  Three states, and the third one matters: absent
+          // (null) means the daemon did not say, which is not the same
+          // answer as "no".
+          const krec =
+            typeof (ev as any).intentRecognized === 'boolean'
+              ? (ev as any).intentRecognized
+              : null;
           // R486: the PIN in force for this run. The frame carries it, so
           // the lock icon can be the daemon's word and not this client's
           // memory -- a lock this client remembers is a lock that lies
@@ -3201,6 +3215,7 @@ export const useStore = create<AppState>((set, get) => {
               intentKind: k,
               intentLabel: kl,
               intentReason: kr,
+              intentRecognized: krec,
               profileName: p,
               profileLabel: pl,
               profileOverride: po,
@@ -5126,6 +5141,8 @@ export const useStore = create<AppState>((set, get) => {
     intentLabel: null,
     // R412: no "why" yet.
     intentReason: null,
+    // R491: no verdict-level answer yet.
+    intentRecognized: null,
     profileName: null,
     profileLabel: null,
     // R401: no override — the classifier decides.
@@ -6356,6 +6373,8 @@ export const useStore = create<AppState>((set, get) => {
         intentKind: null,
         intentLabel: null,
         intentReason: null,
+        // R491: the verdict-level answer goes with the rest of the verdict.
+        intentRecognized: null,
         profileName: null,
         profileLabel: null,
       });
@@ -9079,6 +9098,11 @@ export const useStore = create<AppState>((set, get) => {
               typeof r.intentLabel === 'string' ? r.intentLabel : null;
             verdict.intentReason =
               typeof r.intentReason === 'string' ? r.intentReason : null;
+            // R491: the verdict-level answer, under the same key the frame
+            // uses.  Absent stays absent -- an older daemon must not be
+            // read as "it recognised nothing".
+            verdict.intentRecognized =
+              typeof r.intentRecognized === 'boolean' ? r.intentRecognized : null;
           }
           if (typeof r.profile === 'string' && r.profile.length > 0) {
             verdict.profileName = r.profile;

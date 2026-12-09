@@ -2954,6 +2954,13 @@ public class QueryEngine {
         // looks wrong.
         final String intentReason =
                 (ctx != null && ctx.intent() != null) ? ctx.intent().reason() : null;
+        // R491: THE VERDICT-LEVEL ANSWER -- "did EITHER axis recognise
+        // something?".  The label is the DOMAIN axis's kind, and the
+        // domain axis may say UNCERTAIN while the capability axis
+        // matched -- so the frame carries the bit too, and a client does
+        // not have to parse the reason to learn it.
+        final Boolean intentRecognized =
+                (ctx != null && ctx.intent() != null) ? ctx.intent().isRecognized() : null;
         // R486: the OVERRIDE in force for this run -- the user's pin, null
         // when the intent classifier decides.
         //
@@ -3293,7 +3300,7 @@ private Stream<StreamEvent> currentLlmStream;
                             runStartEmitted = true;
                             emit(new StreamEvent.RunStart(runId, effectiveChatClient.modelId(),
                                     intentToken, intentLabel, profileName, profileLabel,
-                                    intentReason, profileOverride));
+                                    intentReason, profileOverride, intentRecognized));
                         }
                         // emit any sub-task transitions BEFORE the LLM
                         // stream starts. On the first turn, this surfaces the

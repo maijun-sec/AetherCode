@@ -65,26 +65,44 @@ public sealed interface StreamEvent {
      * <p>The 2-arg, 6-arg and 7-arg constructors are kept so the ~50
      * existing call sites (tests, the stream-json emitter) keep compiling
      * unchanged.
+     *
+     * <p>★ R491: THE VERDICT-LEVEL ANSWER TRAVELS TOO ★
+     * {@code intentRecognized} answers "did EITHER axis recognise
+     * something?" — a question the label alone cannot answer (the label
+     * is the DOMAIN axis's kind, and the domain axis may say UNCERTAIN
+     * while the capability axis matched).  ⇒ ⇒ It is a {@link Boolean}
+     * and not a primitive: {@code null} means "there is no verdict at
+     * all", which is a different answer from {@code false} ("there is a
+     * verdict, and it recognised nothing").
      */
     record RunStart(String runId, String model,
                     String intent, String intentLabel,
                     String profile, String profileLabel,
-                    String intentReason, String profileOverride) implements StreamEvent {
+                    String intentReason, String profileOverride,
+                    Boolean intentRecognized) implements StreamEvent {
         public RunStart(String runId, String model) {
-            this(runId, model, null, null, null, null, null, null);
+            this(runId, model, null, null, null, null, null, null, null);
         }
 
         public RunStart(String runId, String model,
                         String intent, String intentLabel,
                         String profile, String profileLabel) {
-            this(runId, model, intent, intentLabel, profile, profileLabel, null, null);
+            this(runId, model, intent, intentLabel, profile, profileLabel, null, null, null);
         }
 
         public RunStart(String runId, String model,
                         String intent, String intentLabel,
                         String profile, String profileLabel,
                         String intentReason) {
-            this(runId, model, intent, intentLabel, profile, profileLabel, intentReason, null);
+            this(runId, model, intent, intentLabel, profile, profileLabel, intentReason, null, null);
+        }
+
+        public RunStart(String runId, String model,
+                        String intent, String intentLabel,
+                        String profile, String profileLabel,
+                        String intentReason, String profileOverride) {
+            this(runId, model, intent, intentLabel, profile, profileLabel,
+                    intentReason, profileOverride, null);
         }
     }
 

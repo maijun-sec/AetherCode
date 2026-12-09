@@ -1220,6 +1220,98 @@ projects comes from the session index, so a project that has memory but NO
 session row is still never decayed.  => ⇒ The boundary of this round's fix
 is written down so it cannot be forgotten.
 
+### B71 · CLOSED (R491) -- the verdict has ONE answer, and the reason travels with the turn
+
+**Shape:** the verdict had TWO axes and THREE readers, and they disagreed.
+`Intent.isConfident()` measured the DOMAIN axis ("was the KIND recognised?")
+but its NAME read as "the verdict is confident" -- i.e. the whole verdict --
+and nothing in the product read it at all.  Meanwhile the REASON, which R487
+had just taught to name every axis that spoke, said the opposite on exactly
+the turns where the two disagreed: "help me write a design doc" classified
+UNCERTAIN (label: "not recognised") while the CAPABILITY axis matched and the
+turn held the write channel.
+
+=> ⇒ **THE VERDICT-LEVEL QUESTION HAD NO ANSWER, AND NOBODY COULD DERIVE
+IT.**  The label is the DOMAIN axis's kind, so a client reading only the
+label would report "nothing was recognised" about a turn that was writing
+files.
+
+=> ⇒ **TWO CHANGES, AND BOTH OF THE OPTIONS IN THE REGISTER.**
+  1. **The accessor was renamed to say what it measures.**
+     `isConfident()` -> `hasDomainSignal()`.  It measures the domain axis, and
+     now the name says so.  ★ The old name is GONE -- a rename that leaves the
+     old name behind is two answers to one question, and the old one is the
+     one that over-claims.
+  2. **A verdict-level accessor was added, and published.**
+     `Intent.isRecognized()` answers "did EITHER axis recognise something?".
+     It is BUILT ON `hasDomainSignal()` (two accessors that answer the same
+     question must not compute it twice) and it asks the CAPABILITY axis too
+     (only the domain axis would be the domain accessor under a new name).
+     The daemon publishes it as `intentRecognized` on BOTH carriers -- the
+     `run_start` frame and the polled `getState` -- under ONE key, so a client
+     parses both answers with one reader, and BOTH clients read it.
+
+=> ⇒ **WHY THE TWO AXES CANNOT DISAGREE.**  When the domain axis says
+UNCERTAIN, a capability grant can only have come from the capability axis' OWN
+signal: the one rule that grants without a reason of its own fires only for
+CODE_CHANGE / OPS, and those kinds are never UNCERTAIN.  => ⇒ "the domain axis
+recognised it, or the capability axis granted it" IS "one of the two axes
+recognised something" -- it is not an approximation.
+
+=> ⇒ **THE REASON MOVED, AND IT IS NOT THE ONLY THING THAT MOVED.**  The
+header's chip carried the reason as its TAIL, and a narrow terminal drops a
+chip's tail first -- so the reason, the one part the user needs exactly when
+the verdict looks wrong, was the FIRST thing to disappear.  => ⇒ the chip now
+carries only the "what", and the reason travels with the TURN it explains (a
+`sideNote` turn in the scrolling area, where the width is not a constraint).
+The desktop already had its reason in a tooltip (which costs no width), so it
+only gained the verdict-level answer.
+
+=> ⇒ **A HOLE R491 OPENED AND CLOSED IN THE SAME ROUND.**  Moving the reason
+into the scrolling area left the verdict-without-a-turn with nowhere to show
+it: the boot path read the verdict (`getState`) and set the chip, but produced
+no turn -- so after a reload the client kept the verdict and LOST the reason,
+which is exactly the moment the verdict is read at boot FOR ("a reload keeps
+the last turn's answer, which is exactly when the user wants to know why").
+=> ⇒ the boot path asks for the SAME line now: one helper, two doors, and two
+call sites cannot word the same verdict differently.
+
+**The gate:** `scripts/check-verdict-recognized.py` (TWELVE invariants,
+FOURTEEN reverse mutations, one mutation that must stay GREEN) -- it measures
+the SHAPE: the old accessor is gone; the two new accessors exist; the verdict
+accessor is built on the domain accessor; it asks the second axis too; the bit
+travels on both carriers under one key; the published value is the daemon's
+own answer; the engine asks the classifier instead of answering for it; the
+header's chip carries the "what" only; the reason travels with the turn; the
+verdict-without-a-turn gets a line too; the TUI's reader is three-state; the
+desktop reads the bit in three states, from both carriers, and shows it.
+
+★ **AND THE OLD GATE WAS RE-ANCHORED, NOT DELETED.**
+`scripts/check-verdict-surface.py` counted the verdict's fields ("six"); the
+seventh (`intentRecognized`) made that count wrong, so the gate now counts
+SEVEN -- and its reverse mutation for the Ink header was re-anchored onto the
+new chip assembly.  ★ A gate that counts a set must be re-anchored when the
+set grows, or it measures a set that no longer exists.
+
+**The behaviour tests:** `IntentClassifierR491Test` (10 cases) -- the domain
+accessor measures the domain axis; the verdict accessor answers for a turn
+only the capability axis recognised; the two accessors agree on every corpus
+entry; the OLD NAME IS GONE (measured by reflection); the verdict did not move
+(17 prompts, kind + capability answer each).
+`AetherCodeMethodsVerdictR491Test` (6 cases) -- the bit travels on the frame
+and on the polled state and the two agree; a capability-only turn says YES
+while its label says "not recognised"; a turn nobody recognised says NO; a
+session that has not run yet says NOTHING (null, not false).
+`aethercode-tui/scripts/test/r491-verdict-line.test.mjs` (13 cases) and
+`aethercode-desktop/src/store/__tests__/verdictR491.test.ts` (5 cases) --
+the two clients read it in three states.
+
+**The cost:** one more field on the wire (both carriers, one key) and one
+more type on the desktop's `EngineState` -- ★ a type that, when missing, is
+caught by `tsc` and not by a test: the desktop's typecheck failed with
+"Property 'intentRecognized' does not exist on type 'EngineState'" and that
+was the gate that caught it.
+
 ### B68 · CLOSED (R488) -- the retired surfaces stay retired, and the README stops being a second copy
 
 **Shape:** four surfaces in the tree did not match the product:
@@ -6036,6 +6128,7 @@ starts from the truth):
 | 108 | **the retired surfaces stay retired, and the README stops being a second copy of the command registry** (four surfaces that either never existed or said more than they did: the orphan plan-approval classifier with zero production callers, the TUI's fictional compact client reading four keys the daemon never sends, the public decay method whose name promised "periodic" while its body ran one pass now, and the README's hand-copied slash-command table whose ten remaining rows are commands the product has not had since the Java TUI was retired) | `scripts/check-retired-surfaces.py` / `MemoryLifecycle.runDecayPassNow` / `aethercode/README.md` | 109 | *this round* |
 | 109 | **the permission judgement has ONE copy, and the adapter path is pinned to it** (the judgement "may this tool call proceed?" was written out THREE times -- the engine's executor had one copy per observation path and the spring-ai adapter a third -- so an edit to one of them left the other two answering a different question, with nothing going red; the judgement is now ONE pure function in core (`PermissionGate`) that counts nothing and audits nothing, and all three paths ask it; the adapter path still has no production caller, so that half is pinned by contract instead: the proxy switch must stay on, and the adapter must ask the same gate if it is ever reached) | `PermissionGate.evaluate` / `StreamingToolExecutor` / `ToolAdapter.call` / `scripts/check-permission-gate.py` | 110 | *this round* |
 | 110 | **the decay pass reaches EVERY project scope** (the pass visited the USER scope and ONE project -- the one the engine was working in -- so a user who had worked in ten projects had only the LAST one's project memory ever forgotten; the PROJECT scope lives INSIDE each project, so the memory base cannot say which projects exist: the session index can, and it hands the list over as a SUPPLIER, not a snapshot) | `MemoryLifecycle.projectScopesToDecay` / `MemoryLifecycle.setProjectScopeSource` / `MemoryWiring.knownProjectCwds` / `scripts/check-memory-decay-scope.py` | 111 | *this round* |
+| 111 | **the verdict has ONE answer, and the reason travels with the turn** (the accessor `Intent.isConfident` measured the DOMAIN axis while its name claimed the whole verdict, and nothing read it; the verdict-level question -- did EITHER axis recognise something? -- had no answer at all, and nobody could derive it from the label, because the label is the domain axis's kind; the accessor is now `hasDomainSignal`, a verdict-level `isRecognized` is built on it and published on both carriers under one key, and the reason moved out of the header chip -- which is the first thing a narrow terminal drops -- into the turn it explains) | `IntentClassifier.Intent.hasDomainSignal` / `IntentClassifier.Intent.isRecognized` / `StreamEvent.RunStart.intentRecognized` / `AetherCodeMethods` / `scripts/check-verdict-recognized.py` | 112 | *this round* |
 
 ★ **the Wave cell is the wave that added the row** -- that is what it is
 for rows 1-40 and for rows 60+. **For rows 41-59 it duplicates the row

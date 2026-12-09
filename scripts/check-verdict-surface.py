@@ -23,10 +23,10 @@ THE DEFECTS THIS GATE WAS WRITTEN FOR
 
 ★ WHAT THIS GATE MEASURES ★
 
-  1. the daemon's ``getState`` publishes the six verdict fields;
-  2. the daemon's ``run_start`` frame publishes the SAME six -- so a client
+  1. the daemon's ``getState`` publishes the seven verdict fields;
+  2. the daemon's ``run_start`` frame publishes the SAME seven -- so a client
      parses both answers with ONE reader;
-  3. the reader reads EXACTLY those six (nothing invented, nothing
+  3. the reader reads EXACTLY those seven (nothing invented, nothing
      dropped, and no field declared that is never read);
   4. the frame's pin comes from the SESSION, not from a literal;
   5. the Ink renderer shows the chip;
@@ -102,9 +102,13 @@ LINE_REL = "aethercode-tui/src/line.ts"
 ALL_RELS = (METHODS_REL, ENGINE_REL, VERDICT_ROWS_REL, PROFILE_ROWS_REL,
             STATE_REL, TUI_REL, HEADER_REL, LINE_REL)
 
-# ★ THE SIX FIELDS THE VERDICT IS ★ the daemon publishes them in `getState`
+# ★ THE SEVEN FIELDS THE VERDICT IS ★ the daemon publishes them in `getState`
 # and on the `run_start` frame; the client reads them with one reader.
-VERDICT_KEYS = ("intent", "intentLabel", "intentReason",
+# ★ R491 ADDED THE SEVENTH ★ `intentRecognized` -- the VERDICT-level answer
+# ("did EITHER axis recognise something?"), which the LABEL cannot give: the
+# label is the DOMAIN axis's kind, and a turn the CAPABILITY axis recognised
+# while the domain axis did not still publishes "未识别".
+VERDICT_KEYS = ("intent", "intentLabel", "intentReason", "intentRecognized",
                 "profile", "profileLabel", "profileOverride")
 
 
@@ -335,7 +339,7 @@ def run_checks(root):
     header = sources[HEADER_REL]
     line = sources[LINE_REL]
 
-    # ---- 1. getState publishes the six ----------------------------------
+    # ---- 1. getState publishes the seven ---------------------------------
     state_body = method_body(methods, "public Object getState(")
     if not state_body:
         problems.append("1. NOT MEASURED: `AetherCodeMethods.getState` could not "
@@ -350,7 +354,7 @@ def run_checks(root):
                 "nothing to show, and the verdict it showed would be its own "
                 "guess" % missing)
 
-    # ---- 2. the run_start frame publishes the SAME six ------------------
+    # ---- 2. the run_start frame publishes the SAME seven ------------------
     frame_body = branch_body(methods, "ev instanceof StreamEvent.RunStart rs")
     if not frame_body:
         problems.append("2. NOT MEASURED: the `run_start` branch of "
@@ -365,7 +369,7 @@ def run_checks(root):
                 "answers no longer have the same shape, so a client needs a "
                 "reader per answer and the two drift" % missing)
 
-    # ---- 3. the reader reads exactly those six --------------------------
+    # ---- 3. the reader reads exactly those seven --------------------------
     fields = ts_object_fields(verdict_rows, "VERDICT_WIRE_FIELDS")
     if fields is None:
         problems.append("3. NOT MEASURED: `VERDICT_WIRE_FIELDS` could not be "
@@ -515,9 +519,8 @@ REVERSE_MUTATIONS = [
      "does not come from the session"),
     ("5. the Ink header stops showing the chip",
      HEADER_REL,
-     '  const chipFull = verdictChipText(state.verdict, true);\n'
-     '  const chipBrief = verdictChipText(state.verdict, false);\n',
-     '  const chipFull = "";\n  const chipBrief = "";\n',
+     '  const chipText = verdictChipText(state.verdict, false);\n',
+     '  const chipText = "";\n',
      "Ink header does not render"),
     ("6. the line renderer stops showing the chip",
      LINE_REL,
@@ -621,8 +624,9 @@ def self_check():
         ("ts_object_fields reads the wire names",
          ts_object_fields('export const X = { a: "one", b: "two" };', "X")
          == {"a": "one", "b": "two"}),
-        ("the six verdict fields are the ones the daemon publishes",
-         len(VERDICT_KEYS) == 6 and "profileOverride" in VERDICT_KEYS),
+        ("the seven verdict fields are the ones the daemon publishes",
+         len(VERDICT_KEYS) == 7 and "profileOverride" in VERDICT_KEYS
+         and "intentRecognized" in VERDICT_KEYS),
     ]
     ok = True
     for name, got in probes:

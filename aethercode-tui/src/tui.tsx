@@ -235,7 +235,7 @@ import { readProfileOverride, readProfilePickerRows, readProfileRows } from "./p
 // boot and from every `run_start` frame, so the header shows what the
 // daemon decided -- and WHY -- instead of leaving the user with "it did
 // the wrong thing" and no explanation.
-import { readVerdict, hasVerdict } from "./verdictRows.js";
+import { readVerdict, hasVerdict, verdictTurnLine } from "./verdictRows.js";
 // R482: the profile picker itself.
 import { ProfilePicker } from "./components/ProfilePicker.js";
 // R388n — the CHECKPOINT menu (Claude Code's `/rewind` / `Esc Esc`
@@ -362,7 +362,7 @@ function handleStreamEvent(dispatch: (a: Action) => void, ev: Record<string, unk
     case "run_start":
       // R486: the daemon's verdict for THIS turn.  The frame carries the
       // intent, its label, its reason, the resolved profile and the pin --
-      // the same six fields `getState` publishes, so ONE reader parses
+      // the same seven fields `getState` publishes, so ONE reader parses
       // both and the header cannot show a verdict the daemon never made.
       //
       // ★ A RUN WITHOUT A VERDICT MUST NOT ERASE THE LAST ONE ★ the
@@ -373,6 +373,17 @@ function handleStreamEvent(dispatch: (a: Action) => void, ev: Record<string, unk
       const verdictRow = readVerdict(ev);
       if (hasVerdict(verdictRow)) {
         dispatch({ type: "setVerdict", verdict: verdictRow });
+        // ★ R491: THE REASON TRAVELS WITH THE TURN ★ the header's chip
+        //   carries only the "what" now -- a narrow terminal drops a
+        //   chip's tail, and the tail used to be the reason, which is
+        //   the part the user needs exactly when the verdict looks
+        //   wrong.  => ⇒ the turn's own line (what it was about, and
+        //   why) goes into the scrolling area, where it belongs to that
+        //   turn and the width is not a constraint.
+        const turnLine = verdictTurnLine(verdictRow);
+        if (turnLine) {
+          dispatch({ type: "sideNote", kind: "verdict", message: turnLine });
+        }
       }
       dispatch({ type: "streamStart" });
       break;
@@ -1982,12 +1993,30 @@ const App: React.FC<{
         });
 
         // R486: the daemon's verdict for the last turn.  `getState`
-        // publishes the same six fields the `run_start` frame does, so
+        // publishes the same seven fields the `run_start` frame does, so
         // the header shows the verdict even before the first turn of
         // THIS client -- a reload keeps the last turn's answer, which is
         // exactly when the user wants to know why the agent behaved the
         // way it did.
-        dispatch({ type: "setVerdict", verdict: readVerdict(stObj) });
+        const bootVerdict = readVerdict(stObj);
+        dispatch({ type: "setVerdict", verdict: bootVerdict });
+
+        // ★ R491: THE BOOT PATH GETS A LINE TOO ★ the REASON lives with
+        //   the turn it explains (the header's chip carries only the
+        //   "what" now) -- so a verdict that arrives WITHOUT a turn (a
+        //   reload, a reconnect, a session switch) has nowhere to show
+        //   its reason ⇒ ⇒ and the comment above says exactly why the
+        //   verdict is read at boot: "a reload keeps the last turn's
+        //   answer, which is exactly when the user wants to know why".
+        //   ⇒ ⇒ so the boot path asks for the same line the frame path
+        //   asks for -- ONE helper, two callers, and the two cannot word
+        //   the same verdict differently.
+        if (hasVerdict(bootVerdict)) {
+          const bootLine = verdictTurnLine(bootVerdict);
+          if (bootLine) {
+            dispatch({ type: "sideNote", kind: "verdict", message: bootLine });
+          }
+        }
 
         // R364 — reconcile the launch directory against the DAEMON's.
         //

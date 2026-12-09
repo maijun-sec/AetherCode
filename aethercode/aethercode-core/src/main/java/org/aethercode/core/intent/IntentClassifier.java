@@ -223,7 +223,7 @@ public final class IntentClassifier {
         /** the human-facing label. */
         public String label() { return kind.label(); }
 
-        /** ★ IS THIS A VERDICT THE CLASSIFIER RECOGNISED? ★
+        /** ★ DID THE DOMAIN AXIS RECOGNISE THE KIND? ★
          *
          * <p>★ IT MEASURES THE DOMAIN AXIS ONLY ★ R487 gave the
          * capability axis a reason of its own, so an UNCERTAIN verdict
@@ -232,12 +232,43 @@ public final class IntentClassifier {
          * answers "no".
          * ⇒ Read it as "the DOMAIN axis recognised the KIND".
          *
-         * <p>★ AND IT HAS NO PRODUCTION CALLER ★ nothing in the product
-         * asks it: the wire publishes the KIND and the reason, and the
-         * reason says whether a positive match happened. ⇒ It is one of
-         * those public accessors whose NAME says more than the product
-         * uses — which is a registered gap, not a defect here. */
-        public boolean isConfident() { return kind != Kind.UNCERTAIN; }
+         * <p>★ R491: THE NAME NOW SAYS WHAT IT MEASURES ★ it used to be
+         * {@code isConfident()}, and that name claimed more than the
+         * accessor measures: "confident" reads as "the verdict is
+         * confident", while the answer is one axis's.  ⇒ ⇒ The name is
+         * now {@link #hasDomainSignal()}, and the VERDICT-level question
+         * ("did EITHER axis recognise something?") is
+         * {@link #isRecognized()}.
+         *
+         * <p>★ AND IT HAS A PRODUCTION CALLER NOW ★ {@link #isRecognized()}
+         * is built on it, and the verdict-level answer travels on the
+         * wire (the {@code intentRecognized} field) ⇒ ⇒ so this accessor
+         * is no longer a claim without a reader. */
+        public boolean hasDomainSignal() { return kind != Kind.UNCERTAIN; }
+
+        /**
+         * ★ R491: WAS THIS TURN RECOGNISED AT ALL? ★
+         *
+         * <p>The verdict-level question: did EITHER axis recognise
+         * something?  ⇒ The domain axis recognised the KIND, or the
+         * capability axis recognised a request to change the tree.
+         *
+         * <p>★ WHY THE TWO AXES' ANSWERS CANNOT DISAGREE ★ when the
+         * domain axis says UNCERTAIN, a capability grant can only have
+         * come from the capability axis' OWN signal: the one rule that
+         * grants without a reason of its own fires only for
+         * CODE_CHANGE / OPS, and those kinds are never UNCERTAIN
+         * ({@code IntentClassifier.capabilityVerdict}).  ⇒ ⇒ so
+         * "the domain axis recognised it, or the capability axis
+         * granted it" IS "one of the two axes recognised something" — it
+         * is not an approximation.
+         *
+         * <p>★ WHY IT IS BUILT ON {@link #hasDomainSignal()} ★ two
+         * accessors that answer the same question must not compute it
+         * twice — a second copy is a second answer, and it would drift
+         * without anything going red.
+         */
+        public boolean isRecognized() { return hasDomainSignal() || requestsWorkspaceChange; }
 
         public static Intent uncertain(String reason) {
             return new Intent(Kind.UNCERTAIN, reason);

@@ -16,9 +16,14 @@ instances, and all three were real in this repository:
      behaviour that did not exist.  AND the truth was stronger than that:
      the classifier had NO production caller at all.  ⇒ ★ **R488 retired
      that class** (the surface itself was the defect) ⇒ ⇒ the "no
-     production caller" claim now lives on ``Intent.isConfident``, whose
-     javadoc says the same thing and which the gap register tracks as a
-     registered gap.
+     production caller" claim moved to ``Intent.isConfident``, whose
+     javadoc said the same thing.  ★ R491 renamed that accessor
+     (``hasDomainSignal``) and gave it a production READER, so the
+     sentence it carried became false and the description had to drop
+     it -- and the table's last subject went with it.  ⇒ ⇒ a table with
+     no subject is a table nobody maintains, so rule 3b below asks the
+     OTHER question: a file that carries the phrase must be IN this
+     table, or the claim is unchecked and the gate says so.
   2. ``WorkflowEval``'s class javadoc credited the planning layer with
      producing plan graphs -- but ``GlobalPlan`` is a FLAT LIST of steps
      with no edges; the graph shape lives in ``WorkflowEval``'s own
@@ -106,9 +111,10 @@ CORE = "aethercode/aethercode-core/src/main/java/org/aethercode/core"
 # ★ R488: ``PlanClassifier`` is GONE ★ the class was retired (it was the Java
 # TUI's companion and had no production caller), so it can no longer be the
 # subject of any rule here.  The "no production caller" MECHANISM stays — it
-# is a general rule — and its live subject is now ``Intent.isConfident``,
-# whose javadoc carries the same claim (and which the gap register tracks as
-# a registered gap, not a defect).
+# is a general rule — and its live subject became ``Intent.isConfident`` —
+# and R491 gave THAT accessor a production reader (and renamed it
+# ``hasDomainSignal``), so the subject is gone too.  ★ Rule 3b below
+# replaces it: a file that carries the phrase must be IN the table.
 PLAN_EXECUTOR = SDK + "/PlanExecutor.java"
 DAG_PLAN = SDK + "/DagPlan.java"
 INTENT_CLASSIFIER = CORE + "/intent/IntentClassifier.java"
@@ -272,6 +278,10 @@ FORBIDDEN = [
      "the policy ALLOWS the call when there is no prompter (see resolveAsk) -- the "
      "claim that a missing prompter denies the mutating calls is the opposite of what "
      "the code does"),
+    (INTENT_CLASSIFIER, "NO PRODUCTION CALLER",
+     "R491 gave the accessor a production reader (the verdict-level answer is built "
+     "on it), so the sentence that said 'nobody calls this' is FALSE now -- and a "
+     "false sentence about a reader is worse than no sentence at all"),
 ]
 
 # (file, phrase the authoritative description must contain)
@@ -282,8 +292,6 @@ REQUIRED = [
      "the plan type it used to contrast with is gone, and the description has to say so"),
     (WORKFLOW_EVAL, "DOES NOT PRODUCE PLAN GRAPHS",
      "the planning layer produces a flat step list, and the description has to say so"),
-    (INTENT_CLASSIFIER, "NO PRODUCTION CALLER",
-     "the method has no production caller, and the description has to say so"),
     (PERMISSION_POLICY, "NO PROMPTER",
      "what happens when there is nobody to ask is the one thing a reader of this "
      "class cannot guess -- the description has to say it"),
@@ -295,9 +303,15 @@ REQUIRED = [
 # ---------------------------------------------------------------- section 3
 # (file that makes the claim, class name, the phrase that carries the claim)
 # If the description says "no production caller", the CODE has to agree.
-NO_CALLER_CLAIMS = [
-    (INTENT_CLASSIFIER, "isConfident", "NO PRODUCTION CALLER"),
-]
+#
+# ★ R491: THE TABLE FOLLOWS THE TREE ★ its only subject was
+# ``Intent.isConfident`` -- and R491 gave that accessor a production
+# reader (the verdict-level answer is built on it), so the sentence it
+# carried became FALSE and the description had to drop it.  => ⇒ a table
+# with no subject is a table nobody maintains, so rule 3b below asks the
+# OTHER question: a file that carries the phrase must be IN this table,
+# or the claim is unchecked and the gate says so.
+NO_CALLER_CLAIMS = []
 
 # Exemptions: exact strings allowed to stay, with the reason.  An exemption
 # that no longer applies is STALE and turns the gate red.
@@ -965,6 +979,23 @@ def check(root: Path):
                             "false, and so is the register entry that repeats it"
                             % (rel, ", ".join(callers[:3])))
 
+    # -- 3b) every "no production caller" claim is IN the table -------------
+    #   ★ THE TABLE FOLLOWS THE TREE ★ a claim that nobody checks is a
+    #   claim nobody keeps true -- and a table with no subject is a table
+    #   nobody maintains.  => ⇒ the question is the OTHER one: a file that
+    #   carries the phrase must be listed, or the claim is unchecked.
+    checked += 1
+    listed = set(rel for rel, _cls, _phrase in NO_CALLER_CLAIMS)
+    for rel, text in texts.items():
+        if "NO PRODUCTION CALLER" not in text:
+            continue
+        if rel in listed:
+            continue
+        problems.append(
+            "%s -- this file claims NO PRODUCTION CALLER, but it is not in the "
+            "table of claims, so the claim is not checked against the code -- "
+            "the table has to follow the tree" % rel)
+
     # -- 4b) the exemptions must not be stale ---------------------------
     for claim in EXEMPTIONS:
         checked += 1
@@ -1235,7 +1266,7 @@ REVERSE_MUTATIONS = [
      "public class AetherCodeEngine implements Subagent.SubagentEngine {",
      "public class AetherCodeEngine implements Subagent.SubagentEngine { "
      "private boolean probe = new org.aethercode.core.intent.IntentClassifier.Intent("
-     "org.aethercode.core.intent.IntentClassifier.Kind.UNCERTAIN, \"x\").isConfident();",
+     "org.aethercode.core.intent.IntentClassifier.Kind.UNCERTAIN, \"x\").hasDomainSignal();",
      "NO production caller"),
     ("5. a TypeScript string carries development history",
      "aethercode-desktop/src/App.tsx",

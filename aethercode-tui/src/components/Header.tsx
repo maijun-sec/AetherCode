@@ -182,20 +182,22 @@ export const Header: React.FC<Props> = ({ state, cwd, width }) => {
   // under the rule, which is where a secondary fact belongs.
   //
   // ★ DROPPING IS NOT HIDING ★ (R388o) a narrow terminal drops the
-  // reason first and the whole chip second -- it never shows half a word.
-  // The cwd keeps its place: it is the session's location and it was
-  // there before the chip existed.
+  // chip second -- it never shows half a word.  The cwd keeps its place:
+  // it is the session's location and it was there before the chip
+  // existed.
+  //
+  // ★ R491: THE CHIP CARRIES "WHAT", NOT "WHY" ★ the reason used to be
+  // the chip's TAIL, so a narrow terminal dropped the reason FIRST --
+  // and the reason is the part the user needs exactly when the verdict
+  // looks wrong.  => ⇒ the reason now travels with the turn it
+  // explains (in the scrolling area, where the width is not a
+  // constraint) and the chip keeps only the "what".
   const cwdText = `${icon.path} ${shortCwd(cwd)}`;
-  const chipFull = verdictChipText(state.verdict, true);
-  const chipBrief = verdictChipText(state.verdict, false);
+  const chipText = verdictChipText(state.verdict, false);
   const captionWidth = Math.max(10, cols - 2);
   let chip = "";
-  if (chipFull) {
-    if (cellWidth(cwdText) + 2 + cellWidth(chipFull) <= captionWidth) {
-      chip = chipFull;
-    } else if (cellWidth(cwdText) + 2 + cellWidth(chipBrief) <= captionWidth) {
-      chip = chipBrief;
-    }
+  if (chipText && cellWidth(cwdText) + 2 + cellWidth(chipText) <= captionWidth) {
+    chip = chipText;
   }
 
   // uptime (best-effort — we don't have a daemon-side uptime field

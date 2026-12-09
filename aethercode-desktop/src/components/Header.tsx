@@ -102,6 +102,14 @@ export function Header({
   // one place.
   const intentLabel = useStore((s) => s.intentLabel);
   const intentReason = useStore((s) => s.intentReason);
+  // ★ R491: THE VERDICT-LEVEL ANSWER ★ "did either axis recognise
+  // something?" -- the label alone cannot say it: the label is the
+  // DOMAIN axis's kind, and the domain axis may say UNCERTAIN while the
+  // capability axis matched.  `null` = the daemon did not say, which is
+  // NOT the same answer as "no" ⇒ ⇒ it is shown only when it said.
+  const intentRecognized = useStore((s) => s.intentRecognized);
+  const recognizedLine =
+    intentRecognized === null ? '' : `\n已识别：${intentRecognized ? '是' : '否'}`;
   const profileLabel = useStore((s) => s.profileLabel);
   const profileName = useStore((s) => s.profileName);
   const profileOverride = useStore((s) => s.profileOverride);
@@ -506,8 +514,8 @@ export function Header({
               onClick={() => setIntentOpen((v) => !v)}
               title={
                 profileOverride
-                  ? `档案已锁定为 ${profileOverride}（点击切换回自动）${intentReason ? `\n判定依据：${intentReason}` : ''}`
-                  : `意图：${intentLabel} · 档案：${profileLabel ?? profileName ?? '—'}（点击切换档案）${intentReason ? `\n判定依据：${intentReason}` : ''}`
+                  ? `档案已锁定为 ${profileOverride}（点击切换回自动）${intentReason ? `\n判定依据：${intentReason}` : ''}${recognizedLine}`
+                  : `意图：${intentLabel} · 档案：${profileLabel ?? profileName ?? '—'}（点击切换档案）${intentReason ? `\n判定依据：${intentReason}` : ''}${recognizedLine}`
               }
               data-testid="header-intent-chip"
             >

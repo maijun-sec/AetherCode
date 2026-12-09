@@ -27,8 +27,8 @@
  * agent MAY do — and it publishes that decision:
  *
  *   - on the `run_start` frame (`intent` / `intentLabel` / `intentReason` /
- *     `profile` / `profileLabel` / `profileOverride`);
- *   - in `getState` (the same six names).
+ *     `intentRecognized` / `profile` / `profileLabel` / `profileOverride`);
+ *   - in `getState` (the same seven names).
  *
  * The desktop showed it. The TUI showed NOTHING: `intentLabel`,
  * `intentReason` and `profileLabel` had zero occurrences in the whole TUI
@@ -50,7 +50,7 @@
  * connective words are the TUI's own English UI copy).
  *
  * ★ ONE READER, TWO ANSWERS ★ `getState` and the `run_start` frame carry
- * the SAME six names for the SAME six things, so ONE parser reads both.
+ * the SAME seven names for the SAME seven things, so ONE parser reads both.
  * That is why the daemon publishes `profileOverride` on the frame too
  * (R486): without it the two answers had different shapes, and a client
  * would need a reader per answer — two readers, two chances to drift.
@@ -73,6 +73,7 @@ export const VERDICT_WIRE_FIELDS = {
   intent: "intent",
   intentLabel: "intentLabel",
   intentReason: "intentReason",
+  intentRecognized: "intentRecognized",
   profile: "profile",
   profileLabel: "profileLabel",
   profileOverride: "profileOverride",
@@ -86,6 +87,17 @@ export interface VerdictRow {
   intentLabel: string | null;
   /** WHY the classifier decided that — the daemon's own copy. */
   intentReason: string | null;
+  /**
+   * ★ R491: DID EITHER AXIS RECOGNISE SOMETHING? ★ the daemon's own
+   * answer — the label alone cannot say it (the label is the DOMAIN
+   * axis's kind, and the domain axis may say UNCERTAIN while the
+   * capability axis matched).
+   *
+   * <p>`null` means "there is no verdict at all", which is a different
+   * answer from `false` ("there is a verdict, and it recognised
+   * nothing").
+   */
+  intentRecognized: boolean | null;
   /** The RESOLVED profile's name (the override when set, else the classifier's). */
   profile: string | null;
   /** The RESOLVED profile's label — the daemon's own copy. */
@@ -104,6 +116,7 @@ export const EMPTY_VERDICT: VerdictRow = {
   intent: null,
   intentLabel: null,
   intentReason: null,
+  intentRecognized: null,
   profile: null,
   profileLabel: null,
   profileOverride: null,
@@ -121,6 +134,19 @@ function hasOwn(obj: Record<string, unknown>, key: string): boolean {
 function str(obj: Record<string, unknown>, key: string): string | null {
   const v = obj[key];
   return typeof v === "string" && v.length > 0 ? v : null;
+}
+
+/**
+ * A BOOLEAN under `key`, or null.
+ *
+ * <p>★ THREE STATES, NOT TWO ★ `null` means "the daemon did not say"
+ * (an older daemon, or an answer with no verdict) and `false` means "the
+ * daemon said no" ⇒ ⇒ a reader must not turn an absent bit into a
+ * "no".
+ */
+function bool(obj: Record<string, unknown>, key: string): boolean | null {
+  const v = obj[key];
+  return typeof v === "boolean" ? v : null;
 }
 
 /**
@@ -156,6 +182,7 @@ export function readVerdict(raw: unknown): VerdictRow {
     intent: str(obj, VERDICT_WIRE_FIELDS.intent),
     intentLabel: str(obj, VERDICT_WIRE_FIELDS.intentLabel),
     intentReason: str(obj, VERDICT_WIRE_FIELDS.intentReason),
+    intentRecognized: bool(obj, VERDICT_WIRE_FIELDS.intentRecognized),
     profile: str(obj, VERDICT_WIRE_FIELDS.profile),
     profileLabel: str(obj, VERDICT_WIRE_FIELDS.profileLabel),
     profileOverride: str(obj, VERDICT_WIRE_FIELDS.profileOverride),
@@ -221,4 +248,35 @@ export function verdictChipText(v: VerdictRow, withReason: boolean): string {
   if (parts.profile) chunks.push(`${parts.profile} ${parts.lock}`.trim());
   if (withReason && parts.reason) chunks.push(parts.reason);
   return chunks.join(" · ");
+}
+
+/**
+ * ★ R491: THE TURN'S OWN LINE — WHAT IT WAS ABOUT, AND WHY ★
+ *
+ * <p>★ WHY THE REASON TRAVELS WITH THE TURN ★ the header's chip lives on
+ * the caption row, and a narrow terminal drops the chip's TAIL first —
+ * which used to be the reason, the one part the user needs when the
+ * verdict looks wrong.  ⇒ ⇒ the reason moves into the scrolling area,
+ * where it belongs to the turn it explains and where the width is not
+ * a constraint.
+ *
+ * <p>★ AND THE VERDICT-LEVEL ANSWER COMES ALONG ★ "did either axis
+ * recognise something?" is a question the label cannot answer, so the
+ * daemon's own bit is shown here beside the reason that explains it.
+ *
+ * <p>★ ONE SOURCE ★ the parts come from {@link verdictChipParts} — the
+ * same helper the chip uses — so the line and the chip cannot word the
+ * same verdict differently.
+ *
+ * @returns the line, or null when the verdict says nothing worth a line.
+ */
+export function verdictTurnLine(v: VerdictRow): string | null {
+  const parts = verdictChipParts(v);
+  const chunks: string[] = [];
+  if (parts.intent) chunks.push(parts.intent);
+  if (v.intentRecognized !== null) {
+    chunks.push(`recognized: ${v.intentRecognized ? "yes" : "no"}`);
+  }
+  if (parts.reason) chunks.push(parts.reason);
+  return chunks.length ? chunks.join(" · ") : null;
 }

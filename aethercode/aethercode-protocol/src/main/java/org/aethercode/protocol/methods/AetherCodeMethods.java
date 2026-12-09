@@ -3549,6 +3549,13 @@ public class AetherCodeMethods {
         r.put("intent",       hasVerdict ? verdict.token() : null);
         r.put("intentLabel",  hasVerdict ? verdict.label() : null);
         r.put("intentReason", hasVerdict ? verdict.reason() : null);
+        // ★ R491: THE VERDICT-LEVEL ANSWER ★ "did EITHER axis recognise
+        // something?" — the label alone cannot answer it (the label is
+        // the DOMAIN axis's kind, and the domain axis may say UNCERTAIN
+        // while the capability axis matched).  ⇒ ⇒ the bit travels on
+        // the wire so a client does not have to parse the reason to
+        // learn it.
+        r.put("intentRecognized", hasVerdict ? verdict.isRecognized() : null);
         r.put("profile",      hasVerdict && resolved != null ? resolved.name() : null);
         r.put("profileLabel", hasVerdict && resolved != null ? resolved.label() : null);
         // the user's override for this session (null = "auto"). The
@@ -10341,6 +10348,9 @@ public class AetherCodeMethods {
             // agent decided; this says why it decided it — and "why" is
             // the question a user asks when the decision looks wrong.
             r.put("intentReason", rs.intentReason());
+            // R491: the VERDICT-LEVEL answer, under the same name
+            // `getState` uses — one reader parses either answer.
+            r.put("intentRecognized", rs.intentRecognized());
             // R486: the OVERRIDE in force for this run — the user's pin,
             // null when the classifier decides. `getState` publishes the
             // same six fields under the same names, so a client parses the

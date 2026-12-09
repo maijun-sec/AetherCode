@@ -142,6 +142,16 @@ export interface EngineState {
   intentLabel?: string | null;
   /** the classifier's WHY ("implementation verb: create the"). */
   intentReason?: string | null;
+  /** ★ R491: DID EITHER AXIS RECOGNISE SOMETHING? ★ the daemon's own
+   *  verdict-level bit.  The label alone cannot answer it: the label is
+   *  the DOMAIN axis's kind, and the domain axis may say UNCERTAIN while
+   *  the CAPABILITY axis matched — so a turn that holds the write
+   *  channel still publishes "未识别".
+   *
+   *  ★ THREE STATES ★ `undefined`/`null` = "the daemon did not say" (an
+   *  older daemon) — which is NOT the same answer as `false` ("the daemon
+   *  said it recognised nothing"). */
+  intentRecognized?: boolean | null;
   /** the RESOLVED profile — the override when set, else the classifier's pick. */
   profile?: string | null;
   profileLabel?: string | null;
