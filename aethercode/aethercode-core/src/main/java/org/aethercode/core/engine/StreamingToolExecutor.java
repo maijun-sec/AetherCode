@@ -25,7 +25,6 @@ package org.aethercode.core.engine;
 import org.aethercode.core.app.AppState;
 import org.aethercode.core.message.ContentBlock;
 import org.aethercode.core.message.Message;
-import org.aethercode.core.permission.PermissionResult;
 import org.aethercode.core.tool.Tool;
 import org.aethercode.core.tool.ToolParamValidator;
 import org.aethercode.core.tool.Tools;
@@ -895,29 +894,27 @@ public class StreamingToolExecutor {
         // pause a batch to wait for the user. The engine-level policy is
         // responsible for auto-resolving Ask to Allow/Deny when the
         // mode permits (ACCEPT_TASK does this via resolveAcceptTask).
-        PermissionResult pr = null;
-        if (policy != null) {
-            try {
-                pr = policy.check(tool, call.input(), ctx).get();
-            } catch (Exception e) {
-                LOG.warn("policy.check threw for {}: {}", call.name(), e.toString());
-                pr = null;
-            }
+        // ★ R489: THE JUDGEMENT LIVES IN ONE PLACE ★ the gate answers
+        // "may this call proceed?" for every execution path; THIS path owns
+        // the side effects (the counters, the events).  Before R489 this
+        // block was a second copy of the judgement -- the other copy is the
+        // sink-based path below -- and two copies drift without anything
+        // going red.
+        PermissionGate.Decision decision =
+                PermissionGate.evaluate(policy, tool, call.input(), ctx);
+        if (decision.policyError() != null) {
+            LOG.warn("policy.check threw for {}: {}", call.name(),
+                    decision.policyError().toString());
         }
-        if (pr == null) {
-            // Policy was absent or threw — fall through to the tool's
-            // own check (Tools.java default is Allow for safe-by-default
-            // tools; tools that override checkPermissions can still
-            // deny).
-            try {
-                pr = tool.checkPermissions(call.input(), ctx).get();
-            } catch (Exception e) {
-                queue.offer(new Event.Completed(call.id(), "permission check failed: " + e.getMessage(), true));
-                batchAbort.set(true);
-                return;
-            }
+        if (decision.kind() == PermissionGate.Kind.ERROR) {
+            Throwable cause = decision.toolCheckError();
+            queue.offer(new Event.Completed(call.id(),
+                    "permission check failed: " + (cause == null ? "unknown" : cause.getMessage()),
+                    true));
+            batchAbort.set(true);
+            return;
         }
-        if (pr instanceof PermissionResult.Deny d) {
+        if (decision.kind() == PermissionGate.Kind.DENY) {
             // ★ R466: A REFUSAL IS A FACT THE SNAPSHOT MUST CARRY ★ the
             // permission policy refused this call, so the tool did not run.
             // Bumped at the layer that CONSUMES the policy result -- the
@@ -926,10 +923,10 @@ public class StreamingToolExecutor {
             if (metricsCollector != null) {
                 metricsCollector.incPermissionDeny();
             }
-            queue.offer(new Event.Completed(call.id(), d.message(), true));
+            queue.offer(new Event.Completed(call.id(), decision.message(), true));
             return;
         }
-        if (pr instanceof PermissionResult.Ask) {
+        if (decision.kind() == PermissionGate.Kind.ASK) {
             queue.offer(new Event.Completed(call.id(),
                     "tool requires user input (ask not supported in streaming executor)", true));
             return;
@@ -950,11 +947,11 @@ public class StreamingToolExecutor {
                 call.name(), call.id(),
                 appState != null && appState.permissionMode() != null
                         ? appState.permissionMode().name() : "?");
-        Map<String, Object> finalInput = ((PermissionResult.Allow) pr).updatedInput();
+        Map<String, Object> finalInput = decision.updatedInput();
         // R388l: the user's approval comment, if they attached one. It is
         // appended to the tool_result further down so the model reads it on
         // the same turn as the tool's output.
-        String allowNote = ((PermissionResult.Allow) pr).note();
+        String allowNote = decision.note();
         // R266h: early-reject when the model emitted a tool_use
         // with missing required parameters. Prior round the
         // input was forwarded to tool.call() and the tool itself
@@ -1247,32 +1244,32 @@ public class StreamingToolExecutor {
         // for the rationale (the previous version skipped the engine's
         // policy, so ACCEPT_TASK / BYPASS_PERMISSIONS modes were dead
         // code in the streaming path).
-        org.aethercode.core.permission.PermissionResult pr = null;
-        if (policy != null) {
-            try { pr = policy.check(tool, call.input(), ctx).get(); }
-            catch (Exception e) {
-                LOG.warn("policy.check threw for {}: {}", call.name(), e.toString());
-                pr = null;
-            }
+        // ★ R489: THE SAME GATE AS THE QUEUE PATH ABOVE ★ one judgement, two
+        // observation paths.  The side effects (the counters) stay here.
+        PermissionGate.Decision decision =
+                PermissionGate.evaluate(policy, tool, call.input(), ctx);
+        if (decision.policyError() != null) {
+            LOG.warn("policy.check threw for {}: {}", call.name(),
+                    decision.policyError().toString());
         }
-        if (pr == null) {
-            try { pr = tool.checkPermissions(call.input(), ctx).get(); }
-            catch (Exception e) {
-                sink.accept(new Event.Completed(call.id(), "permission check failed: " + e.getMessage(), true));
-                batchAbort.set(true);
-                return;
-            }
+        if (decision.kind() == PermissionGate.Kind.ERROR) {
+            Throwable cause = decision.toolCheckError();
+            sink.accept(new Event.Completed(call.id(),
+                    "permission check failed: " + (cause == null ? "unknown" : cause.getMessage()),
+                    true));
+            batchAbort.set(true);
+            return;
         }
-        if (pr instanceof org.aethercode.core.permission.PermissionResult.Deny d) {
+        if (decision.kind() == PermissionGate.Kind.DENY) {
             // ★ R466: same refusal, same counter ★ the sink-based path is
             // the newer observation model, so both paths feed the metric.
             if (metricsCollector != null) {
                 metricsCollector.incPermissionDeny();
             }
-            sink.accept(new Event.Completed(call.id(), d.message(), true));
+            sink.accept(new Event.Completed(call.id(), decision.message(), true));
             return;
         }
-        if (pr instanceof org.aethercode.core.permission.PermissionResult.Ask) {
+        if (decision.kind() == PermissionGate.Kind.ASK) {
             sink.accept(new Event.Completed(call.id(),
                     "tool requires user input (ask not supported in streaming executor)", true));
             return;
@@ -1287,11 +1284,11 @@ public class StreamingToolExecutor {
                 call.name(), call.id(),
                 appState != null && appState.permissionMode() != null
                         ? appState.permissionMode().name() : "?");
-        Map<String, Object> finalInput = ((org.aethercode.core.permission.PermissionResult.Allow) pr).updatedInput();
+        Map<String, Object> finalInput = decision.updatedInput();
         // R388l: the user's approval comment, if they attached one. Same
         // contract as the queue-based path above — the comment rides on the
         // tool_result so the model reads it next to the tool's output.
-        String allowNote = ((org.aethercode.core.permission.PermissionResult.Allow) pr).note();
+        String allowNote = decision.note();
         // R266h: see the early-reject comment in the parallel
         // branch above. The sink-based path is the newer
         // observation model; both must reject missing-params

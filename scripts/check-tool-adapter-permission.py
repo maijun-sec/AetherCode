@@ -32,8 +32,9 @@ paths cannot collapse into one ungated path).
 INVARIANTS
 ==========
 
-  1. the adapter asks the policy BEFORE it runs the tool;
-  2. the adapter does not skip the tool's own ``checkPermissions``;
+  1. the adapter asks the SHARED GATE before it runs the tool;
+  2. the adapter does not ask the tool's own ``checkPermissions``
+     itself (that question belongs to the gate);
   3. a DENY and an ASK both stop the call (the ASK fails closed --
      this path cannot put a question in front of the user);
   4. the spring-ai client hands the policy down to the adapter;
@@ -42,9 +43,18 @@ INVARIANTS
      captured reference would keep judging by the old one;
   6. the adapter's ``CallContext`` carries the real session id, not a
      literal;
-  7. the engine's own executor still asks the policy (the live path
-     stays gated);
+  7. the engine's own executor still asks the shared gate, and it asks
+     it BEFORE it runs the tool (the live path stays gated);
   8. the gate sees something (no vacuous truth).
+
+★ R489: THE SUBJECT OF RULES 1, 2 AND 7 MOVED ★ the judgement now lives
+in ``PermissionGate``, so the QUESTIONS those rules ask are unchanged --
+"is the call judged before the tool runs?" -- but the thing they look
+for is the gate, not a policy call.  A rule that loses its subject has
+to be re-anchored on the subject that replaced it; it does not get to
+disappear with it.  (The gate's OWN shape -- it asks the policy once
+and the tool once, and it counts nothing -- is measured by
+``scripts/check-permission-gate.py``.)
 
 ★ WHY THE SOURCE ★ the Java module tests are not in the gate manifest,
 so an invariant only they know about is an invariant the fast gates
@@ -233,14 +243,14 @@ def run_checks(root):
 
     body = method_body(adapter, ADAPTER_CALL)
 
-    # ---- I1: the policy is asked BEFORE the tool runs ------------------
+    # ---- I1: the SHARED GATE is asked BEFORE the tool runs --------------
     checked += 1
     if not body:
         problems.append(
             "1. NOT MEASURED: the adapter's call(String) could not be located -- "
             "the judgement would be vacuous")
     else:
-        i_policy = body.find("policy.check(")
+        i_policy = body.find("PermissionGate.evaluate(")
         i_call = body.find("tool.call(")
         if i_call < 0:
             problems.append(
@@ -248,26 +258,27 @@ def run_checks(root):
                 "the anchor is wrong")
         elif i_policy < 0:
             problems.append(
-                "1. the adapter runs the tool without asking the permission "
-                "policy -- the second tool-execution path is ungated")
+                "1. the adapter runs the tool without asking the shared "
+                "permission gate -- the second tool-execution path is ungated")
         elif i_policy > i_call:
             problems.append(
-                "1. the adapter runs the tool BEFORE it asks the permission "
-                "policy -- the order is what makes the gate a gate")
+                "1. the adapter runs the tool BEFORE it asks the shared "
+                "permission gate -- the order is what makes the gate a gate")
 
-    # ---- I2: the tool's own check is not skipped ------------------------
+    # ---- I2: the tool's own check is asked by the GATE, not here --------
     checked += 1
-    if body and "tool.checkPermissions(" not in body:
+    if body and "tool.checkPermissions(" in body:
         problems.append(
-            "2. the adapter never asks the tool's own checkPermissions -- a "
-            "tool that guards itself is not guarded on this path")
+            "2. the adapter asks the tool's own checkPermissions itself -- a "
+            "tool that guards itself is guarded by the shared gate, and a "
+            "second copy of that judgement drifts without anything going red")
 
     # ---- I3: a DENY and an ASK both stop the call -----------------------
     checked += 1
     if body:
         i_call = body.find("tool.call(")
-        for label, needle in (("DENY", "instanceof PermissionResult.Deny"),
-                              ("ASK", "instanceof PermissionResult.Ask")):
+        for label, needle in (("DENY", "PermissionGate.Kind.DENY"),
+                              ("ASK", "PermissionGate.Kind.ASK")):
             i = body.find(needle)
             if i < 0:
                 problems.append(
@@ -359,10 +370,17 @@ def run_checks(root):
 
     # ---- I7: the engine's own path is still gated ----------------------
     checked += 1
-    if "policy.check(" not in executor:
+    i_gate = executor.find("PermissionGate.evaluate(")
+    if i_gate < 0:
         problems.append(
-            "7. the engine's own executor no longer asks the policy -- the "
-            "live tool-execution path would be ungated")
+            "7. the engine's own executor no longer asks the shared permission "
+            "gate -- the live tool-execution path would be ungated")
+    else:
+        i_tool = executor.find("tool.call(")
+        if i_tool >= 0 and i_gate > i_tool:
+            problems.append(
+                "7. the engine's own executor runs the tool BEFORE it asks the "
+                "shared permission gate -- the order is what makes the gate a gate")
 
     # ---- I8: the gate sees something -----------------------------------
     checked += 1
@@ -375,40 +393,19 @@ def run_checks(root):
 
 # ------------------------------------------------------------------ reverse
 REVERSE_MUTATIONS = [
-    ("1. the adapter stops asking the policy",
+    ("1. the adapter stops asking the shared gate",
      ADAPTER_REL,
-     "                PermissionResult pr = null;\n"
-     "                PermissionPolicy policy = policySupplier == null ? null : policySupplier.get();\n"
-     "                if (policy != null) {\n"
-     "                    try {\n"
-     "                        pr = policy.check(tool, args, ctx).get();\n"
-     "                    } catch (Exception e) {\n"
-     '                        LOG.warn("permission check threw for {}: {}", name, e.toString());\n'
-     "                        pr = null;\n"
-     "                    }\n"
-     "                }\n",
-     "                PermissionResult pr = null;\n"),
-    ("2. the adapter stops asking the tool's own check",
+     "                PermissionGate.Decision decision = PermissionGate.evaluate(\n",
+     "                PermissionGate.Decision decision = null;\n"),
+    ("2. the adapter asks the tool's own check itself",
      ADAPTER_REL,
-     "                if (pr == null) {\n"
-     "                    try {\n"
-     "                        pr = tool.checkPermissions(args, ctx).get();\n"
-     "                    } catch (Exception e) {\n"
-     '                        return "ERROR: permission check failed: "\n'
-     '                                + e.getClass().getSimpleName() + ": " + e.getMessage();\n'
-     "                    }\n"
-     "                }\n",
-     ""),
+     "                PermissionGate.Decision decision = PermissionGate.evaluate(\n",
+     "                tool.checkPermissions(args, ctx).get();\n"
+     "                PermissionGate.Decision decision = PermissionGate.evaluate(\n"),
     ("3. an ASK no longer stops the call",
      ADAPTER_REL,
-     "                if (pr instanceof PermissionResult.Ask a) {\n"
-     "                    // this path cannot put a question in front of the user,\n"
-     "                    // so an ASK fails closed.\n"
-     '                    return "ERROR: permission required: " + a.question();\n'
-     "                }\n",
-     "                if (pr instanceof PermissionResult.Ask a) {\n"
-     '                    LOG.warn("ask: {}", a.question());\n'
-     "                }\n"),
+     '                    return "ERROR: permission required: " + decision.message();\n',
+     '                    LOG.warn("ask: {}", decision.message());\n'),
     ("4. the client stops handing the policy down",
      CLIENT_REL,
      "                callbacks.add(ToolAdapter.adapt(t, this.appState, this, this.subagentEngine,\n"
@@ -439,10 +436,11 @@ REVERSE_MUTATIONS = [
      '                String sessionId = appState == null ? "spring-ai" : appState.sessionId();\n'
      "                Tool.CallContext ctx = new Tool.CallContext(sessionId, null, extras);\n",
      '                Tool.CallContext ctx = new Tool.CallContext("spring-ai", null, extras);\n'),
-    ("7. the engine's own executor stops asking the policy",
+    ("7. the engine's own executor stops asking the shared gate",
      EXECUTOR_REL,
-     "policy.check(tool, call.input(), ctx).get()",
-     'PermissionResult.Deny.of("mutated")'),
+     "        PermissionGate.Decision decision =\n"
+     "                PermissionGate.evaluate(policy, tool, call.input(), ctx);\n",
+     "        PermissionGate.Decision decision = null;\n"),
     ("8. a client that arrives later carries no policy",
      ENGINE_REL,
      "            sac.appState(this.appState);\n"
@@ -460,8 +458,8 @@ REVERSE_MUTATIONS = [
      "            // snapshot: the wiring is per-CLIENT, not per-ENGINE.\n"),
     ("9. the refusal wording changes (MUST STAY GREEN)",
      ADAPTER_REL,
-     '                    return "ERROR: permission denied: " + d.message();\n',
-     '                    return "ERROR: the permission policy refused this call: " + d.message();\n'),
+     '                    return "ERROR: permission denied: " + decision.message();\n',
+     '                    return "ERROR: the permission policy refused this call: " + decision.message();\n'),
 ]
 
 

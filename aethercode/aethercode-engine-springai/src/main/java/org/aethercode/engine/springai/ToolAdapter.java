@@ -22,8 +22,8 @@
 
 package org.aethercode.engine.springai;
 
+import org.aethercode.core.engine.PermissionGate;
 import org.aethercode.core.engine.PermissionPolicy;
-import org.aethercode.core.permission.PermissionResult;
 import org.aethercode.core.tool.Tool;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
@@ -183,40 +183,34 @@ public final class ToolAdapter {
                 // not exist.
                 String sessionId = appState == null ? "spring-ai" : appState.sessionId();
                 Tool.CallContext ctx = new Tool.CallContext(sessionId, null, extras);
-                // ★ R483: the permission gate ★ the same shape the engine's
-                // StreamingToolExecutor uses, so a tool call is judged the
-                // same way whichever path executes it: the policy first,
-                // then the tool's own check when the policy took no
-                // position (a policy that threw counts as no position).
-                PermissionResult pr = null;
-                PermissionPolicy policy = policySupplier == null ? null : policySupplier.get();
-                if (policy != null) {
-                    try {
-                        pr = policy.check(tool, args, ctx).get();
-                    } catch (Exception e) {
-                        LOG.warn("permission check threw for {}: {}", name, e.toString());
-                        pr = null;
-                    }
+                // ★ R489: THE JUDGEMENT LIVES IN ONE PLACE ★ this path asks
+                // the SAME gate the engine's executor asks, so a tool call is
+                // judged the same way whichever path executes it.  Before
+                // R489 the adapter carried its own copy of the judgement --
+                // a second answer to "may this call proceed?" that could
+                // drift from the first one without anything going red.
+                PermissionGate.Decision decision = PermissionGate.evaluate(
+                        policySupplier == null ? null : policySupplier.get(),
+                        tool, args, ctx);
+                if (decision.policyError() != null) {
+                    LOG.warn("permission check threw for {}: {}", name,
+                            decision.policyError().toString());
                 }
-                if (pr == null) {
-                    try {
-                        pr = tool.checkPermissions(args, ctx).get();
-                    } catch (Exception e) {
-                        return "ERROR: permission check failed: "
-                                + e.getClass().getSimpleName() + ": " + e.getMessage();
-                    }
+                if (decision.kind() == PermissionGate.Kind.ERROR) {
+                    Throwable cause = decision.toolCheckError();
+                    return "ERROR: permission check failed: "
+                            + (cause == null ? "unknown"
+                                    : cause.getClass().getSimpleName() + ": " + cause.getMessage());
                 }
-                if (pr instanceof PermissionResult.Deny d) {
-                    return "ERROR: permission denied: " + d.message();
+                if (decision.kind() == PermissionGate.Kind.DENY) {
+                    return "ERROR: permission denied: " + decision.message();
                 }
-                if (pr instanceof PermissionResult.Ask a) {
+                if (decision.kind() == PermissionGate.Kind.ASK) {
                     // this path cannot put a question in front of the user,
                     // so an ASK fails closed.
-                    return "ERROR: permission required: " + a.question();
+                    return "ERROR: permission required: " + decision.message();
                 }
-                if (pr instanceof PermissionResult.Allow allow) {
-                    args = allow.updatedInput();
-                }
+                args = decision.updatedInput();
                 try {
                     Tool.ToolResult result;
                     CompletableFuture<Tool.ToolResult> fut = tool.call(args, ctx);

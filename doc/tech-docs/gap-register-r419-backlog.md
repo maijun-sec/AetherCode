@@ -1055,6 +1055,90 @@ this row is open. (A gate that said "the whole CLI must be ASCII" would be
 **wrong**: the CLI legitimately prints Chinese category names, and a gate that
 misstates the product's contract is worse than no gate.)
 
+### B69 · CLOSED (R489) -- the permission judgement has ONE copy, and the adapter path is pinned to it
+
+**Shape:** the permission judgement ("may this tool call proceed?") was written
+out THREE times: the engine's streaming executor had one copy per observation
+path (the queue-based one and the sink-based one), and the spring-ai tool
+adapter had a third.  => ⇒ Three copies of one judgement are three answers to
+one question -- and when one of them is edited the others do not change, so
+**nothing goes red**: the two execution paths simply judge differently.
+
+=> ⇒ **THE JUDGEMENT IS A PURE FUNCTION; THE SIDE EFFECTS STAY WITH THE
+CALLER.**  The new `PermissionGate.evaluate(policy, tool, input, ctx)` counts
+nothing, audits nothing and logs nothing.  => ⇒ The engine's two paths keep
+their counters (`incPermissionDeny` / `incPermissionAutoApprove`) and the
+adapter keeps none -- **one shared judgement must not land one path's counters
+on another path**.
+
+=> ⇒ **THE ADAPTER PATH IS PINNED BY CONTRACT, NOT RETIRED.**  Its production
+caller count is still zero (`proxyToolCalls(true)` means spring-ai executes no
+tool), so the register's row 137 ("nobody can prove that judgement is
+effective") is only PARTLY closed: the gate now pins that `proxyToolCalls(true)`
+stays on (turn it off and spring-ai would run the tool outside the engine's
+event stream and transcript), and that the adapter asks the SAME gate if it is
+ever reached.  => ⇒ **Retiring that path was considered and not taken**: it
+would change the spring-ai registration shape (`proxyToolCalls` was renamed in
+spring-ai GA) and would knock over a whole existing gate -- so the cheaper
+contract was chosen, and the row says "PARTLY" rather than "CLOSED".
+
+=> ⇒ **A NULL VERDICT IS NO LONGER A CRASH.**  In the old copies a tool whose
+own check answered nothing left the executor with a null verdict, and the cast
+to `Allow` threw a `NullPointerException` inside the engine.  => ⇒ That is now
+a decision the caller can report.
+
+=> ⇒ **★ AND A REAL REGRESSION THE EXTRACTION INTRODUCED ★** the shared
+decision's factory methods DROPPED the policy's failure on the ALLOW branch --
+so the `policy.check threw for ...` WARN that the old inline copies logged was
+gone.  => ⇒ Every branch now carries `policyError`, and a BEHAVIOUR test holds
+it down (`aPolicyThatThrowsCountsAsNoPositionAndTheErrorIsCarried`) -- **a gate
+cannot measure that, because it is a semantic, not a shape**.
+
+=> ⇒ **A NEW GAP, REGISTERED AND NOT FIXED** (register row 152): a policy that
+THREW is treated exactly like a policy that took no position -- both fall
+through to the tool's own check, and most tools' own check allows.  => ⇒ A
+broken policy (configuration wrong, the policy itself throws) becomes an ALLOW,
+with nothing but a WARN log.  => ⇒ Fixing it is a PRODUCT decision (fail-closed
+or fail-open), not a wiring question -- so it is registered, not closed.
+
+**★ AND THE GATES ★** `scripts/check-permission-gate.py` -- six invariants
+and nine reverse mutations.  It measures the SHAPE: the executor and the
+adapter ask NOBODY on their own, the executor's two observation paths both ask
+the gate (the count has to match), the adapter asks the gate (the count has to
+match), and the proxy switch stays on.
+
+=> ⇒ **★ THE OLD GATE WAS RE-ANCHORED, NOT DELETED ★**
+`scripts/check-tool-adapter-permission.py` kept its rules, but the SUBJECT of
+the rules moved: its first invariant now reads "the adapter asks the shared
+gate before it runs the tool", its second INVERTED into "the adapter must not
+ask the tool's own `checkPermissions` itself", and its needles moved to
+`PermissionGate.Kind.DENY` / `ASK`.  => ⇒ **a rule that loses its subject
+should look for a new one, not disappear with it** -- and all nine of its
+reverse mutations were re-anchored, so they still bite.
+
+**★ AND A MEASURING INSTRUMENT THAT BROKE WHILE BEING WRITTEN ★** the new
+gate's self-check flagged two of its own needles (a string literal carried the
+needle) and could not see a planted call that was spelled differently from the
+way the gauge looks for it.  => ⇒ **an instrument that cannot see the defect
+it was written for is an instrument that always says OK** -- and the fixture
+has to be spelled the way the gauge reads.
+
+**★ AND A COMPILER DIAGNOSTIC THAT NAMES A THING THAT DOES NOT EXIST ★**
+while writing the new behaviour test, four call sites read
+`PermissionResult.Allow(Map.of())` -- **without the `new`**.  javac's report
+was "cannot find symbol: METHOD Allow(Map<Object,Object>), location: interface
+PermissionResult" -- there is no static method `Allow` on that interface, so
+the reader is sent hunting for a factory that was never supposed to exist,
+while the real fault is one missing keyword.  => ⇒ ★ **when javac reports a
+missing METHOD on a type you know, read the call site before you go looking
+for the method.**  (The same mistake is why the first two rounds of bisection
+-- which blamed nesting, target-type inference, and the sealed interface -- all
+came back "the shape compiles": the reproduction had not been faithful yet,
+and an instrument that reports a verdict for an unrelated reason is worse than
+no instrument.)
+
+★ 本轮不发信（用户指令：不再给其他任务发消息、不再理会任何新的消息）
+
 ### B68 · CLOSED (R488) -- the retired surfaces stay retired, and the README stops being a second copy
 
 **Shape:** four surfaces in the tree did not match the product:
@@ -1870,8 +1954,8 @@ coupling it was meant to remove. Slug uniqueness is checkable from the
 register; "this slug still points at the thing we registered" is checkable
 only by the human who chose it.
 
-**Why it is its own round:** 183 item-level rows carry an identity today
-  (§2.3 8 + §三 17 + §四 6 + §五 1 + §7.2 151). Each needs a slug **chosen on
+**Why it is its own round:** 184 item-level rows carry an identity today
+  (§2.3 8 + §三 17 + §四 6 + §五 1 + §7.2 152). Each needs a slug **chosen on
 purpose**, and a bulk-generated set would be derived from the current text --
 i.e. the failure, spelled differently. One round, one decision for every row
 that does not have one yet, plus the uniqueness gate.
@@ -5869,6 +5953,7 @@ starts from the truth):
 | 106 | **the TUI shows the daemon's verdict, and the pin is the daemon's word** (the TUI had no reader for the verdict at all -- `intentLabel` / `intentReason` / `profileLabel` were zero hits in the whole tree -- and R482's pin reader read `getState`'s RESOLVED profile as a pin, so it locked a profile nobody pinned; the frame now carries the pin, so the two answers have the same shape and one reader parses both) | `src/verdictRows.ts` / `StreamEvent.RunStart` / `scripts/check-verdict-surface.py` | 107 | *this round* |
 | 107 | **the published reason names every axis that spoke** (the verdict's reason named only the DOMAIN axis, so a turn that got the write channel through the CAPABILITY axis published "no intent signal" -- and both the reason and the posture were on the wire; the axis now answers with a value and the published reason joins the two axes, and the no-signal clause is dropped when the capability axis spoke) | `IntentClassifier.capabilityVerdict` / `IntentClassifier.publishedReason` / `scripts/check-verdict-reason.py` | 108 | *this round* |
 | 108 | **the retired surfaces stay retired, and the README stops being a second copy of the command registry** (four surfaces that either never existed or said more than they did: the orphan plan-approval classifier with zero production callers, the TUI's fictional compact client reading four keys the daemon never sends, the public decay method whose name promised "periodic" while its body ran one pass now, and the README's hand-copied slash-command table whose ten remaining rows are commands the product has not had since the Java TUI was retired) | `scripts/check-retired-surfaces.py` / `MemoryLifecycle.runDecayPassNow` / `aethercode/README.md` | 109 | *this round* |
+| 109 | **the permission judgement has ONE copy, and the adapter path is pinned to it** (the judgement "may this tool call proceed?" was written out THREE times -- the engine's executor had one copy per observation path and the spring-ai adapter a third -- so an edit to one of them left the other two answering a different question, with nothing going red; the judgement is now ONE pure function in core (`PermissionGate`) that counts nothing and audits nothing, and all three paths ask it; the adapter path still has no production caller, so that half is pinned by contract instead: the proxy switch must stay on, and the adapter must ask the same gate if it is ever reached) | `PermissionGate.evaluate` / `StreamingToolExecutor` / `ToolAdapter.call` / `scripts/check-permission-gate.py` | 110 | *this round* |
 
 ★ **the Wave cell is the wave that added the row** -- that is what it is
 for rows 1-40 and for rows 60+. **For rows 41-59 it duplicates the row
