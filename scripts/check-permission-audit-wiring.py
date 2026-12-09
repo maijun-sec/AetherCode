@@ -389,7 +389,7 @@ REVERSE_MUTATIONS = [
     ("3. the prompter stops recording the ask",
      PROMPTER_REL,
      "        audit(tool, input, new PermissionResult.Ask(question),\n"
-     "                PermissionAuditLog.ACTOR_SYSTEM, question);\n",
+     "                PermissionAuditLog.ACTOR_SYSTEM, question, null, riskLevel);\n",
      ""),
     ("4. the prompter credits the human for every verdict",
      PROMPTER_REL,
@@ -397,10 +397,10 @@ REVERSE_MUTATIONS = [
      "                            answeredByUser.get()\n"
      "                                    ? PermissionAuditLog.ACTOR_USER\n"
      "                                    : PermissionAuditLog.ACTOR_SYSTEM,\n"
-     "                            auditReason);\n",
+     "                            auditReason, decision.rememberedScope(), riskLevel);\n",
      "                    audit(tool, input, deny,\n"
      "                            PermissionAuditLog.ACTOR_USER,\n"
-     "                            auditReason);\n"),
+     "                            auditReason, decision.rememberedScope(), riskLevel);\n"),
     ("5. the CLI stops enabling the trail",
      MAIN_REL,
      "            org.aethercode.permission.PermissionAuditLog audit =\n"
@@ -423,9 +423,9 @@ REVERSE_MUTATIONS = [
     ("9. the ASK decision loses its producer",
      PROMPTER_REL,
      "        audit(tool, input, new PermissionResult.Ask(question),\n"
-     "                PermissionAuditLog.ACTOR_SYSTEM, question);\n",
+     "                PermissionAuditLog.ACTOR_SYSTEM, question, null, riskLevel);\n",
      "        audit(tool, input, new PermissionResult.Allow(input),\n"
-     "                PermissionAuditLog.ACTOR_SYSTEM, question);\n"),
+     "                PermissionAuditLog.ACTOR_SYSTEM, question, null, riskLevel);\n"),
     ("10. the reason wording changes (MUST STAY GREEN)",
      POLICY_REL,
      '            auditDecision(tool, allow, "no prompter installed: auto-allow", input);',

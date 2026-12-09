@@ -60,6 +60,9 @@ import {
   EMPTY_GRANTS_FILTER,
   type GrantsFilterValue,
 } from '../components/permissions/GrantsFilter';
+// R492: the PERMISSION trail. The daemon writes a row for every tool
+// call it rules on; this is where a person reads them back.
+import { AuditTrail } from '../components/permissions/AuditTrail';
 import './SettingsPage.css';
 
 type Tab = 'permissions' | 'models' | 'workflows';
@@ -234,6 +237,7 @@ function PermissionsTab() {
           )}
         </>
       )}
+      <AuditTrail />
     </section>
   );
 }

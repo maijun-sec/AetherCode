@@ -36,6 +36,7 @@ import { defaultRpcClient, JsonRpcClient } from './client';
 import type {
   GrantsListResult,
   ModelCatalog,
+  PermissionAuditResult,
   SessionDetail,
   SessionListResult,
   SessionTokens,
@@ -96,6 +97,14 @@ export const qkeys = {
   sessionDetail: (id: string | null) => ['sessionDetail', id] as const,
   sessionTokens: (id: string | null) => ['sessionTokens', id] as const,
   grants: (scope?: string) => ['grants', scope ?? 'all'] as const,
+  permissionAudit: (opts?: {
+    limit?: number;
+    tool?: string;
+    decision?: string;
+    actor?: string;
+    risk?: string;
+    scope?: string;
+  }) => ['permissionAudit', opts ?? {}] as const,
   models: () => ['model', 'list'] as const,
   workflows: () => ['workflow', 'list'] as const,
 };
@@ -170,6 +179,33 @@ export function useGrantsList(scope?: string): UseQueryResult<GrantsListResult> 
   return useQuery({
     queryKey: qkeys.grants(scope),
     queryFn: () => client.call<GrantsListResult>('grants/list', { scope }),
+  });
+}
+
+/** `permission/audit` — the PERMISSION trail's read side.
+ *
+ *  ★ THE TRAIL HAD A WRITER AND NO READER ★ the daemon writes a row
+ *  for every tool call it rules on, and until R492 nothing in the
+ *  product read them back -- so "which high-risk calls did this
+ *  project approve last week?" could only be answered by hand, with a
+ *  text editor.
+ *
+ *  ★ THE PARAMETERS ARE THE DAEMON'S ★ the daemon owns the query
+ *  vocabulary (`PermissionAuditQuery` in the permission module), so
+ *  the desktop sends the names the daemon reads and does not keep a
+ *  copy of the rules. */
+export function usePermissionAudit(opts?: {
+  limit?: number;
+  tool?: string;
+  decision?: string;
+  actor?: string;
+  risk?: string;
+  scope?: string;
+}): UseQueryResult<PermissionAuditResult> {
+  const client = useRpc();
+  return useQuery({
+    queryKey: qkeys.permissionAudit(opts),
+    queryFn: () => client.call<PermissionAuditResult>('permission/audit', { ...opts }),
   });
 }
 

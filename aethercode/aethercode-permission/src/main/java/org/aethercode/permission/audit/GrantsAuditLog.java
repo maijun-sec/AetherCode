@@ -65,27 +65,29 @@ import java.util.concurrent.locks.ReentrantLock;
  * separate piece of work, and until it exists this class must not
  * advertise one.
  *
- * <p>Three event kinds:
+ * <p>★ R492: ONE EVENT KIND ★ this log used to advertise three --
+ * {@code CREATED}, {@code REVOKED} and {@code PROMPTED} -- and only
+ * {@code REVOKED} ever had a producer: nothing in the product created
+ * a grant (the consent answer installs a rule in the LIVE policy, not
+ * a record in the grant store) and nothing called the prompted writer.
+ * Two kinds that nothing emits are two promises nobody keeps, so they
+ * are retired.
+ *
+ * <p>★ WHERE THE "PROMPTED" FACT WENT ★ the answer to a consent
+ * prompt -- including the scope it remembered at -- is recorded on the
+ * PERMISSION trail ({@code org.aethercode.permission.PermissionAuditLog}),
+ * which is the trail that every tool call actually lands in.  Writing
+ * it here as well would have been the same event in two files, and two
+ * files telling the same story drift.
+ *
+ * <p>One event kind:
  * <ul>
- *   <li>{@link EventKind#CREATED} — a {@link Grant} was
- *       added to a {@code grants.json} (T-261). The record
- *       carries the full grant payload so an analyst can
- *       see exactly which scope + category + decision +
- *       reason the user picked.</li>
  *   <li>{@link EventKind#REVOKED} — a grant was removed
  *       via {@code permission/revoke} or
  *       {@code permission/clear} (T-262). The record
  *       carries the grant id + the original scope /
  *       category so the audit trail is still readable
  *       after the grant is gone.</li>
- *   <li>{@link EventKind#PROMPTED} — a consent prompt
- *       was answered, with the outcome (allow / deny) +
- *       the option the user picked (T-263). The record
- *       also carries the categorisation's matched
- *       rules so an analyst can see "the user denied
- *       rm -rf even though the categoriser flagged it
- *       as high risk" without needing the full
- *       category list.</li>
  * </ul>
  *
  * <p>Wire format (one JSON object per line):
@@ -93,15 +95,13 @@ import java.util.concurrent.locks.ReentrantLock;
  * {
  *   "ts":         1700000000000,                // epoch ms
  *   "user":       "alice",                      // who (or "system" if null)
- *   "kind":       "created" | "revoked" | "prompted",
+ *   "kind":       "revoked",
  *   "scope":      "session" | "project" | "user" | null,
  *   "scopeId":    "sess-1" | null,
  *   "category":   "shell.command" | null,
  *   "decision":   "allow" | "deny" | null,
- *   "reason":     "user-picked" | null,
- *   "grantId":    "abc..." | null,
- *   "matchedRules": ["shell.destructive"] | [],
- *   "callSummary": "rm -rf /" | null
+ *   "reason":     "revoked by alice" | null,
+ *   "grantId":    "abc..." | null
  * }
  * </pre>
  *
@@ -128,11 +128,12 @@ public final class GrantsAuditLog {
     /** Wire name of the log file (constant so callers don't drift). */
     public static final String FILE_NAME = "grants.log.jsonl";
 
-    /** The three event kinds. Wire names are lower-case. */
+    /** The event kinds. Wire names are lower-case.
+     *
+     *  <p>★ R492: ONE KIND ★ {@code CREATED} and {@code PROMPTED}
+     *  are gone -- nothing produced them (see the class javadoc). */
     public enum EventKind {
-        CREATED("created"),
-        REVOKED("revoked"),
-        PROMPTED("prompted");
+        REVOKED("revoked");
 
         private final String wire;
         EventKind(String wire) { this.wire = wire; }
@@ -153,14 +154,12 @@ public final class GrantsAuditLog {
     }
 
     /**
-     * One line of the JSONL log. Public so the audit
-     * "review" pane and tests can re-hydrate a snapshot
-     * for display.
+     * One line of the JSONL log. Public so an analyst (and the
+     * tests) can re-hydrate a snapshot for display.
      */
     @JsonIgnoreProperties(ignoreUnknown = true)
     @JsonPropertyOrder({"ts", "user", "kind", "scope", "scopeId",
-            "category", "decision", "reason", "grantId",
-            "matchedRules", "callSummary"})
+            "category", "decision", "reason", "grantId"})
     public record Entry(
             @JsonProperty("ts") long ts,
             @JsonProperty("user") String user,
@@ -170,24 +169,15 @@ public final class GrantsAuditLog {
             @JsonProperty("category") String category,
             @JsonProperty("decision") GrantDecision decision,
             @JsonProperty("reason") String reason,
-            @JsonProperty("grantId") String grantId,
-            @JsonProperty("matchedRules") List<String> matchedRules,
-            @JsonProperty("callSummary") String callSummary
+            @JsonProperty("grantId") String grantId
     ) {
 
         @JsonCreator
         public Entry {
-            // Normalise nulls — an absent field reads as
-            // null in Jackson, but the JSONL "review"
-            // pane expects an empty list rather than null
-            // for matchedRules. We do it in the compact
+            // Normalise nulls -- an absent field reads as
+            // null in Jackson. We do it in the compact
             // ctor so callers can rely on the record
             // being self-consistent.
-            if (matchedRules == null) {
-                matchedRules = List.of();
-            } else {
-                matchedRules = List.copyOf(matchedRules);
-            }
             if (user == null) {
                 user = "system";
             }
@@ -226,34 +216,6 @@ public final class GrantsAuditLog {
     }
 
     // ------------------------------------------------------------------
-    //  T-261 — log every grant created
-    // ------------------------------------------------------------------
-
-    /**
-     * Record that {@code grant} was just appended to a
-     * grants file. The {@code actor} is the user who made
-     * the decision (or "system" for CLI-driven grants).
-     */
-    public Entry logCreated(Grant grant, String actor) {
-        Objects.requireNonNull(grant, "grant");
-        Entry e = new Entry(
-                System.currentTimeMillis(),
-                actor,
-                EventKind.CREATED,
-                grant.scope(),
-                grant.scopeId(),
-                grant.category(),
-                grant.decision(),
-                grant.reason(),
-                grant.id(),
-                List.of(),
-                null
-        );
-        writeEntry(e);
-        return e;
-    }
-
-    // ------------------------------------------------------------------
     //  T-262 — log every grant revoked
     // ------------------------------------------------------------------
 
@@ -275,9 +237,7 @@ public final class GrantsAuditLog {
                 grant.category(),
                 grant.decision(),
                 "revoked by " + (actor == null ? "system" : actor),
-                grant.id(),
-                List.of(),
-                null
+                grant.id()
         );
         writeEntry(e);
         return e;
@@ -299,43 +259,11 @@ public final class GrantsAuditLog {
         return out;
     }
 
-    // ------------------------------------------------------------------
-    //  T-263 — log every consent prompt (allow/deny outcome)
-    // ------------------------------------------------------------------
-
-    /**
-     * Record a consent prompt outcome. The {@code scope} +
-     * {@code category} + {@code decision} are the option
-     * the user picked; {@code matchedRules} is the
-     * categoriser's rule trace so the audit shows
-     * <em>why</em> the prompt fired in the first place.
-     */
-    public Entry logPrompted(
-            GrantScope scope,
-            String scopeId,
-            String category,
-            GrantDecision decision,
-            String reason,
-            List<String> matchedRules,
-            String callSummary,
-            String actor
-    ) {
-        Entry e = new Entry(
-                System.currentTimeMillis(),
-                actor,
-                EventKind.PROMPTED,
-                scope,
-                scopeId,
-                category,
-                decision,
-                reason,
-                null,
-                matchedRules == null ? List.of() : matchedRules,
-                callSummary
-        );
-        writeEntry(e);
-        return e;
-    }
+    // ★ R492: T-261 (logCreated) and T-263 (logPrompted) ARE GONE ★
+    // neither ever had a producer: nothing in the product created a
+    // grant, and the consent answer -- the fact logPrompted was
+    // written for -- is recorded on the PERMISSION trail, which is the
+    // one every tool call actually lands in.  See the class javadoc.
 
     // ------------------------------------------------------------------
     //  Read
@@ -382,28 +310,22 @@ public final class GrantsAuditLog {
         return all.isEmpty() ? null : all.get(all.size() - 1);
     }
 
-    /** Snapshot stats — useful for the audit pane header. */
+    /** Snapshot stats — how many revocations the log holds. */
     public Map<String, Long> stats() {
         Map<String, Long> out = new LinkedHashMap<>();
-        long created = 0, revoked = 0, prompted = 0;
+        long revoked = 0;
         if (file == null) {
             out.put("total", 0L);
-            out.put("created", 0L);
             out.put("revoked", 0L);
-            out.put("prompted", 0L);
             return out;
         }
         for (Entry e : readAll()) {
             switch (e.kind()) {
-                case CREATED  -> created++;
                 case REVOKED  -> revoked++;
-                case PROMPTED -> prompted++;
             }
         }
-        out.put("total",    created + revoked + prompted);
-        out.put("created",  created);
-        out.put("revoked",  revoked);
-        out.put("prompted", prompted);
+        out.put("total",   revoked);
+        out.put("revoked", revoked);
         return out;
     }
 

@@ -172,11 +172,17 @@ class ConsentOptionMatrixTest {
         List<ConsentOption> opts = ConsentOptionMatrix.build(cat, "p");
         ConsentOption one = opts.get(0);
         ConsentOption two = opts.get(1);
-        // persistedScope() still returns SESSION for ONCE
-        // (used for the audit log) but the runtime should not
-        // actually write the grant to disk.
+        // ★ R492: the ONCE options carry the kind that says "this once".
+        // The old persistedScope() answered a DIFFERENT question with a
+        // rule of its own (ONCE came back as SESSION "for the audit log
+        // only"), it had no reader, and the one place that actually
+        // decides answered ONCE with nothing -- so it is retired.
         assertEquals(OptionKind.ONCE, one.kind());
         assertEquals(OptionKind.ONCE, two.kind());
+        for (java.lang.reflect.Method m : ConsentOption.class.getDeclaredMethods()) {
+            assertFalse("persistedScope".equals(m.getName()),
+                    "ConsentOption.persistedScope must be retired -- it disagreed with the live answer");
+        }
     }
 
     @Test

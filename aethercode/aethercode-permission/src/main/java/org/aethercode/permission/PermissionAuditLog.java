@@ -88,7 +88,15 @@ import java.util.concurrent.locks.ReentrantLock;
  * aethercode home ({@code <home>/permission-audit.jsonl}), owner
  * read/write only -- it carries the tool inputs (commands, paths), so
  * it is as sensitive as the session transcript.
- * {@link #readRecent(int)} and {@link #all()} read it back.
+ * {@link #all()} reads it back, and {@link PermissionAuditQuery} is the
+ * one place that says what a query MEANS (which rows match, in which
+ * order, up to how many).
+ *
+ * <p>★ R492: THE READ SIDE HAS A QUERY PATH ★ the trail used to be
+ * written and never read back by anything in the product -- a query
+ * could only be done by hand, with a text editor.  The query path is
+ * the {@code permission/audit} RPC, which returns entries (not raw
+ * lines) and filters them.
  *
  * <p>★ A BAD LINE DOES NOT COST THE WHOLE TRAIL ★ the log is
  * append-only and a crash can leave the last line truncated; that
@@ -118,6 +126,26 @@ public class PermissionAuditLog {
      * {@code ASK} is written by the prompter when it really puts the
      * question to a human (the risk auto-approver does NOT ask, so it
      * writes no ASK row).
+     *
+     * <p>★ R492: THE SCOPE AND THE RISK TRAVEL WITH THE DECISION ★ an
+     * ALLOW row that does not say WHETHER it is standing tells an
+     * auditor nothing: "allowed bash" and "allowed bash for this
+     * project from now on" are two different decisions, and only one of
+     * them changes what happens next time.
+     *
+     * <p>★ THE SCOPE IS WHAT ACTUALLY TOOK EFFECT ★ it is null when
+     * the decision was NOT remembered -- a one-off answer, an
+     * auto-approval, a rule the policy applied by itself, or a
+     * remembered answer whose rule could not be installed.  It is
+     * never the scope the user merely picked: the trail records what
+     * the runtime did, not what was tried (the same rule the actor
+     * follows -- a timeout is not a user's decision).
+     *
+     * <p>★ THE RISK IS WHAT THE CALL WAS CLASSIFIED AS ★ null when
+     * nothing classified it (the policy's own rule decisions).  It is
+     * the level the prompter computed, so a query can ask for "the
+     * high-risk calls that were approved" without re-deriving the
+     * risk from the recorded input.
      */
     public record Entry(
             Instant timestamp,
@@ -125,6 +153,8 @@ public class PermissionAuditLog {
             String actor,
             Decision decision,
             String reason,
+            String scope,
+            String riskLevel,
             Map<String, Object> input
     ) {
         public enum Decision { ALLOW, DENY, ASK }
@@ -232,6 +262,15 @@ public class PermissionAuditLog {
     }
 
     /**
+     * Record a decision that remembered nothing -- a rule the policy
+     * applied by itself, a mode's answer, a matrix verdict.
+     */
+    public synchronized Entry record(String toolName, PermissionResult result, String actor,
+                                     String reason, Map<String, Object> input) {
+        return record(toolName, result, actor, reason, null, null, input);
+    }
+
+    /**
      * Record a decision.
      *
      * @param toolName the tool that was called ("?" when unknown)
@@ -240,12 +279,17 @@ public class PermissionAuditLog {
      *                 {@link #ACTOR_USER}); null means "system"
      * @param reason   why; null falls back to the reason the result
      *                 itself carries
+     * @param scope    the scope the answer remembered AT, or null when
+     *                 the decision is not standing
+     * @param riskLevel the level the call was classified as, or null
+     *                 when nothing classified it
      * @param input    the call's input -- copied defensively
      * @return the recorded entry, or null when the trail is disabled
      *         (then nothing was kept, counted or written)
      */
     public synchronized Entry record(String toolName, PermissionResult result, String actor,
-                                     String reason, Map<String, Object> input) {
+                                     String reason, String scope, String riskLevel,
+                                     Map<String, Object> input) {
         Objects.requireNonNull(result, "result");
         Entry e = new Entry(
                 Instant.now(),
@@ -253,6 +297,8 @@ public class PermissionAuditLog {
                 actor == null || actor.isBlank() ? ACTOR_SYSTEM : actor,
                 toDecision(result),
                 reason == null ? reasonOf(result) : reason,
+                scope,
+                riskLevel,
                 copyInput(input)
         );
         // ★ A DISABLED TRAIL RECORDS NOTHING, AND COUNTS NOTHING ★ the
@@ -316,30 +362,6 @@ public class PermissionAuditLog {
         return out;
     }
 
-    /**
-     * The last {@code limit} lines of the file, newest first.
-     *
-     * <p>This is the read side of the trail: the file is what an
-     * operator (or the "review" pane) reads after the fact.
-     */
-    public List<String> readRecent(int limit) {
-        if (file == null || !Files.exists(file)) return List.of();
-        if (limit <= 0) return List.of();
-        try {
-            List<String> all = Files.readAllLines(file, StandardCharsets.UTF_8);
-            int n = Math.min(limit, all.size());
-            List<String> out = new ArrayList<>(n);
-            for (int i = all.size() - 1; i >= 0 && out.size() < n; i--) {
-                String line = all.get(i);
-                if (line != null && !line.isBlank()) out.add(line);
-            }
-            return out;
-        } catch (IOException e) {
-            LOG.warn("permission audit: read failed ({}): {}", file, e.toString());
-            return List.of();
-        }
-    }
-
     // ------------------------------------------------------------------
     //  internals
     // ------------------------------------------------------------------
@@ -390,6 +412,8 @@ public class PermissionAuditLog {
             m.put("actor", e.actor());
             m.put("decision", e.decision().name());
             m.put("reason", e.reason());
+            m.put("scope", e.scope());
+            m.put("riskLevel", e.riskLevel());
             m.put("input", e.input());
             String json = MAPPER.writeValueAsString(m);
             Files.writeString(file, json + "\n",
@@ -435,6 +459,8 @@ public class PermissionAuditLog {
                         (String) m.get("actor"),
                         Entry.Decision.valueOf((String) m.get("decision")),
                         (String) m.get("reason"),
+                        (String) m.get("scope"),
+                        (String) m.get("riskLevel"),
                         (Map<String, Object>) m.getOrDefault("input", Map.of())
                 );
                 inMemory.add(e);

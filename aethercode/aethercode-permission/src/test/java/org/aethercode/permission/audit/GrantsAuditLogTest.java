@@ -45,18 +45,19 @@ import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 /**
- * T-264 / design.md §3.5: every audit-log event kind
- * (created / revoked / prompted) and the read path.
+ * T-264 / design.md §3.5: the grant-store audit log.
+ *
+ * <p>★ R492: ONE EVENT KIND ★ the log used to advertise three --
+ * CREATED, REVOKED and PROMPTED -- and only REVOKED ever had a
+ * producer.  The two kinds that nothing emitted are gone, and this
+ * test pins that: the enum has one value, and the writers that
+ * produced the other two are gone from the class.
  *
  * <p>Coverage:
  * <ul>
- *   <li>T-261: {@code logCreated} writes a CREATED entry
- *       with the full grant payload.</li>
  *   <li>T-262: {@code logRevoked} + {@code logRevokedBulk}
  *       write REVOKED entries with the original grant
  *       details preserved.</li>
- *   <li>T-263: {@code logPrompted} writes a PROMPTED entry
- *       with the categoriser's matched rules.</li>
  *   <li>file-on-disk semantics: append + newline + UTF-8
  *       (one record per line).</li>
  *   <li>read path: round-trip; corrupt lines are skipped;
@@ -66,45 +67,11 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
  *   <li>JSON property order + field naming matches the
  *       design's wire shape (so a separate process can
  *       read the file).</li>
+ *   <li>★ R492: the retired writers and kinds are GONE (by
+ *       reflection, so a rename cannot hide them).</li>
  * </ul>
  */
 class GrantsAuditLogTest {
-
-    // ------------------------------------------------------------------
-    //  T-261 — logCreated
-    // ------------------------------------------------------------------
-
-    @Test
-    void logCreated_writesCreatedEntryWithGrantPayload(@TempDir Path tmp) {
-        GrantsAuditLog log = new GrantsAuditLog(tmp.resolve("audit.jsonl"));
-        Grant g = Grant.create(GrantScope.PROJECT, "proj-1",
-                "shell.command", GrantDecision.ALLOW, "ok", null);
-        Entry e = log.logCreated(g, "alice");
-
-        assertEquals(EventKind.CREATED, e.kind());
-        assertEquals(GrantScope.PROJECT, e.scope());
-        assertEquals("proj-1", e.scopeId());
-        assertEquals("shell.command", e.category());
-        assertEquals(GrantDecision.ALLOW, e.decision());
-        assertEquals("ok", e.reason());
-        assertEquals(g.id(), e.grantId());
-        assertEquals("alice", e.user());
-        assertTrue(e.ts() > 0L);
-        // The entry must also be persisted.
-        List<Entry> all = log.readAll();
-        assertEquals(1, all.size());
-        assertEquals(EventKind.CREATED, all.get(0).kind());
-        assertEquals(g.id(), all.get(0).grantId());
-    }
-
-    @Test
-    void logCreated_nullActorBecomesSystem(@TempDir Path tmp) {
-        GrantsAuditLog log = new GrantsAuditLog(tmp.resolve("audit.jsonl"));
-        Grant g = Grant.create(GrantScope.USER, "global",
-                "file.read", GrantDecision.ALLOW, "r", null);
-        Entry e = log.logCreated(g, null);
-        assertEquals("system", e.user());
-    }
 
     // ------------------------------------------------------------------
     //  T-262 — logRevoked
@@ -115,12 +82,16 @@ class GrantsAuditLogTest {
         GrantsAuditLog log = new GrantsAuditLog(tmp.resolve("audit.jsonl"));
         Grant g = Grant.create(GrantScope.PROJECT, "proj-1",
                 "shell.command", GrantDecision.DENY, "blocked", null);
-        log.logCreated(g, "alice");
         Entry e = log.logRevoked(g, "alice");
 
         assertEquals(EventKind.REVOKED, e.kind());
         assertEquals(g.id(), e.grantId());
         assertEquals(GrantDecision.DENY, e.decision());
+        assertEquals(GrantScope.PROJECT, e.scope());
+        assertEquals("proj-1", e.scopeId());
+        assertEquals("shell.command", e.category());
+        assertEquals("alice", e.user());
+        assertTrue(e.ts() > 0L);
         // Reason field carries "revoked by <actor>" so the
         // audit trail is self-explanatory even without the
         // event kind.
@@ -128,9 +99,18 @@ class GrantsAuditLogTest {
                 "reason should mention the actor, got: " + e.reason());
 
         List<Entry> all = log.readAll();
-        assertEquals(2, all.size());
-        assertEquals(EventKind.CREATED, all.get(0).kind());
-        assertEquals(EventKind.REVOKED, all.get(1).kind());
+        assertEquals(1, all.size());
+        assertEquals(EventKind.REVOKED, all.get(0).kind());
+        assertEquals(g.id(), all.get(0).grantId());
+    }
+
+    @Test
+    void logRevoked_nullActorBecomesSystem(@TempDir Path tmp) {
+        GrantsAuditLog log = new GrantsAuditLog(tmp.resolve("audit.jsonl"));
+        Grant g = Grant.create(GrantScope.USER, "global",
+                "file.read", GrantDecision.ALLOW, "r", null);
+        Entry e = log.logRevoked(g, null);
+        assertEquals("system", e.user());
     }
 
     @Test
@@ -155,45 +135,30 @@ class GrantsAuditLogTest {
     }
 
     // ------------------------------------------------------------------
-    //  T-263 — logPrompted
+    //  ★ R492 — the retired writers and kinds are gone
     // ------------------------------------------------------------------
 
     @Test
-    void logPrompted_writesPromptedEntryWithMatchedRules(@TempDir Path tmp) {
-        GrantsAuditLog log = new GrantsAuditLog(tmp.resolve("audit.jsonl"));
-        Entry e = log.logPrompted(
-                GrantScope.SESSION, "sess-1",
-                "shell.package_install",
-                GrantDecision.DENY,
-                "user denied wildcard",
-                List.of("shell.package_install.npm", "shell.destructive"),
-                "npm install --force",
-                "alice");
-        assertEquals(EventKind.PROMPTED, e.kind());
-        assertEquals(GrantScope.SESSION, e.scope());
-        assertEquals("shell.package_install", e.category());
-        assertEquals(GrantDecision.DENY, e.decision());
-        assertEquals("npm install --force", e.callSummary());
-        assertEquals(2, e.matchedRules().size());
-        assertEquals(List.of("shell.package_install.npm", "shell.destructive"),
-                e.matchedRules());
-        // The grantId is null for a prompt (no grant was
-        // created — the user denied the call).
-        assertNull(e.grantId());
+    void r492_theRetiredWritersAreGone() {
+        // ★ BY REFLECTION ★ a rename would keep a reference to the old
+        // name alive in the source, but the METHOD would be a new one
+        // with a new contract -- so the thing that has to be pinned is
+        // the ABSENCE of the method, not its behaviour.
+        assertThrowsNoMethod(GrantsAuditLog.class, "logCreated");
+        assertThrowsNoMethod(GrantsAuditLog.class, "logPrompted");
     }
 
     @Test
-    void logPrompted_nullMatchedRulesBecomesEmptyList(@TempDir Path tmp) {
-        GrantsAuditLog log = new GrantsAuditLog(tmp.resolve("audit.jsonl"));
-        Entry e = log.logPrompted(
-                GrantScope.SESSION, "sess",
-                "shell.command",
-                GrantDecision.ALLOW,
-                "allow-once",
-                null,
-                "ls",
-                "alice");
-        assertEquals(0, e.matchedRules().size());
+    void r492_theRetiredEventKindsAreGone() {
+        assertEquals(1, EventKind.values().length);
+        assertEquals(EventKind.REVOKED, EventKind.values()[0]);
+    }
+
+    private static void assertThrowsNoMethod(Class<?> type, String name) {
+        for (java.lang.reflect.Method m : type.getDeclaredMethods()) {
+            assertFalse(m.getName().equals(name),
+                    type.getSimpleName() + "." + name + " must be retired -- it had no producer");
+        }
     }
 
     // ------------------------------------------------------------------
@@ -206,13 +171,13 @@ class GrantsAuditLogTest {
         GrantsAuditLog log1 = new GrantsAuditLog(f);
         Grant g1 = Grant.create(GrantScope.PROJECT, "p",
                 "shell.command", GrantDecision.ALLOW, "r1", null);
-        log1.logCreated(g1, "alice");
+        log1.logRevoked(g1, "alice");
 
         // Re-open the same file: appends preserve history.
         GrantsAuditLog log2 = new GrantsAuditLog(f);
         Grant g2 = Grant.create(GrantScope.PROJECT, "p",
                 "file.write", GrantDecision.DENY, "r2", null);
-        log2.logCreated(g2, "bob");
+        log2.logRevoked(g2, "bob");
 
         assertEquals(2, log2.readAll().size());
 
@@ -230,7 +195,7 @@ class GrantsAuditLogTest {
         GrantsAuditLog log = new GrantsAuditLog(f);
         Grant g = Grant.create(GrantScope.PROJECT, "p",
                 "shell.command", GrantDecision.ALLOW, "r", null);
-        log.logCreated(g, "alice");
+        log.logRevoked(g, "alice");
         assertTrue(Files.exists(f));
     }
 
@@ -252,11 +217,10 @@ class GrantsAuditLogTest {
         Path f = tmp.resolve("audit.jsonl");
         Files.writeString(f,
                 "this is not json\n" +
-                        "{\"ts\":1,\"user\":\"u\",\"kind\":\"created\","
+                        "{\"ts\":1,\"user\":\"u\",\"kind\":\"revoked\","
                                 + "\"scope\":\"project\",\"scopeId\":\"p\","
                                 + "\"category\":\"c\",\"decision\":\"allow\","
-                                + "\"reason\":\"r\",\"grantId\":\"g\","
-                                + "\"matchedRules\":[]}\n",
+                                + "\"reason\":\"r\",\"grantId\":\"g\"}\n",
                 StandardCharsets.UTF_8);
         GrantsAuditLog log = new GrantsAuditLog(f);
         List<Entry> all = log.readAll();
@@ -272,12 +236,12 @@ class GrantsAuditLogTest {
 
         Grant g1 = Grant.create(GrantScope.PROJECT, "p",
                 "shell.command", GrantDecision.ALLOW, "r1", null);
-        log.logCreated(g1, "alice");
+        log.logRevoked(g1, "alice");
         assertEquals(1L, log.count());
 
         Grant g2 = Grant.create(GrantScope.PROJECT, "p",
                 "file.write", GrantDecision.DENY, "r2", null);
-        log.logCreated(g2, "bob");
+        log.logRevoked(g2, "bob");
         assertEquals(2L, log.count());
 
         Entry last = log.last();
@@ -286,20 +250,20 @@ class GrantsAuditLogTest {
     }
 
     @Test
-    void stats_returnsAllCounters(@TempDir Path tmp) {
+    void stats_returnsTheCounters(@TempDir Path tmp) {
         GrantsAuditLog log = new GrantsAuditLog(tmp.resolve("audit.jsonl"));
         Grant g = Grant.create(GrantScope.PROJECT, "p",
                 "shell.command", GrantDecision.ALLOW, "r", null);
-        log.logCreated(g, "alice");
         log.logRevoked(g, "alice");
-        log.logPrompted(GrantScope.SESSION, "s", "shell.command",
-                GrantDecision.ALLOW, "ok", List.of(), "ls", "alice");
+        log.logRevoked(g, "alice");
 
         Map<String, Long> s = log.stats();
-        assertEquals(3L, s.get("total"));
-        assertEquals(1L, s.get("created"));
-        assertEquals(1L, s.get("revoked"));
-        assertEquals(1L, s.get("prompted"));
+        assertEquals(2L, s.get("total"));
+        assertEquals(2L, s.get("revoked"));
+        // ★ R492: the counters for the retired kinds are gone too --
+        // a counter that is always zero is a counter that lies.
+        assertNull(s.get("created"));
+        assertNull(s.get("prompted"));
     }
 
     // ------------------------------------------------------------------
@@ -338,24 +302,24 @@ class GrantsAuditLogTest {
         GrantsAuditLog log = new GrantsAuditLog(tmp.resolve("audit.jsonl"));
         Grant g = Grant.create(GrantScope.PROJECT, "p",
                 "shell.command", GrantDecision.ALLOW, "r", null);
-        Entry e = log.logCreated(g, "alice");
+        Entry e = log.logRevoked(g, "alice");
 
         List<String> lines = Files.readAllLines(tmp.resolve("audit.jsonl"),
                 StandardCharsets.UTF_8);
         assertEquals(1, lines.size());
         String line = lines.get(0);
-        // Quick sanity checks — the line is JSON-shaped
+        // Quick sanity checks -- the line is JSON-shaped
         // (begins with {, ends with }).
         assertTrue(line.startsWith("{"));
         assertTrue(line.endsWith("}"));
         // The key fields must be present in the wire shape.
-        assertTrue(line.contains("\"kind\":\"created\""), line);
+        assertTrue(line.contains("\"kind\":\"revoked\""), line);
         assertTrue(line.contains("\"scope\":\"project\""), line);
         assertTrue(line.contains("\"decision\":\"allow\""), line);
         assertTrue(line.contains("\"grantId\":\"" + e.grantId() + "\""), line);
         // Unknown fields are ignored on read.
         Entry parsed = log.readAll().get(0);
-        assertEquals(EventKind.CREATED, parsed.kind());
+        assertEquals(EventKind.REVOKED, parsed.kind());
         assertEquals(e.grantId(), parsed.grantId());
     }
 
@@ -371,7 +335,7 @@ class GrantsAuditLogTest {
         // Calls don't throw and don't write anything.
         Grant g = Grant.create(GrantScope.PROJECT, "p",
                 "shell.command", GrantDecision.ALLOW, "r", null);
-        Entry e = log.logCreated(g, "alice");
+        Entry e = log.logRevoked(g, "alice");
         assertNotNull(e);
         assertEquals(0, log.readAll().size());
     }
@@ -382,17 +346,13 @@ class GrantsAuditLogTest {
 
     @Test
     void eventKind_wireFormatIsLowercase() {
-        assertEquals("created",  EventKind.CREATED.wire());
-        assertEquals("revoked",  EventKind.REVOKED.wire());
-        assertEquals("prompted", EventKind.PROMPTED.wire());
+        assertEquals("revoked", EventKind.REVOKED.wire());
     }
 
     @Test
     void eventKind_fromWire_isCaseSensitive() {
-        assertEquals(EventKind.CREATED,  EventKind.fromWire("created"));
-        assertEquals(EventKind.REVOKED,  EventKind.fromWire("revoked"));
-        assertEquals(EventKind.PROMPTED, EventKind.fromWire("prompted"));
-        assertThrows(IllegalArgumentException.class, () -> EventKind.fromWire("Created"));
+        assertEquals(EventKind.REVOKED, EventKind.fromWire("revoked"));
+        assertThrows(IllegalArgumentException.class, () -> EventKind.fromWire("Revoked"));
         assertThrows(IllegalArgumentException.class, () -> EventKind.fromWire("nope"));
     }
 
@@ -416,7 +376,7 @@ class GrantsAuditLogTest {
                     Grant g = Grant.create(GrantScope.PROJECT, "p" + id,
                             "shell.command", GrantDecision.ALLOW,
                             "w" + id + "-" + j, null);
-                    log.logCreated(g, "writer-" + id);
+                    log.logRevoked(g, "writer-" + id);
                 }
             });
         }

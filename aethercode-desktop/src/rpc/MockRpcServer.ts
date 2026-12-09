@@ -46,6 +46,7 @@ import {
   type Grant,
   type ModelCatalog,
   type ModelInfo,
+  type PermissionAuditEntry,
   type PermissionPreset,
   type RpcEvent,
   type RpcEventKind,
@@ -114,6 +115,10 @@ export interface MockSeed {
   /** The sessions, in the daemon's `listSessions` row shape. */
   sessions?: SessionListItem[];
   grants?: Grant[];
+  /** ★ R492: the PERMISSION trail's rows, as the daemon publishes them
+   *  over `permission/audit`. OLDEST first -- the order the daemon's
+   *  trail holds; the answer comes back newest first. */
+  auditEntries?: PermissionAuditEntry[];
   /** The preset catalogue the daemon publishes over `grants/list`.
    *  Defaults to {@link DEFAULT_PRESETS} — the daemon's own
    *  catalogue, mirrored here so the renderer is tested against the
@@ -277,6 +282,10 @@ export class MockRpcServer {
   private store: {
     sessions: SessionListItem[];
     grants: Grant[];
+    /** ★ R492: the PERMISSION trail's rows. The daemon writes one row
+     *  per tool call it rules on; this mirrors them so the renderer is
+     *  tested against the shape a real daemon sends. */
+    auditEntries: PermissionAuditEntry[];
     /** The preset catalogue the daemon publishes. */
     presets: PermissionPreset[];
     /** The preset the daemon currently has on record. */
@@ -337,6 +346,7 @@ export class MockRpcServer {
     snapshots: {},
     presets: [],
     activePreset: null,
+    auditEntries: [],
     // R402: the checkpoint points. A seeded field the
     // constructor does NOT copy is a field the mock silently
     // ignores — so the seed has to land here, cloned like the
@@ -360,6 +370,9 @@ export class MockRpcServer {
       // mock's behaviour predictable across test cases.
       sessions: seed.sessions ? JSON.parse(JSON.stringify(seed.sessions)) : [],
       grants: seed.grants ? JSON.parse(JSON.stringify(seed.grants)) : [],
+      // ★ R492: the PERMISSION trail's rows, deep-cloned like the
+      // grants above.
+      auditEntries: seed.auditEntries ? JSON.parse(JSON.stringify(seed.auditEntries)) : [],
       // The preset catalogue. A seed that does not mention it gets
       // the daemon's own catalogue — the mock's job is to send the
       // shape a real daemon sends, not an empty one.
@@ -804,6 +817,39 @@ export class MockRpcServer {
       }
       this.store.activePreset = found.id;
       return { ok: true, preset: found.id, applied: found.rules.length };
+    });
+
+    // ---- permission/audit ----------------------------------------------
+    // ★ THE PERMISSION TRAIL'S READ SIDE ★ the daemon writes a row for
+    // every tool call it rules on and answers a query over them.  The
+    // mock answers the same way: the seed is OLDEST first (the order
+    // the daemon's trail holds), the answer is NEWEST first, and the
+    // filters are the daemon's names.
+    this.handle('permission/audit', (params) => {
+      const q = (params ?? {}) as {
+        limit?: number;
+        tool?: string;
+        decision?: string;
+        actor?: string;
+        risk?: string;
+        scope?: string;
+      };
+      const limit = Math.min(Math.max(q.limit ?? 100, 1), 1000);
+      const matches = (e: PermissionAuditEntry): boolean => {
+        if (q.tool && e.tool.toLowerCase() !== q.tool.toLowerCase()) return false;
+        if (q.decision && e.decision.toLowerCase() !== q.decision.toLowerCase()) return false;
+        if (q.actor && e.actor.toLowerCase() !== q.actor.toLowerCase()) return false;
+        if (q.risk && (e.risk ?? '').toLowerCase() !== q.risk.toLowerCase()) return false;
+        if (q.scope && (e.scope ?? '').toLowerCase() !== q.scope.toLowerCase()) return false;
+        return true;
+      };
+      const entries = this.store.auditEntries.filter(matches).slice(0, limit).reverse();
+      return {
+        ok: true,
+        count: entries.length,
+        entries,
+        path: '.aethercode/permission-audit.jsonl',
+      };
     });
 
     // ---- models --------------------------------------------------------

@@ -22,6 +22,8 @@
 
 package org.aethercode.protocol.methods;
 
+import org.aethercode.permission.PermissionAuditLog;
+import org.aethercode.permission.PermissionAuditQuery;
 import org.aethercode.permission.audit.GrantsAuditLog;
 import org.aethercode.permission.grants.Grant;
 import org.aethercode.permission.grants.GrantPaths;
@@ -39,6 +41,7 @@ import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.List;
+import java.util.Locale;
 import java.util.Map;
 import java.util.Objects;
 
@@ -70,6 +73,8 @@ import java.util.Objects;
  *   <li>{@code permission/clear}  — T-274: bulk-delete every
  *       grant in a scope ({@code session} / {@code project} /
  *       {@code user}). Returns the number revoked.</li>
+ *   <li>{@code permission/audit}  — ★ R492: query the PERMISSION
+ *       trail (the decisions), not the grant store. Read-only.</li>
  * </ul>
  *
  * <p>Wire format (per design.md §3.6):
@@ -77,6 +82,7 @@ import java.util.Objects;
  *   "permission/list":   { scope? }                → Grant[]
  *   "permission/revoke": { id }                    → { ok: true }
  *   "permission/clear":  { scope }                 → { revoked: number }
+ *   "permission/audit":  { limit?, tool?, ... }    → { ok, count, entries, path }
  * </pre>
  *
  * <p>Paths: the class resolves grants.json files via
@@ -91,6 +97,8 @@ public final class PermissionMethods {
     public static final String METHOD_LIST    = "permission/list";
     public static final String METHOD_REVOKE  = "permission/revoke";
     public static final String METHOD_CLEAR   = "permission/clear";
+    /** ★ R492: the query path of the PERMISSION trail. */
+    public static final String METHOD_AUDIT   = "permission/audit";
 
     private final GrantsStorage storage;
     private final GrantsAuditLog auditLog;
@@ -143,6 +151,7 @@ public final class PermissionMethods {
         dispatcher.register(METHOD_LIST,   this::list);
         dispatcher.register(METHOD_REVOKE, this::revoke);
         dispatcher.register(METHOD_CLEAR,  this::clear);
+        dispatcher.register(METHOD_AUDIT,  this::audit);
     }
 
     // ------------------------------------------------------------------
@@ -335,6 +344,83 @@ public final class PermissionMethods {
         // One REVOKED audit entry per removed grant.
         auditLog.logRevokedBulk(removed, actor);
         return Map.of("revoked", removed.size());
+    }
+
+    // ------------------------------------------------------------------
+    //  permission/audit — the trail's read side
+    // ------------------------------------------------------------------
+
+    /**
+     * {@code permission/audit} -- query the PERMISSION trail.
+     *
+     * <p>★ R492: THE TRAIL HAD A WRITER AND NO READER ★ every tool
+     * call the daemon ruled on was written to
+     * {@code ~/.aethercode/permission-audit.jsonl}, and nothing in the
+     * product ever read it back -- so "which high-risk calls did this
+     * project approve last week?" could only be answered by hand, with
+     * a text editor.  This is that query.
+     *
+     * <p>★ THE PARAMETERS ★ {@code limit}, {@code tool},
+     * {@code decision}, {@code actor}, {@code risk}, {@code scope},
+     * {@code sinceMs}, {@code untilMs}.  Every one is optional; an
+     * absent one is no constraint, not "match nothing".
+     *
+     * <p>★ THE SHAPE ★
+     * <pre>
+     *   permission/audit: { limit?, tool?, decision?, actor?,
+     *                       risk?, scope?, sinceMs?, untilMs? }
+     *       -&gt; { ok: true, count: N, entries: [ ... ], path: "..." }
+     * </pre>
+     *
+     * <p>★ WHAT A ROW SAYS ★ each entry carries the tool, the actor,
+     * the decision, the reason, the RISK the call was classified as,
+     * the SCOPE the answer remembered at (null when it remembered
+     * nothing) and the call's input.  The scope and the risk are what
+     * make the query answer a real question: "approved" and "approved
+     * for this project from now on" are different decisions, and
+     * "approved" and "auto-approved because the risk was low" are
+     * different too.
+     *
+     * <p>★ IT IS A READ ★ it changes nothing -- no decision, no rule,
+     * no file.
+     */
+    @SuppressWarnings("unchecked")
+    public Map<String, Object> audit(Object params) {
+        Map<String, Object> p = params instanceof Map<?, ?> m
+                ? (Map<String, Object>) m
+                : Map.of();
+        PermissionAuditQuery query = PermissionAuditQuery.fromParams(p);
+        PermissionAuditLog log = PermissionAuditLog.current();
+        if (log == null) {
+            // The trail is not enabled in this process -- say so rather
+            // than answering with an empty list, which reads as "nothing
+            // happened".
+            return Map.of("ok", true, "count", 0, "entries", List.of(),
+                    "path", "", "note", "permission audit not initialised");
+        }
+        List<PermissionAuditLog.Entry> rows = query.apply(log.all());
+        List<Map<String, Object>> out = new ArrayList<>(rows.size());
+        for (PermissionAuditLog.Entry e : rows) {
+            out.add(auditEntryToMap(e));
+        }
+        return Map.of("ok", true, "count", out.size(), "entries", out,
+                "path", String.valueOf(log.file()));
+    }
+
+    /** ★ ONE ROW, ON THE WIRE ★ the field names are the ones the
+     *  query filters on, so a client can ask for exactly what it
+     *  sees. */
+    private static Map<String, Object> auditEntryToMap(PermissionAuditLog.Entry e) {
+        Map<String, Object> m = new LinkedHashMap<>();
+        m.put("ts", e.timestamp() == null ? null : e.timestamp().toString());
+        m.put("tool", e.toolName());
+        m.put("actor", e.actor());
+        m.put("decision", e.decision().name().toLowerCase(Locale.ROOT));
+        m.put("reason", e.reason());
+        m.put("scope", e.scope());
+        m.put("risk", e.riskLevel());
+        m.put("input", e.input());
+        return m;
     }
 
     // ------------------------------------------------------------------

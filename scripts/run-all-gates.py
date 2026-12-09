@@ -117,6 +117,8 @@ GATES = [
      "the engine publishes its compactions, the daemon wires them, and the event carries a timestamp"),
     ("scripts/check-permission-audit-wiring.py", "python",
      "every permission decision is written down, in one trail, by a producer that exists"),
+    ("scripts/check-permission-audit-scope.py", "python",
+     "the remembered scope is audited, the retired symbols are gone, and the trail has a query path"),
     ("scripts/check-tool-adapter-permission.py", "python",
      "every tool-execution path is gated by the permission policy"),
     ("scripts/check-permission-gate.py", "python",

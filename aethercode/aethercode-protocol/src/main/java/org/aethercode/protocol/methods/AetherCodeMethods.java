@@ -292,6 +292,10 @@ public class AetherCodeMethods {
         m.put("permission/list",                      new String[]{TAG_READ, TAG_PERMISSION});
         m.put("permission/clear",                     new String[]{TAG_WRITE, TAG_PERMISSION});
         m.put("permission/revoke",                    new String[]{TAG_WRITE, TAG_PERMISSION});
+        // R492: the permission trail's READ side. It only reads the
+        // audit file -- it decides nothing, installs no rule and
+        // writes no file.
+        m.put("permission/audit",                     new String[]{TAG_READ, TAG_PERMISSION});
         m.put("grants/list",                          new String[]{TAG_READ, TAG_PERMISSION});
         m.put("grants/setPreset",                     new String[]{TAG_WRITE, TAG_PERMISSION});
         m.put("grants/revoke",                        new String[]{TAG_WRITE, TAG_PERMISSION});
@@ -2513,17 +2517,43 @@ public class AetherCodeMethods {
      * construction site that uses the two-argument form, so the
      * two-argument constructor is kept and the one-argument form delegates
      * with a null comment.
+     *
+     * <p>★ R492: THE ANSWER CARRIES THE SCOPE IT TOOK EFFECT AT ★
+     * {@code scope} is the scope the daemon actually installed the
+     * answer's rule at -- "session" / "project" / "user" -- and null
+     * when the answer remembered nothing (a one-off answer, or a
+     * remembered answer whose rule could not be installed).
+     *
+     * <p>★ WHY IT RIDES ON THE ANSWER ★ the scope used to be dropped
+     * here: {@code permissionResponse} knew it, and the answer the
+     * prompter received did not.  So the audit row could not say
+     * whether an ALLOW was a one-off or a standing permission -- and
+     * that is exactly the half an auditor needs.
+     *
+     * <p>★ THE OLD {@code isPersist()} IS GONE ★ it asked "does this
+     * answer persist?" from the DECISION NAME alone, and it had no
+     * reader at all -- "always_allow" and "allow" behaved identically.
+     * The scope answers the same question with the fact that actually
+     * carries it, so the old shape is retired rather than kept next to
+     * the new one (two answers to one question drift).
      */
-    public record PermissionDecision(String decision, String reason, String comment) {
+    public record PermissionDecision(String decision, String reason, String comment, String scope) {
         /** Pre-R388l shape — a decision with no user comment. */
         public PermissionDecision(String decision, String reason) {
-            this(decision, reason, null);
+            this(decision, reason, null, null);
+        }
+        /** Pre-R492 shape — a decision with a comment but no scope. */
+        public PermissionDecision(String decision, String reason, String comment) {
+            this(decision, reason, comment, null);
         }
         public boolean isAllow() { return DECISION_ALLOW.equals(decision) || DECISION_ALWAYS_ALLOW.equals(decision); }
-        public boolean isPersist() { return DECISION_ALWAYS_ALLOW.equals(decision) || DECISION_ALWAYS_DENY.equals(decision); }
         /** The user's comment, or {@code null} when they gave none. */
         public String comment() {
             return comment == null || comment.isBlank() ? null : comment;
+        }
+        /** The scope the answer remembered at, or null when it did not. */
+        public String rememberedScope() {
+            return scope == null || scope.isBlank() ? null : scope;
         }
     }
 
@@ -2956,20 +2986,44 @@ public class AetherCodeMethods {
         // the scope does not have to survive a second hop.
         boolean remembered = false;
         String rememberError = null;
+        // ★ R492: THE SCOPE THAT ACTUALLY TOOK EFFECT ★ the answer the
+        // prompter receives carries this, so the audit row can say
+        // whether the ALLOW was a one-off or a standing permission.  It
+        // is the scope the daemon INSTALLED, not the one that was asked
+        // for: an install that failed remembered nothing.
+        String installedScope = null;
         if (scope != null && ctx != null) {
             Map<String, Object> install = rememberConsentAnswer(ctx, chosen, scope, decision);
             remembered = Boolean.TRUE.equals(install.get("ok"));
             if (!remembered) {
                 rememberError = String.valueOf(install.get("reason"));
             }
+            installedScope = effectiveScope(remembered, scope);
             out.put("scope", scope);
         }
         if (chosen != null) out.put("optionIndex", chosen.index());
         out.put("remembered", remembered);
         if (rememberError != null) out.put("rememberError", rememberError);
 
-        fut.complete(new PermissionDecision(decision, reason, comment));
+        fut.complete(new PermissionDecision(decision, reason, comment, installedScope));
         return out;
+    }
+
+    /**
+     * ★ R492: THE SCOPE THAT TOOK EFFECT ★
+     *
+     * <p>The scope an answer remembers at is the scope whose rule was
+     * actually INSTALLED.  An install that failed (a scope the daemon
+     * does not know, a rule that could not be persisted) remembered
+     * nothing -- and the trail must not claim it did.
+     *
+     * <p>★ WHY IT IS A NAMED FUNCTION ★ the rule "the scope travels only
+     * when the install succeeded" is a rule about BEHAVIOUR, and a
+     * behaviour rule has to be measurable.  Written inline it would be
+     * one `if` among many, and the gate could only pin its spelling.
+     */
+    static String effectiveScope(boolean remembered, String scope) {
+        return remembered ? scope : null;
     }
 
     /**

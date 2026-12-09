@@ -237,6 +237,47 @@ export interface SetPresetResult {
   applied: number;
 }
 
+/** ★ R492: one row of the PERMISSION trail, as the daemon publishes it
+ *  over `permission/audit`.
+ *
+ *  ★ THE SCOPE AND THE RISK ARE THE POINT ★ "allowed" and "allowed
+ *  from now on in this project" are two different decisions -- only the
+ *  second one changes what happens next time -- so the trail says
+ *  which one it was.  A null scope means the decision remembered
+ *  nothing (a one-off answer, an auto-approval, a rule the policy
+ *  applied by itself). */
+export interface PermissionAuditEntry {
+  /** The ISO-8601 instant the decision was made. */
+  ts: string;
+  tool: string;
+  /** Who produced it: a human, or the runtime on its own. */
+  actor: 'user' | 'system';
+  decision: 'allow' | 'deny' | 'ask';
+  reason?: string | null;
+  /** The scope the answer remembered at; null when it remembered
+   *  nothing. */
+  scope?: 'session' | 'project' | 'user' | null;
+  /** The level the call was classified as; null when nothing
+   *  classified it. */
+  risk?: 'low' | 'medium' | 'high' | 'critical' | null;
+  /** The call's input -- it carries the commands and paths, so it is
+   *  as sensitive as the transcript. */
+  input?: Record<string, unknown>;
+}
+
+/** The daemon's `permission/audit` answer: the rows that matched the
+ *  query, and where the trail lives. */
+export interface PermissionAuditResult {
+  ok: boolean;
+  count: number;
+  entries: PermissionAuditEntry[];
+  /** The trail's file. */
+  path: string;
+  /** Set when the daemon has no trail enabled -- an empty list would
+   *  read as "nothing happened". */
+  note?: string;
+}
+
 /** One model row, as the daemon's `model/list` (a.k.a.
  *  `listAvailableModels`) sends it: the pricing is PER 1K TOKENS,
  *  and there is no `tier` and no capability flags — the daemon does
@@ -376,6 +417,7 @@ export type RpcMethod =
   | 'grants/revoke'
   | 'grants/clear'
   | 'grants/setPreset'
+  | 'permission/audit'
   | 'model/list'
   | 'setModel'
   | 'deleteSession'

@@ -142,15 +142,19 @@ class PermissionGrantWiringR367Test {
     // --- the surface exists -----------------------------------------------
 
     @Test
-    void permissionMethodsRegistersItsThreeNames(@TempDir Path tmp) {
+    void permissionMethodsRegistersItsFourNames(@TempDir Path tmp) {
         JsonRpcDispatcher d = newDispatcher(new ArrayList<>());
         PermissionMethods.defaults(tmp, "p", tmp).registerAll(d);
 
-        assertEquals(3, d.methodNames().size(),
-                "PermissionMethods registers exactly three methods — got " + d.methodNames());
+        // ★ R492: FOUR, not three ★ the permission trail's read side
+        // (`permission/audit`) joined the three the grant store owns.
+        // The count is asserted because a method that is registered but
+        // not NAMED here is a method nobody looks at.
+        assertEquals(4, d.methodNames().size(),
+                "PermissionMethods registers exactly four methods — got " + d.methodNames());
         for (String name : new String[]{
                 "permission/list",
-                "permission/revoke", "permission/clear"}) {
+                "permission/revoke", "permission/clear", "permission/audit"}) {
             assertTrue(d.hasMethod(name), "expected " + name + " to be registered");
         }
     }

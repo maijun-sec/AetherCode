@@ -227,14 +227,53 @@ class PermissionAuditLogTest {
     }
 
     @Test
-    void readRecent_returnsTheNewestLinesFirst(@TempDir Path tmp) {
+    void r492_theScopeAndTheRiskRideOnTheEntry(@TempDir Path tmp) {
+        // ★ R492: an ALLOW row that does not say WHETHER it is standing
+        // tells an auditor nothing -- so the scope the answer took effect
+        // at, and the risk the call was classified as, are part of the
+        // entry.
+        PermissionAuditLog log = new PermissionAuditLog(tmp.resolve("audit.jsonl"));
+        Entry e = log.record("Bash", new PermissionResult.Allow(Map.of()),
+                "user", "user approved", "project", "high", Map.of());
+        assertNotNull(e);
+        assertEquals("project", e.scope());
+        assertEquals("high", e.riskLevel());
+    }
+
+    @Test
+    void r492_aDecisionThatRemembersNothingCarriesNoScope(@TempDir Path tmp) {
+        PermissionAuditLog log = new PermissionAuditLog(tmp.resolve("audit.jsonl"));
+        Entry e = log.record("Bash", new PermissionResult.Allow(Map.of()),
+                "system", "no prompter installed: auto-allow", Map.of());
+        assertNotNull(e);
+        assertNull(e.scope());
+        assertNull(e.riskLevel());
+    }
+
+    @Test
+    void r492_theScopeAndTheRiskSurviveTheRoundTrip(@TempDir Path tmp) {
+        // ★ the file is the read side -- so what the writer promised has
+        // to come back out of the file.
         Path f = tmp.resolve("audit.jsonl");
         PermissionAuditLog log = new PermissionAuditLog(f);
-        log.record("Read", new PermissionResult.Allow(Map.of()), "system", Map.of());
-        log.record("Bash", PermissionResult.Deny.of("x"), "system", Map.of());
-        List<String> recent = log.readRecent(1);
-        assertEquals(1, recent.size());
-        assertTrue(recent.get(0).contains("Bash"));
+        log.record("Bash", new PermissionResult.Allow(Map.of()),
+                "user", "user approved", "user", "critical", Map.of("command", "rm -rf /"));
+        PermissionAuditLog reopened = new PermissionAuditLog(f);
+        List<Entry> all = reopened.all();
+        assertEquals(1, all.size());
+        assertEquals("user", all.get(0).scope());
+        assertEquals("critical", all.get(0).riskLevel());
+    }
+
+    @Test
+    void r492_theRawLineReaderIsGone(@TempDir Path tmp) {
+        // ★ R492: readRecent returned RAW LINES while every other read
+        // returns entries -- two shapes for one read, and the raw one had
+        // no reader.  The query path replaced it.
+        for (java.lang.reflect.Method m : PermissionAuditLog.class.getDeclaredMethods()) {
+            assertFalse("readRecent".equals(m.getName()),
+                    "PermissionAuditLog.readRecent must be retired -- the query path replaced it");
+        }
     }
 
     @Test

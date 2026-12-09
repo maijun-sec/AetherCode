@@ -527,9 +527,12 @@ test("R388l: the daemon reads the comment off the wire", () => {
     /p\.get\("comment"\)/,
     "permissionResponse must read the optional comment field",
   );
+  // R492: the decision carries a FOURTH component (the scope the answer
+  // took effect at), so the pin tolerates a trailing argument.  What the
+  // pin is about is unchanged: the comment has to reach the decision.
   assert.match(
     src,
-    /new PermissionDecision\(decision,\s*reason,\s*comment\)/,
+    /new PermissionDecision\(decision,\s*reason,\s*comment\s*(?:,[^)]*)?\)/,
     "permissionResponse must complete the future with the comment",
   );
 });

@@ -85,12 +85,25 @@ class ConsentMatrixR477Test {
 
     /** The daemon's project-scope rules file is resolved from
      *  {@code user.dir}; the test points it at a temp dir so a
-     *  project-scope answer does not land in the developer's repo. */
+     *  project-scope answer does not land in the developer's repo.
+     *
+     *  ★ R492: IT ALSO POINTS AT A TEMP DIR FOR EVERY TEST ★ the
+     *  project-scope document is written by a "allow for this
+     *  project" answer, and the OLD arrangement only redirected
+     *  {@code user.dir} in the one test that needed it -- so any other
+     *  test answering at project scope wrote a rule document into the
+     *  WORKING DIRECTORY (the developer's checkout), and the next test
+     *  in the same JVM loaded that rule and counted it as its own.
+     *  ⇒ the redirect is now unconditional. */
+    @TempDir
+    Path userDir;
+
     private String savedUserDir;
 
     @BeforeEach
     void redirectUserDir() {
         savedUserDir = System.getProperty("user.dir");
+        System.setProperty("user.dir", userDir.toAbsolutePath().toString());
     }
 
     @AfterEach

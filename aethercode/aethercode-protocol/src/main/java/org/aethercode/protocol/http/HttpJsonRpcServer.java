@@ -1358,6 +1358,7 @@ public final class HttpJsonRpcServer {
             case "permission/list"                   -> routePermission(m -> m.list(params));
             case "permission/revoke"                 -> routePermission(m -> m.revoke(params));
             case "permission/clear"                  -> routePermission(m -> m.clear(params));
+            case "permission/audit"                  -> routePermission(m -> m.audit(params));
             case "grants/list"                       -> routeGrant(m -> m.list(params));
             case "grants/revoke"                     -> routeGrant(m -> m.revoke(params));
             case "grants/clear"                      -> routeGrant(m -> m.clear(params));

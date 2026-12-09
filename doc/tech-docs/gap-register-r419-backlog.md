@@ -1312,6 +1312,108 @@ caught by `tsc` and not by a test: the desktop's typecheck failed with
 "Property 'intentRecognized' does not exist on type 'EngineState'" and that
 was the gate that caught it.
 
+### B72 · CLOSED (R492) -- the remembered scope is audited, and the trail has a query path
+
+**Shape:** two halves of one fact, both missing.
+
+  1. **The scope was dropped between the answer and the trail.**  The user
+     picks an answer with a SCOPE (once / session / project / user); the
+     scope decides what happens NEXT time; and nothing anywhere said so.
+     `AetherCodeMethods.PermissionDecision` carried the decision, the reason
+     and the comment -- and not the scope.  So a row saying "ALLOW bash" could
+     not be told apart from a row saying "ALLOW bash for this project from now
+     on": two decisions that are opposites, written the same way.
+
+  2. **The trail had a writer and no reader.**  R481 gave every tool call a
+     row in `~/.aethercode/permission-audit.jsonl`; nothing in the product
+     ever read it back -- no RPC, no panel, no query.  The blog's own words
+     (interop §4.9): "授权有落盘的存储，也有审计日志，但没有一条「上周这个项目
+     批准过哪些高危操作」的查询路径".
+
+=> ⇒ **THE SCOPE IS PART OF THE DECISION, NOT A SEPARATE FACT.**  A standing
+permission and a one-off permission are different decisions; the only way a
+trail can tell them apart is if the scope travels with the verdict.
+
+=> ⇒ **THE SCOPE THAT TRAVELS IS THE ONE THAT TOOK EFFECT.**  The daemon
+installs a rule when the answer is a remembered one, and the install can
+fail (a scope it does not know, a rule it could not persist).  A failed
+install remembered nothing -- and the trail must not claim it did.  The rule
+lives in one named function (`AetherCodeMethods.effectiveScope`) so it is
+measurable, not merely spelled.
+
+=> ⇒ **THE OLD SHAPES ARE GONE, NOT ALIASED.**
+  1. `PermissionDecision.isPersist()` -- no reader, and it guessed "does this
+     answer persist?" from the DECISION NAME ("always_allow"), while what
+     actually carries the answer is the scope;
+  2. `ConsentOption.persistedScope()` -- no reader, and it contradicted the
+     one place that decides: it answered SESSION for a ONE answer ("for the
+     audit log only"), while the runtime answered "nothing remembered".
+  Both were a second copy of one question, and a second copy drifts.
+
+=> ⇒ **THE OTHER TRAIL SHRANK.**  `GrantsAuditLog` advertised three event
+kinds and produced one: nothing in the product ever CREATED a grant (the
+consent answer installs a rule in the LIVE policy, not a record in the grant
+store), and nothing called the PROMPTED writer -- that fact now lives on the
+PERMISSION trail.  So `logCreated`, `logPrompted` and the CREATED / PROMPTED
+values are retired: a value nobody emits is a promise nobody keeps, and the
+same event in two files is two stories that drift.  => ⇒ `grants.log.jsonl`
+now holds revocations only -- and the grant store itself still has no
+producer and no reader in the decision path (that half is tracked by §7.2
+row 123; one gap per row).
+
+=> ⇒ **THE QUERY PATH, WITH ITS SEMANTICS IN ONE PLACE.**
+`PermissionAuditQuery` (permission module) owns what a query MEANS -- which
+rows match, in which order, up to how many -- AND the parameter names, so the
+wire and the semantics cannot drift apart.  `permission/audit` is a READ-ONLY
+RPC registered on BOTH transports (a method reachable on one transport is a
+one-transport feature).  Its answer is `{ ok, count, entries, path }`, and
+every row carries the tool, the actor, the decision, the reason, the SCOPE
+and the RISK -- the last one because the blog's own question ("which
+HIGH-RISK operations did this project approve") cannot be asked without it.
+When the daemon has no trail enabled, the answer says so (`note`): an empty
+list reads as "nothing happened", and that is a lie.
+
+=> ⇒ **AND THERE IS A READER.**  The desktop's settings page gained a
+"Permission audit trail" section.  A query path nobody walks is not a query
+path, so one of the gate's invariants measures the production call site
+itself.  ★ The TUI does not have that section yet (its two renderers would
+each need one) -- that is a COVERAGE fact, not a "nobody reads it" fact: the
+query path and a reader both exist.
+
+=> ⇒ **A HOLE R492 OPENED AND CLOSED IN THE SAME ROUND.**  The new test
+answered "allow for this project", and the project-scope rule document is
+resolved from `user.dir` -- so the test wrote a rule document into the
+WORKING DIRECTORY, and the NEXT test in the same JVM loaded that rule and
+counted it as its own (three pre-existing tests went red on it).  The
+product was fine; the tests were contaminating each other.  => ⇒ both test
+classes now point `user.dir` at a temp dir, unconditionally.
+
+**The gate:** `scripts/check-permission-audit-scope.py` (SEVEN invariants,
+NINE reverse mutations, one mutation that must stay GREEN) -- it measures the
+WIRING: the retired symbols are gone; the answer carries the scope that took
+effect; the trail carries the scope and the risk (and writes AND reads them);
+the prompter writes them on both verdict rows; the query path is registered on
+both transports and is on the public surface; and there IS a reader.
+
+★ **AND THE OLD GATE WAS RE-ANCHORED, NOT DELETED.**
+`scripts/check-permission-audit-wiring.py` anchors its reverse mutations on
+the prompter's audit calls, and those calls now carry the scope and the risk
+-- so the anchors moved with the code.
+
+**The behaviour tests:** `PermissionAuditQueryTest` (13 cases) -- the order is
+newest first; every filter is optional and an absent one is no constraint; a
+filter on a value a row does not carry matches nothing; the limit is clamped
+here, not at the transport.  `PermissionAuditR492Test` (6 cases) -- a
+remembered answer carries the scope that took effect; a one-off answer carries
+none; the old `isPersist()` is gone (measured by reflection); the query path
+answers with rows and says so when the trail is not enabled; the query path is
+REGISTERED.  `PermissionAuditLogTest` (4 new cases) -- the scope and the risk
+ride on the entry and survive the round trip through the file.
+`aethercode-desktop/src/components/permissions/__tests__/AuditTrail.test.tsx`
+(4 cases) -- the rows are rendered, the standing permission says "project",
+the one-off says "one-off", and nothing-classified says "not low risk".
+
+
 ### B68 · CLOSED (R488) -- the retired surfaces stay retired, and the README stops being a second copy
 
 **Shape:** four surfaces in the tree did not match the product:
@@ -6129,6 +6231,7 @@ starts from the truth):
 | 109 | **the permission judgement has ONE copy, and the adapter path is pinned to it** (the judgement "may this tool call proceed?" was written out THREE times -- the engine's executor had one copy per observation path and the spring-ai adapter a third -- so an edit to one of them left the other two answering a different question, with nothing going red; the judgement is now ONE pure function in core (`PermissionGate`) that counts nothing and audits nothing, and all three paths ask it; the adapter path still has no production caller, so that half is pinned by contract instead: the proxy switch must stay on, and the adapter must ask the same gate if it is ever reached) | `PermissionGate.evaluate` / `StreamingToolExecutor` / `ToolAdapter.call` / `scripts/check-permission-gate.py` | 110 | *this round* |
 | 110 | **the decay pass reaches EVERY project scope** (the pass visited the USER scope and ONE project -- the one the engine was working in -- so a user who had worked in ten projects had only the LAST one's project memory ever forgotten; the PROJECT scope lives INSIDE each project, so the memory base cannot say which projects exist: the session index can, and it hands the list over as a SUPPLIER, not a snapshot) | `MemoryLifecycle.projectScopesToDecay` / `MemoryLifecycle.setProjectScopeSource` / `MemoryWiring.knownProjectCwds` / `scripts/check-memory-decay-scope.py` | 111 | *this round* |
 | 111 | **the verdict has ONE answer, and the reason travels with the turn** (the accessor `Intent.isConfident` measured the DOMAIN axis while its name claimed the whole verdict, and nothing read it; the verdict-level question -- did EITHER axis recognise something? -- had no answer at all, and nobody could derive it from the label, because the label is the domain axis's kind; the accessor is now `hasDomainSignal`, a verdict-level `isRecognized` is built on it and published on both carriers under one key, and the reason moved out of the header chip -- which is the first thing a narrow terminal drops -- into the turn it explains) | `IntentClassifier.Intent.hasDomainSignal` / `IntentClassifier.Intent.isRecognized` / `StreamEvent.RunStart.intentRecognized` / `AetherCodeMethods` / `scripts/check-verdict-recognized.py` | 112 | *this round* |
+| 112 | **the remembered scope is audited, and the trail has a query path** (the scope the user picked was dropped between the answer and the audit row, so a one-off permission and a standing permission looked the same; and the trail had a writer and no reader at all -- the blog asked for "which high-risk calls did this project approve last week?" and the only way to answer it was a text editor) | `PermissionAuditLog.Entry` / `AetherCodeMethods.PermissionDecision` / `PermissionAuditQuery` / `PermissionMethods.audit` | 113 | *this round* |
 
 ★ **the Wave cell is the wave that added the row** -- that is what it is
 for rows 1-40 and for rows 60+. **For rows 41-59 it duplicates the row

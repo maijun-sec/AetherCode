@@ -26,7 +26,6 @@ import org.aethercode.permission.grants.GrantDecision;
 import org.aethercode.permission.grants.GrantScope;
 
 import java.util.Objects;
-import java.util.Optional;
 
 /**
  * T-250..T-251 / spec.md §3.3 / design.md §3.4: a single
@@ -77,14 +76,13 @@ public record ConsentOption(
         return kind == OptionKind.WILDCARD;
     }
 
-    /** The scope the runtime should write to. For
-     *  {@link OptionKind#ONCE} the runtime does NOT write any
-     *  grant — the live ask consults the session cache instead. The
-     *  scope is still populated (as {@code SESSION}) so the
-     *  JSON log can record "ephemeral-session" for analytics. */
-    public Optional<GrantScope> persistedScope() {
-        return kind == OptionKind.ONCE
-                ? Optional.of(GrantScope.SESSION)  // for the audit log only
-                : Optional.of(scope);
-    }
+    // ★ R492: THE OLD persistedScope() IS GONE ★ it answered "which
+    // scope does this answer remember?" with a rule of its own -- ONCE
+    // came back as SESSION "for the audit log only" -- while the one
+    // place that actually decides answered ONCE with NOTHING (a
+    // one-off answer remembers nothing).  It had no reader at all, and
+    // it disagreed with the answer that was live.  The scope an answer
+    // takes effect at now rides on the answer itself
+    // (AetherCodeMethods.PermissionDecision) and lands in the
+    // permission trail; there is no second copy of the question here.
 }

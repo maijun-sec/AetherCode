@@ -167,7 +167,7 @@ public class JsonRpcPermissionPrompter implements ToolPermissionPrompter {
             // the actor is the system and there is no ASK row.
             PermissionResult allow = new PermissionResult.Allow(input);
             audit(tool, input, allow, PermissionAuditLog.ACTOR_SYSTEM,
-                    "auto-approved (risk=" + riskLevel + ")");
+                    "auto-approved (risk=" + riskLevel + ")", null, riskLevel);
             return CompletableFuture.completedFuture(allow);
         }
         // prior round: opt-in short-circuit for HIGH risk only.
@@ -217,7 +217,7 @@ public class JsonRpcPermissionPrompter implements ToolPermissionPrompter {
             // answered, not a human.
             PermissionResult allow = new PermissionResult.Allow(input);
             audit(tool, input, allow, PermissionAuditLog.ACTOR_SYSTEM,
-                    "auto-approved (risk=" + riskLevel + ")");
+                    "auto-approved (risk=" + riskLevel + ")", null, riskLevel);
             return CompletableFuture.completedFuture(allow);
         }
         // R444: the EXPLANATION. The rule table says which rules fired
@@ -277,7 +277,7 @@ public class JsonRpcPermissionPrompter implements ToolPermissionPrompter {
         // inferred from the absence of a row -- and an auto-approval
         // leaves no row either, so the two would be indistinguishable.
         audit(tool, input, new PermissionResult.Ask(question),
-                PermissionAuditLog.ACTOR_SYSTEM, question);
+                PermissionAuditLog.ACTOR_SYSTEM, question, null, riskLevel);
         // ★ R481: WHO ANSWERED ★ a timeout is not a user's decision --
         // the SYSTEM denied it.  This flag tells the two apart.
         java.util.concurrent.atomic.AtomicBoolean answeredByUser =
@@ -332,7 +332,8 @@ public class JsonRpcPermissionPrompter implements ToolPermissionPrompter {
                         // ★ R481: the human's own words are the reason.
                         String comment = decision.comment();
                         audit(tool, input, allow, PermissionAuditLog.ACTOR_USER,
-                                comment == null || comment.isBlank() ? "user approved" : comment);
+                                comment == null || comment.isBlank() ? "user approved" : comment,
+                                decision.rememberedScope(), riskLevel);
                         return allow;
                     }
                     // R388l: on the deny branch the message the model sees
@@ -358,7 +359,7 @@ public class JsonRpcPermissionPrompter implements ToolPermissionPrompter {
                             answeredByUser.get()
                                     ? PermissionAuditLog.ACTOR_USER
                                     : PermissionAuditLog.ACTOR_SYSTEM,
-                            auditReason);
+                            auditReason, decision.rememberedScope(), riskLevel);
                     return deny;
                 });
     }
@@ -369,15 +370,34 @@ public class JsonRpcPermissionPrompter implements ToolPermissionPrompter {
      * produced the verdict -- a human who answered, or the risk policy
      * that answered on its own.
      *
+     * <p>★ R492: A ROW THAT REMEMBERS NOTHING ★ the decision the
+     * prompter receives carries the scope the answer took effect at, so
+     * a row can say whether the ALLOW was a one-off or a standing
+     * permission.  The rows this prompter writes on its own (the
+     * auto-approvals, the ask itself) remember nothing -- hence the
+     * null scope.
+     *
      * <p>Best-effort by design: an audit failure must never change or
      * break a permission decision.
      */
     private void audit(Tool tool, Map<String, Object> input, PermissionResult result,
                        String actor, String reason) {
+        audit(tool, input, result, actor, reason, null, null);
+    }
+
+    /**
+     * ★ R492: THE ROW, WITH WHAT IT REMEMBERS ★
+     *
+     * @param scope     the scope the decision remembered at, or null
+     * @param riskLevel the level the call was classified as, or null
+     */
+    private void audit(Tool tool, Map<String, Object> input, PermissionResult result,
+                       String actor, String reason, String scope, String riskLevel) {
         PermissionAuditLog log = PermissionAuditLog.current();
         if (log == null) return;
         try {
-            log.record(tool == null ? null : tool.name(), result, actor, reason, input);
+            log.record(tool == null ? null : tool.name(), result, actor, reason,
+                    scope, riskLevel, input);
         } catch (RuntimeException e) {
             LOG.warn("permission audit: record failed: {}", e.toString());
         }
