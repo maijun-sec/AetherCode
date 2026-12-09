@@ -161,9 +161,46 @@ final class MemoryWiring {
             }
         }
         engine.setMemoryLifecycle(lifecycle);
+        // ★ R490: THE DECAY PASS REACHES EVERY PROJECT, NOT ONLY THE CURRENT
+        //   ONE ★ the PROJECT scope's memory lives inside each project, so
+        //   the memory base cannot say which projects exist -- but the
+        //   session index can: every session row carries the cwd it ran in.
+        //   => ⇒ The lifecycle gets a SUPPLIER of those cwds and reads it
+        //   when the pass runs (the engine's SessionStore is installed
+        //   after this method returns, so a snapshot taken here would be
+        //   empty).
+        lifecycle.setProjectScopeSource(() -> knownProjectCwds(engine));
         LOG.info("R430: memory lifecycle installed (store={}, enabled={})",
                 shared != null, lifecycle.config().enabled());
         return lifecycle;
+    }
+
+    /**
+     * ★ R490: THE PROJECTS THIS USER HAS WORKED IN ★
+     *
+     * <p>Read from the engine's session index: every session row carries the
+     * directory it ran in.  The list is read fresh on every decay pass, so a
+     * project the user opened after the daemon started is covered too.
+     *
+     * <p>★ A FAILING READ IS NOT A FAILING DECAY ★ the pass then covers the
+     * current project only, which is what it did before this round.
+     */
+    private static java.util.List<String> knownProjectCwds(AetherCodeEngine engine) {
+        try {
+            org.aethercode.core.transcript.SessionStore store = engine.sessionStore();
+            if (store == null) return java.util.List.of();
+            java.util.List<String> cwds = new java.util.ArrayList<>();
+            for (org.aethercode.core.transcript.SessionStore.SessionInfo info : store.list()) {
+                if (info == null) continue;
+                String cwd = info.cwd();
+                if (cwd == null || cwd.isBlank()) continue;
+                cwds.add(cwd);
+            }
+            return cwds;
+        } catch (Exception e) {
+            LOG.warn("R490: the project-scope list failed: {}", e.getMessage());
+            return java.util.List.of();
+        }
     }
 
     /**

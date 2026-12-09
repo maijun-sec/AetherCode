@@ -1139,6 +1139,87 @@ no instrument.)
 
 ★ 本轮不发信（用户指令：不再给其他任务发消息、不再理会任何新的消息）
 
+### B70 · CLOSED (R490) -- the decay pass reaches EVERY project scope, and the list of projects is a supplier
+
+**Shape:** one decay pass visited two stores: the USER scope (one store, global)
+and the PROJECT scope of the directory the engine was working in right now
+(`store.publicProjectStore(currentProjectCwd)`).
+
+But the PROJECT scope is stored PER PROJECT -- inside each project, under
+`<cwd>/.aethercode/agent-memory/<agentType>` -- so the memory base cannot say
+which projects exist, and the pass visited exactly one of them.  => ⇒ A user
+who has worked in ten projects had only the LAST one's project memory ever
+forgotten.  The impression "memories fade on their own" was true for half the
+scopes.
+
+=> ⇒ **THE LIST OF PROJECTS IS SUPPLIED, NOT GUESSED.**  The memory base has no
+index of projects (`AetherCodeMethods.listProjects`'s comment promises
+`.aethercode/projects.json`, which appears NOWHERE else in the tree -- it is
+never read and never written), so "scan the disk" was a dead end.  => ⇒ The
+daemon hands the list over instead: the session index knows every cwd that has
+a session (`SessionStore.list()` -> `SessionInfo.cwd()`).  => ⇒ **A supplier,
+not a snapshot** -- the daemon learns about another project while it runs, and
+a snapshot would decay a stale set for the life of the process (the same rule
+the permission policy follows, R483).
+
+=> ⇒ **THREE RULINGS, EACH ONE A PRODUCT DECISION.**
+  1. **The budget is SPLIT, not multiplied.**  `decayMaxItems` says how many
+     entries one pass may touch; handing every project the whole knob would
+     make the knob mean N times more work than it says.  => ⇒ the projects
+     share it (`decayMaxItems / projectCount`, at least one each).
+  2. **A decay pass must not CREATE what it looks at.**  `publicProjectStore`
+     calls `createDirectories`, so walking old projects would leave empty
+     project directories behind.  => ⇒ only a project whose `ENTRIES.json`
+     exists is visited -- and that question is asked with `MemoryPaths`, the
+     same computation the store uses, so the path has ONE answer.
+  3. **The audit line names the project.**  It used to say "project", which is
+     unreadable once there is more than one project.
+
+=> ⇒ **A REAL PROBLEM R490 INTRODUCED, CAUGHT IN THE SAME ROUND.**  The walk
+over the projects had no catch of its own: the whole pass was wrapped in ONE
+try/catch, so a project whose store threw ended the pass -- and the next pass
+hit the same project and ended again, so every project AFTER it was never
+decayed.  => ⇒ Each project is isolated now.  => ⇒ The behaviour test proves
+it with a BROKEN project store (`ENTRIES.json` holding `[null]`, the shape a
+truncated file leaves behind) sitting BETWEEN two good ones -- and the test's
+sensitivity was MEASURED: narrow the catch to `IllegalStateException` and that
+one case goes red while the other four stay green.
+
+=> ⇒ **THE SCOPE IS STATED, NOT GUESSED.**  Two audit helpers derived a scope
+from a label (`"project".equals(scope) ? PROJECT : USER`).  The call sites
+know the scope, so they say so now; the label stays where it belongs -- as the
+candidate's scope.
+
+=> ⇒ **THE GATE MEASURES THE DECAY PASS, NOT THE FILE.**  `publicProjectStore(currentProjectCwd)`
+is CORRECT in the recall path (the model is shown the CURRENT project's
+memory).  => ⇒ A gate that measured the whole file would be measuring the
+wrong thing, and the rule "the pass is not pinned to one cwd" would fire on
+code that is right.
+
+**The gate:** `scripts/check-memory-decay-scope.py` (TEN invariants, ELEVEN
+reverse mutations, one mutation that must stay GREEN) -- it measures the
+SHAPE: the pass is not pinned to one cwd; one store per project; the audit's
+scope is stated; the audit line names the project; the budget is split; the
+source is a supplier and the daemon installs it; the list comes from the
+session index; the pass does not create what it looks at; one project does
+not starve the others.
+
+**The behaviour test:** `MemoryDecayAllProjectsR490Test` (5 cases) -- both
+projects decay; with no source installed the behaviour is exactly what it was
+(the current project only); a project with no memory is skipped AND ITS
+DIRECTORY IS NOT CREATED; the audit line names the project; a broken project
+does not starve the others.
+
+**The cost:** the daemon now opens EVERY known project's store, and the
+store's cache keeps them resident -- its steady-state memory grows with the
+total number of entries across all projects.  => ⇒ That is the price of
+coverage, not an accident.
+
+**A NEW GAP, REGISTERED AND NOT FIXED** (register row 153): the list of
+projects comes from the session index, so a project that has memory but NO
+session row is still never decayed.  => ⇒ The boundary of this round's fix
+is written down so it cannot be forgotten.
+
 ### B68 · CLOSED (R488) -- the retired surfaces stay retired, and the README stops being a second copy
 
 **Shape:** four surfaces in the tree did not match the product:
@@ -1954,8 +2035,8 @@ coupling it was meant to remove. Slug uniqueness is checkable from the
 register; "this slug still points at the thing we registered" is checkable
 only by the human who chose it.
 
-**Why it is its own round:** 184 item-level rows carry an identity today
-  (§2.3 8 + §三 17 + §四 6 + §五 1 + §7.2 152). Each needs a slug **chosen on
+**Why it is its own round:** 185 item-level rows carry an identity today
+  (§2.3 8 + §三 17 + §四 6 + §五 1 + §7.2 153). Each needs a slug **chosen on
 purpose**, and a bulk-generated set would be derived from the current text --
 i.e. the failure, spelled differently. One round, one decision for every row
 that does not have one yet, plus the uniqueness gate.
@@ -5954,6 +6035,7 @@ starts from the truth):
 | 107 | **the published reason names every axis that spoke** (the verdict's reason named only the DOMAIN axis, so a turn that got the write channel through the CAPABILITY axis published "no intent signal" -- and both the reason and the posture were on the wire; the axis now answers with a value and the published reason joins the two axes, and the no-signal clause is dropped when the capability axis spoke) | `IntentClassifier.capabilityVerdict` / `IntentClassifier.publishedReason` / `scripts/check-verdict-reason.py` | 108 | *this round* |
 | 108 | **the retired surfaces stay retired, and the README stops being a second copy of the command registry** (four surfaces that either never existed or said more than they did: the orphan plan-approval classifier with zero production callers, the TUI's fictional compact client reading four keys the daemon never sends, the public decay method whose name promised "periodic" while its body ran one pass now, and the README's hand-copied slash-command table whose ten remaining rows are commands the product has not had since the Java TUI was retired) | `scripts/check-retired-surfaces.py` / `MemoryLifecycle.runDecayPassNow` / `aethercode/README.md` | 109 | *this round* |
 | 109 | **the permission judgement has ONE copy, and the adapter path is pinned to it** (the judgement "may this tool call proceed?" was written out THREE times -- the engine's executor had one copy per observation path and the spring-ai adapter a third -- so an edit to one of them left the other two answering a different question, with nothing going red; the judgement is now ONE pure function in core (`PermissionGate`) that counts nothing and audits nothing, and all three paths ask it; the adapter path still has no production caller, so that half is pinned by contract instead: the proxy switch must stay on, and the adapter must ask the same gate if it is ever reached) | `PermissionGate.evaluate` / `StreamingToolExecutor` / `ToolAdapter.call` / `scripts/check-permission-gate.py` | 110 | *this round* |
+| 110 | **the decay pass reaches EVERY project scope** (the pass visited the USER scope and ONE project -- the one the engine was working in -- so a user who had worked in ten projects had only the LAST one's project memory ever forgotten; the PROJECT scope lives INSIDE each project, so the memory base cannot say which projects exist: the session index can, and it hands the list over as a SUPPLIER, not a snapshot) | `MemoryLifecycle.projectScopesToDecay` / `MemoryLifecycle.setProjectScopeSource` / `MemoryWiring.knownProjectCwds` / `scripts/check-memory-decay-scope.py` | 111 | *this round* |
 
 ★ **the Wave cell is the wave that added the row** -- that is what it is
 for rows 1-40 and for rows 60+. **For rows 41-59 it duplicates the row

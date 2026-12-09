@@ -121,6 +121,8 @@ GATES = [
      "every tool-execution path is gated by the permission policy"),
     ("scripts/check-permission-gate.py", "python",
      "the permission judgement lives in one place, and every path asks it"),
+    ("scripts/check-memory-decay-scope.py", "python",
+     "the decay pass reaches every project scope, not only the current one"),
     ("scripts/check-intent-capability-axis.py", "python",
      "the deliverable's form is a second signal, and it stays one"),
     ("scripts/check-verdict-surface.py", "python",

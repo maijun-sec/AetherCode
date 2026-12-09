@@ -89,9 +89,12 @@ import java.util.regex.Pattern;
  *       not pay for it.  {@link #runDecayPassNow} stays the explicit
  *       "run one now" API and runs on the caller's thread.
  *       Calls
- *       {@link ForgettingPolicy#runDecayPass} on the user and
- *       project stores (the latter only if a {@code projectCwd} is
- *       set). All passes are throttled by item count. ★ <b>R424:
+ *       {@link ForgettingPolicy#runDecayPass} on the user store and on
+ *       EVERY known project store (R490: the current project plus the
+ *       projects the {@link #setProjectScopeSource} supplier names; a
+ *       project with no memory is skipped and is not created).  All
+ *       passes are throttled by item count: the user store gets the
+ *       whole budget and the projects share it. ★ <b>R424:
  *       the throttle is now REAL</b> — each store's pass forgets at
  *       most {@code decayMaxItems} items. The cap bounds HOW MANY are
  *       forgotten per pass, never WHICH ones qualify; the rest wait
@@ -244,6 +247,20 @@ public final class MemoryLifecycle {
      *  let the pass decay a stale project's store. */
     private volatile String currentProjectCwd; // optional; set via setProjectCwd before onQueryStart
 
+    /** ★ R490: WHERE THE PROJECT SCOPES COME FROM ★ the decay pass has to
+     *  reach every project the user has worked in, and this module cannot
+     *  find them by itself: the PROJECT scope's memory lives INSIDE each
+     *  project ({@code <cwd>/.aethercode/agent-memory/<agentType>}), so
+     *  there is no global directory to scan and no index in the memory base.
+     *  => ⇒ Somebody else has to hand the list over, and the daemon does:
+     *  the session index knows every cwd that has a session.
+     *
+     *  <p>★ A SUPPLIER, NOT A SNAPSHOT ★ the daemon learns about another
+     *  project while it runs, and a snapshot would decay a stale set for
+     *  the life of the process.  (The same rule the permission policy
+     *  follows -- R483: send the supplier, not the snapshot.) */
+    private volatile java.util.function.Supplier<java.util.Collection<String>> projectScopeSource;
+
     // ---------- background ----------
     private final ScheduledExecutorService scheduler;
     private final AtomicBoolean schedulerRunning = new AtomicBoolean(false);
@@ -271,7 +288,23 @@ public final class MemoryLifecycle {
     public Config config() { return config; }
 
     /**
-     * accessor for the underlying {@link LayeredMemoryStore}. The engine uses this in
+    /**
+     * ★ R490: install the source of the KNOWN project scopes. ★
+     *
+     * <p>The decay pass walks the scopes this supplier names, not just the
+     * project the engine is working in right now.  With no supplier
+     * installed the behaviour is exactly what it was: the current project
+     * only.
+     *
+     * @param source the known project directories, or null to keep the
+     *               current-project-only behaviour
+     */
+    public void setProjectScopeSource(
+            java.util.function.Supplier<java.util.Collection<String>> source) {
+        this.projectScopeSource = source;
+    }
+
+    /** accessor for the underlying {@link LayeredMemoryStore}.
      * {@code AetherCodeEngine.buildProjectMemorySection} (R280) to read PROJECT_MEMORY.md
      * for the system-prompt injection. Returns {@code null} when no store was
      * wired (the default disabled no-op lifecycle). Never null in production.
@@ -1217,17 +1250,17 @@ public final class MemoryLifecycle {
         List<MemoryRanker.Candidate> out = new ArrayList<>();
         if (store == null) return out;
         Instant now = Instant.now();
-        collectEntryCandidates(store.userStore(), "user", out, now, includeSensitive);
+        collectEntryCandidates(store.userStore(), MemoryScope.USER, "user", out, now, includeSensitive);
         if (currentProjectCwd != null) {
             FileBackedMemory projectStore = store.publicProjectStore(currentProjectCwd);
             if (projectStore != null) {
-                collectEntryCandidates(projectStore, "project", out, now, includeSensitive);
+                collectEntryCandidates(projectStore, MemoryScope.PROJECT, "project", out, now, includeSensitive);
             }
         }
         return out;
     }
 
-    private void collectEntryCandidates(FileBackedMemory mem, String scope,
+    private void collectEntryCandidates(FileBackedMemory mem, MemoryScope memoryScope, String scope,
                                        List<MemoryRanker.Candidate> out, Instant now,
                                        boolean includeSensitive) {
         if (mem == null) return;
@@ -1249,7 +1282,7 @@ public final class MemoryLifecycle {
             // R230 and NOTHING read it until here.
             if (!includeSensitive && it.sensitivity() != null
                     && it.sensitivity().isHiddenByDefault()) {
-                auditFilteredPii(scope, it);
+                auditFilteredPii(memoryScope, it);
                 continue;
             }
             double score = forgettingPolicy.score(it, basis, now);
@@ -1285,15 +1318,21 @@ public final class MemoryLifecycle {
      * "the audit log can tell you that a PII entry was filtered" was a
      * statement about a type. Now the filter and the line are the same
      * event: the entry was withheld, and the log says so, naming it.
+     *
+     * <p>★ R490: THE SCOPE IS STATED, NOT GUESSED ★ this used to take a
+     * label ("user" / "project") and derive the scope from it with
+     * {@code "project".equals(scope) ? PROJECT : USER} — a scope decided by
+     * a string comparison.  The call site knows the scope, so it says so.
+     * The label stays where it belongs: as the candidate's scope.
      */
-    private void auditFilteredPii(String scope, FileBackedMemory.MemoryItem it) {
+    private void auditFilteredPii(MemoryScope scope, FileBackedMemory.MemoryItem it) {
         if (audit == null) return;
         audit.record(null, MemoryAudit.Action.RECALL,
-                "project".equals(scope) ? MemoryScope.PROJECT : MemoryScope.USER,
+                scope == null ? MemoryScope.USER : scope,
                 it.id(), null, activeSessionId(),
                 MemoryAudit.Decision.FILTERED_PII,
                 java.util.Map.of(
-                        "scope", scope == null ? "user" : scope,
+                        "scope", scope == null ? "user" : scope.name().toLowerCase(),
                         "sensitivity", it.sensitivity() == null
                                 ? Sensitivity.INTERNAL.name() : it.sensitivity().name(),
                         "reason", "sensitivity"));
@@ -1498,14 +1537,54 @@ public final class MemoryLifecycle {
             total += userReport.tombstoned() + userReport.decayed();
             decayItemsRemoved.addAndGet(userReport.tombstoned());
             // ★ R425: ONE AUDIT LINE PER SOFT-DELETED ENTRY ★
-            auditTombstones("user", userReport.tombstonedIds());
-            if (currentProjectCwd != null) {
-                var projectStore = store.publicProjectStore(currentProjectCwd);
-                if (projectStore != null) {
-                    var projReport = forgettingPolicy.runDecayPass(projectStore, false, now, config.decayMaxItems);
-                    total += projReport.tombstoned() + projReport.decayed();
-                    decayItemsRemoved.addAndGet(projReport.tombstoned());
-                    auditTombstones("project", projReport.tombstonedIds());
+            // ★ R490: THE SCOPE IS STATED, NOT GUESSED ★ the label is only a
+            //   label; the scope is a fact this call site knows.
+            auditTombstones(MemoryScope.USER, "user", userReport.tombstonedIds());
+            // ★ R490: EVERY PROJECT SCOPE, NOT ONLY THE CURRENT ONE ★
+            //   Before this round the pass visited the USER scope and ONE
+            //   project -- the one the engine is working in.  A user who
+            //   has worked in ten projects therefore had only the LAST
+            //   one's project memory ever forgotten, and the impression
+            //   "memories fade on their own" was true for half the
+            //   scopes.
+            java.util.List<String> projectCwds = projectScopesToDecay();
+            if (!projectCwds.isEmpty()) {
+                // ★ THE BUDGET IS SPLIT, NOT MULTIPLIED ★ decayMaxItems is
+                //   "how many entries one pass may touch".  Handing every
+                //   project the FULL budget would make the knob mean N
+                //   times more work than it says -- and a knob whose
+                //   meaning changes with the number of projects is a lie
+                //   about how much the daemon does.  => ⇒ the budget is
+                //   divided, so the total work stays what the knob says.
+                int perProjectBudget = Math.max(1, config.decayMaxItems / projectCwds.size());
+                for (String cwd : projectCwds) {
+                    // ★ ONE PROJECT MUST NOT STARVE THE OTHERS ★ the whole
+                    //   pass is wrapped in ONE try/catch, so a project whose
+                    //   store throws used to end the pass -- and the next
+                    //   pass hit the same project and ended again, so every
+                    //   project AFTER it was never decayed.  => ⇒ each
+                    //   project is isolated: the failure is logged and the
+                    //   walk continues.
+                    try {
+                        var projectStore = store.publicProjectStore(cwd);
+                        if (projectStore == null) continue;
+                        var projReport = forgettingPolicy.runDecayPass(
+                                projectStore, false, now, perProjectBudget);
+                        total += projReport.tombstoned() + projReport.decayed();
+                        decayItemsRemoved.addAndGet(projReport.tombstoned());
+                        // ★ THE AUDIT LINE NAMES THE PROJECT ★ the scope label
+                        //   used to be a flat "project", so with several
+                        //   projects a reader could not tell which one an
+                        //   entry came from.  => ⇒ the scope is an explicit
+                        //   MemoryScope and the label carries the cwd.
+                        auditTombstones(MemoryScope.PROJECT, "project:" + cwd,
+                                projReport.tombstonedIds());
+                    } catch (RuntimeException e) {
+                        // ★ THE PASS CONTINUES ★ one unreadable project
+                        //   must not cost the others their decay.
+                        LOG.warn("the decay pass failed for the project {}: {}",
+                                cwd, e.getMessage());
+                    }
                 }
             }
             if (audit != null && total > 0) {
@@ -1625,6 +1704,69 @@ public final class MemoryLifecycle {
     }
 
     /**
+     * ★ R490: THE PROJECT SCOPES THIS PASS DECAYS ★
+     *
+     * <p>★ THE CURRENT PROJECT ALWAYS GOES THROUGH ★ it is the one the
+     * engine is working in, and its directory may not exist yet (the very
+     * first query in a project) -- that is the normal path, not a special
+     * case.
+     *
+     * <p>★ A PROJECT WITH NO MEMORY IS SKIPPED ★ and, more importantly, it
+     * is not CREATED: {@link LayeredMemoryStore#publicProjectStore(String)}
+     * creates the directory it opens, so walking ten old projects would
+     * leave ten empty project directories behind.  A decay pass must not
+     * create the things it looks at.
+     */
+    private java.util.List<String> projectScopesToDecay() {
+        java.util.LinkedHashSet<String> candidates = new java.util.LinkedHashSet<>();
+        String current = currentProjectCwd;
+        if (current != null && !current.isBlank()) {
+            candidates.add(current);
+        }
+        java.util.function.Supplier<java.util.Collection<String>> source = projectScopeSource;
+        if (source != null) {
+            try {
+                java.util.Collection<String> known = source.get();
+                if (known != null) {
+                    for (String cwd : known) {
+                        if (cwd == null || cwd.isBlank()) continue;
+                        candidates.add(cwd);
+                    }
+                }
+            } catch (RuntimeException e) {
+                // ★ A SOURCE THAT FAILS IS NOT A REASON TO FORGET NOTHING ★
+                //   the current project still decays; the known projects
+                //   are simply not known on this pass.
+                LOG.warn("the project-scope source failed: {}", e.getMessage());
+            }
+        }
+        java.util.List<String> scopes = new java.util.ArrayList<>();
+        for (String cwd : candidates) {
+            if (cwd.equals(current) || projectScopeHoldsMemory(cwd)) {
+                scopes.add(cwd);
+            }
+        }
+        return scopes;
+    }
+
+    /**
+     * ★ R490: DOES THIS PROJECT HOLD ANY MEMORY? ★
+     *
+     * <p>The entries live in one file, and the path is computed by the
+     * same {@link MemoryPaths} the store uses -- so the question has one
+     * answer, not two.
+     */
+    private boolean projectScopeHoldsMemory(String cwd) {
+        try {
+            java.nio.file.Path dir = MemoryPaths.agentMemoryDir(
+                    agentType, MemoryScope.PROJECT, java.nio.file.Path.of(cwd));
+            return java.nio.file.Files.isRegularFile(MemoryPaths.entries(dir));
+        } catch (RuntimeException e) {
+            return false;
+        }
+    }
+
+    /**
      * R425: write one audit line PER soft-deleted entry.
      *
      * <p>★ WHY ONE LINE EACH ★ the soft delete used to be recorded
@@ -1633,11 +1775,6 @@ public final class MemoryLifecycle {
      * {@code tombstone} action itself had no producer at all. The entry
      * that moved to {@code .trash/} is now named in the log.
      */
-    private void auditTombstones(String scope, java.util.List<String> ids) {
-        auditTombstones("project".equals(scope) ? MemoryScope.PROJECT : MemoryScope.USER,
-                scope, ids);
-    }
-
     /** R427: the scope-aware overload — the lifecycle's own
      *  {@link #forget} knows which scope it acted on, while the
      *  periodic pass only has the label. */
