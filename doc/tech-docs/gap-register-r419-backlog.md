@@ -1055,6 +1055,78 @@ this row is open. (A gate that said "the whole CLI must be ASCII" would be
 **wrong**: the CLI legitimately prints Chinese category names, and a gate that
 misstates the product's contract is worse than no gate.)
 
+### B67 · CLOSED (R487) -- the published reason names every axis that spoke
+
+**Shape:** the register's row 143 said the verdict's REASON names only the
+DOMAIN axis: `IntentClassifier.classify` filled `Intent.reason` with the
+domain's own reason, and the CAPABILITY axis contributed a bare boolean.
+So a turn that got the write channel THROUGH the capability axis ("help me
+write a design doc for X") published the domain's reason -- **"no intent
+signal"** -- while the very same turn held the write tools, and BOTH the
+reason and the posture were on the wire (`getState` and the `run_start`
+frame).
+
+=> That is the R413 family again (the text says one thing, the structure
+says another) -- only this time the text that lied was the verdict's own
+reason.
+
+=> **★ THE AXIS NOW ANSWERS WITH A VALUE ★** the capability axis returns the
+boolean AND the signal that produced it, and the published reason JOINS the
+two axes: the domain's clause first, the capability's clause second
+("... ; capability: ...").  => ONE field, ONE owner, ONE shape -- what
+changed is that a clause may now name the axis it came from.
+
+=> **★ AND "NO INTENT SIGNAL" IS DROPPED WHEN SOMETHING ELSE SPOKE ★** that
+clause is TRUE while nothing was recognised; next to a write channel it is
+the opposite of the truth.  => ⇒ The LABEL still says the kind was not
+recognised (the label is the domain axis's, and it always was) -- so nothing
+is lost by dropping the clause.
+
+=> **★ AND THIS ROUND CHANGED THE WORDS, NOT THE DECISION ★** the same
+prompt still classifies to the same kind and answers the same capability
+question; the behaviour test pins 17 prompts on both.
+
+=> **★ WHY NOT "TWO REASONS" ★** the register offered that shape too, and it
+is the more honest one for a machine reader -- but it adds a KEY to the wire,
+and the wire has TWO carriers (`getState` and the `run_start` frame) and TWO
+clients.  => ⇒ The composed reason needs no client change at all.
+
+**★ AND A GATE ★** `scripts/check-verdict-reason.py` -- eight invariants, eight
+reverse checks, one of which must stay GREEN.  It measures the SHAPE: the
+axis answers with a value; exactly one grant may be silent (the kinds that
+already mean "change"); the composition joins the two axes in ONE place; the
+no-signal clause is dropped next to a grant; the boolean has one owner; the
+DOMAIN axis did not move.
+=> ⇒ every reverse check names the sentence its own rule must print (R484's
+Lesson 1846).
+
+**★ AND A GATE THAT HAD TO BE TIGHTENED ★** R485's gate measured "the
+capability axis's body mentions both tables" -- and R487 made the body
+mention the production-verb table a SECOND time (the reason has to name the
+signal).  => ⇒ **the mutation "the rule stops asking for the production
+verb" survived.**  => ⇒ **the criterion had to move from "the body" to "the
+CONDITION"**, and then it bites again.  => ⇒ **a refactor can silently
+un-align a gate's criterion, and the gate then reports a DIFFERENT defect.**
+
+**★ AND A GAUGE THAT BROKE ITSELF ★** the new gate looked for the composed
+return with a regex -- and the composed string contains a `;` INSIDE a string
+literal (`"; "`), so the scanner truncated the expression and the rule reported
+"the join is missing" on correct code.  => ⇒ **a gauge that cannot read the
+shape cannot measure it**; the scanner now skips string literals, and the
+gauge's self-check carries that case.
+
+**★ AND WHAT THIS ROUND DID NOT CLOSE ★** one finding is REGISTERED as its own
+row (§7.2 row 147, `未修`): `Intent.isConfident()` answers "did the classifier
+recognise this?" with "the kind is not UNCERTAIN" -- the DOMAIN axis only --
+and it has no production caller.  After this round an UNCERTAIN verdict can
+carry a positive match, so that accessor and the reason disagree about the
+same turn.  => ⇒ renaming a public accessor is a product decision, so it is its
+own round.
+
+**What it buys:** the published verdict stops contradicting itself -- a turn
+that holds the write tools says WHY it holds them, and a turn that WAS
+recognised says so in the reason instead of in a sentence that denies it.
+
 ### B66 · CLOSED (R486) -- the TUI shows the daemon's verdict, and the pin is the daemon's word
 
 **Shape:** the register's rows 134 and 135 said the TUI could CHANGE the
@@ -1678,8 +1750,8 @@ coupling it was meant to remove. Slug uniqueness is checkable from the
 register; "this slug still points at the thing we registered" is checkable
 only by the human who chose it.
 
-**Why it is its own round:** 178 item-level rows carry an identity today
-  (§2.3 8 + §三 17 + §四 6 + §五 1 + §7.2 146). Each needs a slug **chosen on
+**Why it is its own round:** 180 item-level rows carry an identity today
+  (§2.3 8 + §三 17 + §四 6 + §五 1 + §7.2 148). Each needs a slug **chosen on
 purpose**, and a bulk-generated set would be derived from the current text --
 i.e. the failure, spelled differently. One round, one decision for every row
 that does not have one yet, plus the uniqueness gate.
@@ -5675,6 +5747,7 @@ starts from the truth):
 | 103 | **the second tool-execution path is gated too** (the spring-ai `ToolAdapter` ran the tool with nobody's permission, never consulted the tool's own `checkPermissions`, and built its `CallContext` with a literal session id while the permission policy keys its skip registry by `ctx.sessionId()`) | `ToolAdapter.call` / `SpringAiChatClient.policySupplier` | 104 | *this round* |
 | 104 | **the memory decay has one automatic trigger, and it never runs on the query thread** (the query path ran the full-set recompute inline, so a query's latency depended on the size of the memory store, and two triggers could race) **★ and the full gate batch caught a red in `scripts/check-memory-audit-coverage.py` -- the behaviour was fine, the rule was anchored on a METHOD NAME ==> it is anchored on the CALL now, its enum parser no longer drops a hyphenated wire value, and every reverse check has to be caught by the rule it names** | `MemoryLifecycle.onQueryStart` / `MemoryLifecycle.requestDecayPass` / `scripts/check-memory-audit-coverage.py` | 105 | *this round* |
 | 106 | **the TUI shows the daemon's verdict, and the pin is the daemon's word** (the TUI had no reader for the verdict at all -- `intentLabel` / `intentReason` / `profileLabel` were zero hits in the whole tree -- and R482's pin reader read `getState`'s RESOLVED profile as a pin, so it locked a profile nobody pinned; the frame now carries the pin, so the two answers have the same shape and one reader parses both) | `src/verdictRows.ts` / `StreamEvent.RunStart` / `scripts/check-verdict-surface.py` | 107 | *this round* |
+| 107 | **the published reason names every axis that spoke** (the verdict's reason named only the DOMAIN axis, so a turn that got the write channel through the CAPABILITY axis published "no intent signal" -- and both the reason and the posture were on the wire; the axis now answers with a value and the published reason joins the two axes, and the no-signal clause is dropped when the capability axis spoke) | `IntentClassifier.capabilityVerdict` / `IntentClassifier.publishedReason` / `scripts/check-verdict-reason.py` | 108 | *this round* |
 
 ★ **the Wave cell is the wave that added the row** -- that is what it is
 for rows 1-40 and for rows 60+. **For rows 41-59 it duplicates the row

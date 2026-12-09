@@ -159,6 +159,20 @@ public final class IntentClassifier {
      * reason (shown in the UI so the user can see WHY the agent decided
      * what it decided), and — R411 — the CAPABILITY axis.
      *
+     * <h2>★ R487: THE REASON NAMES EVERY AXIS THAT SPOKE ★</h2>
+     * <p>The reason used to be the DOMAIN axis's reason alone — the
+     * capability axis contributed only a boolean. ⇒ ⇒ A turn that got the
+     * write channel THROUGH the capability axis published the domain's
+     * "no intent signal", and that sentence contradicts a turn holding
+     * the write tools (the register's row 143).
+     *
+     * <p>⇒ The published reason now names EVERY axis that contributed:
+     * the domain's own signal, and — when the capability axis granted
+     * the write channel for a signal of its own — that signal too, as a
+     * second clause ("… ; capability: …"). ⇒ The field still has ONE
+     * owner and ONE shape; what changed is that a clause may name the
+     * axis it came from.
+     *
      * <h2>★ TWO AXES, NOT ONE ★</h2>
      * <p>{@link #kind()} is the DOMAIN axis: "what KIND of task is this?"
      * (code, diagnosis, research, …). It answers "how should the agent
@@ -209,17 +223,69 @@ public final class IntentClassifier {
         /** the human-facing label. */
         public String label() { return kind.label(); }
 
-        /** is this a verdict the classifier is confident about? The
-         *  UNCERTAIN kind is the only one that means "no signal" —
-         *  it still maps to a profile (the read-only navigator), but
-         *  the reason it carries is "no intent signal", not a
-         *  positive match. */
+        /** ★ IS THIS A VERDICT THE CLASSIFIER RECOGNISED? ★
+         *
+         * <p>★ IT MEASURES THE DOMAIN AXIS ONLY ★ R487 gave the
+         * capability axis a reason of its own, so an UNCERTAIN verdict
+         * can now carry a POSITIVE match — the published reason names
+         * the capability signal in a second clause — while this still
+         * answers "no".
+         * ⇒ Read it as "the DOMAIN axis recognised the KIND".
+         *
+         * <p>★ AND IT HAS NO PRODUCTION CALLER ★ nothing in the product
+         * asks it: the wire publishes the KIND and the reason, and the
+         * reason says whether a positive match happened. ⇒ It is one of
+         * those public accessors whose NAME says more than the product
+         * uses — which is a registered gap, not a defect here. */
         public boolean isConfident() { return kind != Kind.UNCERTAIN; }
 
         public static Intent uncertain(String reason) {
             return new Intent(Kind.UNCERTAIN, reason);
         }
     }
+
+    /**
+     * ★ R487: THE CAPABILITY AXIS'S OWN VERDICT ★
+     *
+     * <p>The capability axis used to answer a yes/no question, and the
+     * published reason said nothing about it — so a turn that got the
+     * write channel THROUGH this axis published the DOMAIN axis's
+     * reason, and "no intent signal" is a sentence that contradicts a
+     * turn holding the write tools.
+     *
+     * <p>⇒ The axis now answers with a VALUE: the boolean AND the
+     * signal that produced it. The signal is what lets the published
+     * reason name the axis that actually decided.
+     *
+     * <p>★ AND THE REASON MAY BE ABSENT ★ not every grant has a signal
+     * of its own: rule (1) grants because the DOMAIN already means
+     * "change", and then the domain's reason already says everything.
+     * ⇒ A missing reason means "the axis had nothing to add", never
+     * "the axis refused to explain".
+     */
+    private record Capability(boolean granted, String reason) {
+
+        /** the axis said nothing: no write channel, and no reason. */
+        static Capability none() { return new Capability(false, null); }
+
+        /** the axis granted the write channel, and the DOMAIN's reason
+         *  already says why (rule 1: the kind IS "change"). */
+        static Capability grant() { return new Capability(true, null); }
+
+        /** the axis granted the write channel, and this is the signal
+         *  that granted it. */
+        static Capability grant(String reason) { return new Capability(true, reason); }
+    }
+
+    /**
+     * ★ R487: the DOMAIN axis's own "the text carried no signal" verdict.
+     *
+     * <p>★ WHY IT IS A CONSTANT ★ the published reason has to recognise
+     * this ONE clause by name — not by "does it look like an absence?" —
+     * so the string lives in exactly one place: the place that writes it
+     * and the place that reads it.
+     */
+    private static final String NO_SIGNAL = "no intent signal";
 
     // ------------------------------------------------------------------
     // Signal tables
@@ -806,8 +872,16 @@ public final class IntentClassifier {
             // computed from the same prompt but they answer different
             // questions, and only the second one decides whether the
             // write channel is handed over.
-            return new Intent(base.kind(), base.reason(),
-                    requestsWorkspaceChange(base.kind(), prompt));
+            //
+            // ★ R487: THE AXIS ANSWERS WITH A VALUE ★ the capability
+            // verdict carries the boolean AND the signal that produced
+            // it, so the published reason can name the axis that
+            // actually decided (the register's row 143: a turn that got
+            // the write channel through this axis used to publish the
+            // domain's "no intent signal").
+            Capability cap = capabilityVerdict(base.kind(), prompt);
+            return new Intent(base.kind(), publishedReason(base, cap),
+                    cap.granted());
         } catch (RuntimeException e) {
             return Intent.uncertain("classifier failed: " + e.getMessage());
         }
@@ -818,24 +892,51 @@ public final class IntentClassifier {
     // ------------------------------------------------------------------
 
     /**
-     * ★ THE CAPABILITY AXIS ★ "does the user ask for the working tree to
-     * change (or to receive a file)?"
+     * ★ R487: THE PUBLISHED REASON NAMES EVERY AXIS THAT SPOKE ★
      *
-     * <p>Three ways to answer yes, and every one of them is about the
-     * DELIVERABLE rather than about the DOMAIN:
+     * <p>The verdict has TWO axes and ONE published reason, so the reason
+     * has to cover both: the domain's clause, and — when the capability
+     * axis granted the write channel for a signal of its own — that
+     * signal as a second clause.
      *
-     * <ol>
-     *   <li><b>the domain already means "change"</b> — CODE_CHANGE and
-     *       OPS are requests to change something by definition;</li>
-     *   <li><b>the request names where the result goes</b> — "保存到
-     *       poem.txt", "save to notes.md". This is the case R408
-     *       measured: a POEM is not code work, but the file it has to
-     *       land in is the user's requirement;</li>
-     *   <li><b>a request wearing a question mark</b> — a question-shaped
-     *       prompt that carries a request hint ("帮我"), points at a
-     *       local artefact ("这条 SQL") and asks for a change ("优化").
-     *       Without all three it stays a question.</li>
-     * </ol>
+     * <p>★ AND THE "NO SIGNAL" CLAUSE IS NOT KEPT NEXT TO A GRANT ★
+     * "no intent signal" is TRUE while nothing else spoke. Once the
+     * capability axis names the request, the same clause would be a
+     * sentence that contradicts the write channel in the same breath —
+     * so it is dropped, and nothing is lost: the LABEL still says the
+     * kind was not recognised (the label is the domain axis's, and it
+     * always was).
+     */
+    private static String publishedReason(Intent base, Capability cap) {
+        if (!cap.granted() || cap.reason() == null || cap.reason().isBlank()) {
+            // ★ THE CAPABILITY AXIS HAD NOTHING TO ADD ★ the domain's
+            // reason is the whole story.
+            return base.reason();
+        }
+        String clause = "capability: " + cap.reason();
+        if (NO_SIGNAL.equals(base.reason())) {
+            return clause;
+        }
+        return base.reason() + "; " + clause;
+    }
+
+    /**
+     * ★ THE CAPABILITY AXIS'S VERDICT ★
+     *
+     * <p>★ WHY IT ANSWERS WITH A VALUE AND NOT A BOOLEAN ★ the axis
+     * used to return a boolean, and the published reason said nothing
+     * about it ⇒ ⇒ a turn that got the write channel through this axis
+     * published the DOMAIN axis's reason, and "no intent signal" is a
+     * sentence that contradicts a turn holding the write tools (the
+     * register's row 143). ⇒ The axis now answers with the boolean AND
+     * the signal that produced it.
+     *
+     * <p>★ AND THE HIT IS LOOKED UP TWICE ★ the four conditions below
+     * are the text the capability-axis gate anchors on (it measures "the
+     * rule needs BOTH halves" and "the question mirror is still there"),
+     * so their shape is fixed — and the second lookup is what lets the
+     * reason NAME the signal that fired. A reason that does not name
+     * its signal is the defect this round removes.
      *
      * <h2>★ WHY A QUESTION NEVER GRANTS THE WRITE CHANNEL ON ITS OWN ★</h2>
      * <p>R401's hard invariant: a misfire on the write path costs the
@@ -851,9 +952,14 @@ public final class IntentClassifier {
      * axis and gets the write channel from there — a different rule, and
      * one that predates R411.)
      */
-    private static boolean requestsWorkspaceChange(Kind kind, String prompt) {
-        if (kind == Kind.CODE_CHANGE || kind == Kind.OPS) return true;
-        if (prompt == null || prompt.isBlank()) return false;
+    private static Capability capabilityVerdict(Kind kind, String prompt) {
+        if (kind == Kind.CODE_CHANGE || kind == Kind.OPS) {
+            // ★ THE DOMAIN ALREADY MEANS "CHANGE" ★ the capability axis
+            // has nothing to add, so it contributes NO reason of its own
+            // — and the published reason stays the domain's.
+            return Capability.grant();
+        }
+        if (prompt == null || prompt.isBlank()) return Capability.none();
         String p = prompt.trim();
         String lower = p.toLowerCase(Locale.ROOT);
         boolean question = QUESTION_SHAPED.matcher(p).find();
@@ -870,7 +976,8 @@ public final class IntentClassifier {
         if (kind == Kind.DIAGNOSE
                 && firstHit(lower, DIAGNOSE_ACTION_VERBS) != null
                 && (!question || requestHint)) {
-            return true;
+            return Capability.grant("the diagnosis asks for the action: "
+                    + firstHit(lower, DIAGNOSE_ACTION_VERBS));
         }
 
         // (2) the request names where the result goes. A question only
@@ -878,14 +985,16 @@ public final class IntentClassifier {
         //     question about saving; "帮我保存到 X" is a request to
         //     save).
         if (firstHit(lower, PERSIST_MARKERS) != null && (!question || requestHint)) {
-            return true;
+            return Capability.grant("the request names where the result goes: "
+                    + firstHit(lower, PERSIST_MARKERS));
         }
 
         // (3) a request wearing a question mark, pointed at a local
         //     artefact.
         if (question && requestHint && hasLocalAnchor(p, lower)
                 && firstHit(lower, CHANGE_VERBS) != null) {
-            return true;
+            return Capability.grant("a question asked for a change to a local artefact: "
+                    + firstHit(lower, CHANGE_VERBS));
         }
 
         // (4) ★ R485: THE DELIVERABLE'S FORM ★ the user asks for a
@@ -899,9 +1008,11 @@ public final class IntentClassifier {
         if (firstHit(lower, DELIVERABLE_ARTIFACTS) != null
                 && firstHit(lower, DELIVERABLE_VERBS) != null
                 && (!question || requestHint)) {
-            return true;
+            return Capability.grant("the user asks for a "
+                    + firstHit(lower, DELIVERABLE_ARTIFACTS)
+                    + " to be produced: " + firstHit(lower, DELIVERABLE_VERBS));
         }
-        return false;
+        return Capability.none();
     }
 
     /**
@@ -1051,7 +1162,7 @@ public final class IntentClassifier {
         }
 
         // 9. Nothing matched.
-        return Intent.uncertain("no intent signal");
+        return Intent.uncertain(NO_SIGNAL);
     }
 
     private static boolean hasLocalAnchor(String p, String lower) {

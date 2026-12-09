@@ -234,23 +234,36 @@ def run_checks(root):
                 "table" % shared[:5])
 
     # ---- 3. the rule needs BOTH halves ---------------------------------
-    capability = method_body(code, "private static boolean requestsWorkspaceChange(")
+    # ★ R487: THE CONDITION, NOT THE BODY ★ R487 made the capability axis
+    # name its signal, so the body now mentions the production-verb table
+    # a second time (inside the reason it publishes).  ⇒ A rule that
+    # measures "the body mentions both tables" would keep passing after
+    # the CONDITION had lost its second half -- and the mutation below
+    # (the rule stops asking for the production verb) survived it.
+    # ⇒ The rule is now measured on the CONDITION: the deliverable rule
+    # must ASK for both halves.
+    capability = method_body(code, "private static Capability capabilityVerdict(")
     domain = method_body(code, "private static Intent classifyInternal(")
     if not capability:
         problems.append(
-            "3. NOT MEASURED: `requestsWorkspaceChange` could not be located "
+            "3. NOT MEASURED: `capabilityVerdict` could not be located "
             "-- the judgement would be vacuous")
     elif DELIVERABLES not in capability:
         problems.append(
             "3. the capability axis never consults the deliverable table -- "
             "the form grants nothing")
-    elif DELIVERABLE_VERBS not in capability:
-        problems.append(
-            "3. the capability rule consults the deliverable table but not "
-            "the production verbs -- \"帮我解释一下设计稿的结构\" would be "
-            "read as a request to write one")
     else:
         checked += 1
+        cond = rule_condition(capability)
+        if cond is None:
+            problems.append(
+                "3. NOT MEASURED: the deliverable rule's condition could not "
+                "be located -- the judgement would be vacuous")
+        elif DELIVERABLE_VERBS not in cond:
+            problems.append(
+                "3. the capability rule consults the deliverable table but "
+                "not the production verbs -- \"帮我解释一下设计稿的结构\" would "
+                "be read as a request to write one")
 
     # ---- 4. the question mirror ----------------------------------------
     if capability:
@@ -308,6 +321,32 @@ def run_checks(root):
             "8. the classifier looks empty -- the search scope is wrong")
 
     return checked, problems
+
+
+def rule_condition(capability):
+    """the CONDITION of the ``if`` that consults the deliverable table.
+
+    ★ WHY NOT "the last if before the table" ★ the capability axis has
+    four rules, and the one BEFORE the deliverable rule is a different
+    rule -- so "the last ``if`` before the table" reads the wrong
+    condition.  ⇒ The condition is the one that MENTIONS the table.
+    """
+    for m in re.finditer(r"\bif\s*\(", capability):
+        k = m.end() - 1
+        depth = 0
+        j = k
+        while j < len(capability):
+            if capability[j] == "(":
+                depth += 1
+            elif capability[j] == ")":
+                depth -= 1
+                if depth == 0:
+                    break
+            j += 1
+        cond = capability[k + 1:j]
+        if DELIVERABLES in cond:
+            return cond
+    return None
 
 
 def rule_body(capability):

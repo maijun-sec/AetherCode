@@ -32,7 +32,12 @@ the "fixed" judgement is made against our own source (product axis).
   3. the product axis must not be **older** than the newest round §7.2
      records (that round is recomputed from §7.2, never typed in);
   4. the baseline hash itself must live in **exactly one** place;
-  5. every reading inside §2.1 must **belong to a named round** — a paragraph
+  5. the baseline chain's stated count must **be the chain's length** — the
+     header used to say "基准换过四十次" while the chain it introduced held
+     42 hashes: a hand-written number next to the list it describes, and no
+     gate could tell which one was true (the number was wrong for two
+     rounds).  ⇒ the count is now written in a shape a machine can check;
+  6. every reading inside §2.1 must **belong to a named round** — a paragraph
      that carries a reading must open with a dated round header (the current
      one is the table's subtotal row).  ⇒ A peer quoted a round-26 value as
      our current one, and the gap that produced looked real on both sides.
@@ -123,6 +128,11 @@ READING = re.compile(r"\d+\s*/\s*\d+\s*/\s*\d+")
 # ★ the gate's own tri-state code ("0 / 1 / 2") looks exactly like a reading
 #   ⇒ it must not be mistaken for one.
 TRISTATE = re.compile(r"0\s*/\s*1\s*/\s*2")
+# ★ THE BASELINE CHAIN ★ the header's line that lists every baseline the
+# register has ever been pinned to.  The count next to it must BE the chain's
+# length (rule 5) ⇒ so the count is written in a machine-checkable shape.
+CHAIN_MARK = "基线链上有"
+CHAIN_COUNT = re.compile(r"基线链上有\s*([0-9]+)\s*个基线")
 ROUND_HEADER = re.compile(
     r"^\s*>\s.*\d{4}-\d{2}-\d{2}.*(?:R\d{3}|" + REREREAD.pattern + r")")
 # ★ a baseline (a commit hash) or a round marker -- what a reading needs to
@@ -514,6 +524,43 @@ def check_provenance(reg_text, problems):
             "(the document header's %s line), because every copy is a second "
             "fact that will drift" % (len(hits), BASELINE_MARK))
 
+    # 5) the baseline chain's stated count must BE the chain's length
+    #    ★ WHY ★ the header used to say "基准换过四十次" while the chain that
+    #    sentence introduced held 42 hashes -- a hand-written number sitting
+    #    next to the list it describes, and NOBODY could tell which one was
+    #    true (the number was wrong for two rounds and no gate looked).
+    #    ⇒ the count is now written in a shape a machine can check: it IS the
+    #    chain's length ⇒ ⇒ a drifted count and a drifted chain cannot
+    #    disagree without the gate noticing.
+    chain_line = None
+    for ln in reg_text.split("\n"):
+        # ★ THE LINE IS FOUND BY ITS SHAPE, NOT BY ITS POSITION ★ the
+        #   re-read records QUOTE the phrase (they say what the wording used
+        #   to be), so "the first line that mentions the chain" is not the
+        #   chain — the chain is the line that states a count AND carries the
+        #   hashes.
+        if CHAIN_MARK in ln and CHAIN_COUNT.search(ln) and re.search(r"`[0-9a-f]{7,40}`", ln):
+            chain_line = ln
+            break
+    if chain_line is None:
+        problems.append(
+            "the baseline chain (%s) was not found -- the gate cannot check a "
+            "count it cannot find" % CHAIN_MARK)
+    else:
+        m = CHAIN_COUNT.search(chain_line)
+        if not m:
+            problems.append(
+                "the baseline chain does not state its own length -- it must say "
+                "'基线链上有 N 个基线' so that N can be checked against the chain")
+        else:
+            stated = int(m.group(1))
+            actual = len(re.findall(r"`[0-9a-f]{7,40}`", chain_line))
+            if stated != actual:
+                problems.append(
+                    "the baseline chain says it has %d baselines and it has %d -- "
+                    "the count must be the chain's length, or the two are two "
+                    "facts that can disagree" % (stated, actual))
+
 
 def run_checks(reg_text, bkl_text):
     problems = []
@@ -662,6 +709,16 @@ def reverse_checks(reg_text, bkl_text):
         lines[a] = lines[a].replace("| 79 |", "| 80 |", 1)
         lines[b] = lines[b].replace("| 80 |", "| 79 |", 1)
 
+    def chain_count_off_by_one(lines):
+        # the count next to the chain drifts away from the chain's length
+        for i, ln in enumerate(lines):
+            if CHAIN_MARK in ln and CHAIN_COUNT.search(ln) \
+                    and re.search(r"`[0-9a-f]{7,40}`", ln):
+                lines[i] = re.sub(r"基线链上有\s*[0-9]+\s*个基线",
+                                   "基线链上有 999 个基线", ln, count=1)
+                return
+        raise AssertionError("the baseline chain line was not found")
+
     def unowned_reading(lines):
         # the round header of a paragraph that carries a reading loses its date
         # and its round marker -> the reading belongs to no round any more
@@ -725,6 +782,9 @@ def reverse_checks(reg_text, bkl_text):
         (mutate_reg(unowned_reading,
                     "a reading loses the round it belongs to"),
          "does not open with a dated round header"),
+        (mutate_reg(chain_count_off_by_one,
+                    "the baseline chain's stated count drifts from its length"),
+         "chain's length"),
     ]
 
     # ★ THE "MUST STAY GREEN" HALF ★ a rule that only knows "must turn
