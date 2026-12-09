@@ -51,7 +51,7 @@ import static org.junit.jupiter.api.Assertions.assertNotNull;
  * <p>★ WHAT MUST NOT CHANGE ★ the query still triggers a decay (the trigger
  * was not deleted -- it was moved), the interval is a budget on PASSES (two
  * queries in one interval ⇒ one pass), and the explicit
- * {@code runPeriodicDecay()} still runs where it was called.
+ * {@code runDecayPassNow()} still runs where it was called.
  */
 class MemoryLifecycleDecayPathR484Test {
 
@@ -136,7 +136,7 @@ class MemoryLifecycleDecayPathR484Test {
     void anExplicitRunRunsOnTheCallersThread(@TempDir Path tmp) {
         MemoryLifecycle lc = newLifecycle(tmp, 60_000L);
         try {
-            lc.runPeriodicDecay();
+            lc.runDecayPassNow();
 
             assertEquals(Thread.currentThread().getName(), lc.lastDecayThreadName(),
                     "the explicit API runs where it was called -- that is the "

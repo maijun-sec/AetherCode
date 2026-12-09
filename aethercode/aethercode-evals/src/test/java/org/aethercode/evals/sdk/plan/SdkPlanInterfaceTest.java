@@ -24,8 +24,6 @@ package org.aethercode.evals.sdk.plan;
 
 import org.aethercode.sdk.DagPlan;
 import org.aethercode.sdk.DagPlan.Step;
-import org.aethercode.sdk.PlanClassifier;
-import org.aethercode.sdk.PlanClassifier.Verdict;
 import org.junit.jupiter.api.Test;
 
 import java.util.List;
@@ -43,10 +41,16 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
  * <p>Companion to {@code PlanningCapabilityTest} (R-eval-1). The
  * capability suite proves planning works on a self-contained
  * Plan/PlanStep/PlanVerifier model; this suite proves the actual
- * SDK class that the TUI / CLI / IDE plugin instantiate (the
- * {@code DagPlan} the user sees in {@code PlanPanel}, the
- * {@code PlanClassifier} that decides auto-approve vs ask) behaves
- * the way the front-end assumes it does.</p>
+ * SDK class that the engine builds its plan from
+ * ({@code DagPlan}) behaves the way the front-end assumes it does.</p>
+ *
+ * <p>★ R488: the suite used to also cover {@code PlanClassifier} — the
+ * SDK's "is this plan trivial enough to auto-approve?" classifier.  That
+ * class was the <b>Java TUI's</b> companion and had no production caller;
+ * R488 retired it, so the suite retired with it.  The product's approval
+ * granularity is per tool call (the permission layer), and the plan-shaped
+ * surface that is actually wired is {@code DagPlan} (built by the engine
+ * from the todo graph).</p>
  */
 class SdkPlanInterfaceTest {
 
@@ -135,74 +139,6 @@ class SdkPlanInterfaceTest {
         assertEquals("first", plan.get("a").title());
         assertEquals("second", plan.get("b").title());
         assertEquals(null, plan.get("does_not_exist"));
-    }
-
-    /* ---------------- PlanClassifier ---------------- */
-
-    @Test
-    void planClassifierApprovesTrivialPlan() {
-        // 2 read-only steps, no destructive tools -> TRIVIAL.
-        List<PlanClassifier.Step> steps = List.of(
-                new PlanClassifier.Step("read /etc/hostname"),
-                new PlanClassifier.Step("summarise first 10 lines")
-        );
-        PlanClassifier classifier = new PlanClassifier();
-        assertEquals(Verdict.TRIVIAL, classifier.classify(steps));
-    }
-
-    @Test
-    void planClassifierRejectsBashStep() {
-        // bash is in DEFAULT_DESTRUCTIVE_TOOLS.
-        List<PlanClassifier.Step> steps = List.of(
-                new PlanClassifier.Step("read file"),
-                new PlanClassifier.Step("run bash command")
-        );
-        assertEquals(Verdict.NEEDS_APPROVAL, new PlanClassifier().classify(steps));
-    }
-
-    @Test
-    void planClassifierRejectsLongPlan() {
-        // 4 read-only steps > DEFAULT_MAX_STEPS (3).
-        List<PlanClassifier.Step> steps = List.of(
-                new PlanClassifier.Step("read a"),
-                new PlanClassifier.Step("read b"),
-                new PlanClassifier.Step("read c"),
-                new PlanClassifier.Step("read d")
-        );
-        assertEquals(Verdict.NEEDS_APPROVAL, new PlanClassifier().classify(steps));
-    }
-
-    @Test
-    void planClassifierWithLargerMaxApprovesLongPlan() {
-        // Same 4 steps, but maxSteps=10.
-        List<PlanClassifier.Step> steps = List.of(
-                new PlanClassifier.Step("read a"),
-                new PlanClassifier.Step("read b"),
-                new PlanClassifier.Step("read c"),
-                new PlanClassifier.Step("read d")
-        );
-        PlanClassifier classifier = new PlanClassifier(10, PlanClassifier.DEFAULT_DESTRUCTIVE_TOOLS);
-        assertEquals(Verdict.TRIVIAL, classifier.classify(steps));
-    }
-
-    @Test
-    void planClassifierWithEmptyDestructiveSetIgnoresToolNames() {
-        // empty destructive set -> even bash is fine.
-        List<PlanClassifier.Step> steps = List.of(
-                new PlanClassifier.Step("run bash command")
-        );
-        PlanClassifier classifier = new PlanClassifier(3, Set.of());
-        assertEquals(Verdict.TRIVIAL, classifier.classify(steps));
-    }
-
-    @Test
-    void planClassifierDestructiveMatchIsCaseInsensitive() {
-        // "BASH" upper case, but default set is lower-case, so case-insensitive
-        // match should still flag it.
-        List<PlanClassifier.Step> steps = List.of(
-                new PlanClassifier.Step("BASH shell one-liner")
-        );
-        assertEquals(Verdict.NEEDS_APPROVAL, new PlanClassifier().classify(steps));
     }
 
     /* ---------------- Step.record immutability ---------------- */

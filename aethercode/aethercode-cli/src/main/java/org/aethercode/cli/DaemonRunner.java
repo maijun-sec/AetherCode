@@ -499,8 +499,9 @@ final class DaemonRunner {
         // on a dispatcher of its OWN construction, so the assertion
         // could never fail. No production code had ever called it,
         // which is why `compact/status` answered `-32601` on every
-        // daemon and `src/compact-rpc.ts`'s remote mode has been dead
-        // since it was written.
+        // daemon and the TUI's remote compact client had been dead
+        // since it was written (★ R488 retired that client: zero
+        // importers, and it read four keys the daemon never sends).
         //
         // The TUI's `/context` reads `compact/status` for
         // `autoCompactDisabled` + `lastCompactTs`, so this is what

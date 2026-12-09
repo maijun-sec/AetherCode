@@ -151,6 +151,8 @@ GATES = [
      "the gate list lives in the repository, and there is only one of it"),
     ("scripts/check-gate-shape-claims.py", "python",
      "a gate-shape number in the register names a real gate and carries its round"),
+    ("scripts/check-retired-surfaces.py", "python",
+     "the retired surfaces stay retired"),
     ("scripts/check-tui-summary-contract.py", "python",
      "the TUI's summary contract matches the daemon's"),
     ("scripts/check-tui-suite.py", "python",

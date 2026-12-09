@@ -308,9 +308,10 @@ public final class HttpJsonRpcServer {
     //  incapable of failing: no production code has ever
     //  instantiated CompactMethods, so `compact/status`,
     //  `compact/run`, `compact/reset` and `compact/history` answered
-    //  `-32601 method not found` on EVERY daemon, and
-    //  `src/compact-rpc.ts`'s remote mode has been dead since it
-    //  was written.
+    //  `-32601 method not found` on EVERY daemon, and the TUI's
+    //  remote compact client had been dead since it was written
+    //  (★ R488 retired that client: it had zero importers and read
+    //  four keys the daemon never sends).
     //
     //  This is the gate-shape sibling of R1121: the check matched,
     //  but it never asked whether the wiring happened in production.

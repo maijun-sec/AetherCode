@@ -236,7 +236,7 @@ def method_body(text: str, decl_re: str):
 
 # ★ R484: A GATE ANCHORED ON A METHOD NAME GOES RED WHEN A REFACTOR
 # MOVES THE IMPLEMENTATION ★ the lifecycle's soft-delete implementation
-# moved from `runPeriodicDecay` into the private `runDecayPass`, and the
+# moved from `runDecayPassNow` into the private `runDecayPass`, and the
 # rule below kept looking at the OLD name -- so it reported a broken
 # invariant while the behaviour was unchanged.  ⇒ ⇒ The judgement is now
 # about the CALL:  every scope that performs a soft delete must write the

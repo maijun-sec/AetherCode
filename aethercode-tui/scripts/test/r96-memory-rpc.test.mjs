@@ -125,8 +125,8 @@ const {
 // ----- 2. Tests on the proxy / remote path. -------------------
 
 /** Hand-rolled JsonRpcClient fake. Records every call and
- *  routes to a per-method handler. Mirrors the fake used in
- *  the r194-compact-rpc tests. */
+ *  routes to a per-method handler. Same shape as the fakes the
+ *  other RPC suites use. */
 function makeFakeRpcClient(handlers) {
   const calls = [];
   return {

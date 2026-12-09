@@ -315,7 +315,7 @@ class MemoryLifecycleGatesR424Test {
                     ForgettingPolicy.defaults(), null,
                     new MemoryLifecycle.Config(
                             true, 60_000L, 2, 2000, 1500, 1, true, true));
-            lc.runPeriodicDecay();
+            lc.runDecayPassNow();
             assertEquals(2, store.userStore().trashed().size(),
                     "★ decayMaxItems must REACH the decay pass — a constructor "
                     + "parameter nobody reads is not a throttle");

@@ -180,7 +180,7 @@ class MemoryAuditCoverageR425Test {
                     "lifecycle-own-id", "test-agent", store,
                     ForgettingPolicy.defaults(), audit,
                     new MemoryLifecycle.Config(true, 60_000L, 100, 2000, 1500, 1, true, true));
-            lc.runPeriodicDecay();
+            lc.runDecayPassNow();
 
             List<String> tombs = auditRows().stream()
                     .filter(r -> r.contains("\"action\":\"tombstone\""))

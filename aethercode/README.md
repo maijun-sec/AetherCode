@@ -272,34 +272,16 @@ JetBrains platform toolchain is Gradle-native).
 
 ## Slash commands (interactive REPL)
 
-| Command       | What it does                                          |
-|---------------|-------------------------------------------------------|
-| `/help`       | Show this list                                        |
-| `/tools`      | List available tools                                  |
-| `/todos`      | Show the current plan / todo list                     |
-| `/tasks`      | Show the task tree                                    |
-| `/agents`     | List loaded custom agents                             |
-| `/agent <n>`  | Switch to a custom agent                              |
-| `/state`      | Snapshot of engine state (model, mode, transcript)    |
-| `/history`    | Recent prompts                                        |
-| `/select`     | Selection-mode prefix (`/select copy`, `/select all`) |
-| `/vim`        | Toggle vim normal mode                                |
-| `/plan`       | Enter plan mode                                       |
-| `/approve`    | Approve the current plan                              |
-| `/reject`     | Reject the current plan                               |
-| `/sessions`   | List, fork, or delete saved sessions                  |
-| `/resume <id>`| Resume a saved session                                |
-| `/fork`       | Fork the current session                              |
-| `/jobs`       | List background bash jobs                             |
-| `/job-output` | Print stdout/stderr of a job                          |
-| `/job-kill`   | Force-kill a background job                           |
-| `/search <q>` | Search the scrollback                                 |
-| `/stats`      | Tasks + plan summary + ETA + trend arrow              |
-| `/lastplan`   | Last completed plan stats                             |
-| `/clear`      | Clear the screen                                      |
-| `/exit`       | Exit the REPL                                         |
-
 Type `/` and hit Tab to fuzzy-complete (R23-A subsequence matcher, e.g. `/hst` → `/history`).
+
+★ **The command list is not written down here** (R488).  It used to be — and the
+copy had already drifted: ten of its rows were commands this product has not
+had since the Java TUI was retired (`/plan`, `/approve`, `/reject`, `/jobs`,
+`/job-output`, `/job-kill`, `/search`, `/fork`, `/select`, `/vim`), while the
+TUI's real registry holds a different set again.  ⇒ **`/help` prints the
+list, and that list is generated from the command registry**, so it cannot
+drift.  ⇒ A hand-copied table in a README is a second copy of a registry, and
+a second copy is a fact that will drift.
 
 ## CLI flags
 
@@ -345,7 +327,7 @@ prompt; you can also point `--permission-mode`:
 | `DEFAULT`             | Ask the user once per (tool, target) tuple; remember the answer.         |
 | `ACCEPT_EDITS`        | Auto-allow `file_write` / `file_edit`; ask for everything else.          |
 | `BYPASS_PERMISSIONS`  | No prompts — the agent can do anything (CI / `--print` mode).            |
-| `PLAN`                | Lock to plan mode; agent can only plan, not execute.                      |
+| `PLAN`                | Same posture as `DEFAULT`: ask before every mutating call. ★ R488: the old text here promised "the agent can only plan, not execute" — the code routes `PLAN` through the same `resolveAsk` as `DEFAULT`, so that promise was false.                             |
 | `AUTO_READ_ONLY`      | Read-only tools run without prompts; writes still need approval.          |
 
 Read-only tools (`Read`, `Glob`, `Grep`, `ListFiles`, `ListDir`, `Stat`) and a
@@ -407,7 +389,7 @@ Both stdio and SSE transports are supported. OAuth dance is exposed via
 | Context compaction   | `services/compact/*`                  | `aethercode-compact`                         |
 | Task management      | `services/tasks/*`                    | `aethercode-tasks`                           |
 | Subagent / dispatch  | `services/agents/*`                   | `aethercode-core.agent` (SubagentPool)       |
-| Plan mode            | `commands/planMode*`                  | `aethercode-core` (QueryEngine.setPlanModeSuffix) + `aethercode-sdk` (DagPlan / PlanExecutor); the old `aethercode-tui.StructuredPlan` was retired with the JLine TUI |
+| Plan mode            | `commands/planMode*`                  | `aethercode-core` (`QueryEngine.setPlanModeSuffix`, the system-prompt suffix) + `aethercode-sdk` (`DagPlan`, built by the engine from the todo graph) ★ R488: the old text also named `PlanExecutor`, which has no production caller — and the old `aethercode-tui.StructuredPlan` was retired with the JLine TUI |
 | Hooks                | `hooks/*`                             | `aethercode-hooks`                           |
 | Session search       | `services/sessionSearch/*`            | `aethercode-cli` (SessionListCommand) + `aethercode-core.transcript` (SessionStore); the old `aethercode-tui.HistorySearch` was retired with the JLine TUI |
 | Multi-session        | `services/sessions/*`                 | `aethercode-core.transcript.SessionStore`    |

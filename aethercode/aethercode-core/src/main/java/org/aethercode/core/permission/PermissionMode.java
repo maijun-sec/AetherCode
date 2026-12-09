@@ -54,7 +54,21 @@ public enum PermissionMode {
     ACCEPT_EDITS,
     /** Skip all prompts — the user is on the hook for everything. */
     BYPASS_PERMISSIONS,
-    /** Built-in safe tools run, but mutations prompt. */
+    /**
+     * ★ R488: THE NAME PROMISES MORE THAN THE MODE DOES ★
+     *
+     * <p>Built-in safe tools run, but mutations prompt — which is exactly
+     * what {@link #DEFAULT} does.  The policy routes this mode through the
+     * same ask path ({@code ProjectPermissionPolicy}'s
+     * {@code case DEFAULT, ASK_BEFORE_TOOL, PLAN}), so **nothing here stops
+     * the agent from executing**: the name is the discoverable one, the
+     * behaviour is DEFAULT's.
+     *
+     * <p>⇒ A reader who takes "PLAN" literally — "the agent can only plan,
+     * not execute" — expects a product behaviour that does not exist.  The
+     * product's plan-shaped surface is the todo graph / {@code DagPlan},
+     * and the approval granularity is per tool call.
+     */
     PLAN,
     /** Auto-allow only tools classified as read-only. */
     AUTO_READ_ONLY,

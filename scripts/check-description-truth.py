@@ -13,8 +13,12 @@ instances, and all three were real in this repository:
      OLD Java TUI, which the Node TUI replaced, so it is not in the tree
      and not even in this repository's git history (that starts at
      "Initial commit: AetherCode v0.2.65").  The comment described a
-     behaviour that did not exist.  AND the truth is stronger than that:
-     the classifier has NO production caller at all.
+     behaviour that did not exist.  AND the truth was stronger than that:
+     the classifier had NO production caller at all.  ⇒ ★ **R488 retired
+     that class** (the surface itself was the defect) ⇒ ⇒ the "no
+     production caller" claim now lives on ``Intent.isConfident``, whose
+     javadoc says the same thing and which the gap register tracks as a
+     registered gap.
   2. ``WorkflowEval``'s class javadoc credited the planning layer with
      producing plan graphs -- but ``GlobalPlan`` is a FLAT LIST of steps
      with no edges; the graph shape lives in ``WorkflowEval``'s own
@@ -97,10 +101,17 @@ _ROOT = _HERE.parent
 
 SDK = "aethercode/aethercode-sdk/src/main/java/org/aethercode/sdk"
 ORCH = "aethercode/aethercode-orchestration/src/main/java/org/aethercode/orchestration"
+CORE = "aethercode/aethercode-core/src/main/java/org/aethercode/core"
 
-PLAN_CLASSIFIER = SDK + "/PlanClassifier.java"
+# ★ R488: ``PlanClassifier`` is GONE ★ the class was retired (it was the Java
+# TUI's companion and had no production caller), so it can no longer be the
+# subject of any rule here.  The "no production caller" MECHANISM stays — it
+# is a general rule — and its live subject is now ``Intent.isConfident``,
+# whose javadoc carries the same claim (and which the gap register tracks as
+# a registered gap, not a defect).
 PLAN_EXECUTOR = SDK + "/PlanExecutor.java"
 DAG_PLAN = SDK + "/DagPlan.java"
+INTENT_CLASSIFIER = CORE + "/intent/IntentClassifier.java"
 WORKFLOW_EVAL = ORCH + "/verifier/WorkflowEval.java"
 PERMISSION = "aethercode/aethercode-permission/src/main/java/org/aethercode/permission"
 PERMISSION_POLICY = PERMISSION + "/ProjectPermissionPolicy.java"
@@ -246,10 +257,6 @@ def is_internal_note(lines, line_no):
 # as a quotation, because a gate that lets the false sentence be quoted is
 # a gate that can be satisfied by moving the lie into a footnote).
 FORBIDDEN = [
-    (PLAN_CLASSIFIER, "{@code PlanPanel.approve}",
-     "it credits a UI plan panel that does not exist any more"),
-    (PLAN_CLASSIFIER, "{@code StructuredPlan}",
-     "it compares against a plan type that does not exist any more"),
     (PLAN_EXECUTOR, "{@link StructuredPlan}",
      "it links to a plan type that does not exist any more (javadoc cannot resolve it)"),
     (DAG_PLAN, "{@code StructuredPlan}",
@@ -269,14 +276,14 @@ FORBIDDEN = [
 
 # (file, phrase the authoritative description must contain)
 REQUIRED = [
-    (PLAN_CLASSIFIER, "NO PRODUCTION CALLER",
-     "the class is not wired, and the description has to say so"),
     (PLAN_EXECUTOR, "IS GONE",
      "the plan type it used to link is gone, and the description has to say so"),
     (DAG_PLAN, "IS GONE",
      "the plan type it used to contrast with is gone, and the description has to say so"),
     (WORKFLOW_EVAL, "DOES NOT PRODUCE PLAN GRAPHS",
      "the planning layer produces a flat step list, and the description has to say so"),
+    (INTENT_CLASSIFIER, "NO PRODUCTION CALLER",
+     "the method has no production caller, and the description has to say so"),
     (PERMISSION_POLICY, "NO PROMPTER",
      "what happens when there is nobody to ask is the one thing a reader of this "
      "class cannot guess -- the description has to say it"),
@@ -289,7 +296,7 @@ REQUIRED = [
 # (file that makes the claim, class name, the phrase that carries the claim)
 # If the description says "no production caller", the CODE has to agree.
 NO_CALLER_CLAIMS = [
-    (PLAN_CLASSIFIER, "PlanClassifier", "NO PRODUCTION CALLER"),
+    (INTENT_CLASSIFIER, "isConfident", "NO PRODUCTION CALLER"),
 ]
 
 # Exemptions: exact strings allowed to stay, with the reason.  An exemption
@@ -801,7 +808,7 @@ def check(root: Path):
             continue
         texts[rel] = text
 
-    for rel in (PLAN_CLASSIFIER, PLAN_EXECUTOR, DAG_PLAN, WORKFLOW_EVAL):
+    for rel in (PLAN_EXECUTOR, DAG_PLAN, WORKFLOW_EVAL, INTENT_CLASSIFIER):
         if rel not in texts:
             problems.append("NOT MEASURED: %s does not exist -- the gate cannot check a "
                             "file it cannot find" % rel)
@@ -1214,20 +1221,21 @@ REVERSE_MUTATIONS = [
      '"Prior round: if true, stream each output line as a progress message "',
      "carries development history"),
     ("2. a known-false description comes back",
-     PLAN_CLASSIFIER,
-     "the sentence above is now the whole claim",
-     "The TUI's {@code PlanPanel.approve} adapts its plan to this shape.",
+     DAG_PLAN,
+     "IS GONE",
+     "IS GONE — it compares against {@code StructuredPlan}",
      "states something the code does not do"),
     ("3. the description stops stating the truth",
-     PLAN_CLASSIFIER,
-     "NO PRODUCTION CALLER",
+     DAG_PLAN,
+     "IS GONE",
      "SOMETHING ELSE ENTIRELY",
      "does not contain"),
     ("4. the 'no production caller' claim stops being true",
      "aethercode/aethercode-sdk/src/main/java/org/aethercode/sdk/AetherCodeEngine.java",
      "public class AetherCodeEngine implements Subagent.SubagentEngine {",
      "public class AetherCodeEngine implements Subagent.SubagentEngine { "
-     "private PlanClassifier planClassifier = new PlanClassifier();",
+     "private boolean probe = new org.aethercode.core.intent.IntentClassifier.Intent("
+     "org.aethercode.core.intent.IntentClassifier.Kind.UNCERTAIN, \"x\").isConfident();",
      "NO production caller"),
     ("5. a TypeScript string carries development history",
      "aethercode-desktop/src/App.tsx",

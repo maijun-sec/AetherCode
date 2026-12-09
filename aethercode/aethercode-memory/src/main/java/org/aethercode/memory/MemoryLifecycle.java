@@ -86,7 +86,7 @@ import java.util.regex.Pattern;
  *       through {@code requestDecayPass}, which CLAIMS the interval and
  *       hands the work to the daemon thread.  A pass recomputes the
  *       scores over EVERY item in the store, so the query thread must
- *       not pay for it.  {@link #runPeriodicDecay} stays the explicit
+ *       not pay for it.  {@link #runDecayPassNow} stays the explicit
  *       "run one now" API and runs on the caller's thread.
  *       Calls
  *       {@link ForgettingPolicy#runDecayPass} on the user and
@@ -1425,9 +1425,19 @@ public final class MemoryLifecycle {
      * pass on the daemon thread — a query must not pay for a recompute
      * over every item in the store.
      *
+     * <p>★ R488: THIS METHOD WAS RENAMED ★ it used to be called
+     * {@code runPeriodicDecay()} — a name that said "periodic" while the
+     * body said "run one pass now" (R484 moved the periodic trigger to
+     * {@code requestDecayPass}).  ⇒ A public method whose name contradicts
+     * its body is a contract that lies, and a contract that lies gets read
+     * as a contract.  ⇒ ⇒ There is **no deprecated alias**: an alias
+     * nobody calls is the same defect wearing a hat, and this module is
+     * internal (the SDK is not published to Maven Central — no
+     * {@code distributionManagement} in the root POM).
+     *
      * <p>Safe to call from any thread.
      */
-    public void runPeriodicDecay() {
+    public void runDecayPassNow() {
         if (!config.enabled) return;
         synchronized (decayLock) {
             lastDecayAt = Instant.now();
@@ -1471,7 +1481,7 @@ public final class MemoryLifecycle {
      * <p>This is the only place that runs a pass and the only place that
      * counts one.  It runs on the scheduler thread when the automatic
      * triggers ask for it, and on the caller's thread when
-     * {@link #runPeriodicDecay()} is called explicitly.
+     * {@link #runDecayPassNow()} is called explicitly.
      */
     private void runDecayPass() {
         lastDecayThreadName = Thread.currentThread().getName();

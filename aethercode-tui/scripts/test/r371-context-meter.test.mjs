@@ -40,8 +40,10 @@
 //      ITSELF. The test constructed the object under test, so the
 //      assertion was structurally incapable of failing. No production
 //      code had ever instantiated it: `compact/status` answered
-//      `-32601` on every daemon and `src/compact-rpc.ts`'s remote
-//      mode had been dead since it was written.
+//      `-32601` on every daemon, and the TUI's own typed compact
+//      client had been dead since it was written. (That client was
+//      retired in R488: it had zero importers, and it read four keys
+//      the daemon never sends.)
 //
 //   3. **Nothing emitted `__CONTEXT_METER__`.** `/context` fell
 //      through to "unknown slash command" while the registry row

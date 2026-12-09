@@ -36,8 +36,10 @@ It builds the object under test, then asks whether it registered itself. The
 assertion is real, it is green, and it is **structurally incapable of
 failing**: no production code had ever called `CompactMethods.registerAll`,
 so `compact/status`, `compact/run`, `compact/reset` and `compact/history`
-answered `-32601 method not found` on every daemon, and
-`src/compact-rpc.ts`'s remote mode had been dead since it was written. Its
+answered `-32601 method not found` on every daemon, and the TUI's own typed
+compact client had been dead since it was written (that client was retired
+in R488 — it had zero importers, and it read four keys the daemon never
+sends). Its
 own module doc says "The status bar's `<ContextMeter>` calls into this
 module" — the component that was never mounted, calling a surface that
 never existed.

@@ -1055,6 +1055,124 @@ this row is open. (A gate that said "the whole CLI must be ASCII" would be
 **wrong**: the CLI legitimately prints Chinese category names, and a gate that
 misstates the product's contract is worse than no gate.)
 
+### B68 · CLOSED (R488) -- the retired surfaces stay retired, and the README stops being a second copy
+
+**Shape:** four surfaces in the tree did not match the product:
+
+  1. `sdk/PlanClassifier` -- a real "does this plan need the user's approval?"
+     classifier with ZERO production callers.  It was the Java TUI's companion;
+     the Node TUI replaced that TUI and the classifier stayed behind.  Its
+     javadoc had to carry a "NO PRODUCTION CALLER" sentence BECAUSE IT WAS
+     THERE, and a gate had to keep that sentence true.  => ⇒ The surface
+     itself was the defect: a second, contradicting answer to "does this plan
+     need approval?" next to the one the product actually uses (the permission
+     layer, which asks PER TOOL CALL).
+  2. `aethercode-tui/src/compact-rpc.ts` -- a typed client for four
+     `compact/*` RPCs, zero importers, reading four keys (`layer` /
+     `elapsedMs` / `failed` / `failureReason`) that the daemon never sends.
+  3. `MemoryLifecycle.runPeriodicDecay()` -- a public method whose name said
+     "periodic" and whose body said "run one pass now" (R484 moved the
+     periodic trigger to `requestDecayPass`).
+  4. `aethercode/README.md` -- a HAND-COPIED table of 24 slash commands, ten
+     of which the product has not had since the Java TUI was retired
+     (`/plan`, `/approve`, `/reject`, `/jobs`, `/job-output`, `/job-kill`,
+     `/search`, `/fork`, `/select`, `/vim`), while the TUI's real registry
+     holds a different set again.
+
+=> ⇒ **RETIRED, NOT WIRED.**  A surface with no production caller is not a
+capability waiting to be connected; when the thing it was connected to is
+gone, it is a second answer to a question the product already answers.
+
+=> ⇒ **NO DEPRECATED ALIAS.**  `runPeriodicDecay()` was renamed to
+`runDecayPassNow()` with no `@Deprecated` old name: an alias nobody calls is
+the same defect wearing a hat, and `aethercode-memory` is INTERNAL (the root
+POM has no `distributionManagement` -- the SDK is not published to Maven
+Central), so "public API" only ever meant "public inside this repository".
+
+=> ⇒ **THE "NO PRODUCTION CALLER" MECHANISM SURVIVED ITS SUBJECT.**  The
+rule that checks "the description says there is no production caller" => "and
+there is none" lost its subject (PlanClassifier) -- so it was re-anchored on
+`Intent.isConfident`, whose javadoc carries the same claim and which the
+register tracks as §7.2 row 147.  => ⇒ **a rule that loses its subject
+should look for a new one, not disappear with it.**
+
+=> ⇒ **THE README'S TABLE IS GONE, AND IT POINTS AT THE GENERATED LIST.**
+The table was a second copy of the command registry, and a second copy is a
+fact that will drift.  => ⇒ `/help` prints the list, and that list is
+GENERATED from the registry (R378's lesson, applied to the README).
+
+=> ⇒ **TWO MORE FALSE CLAIMS IN THE SAME FILE.**  The permission-mode table
+said `PLAN` means "lock to plan mode; the agent can only plan, not execute",
+but the code routes `PLAN` through the same `resolveAsk` as `DEFAULT` and
+`ASK_BEFORE_TOOL` (`ProjectPermissionPolicy`'s
+`case DEFAULT, ASK_BEFORE_TOOL, PLAN`) -- so "cannot execute" is not a
+behaviour the code has.  And the feature map pointed at `PlanExecutor`,
+which has no production caller.  => ⇒ both were corrected, and
+`PermissionMode.PLAN`'s own javadoc now says what the mode actually does.
+
+**★ AND A GATE ★** `scripts/check-retired-surfaces.py` -- one table of
+retirements, one rule shape per retirement.  A retirement has to STAY retired,
+and the cheap way to say that is one table: "this file is not there", "this
+token is not in this scope", "the replacement IS there", "the tree does not
+point at the deleted file".  => ⇒ The
+VOCABULARY rules are what make it a gate and not a path check: `NEEDS_APPROVAL`
+and `CompactRpcClient` are gone from the PRODUCTION sources, so the surface
+cannot come back under another name.
+
+=> ⇒ ★ **THE JAVA SCOPES ARE SCANNED WITHOUT THEIR COMMENTS** -- a javadoc
+has to be able to NAME the old thing (that is how a reader learns the
+rename), so the code is measured, not the prose.
+
+=> ⇒ ★ **THE GATE'S OWN HARNESS BROKE TWICE WHILE BEING WRITTEN** -- an
+APPEND mutation must not require its payload to be present (the payload is
+what it ADDS), and a REMOVE mutation must remove EVERY occurrence (the
+replacement token appears in a javadoc before it appears in the code, so
+removing the first one leaves the code saying it).  => ⇒ **a broken fixture
+must not be reported as "the gate did not catch it"** -- those two failures
+have to have different words.
+
+=> ⇒ ★ **AND A SECOND THING THE SAME FILE TAUGHT ★** deleting a file is only
+half of a retirement: the tree must stop POINTING AT IT.  A comment that says
+"see ``aethercode-tui/src/compact-rpc.ts``" sends the next reader to a file that
+is not there, and the reader has no way to know it is gone -- they simply look
+longer.  => ⇒ **the hit surface was measured before the rule was written**
+(source scopes, comments INCLUDED): the path was still named from three test
+scripts, one design doc, two paper summaries and an AGENTS.md lesson -- and one
+of the test-script pointers named a test file that THIS round had just deleted,
+so the round's own deletion is what made it stale.
+=> ⇒ **so the gate grew a rule shape for it** (the source scopes are scanned
+WITH their comments, because the whole defect IS the pointer; the register
+itself is exempt, because a retirement has to be RECORDED somewhere).
+=> ⇒ ★ **and the two kinds of rule treat comments differently on purpose**: a
+retired NAME may stay in prose (a javadoc has to be able to name the old thing --
+that is how a reader learns the rename), while a retired PATH may not (a name is
+fine in prose; a path is a place to go).
+
+=> ⇒ ★ **AND THE REGISTER'S OWN POINTERS HAVE THE SAME DISEASE ★** one backlog
+sentence pointed at "§7.2 row 130" for a row that was numbered 129 -- and the
+pointer RESOLVED (130 is a real row, about something else).  => ⇒ ★ **and that
+sentence was written by R480 -- the very round that registered both rows** -- so
+the round that created the row also wrote the wrong pointer to it, and eight
+rounds later nobody had noticed.  => ⇒ **the mechanical
+half is now closed** (`scripts/check-blog-register-status.py`: every §7.2 pointer
+must name a row that exists); **the other half is registered as row 151**, because
+"is this the row the sentence MEANS" is prose against prose and has no
+mechanical shape -- that half is read, not measured.
+
+**★ AND WHAT THIS ROUND DID NOT CLOSE ★** one finding is REGISTERED as its own
+row (§7.2 row 149, `未修`): "does this plan need approval?" does not exist on
+the DAEMON path at all.  The product has it on the ACP (IDE plugin) path --
+`AgentServerACP` turns `write_todos` into a permission ask titled "Review
+Plan", and a rejection sends the model "the user rejected the plan".  => ⇒ The
+daemon/TUI path has no equivalent.  => ⇒ wiring it needs three decisions (the
+granularity of an approval, whether it is persisted, what the model hears on a
+rejection) -- and §7.2 row 131 (the remembered scope is not audited) is still
+open, so the audit half has to close first.
+
+**What it buys:** the tree stops advertising four things the product does not
+have, and the one place that documents the commands points at the list that
+cannot go stale.
+
 ### B67 · CLOSED (R487) -- the published reason names every axis that spoke
 
 **Shape:** the register's row 143 said the verdict's REASON names only the
@@ -1652,7 +1770,9 @@ suite while the manifest reported every gate green.
 (`aethercode-tui/src/compact-rpc.ts`) has no production caller at all,
 declares a shape the daemon never sends, and subscribes to a
 `compact/event` push that nobody produces.  ⇒ that is now REGISTERED as
-its own row (§7.2 row 130), with the ruling: delete it, do not wire it.
+its own row (§7.2 row 129), with the ruling: delete it, do not wire it.
+★ R488 closed that row by DELETING the client (and the two test files that
+covered only it); the TS-side compression package keeps its own coverage.
 
 ### B59 · CLOSED (R479) -- every item-level row of the gap register carries a status, and the status is a FIELD the gate owns
 
@@ -1750,8 +1870,8 @@ coupling it was meant to remove. Slug uniqueness is checkable from the
 register; "this slug still points at the thing we registered" is checkable
 only by the human who chose it.
 
-**Why it is its own round:** 180 item-level rows carry an identity today
-  (§2.3 8 + §三 17 + §四 6 + §五 1 + §7.2 148). Each needs a slug **chosen on
+**Why it is its own round:** 183 item-level rows carry an identity today
+  (§2.3 8 + §三 17 + §四 6 + §五 1 + §7.2 151). Each needs a slug **chosen on
 purpose**, and a bulk-generated set would be derived from the current text --
 i.e. the failure, spelled differently. One round, one decision for every row
 that does not have one yet, plus the uniqueness gate.
@@ -5748,6 +5868,7 @@ starts from the truth):
 | 104 | **the memory decay has one automatic trigger, and it never runs on the query thread** (the query path ran the full-set recompute inline, so a query's latency depended on the size of the memory store, and two triggers could race) **★ and the full gate batch caught a red in `scripts/check-memory-audit-coverage.py` -- the behaviour was fine, the rule was anchored on a METHOD NAME ==> it is anchored on the CALL now, its enum parser no longer drops a hyphenated wire value, and every reverse check has to be caught by the rule it names** | `MemoryLifecycle.onQueryStart` / `MemoryLifecycle.requestDecayPass` / `scripts/check-memory-audit-coverage.py` | 105 | *this round* |
 | 106 | **the TUI shows the daemon's verdict, and the pin is the daemon's word** (the TUI had no reader for the verdict at all -- `intentLabel` / `intentReason` / `profileLabel` were zero hits in the whole tree -- and R482's pin reader read `getState`'s RESOLVED profile as a pin, so it locked a profile nobody pinned; the frame now carries the pin, so the two answers have the same shape and one reader parses both) | `src/verdictRows.ts` / `StreamEvent.RunStart` / `scripts/check-verdict-surface.py` | 107 | *this round* |
 | 107 | **the published reason names every axis that spoke** (the verdict's reason named only the DOMAIN axis, so a turn that got the write channel through the CAPABILITY axis published "no intent signal" -- and both the reason and the posture were on the wire; the axis now answers with a value and the published reason joins the two axes, and the no-signal clause is dropped when the capability axis spoke) | `IntentClassifier.capabilityVerdict` / `IntentClassifier.publishedReason` / `scripts/check-verdict-reason.py` | 108 | *this round* |
+| 108 | **the retired surfaces stay retired, and the README stops being a second copy of the command registry** (four surfaces that either never existed or said more than they did: the orphan plan-approval classifier with zero production callers, the TUI's fictional compact client reading four keys the daemon never sends, the public decay method whose name promised "periodic" while its body ran one pass now, and the README's hand-copied slash-command table whose ten remaining rows are commands the product has not had since the Java TUI was retired) | `scripts/check-retired-surfaces.py` / `MemoryLifecycle.runDecayPassNow` / `aethercode/README.md` | 109 | *this round* |
 
 ★ **the Wave cell is the wave that added the row** -- that is what it is
 for rows 1-40 and for rows 60+. **For rows 41-59 it duplicates the row

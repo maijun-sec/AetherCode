@@ -93,7 +93,7 @@ SOURCES = (LIFECYCLE_REL,)
 ON_QUERY_START = "public WorkingMemoryBuffer onQueryStart(String userInput)"
 REQUEST = "private void requestDecayPass()"
 PASS = "private void runDecayPass()"
-EXPLICIT = "public void runPeriodicDecay()"
+EXPLICIT = "public void runDecayPassNow()"
 START = "public void start()"
 
 
@@ -204,7 +204,7 @@ def run_checks(root):
             "1. NOT MEASURED: onQueryStart could not be located -- the "
             "judgement would be vacuous")
     else:
-        for needle in ("runDecayPass(", "runPeriodicDecay("):
+        for needle in ("runDecayPass(", "runDecayPassNow("):
             if needle in on_query:
                 problems.append(
                     "1. onQueryStart calls %s -- the query thread must ASK for "

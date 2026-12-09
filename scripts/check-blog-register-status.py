@@ -105,6 +105,8 @@ STATUS_RE = re.compile(r"^(%s)(（\s*(R[0-9]{3}[a-z]?)\s*）)?$" % "|".join(STAT
 MARKER_RE = re.compile(r"^\*\*(%s)(（\s*(R[0-9]{3}[a-z]?)\s*）)?" % "|".join(STATES))
 # a round token, anywhere
 ROUND_RE = re.compile(r"(?<![A-Za-z0-9])(R[0-9]{3}[a-z]?)(?![A-Za-z0-9])")
+# a pointer at one of §7.2's own rows ("§7.2 row 129" / "§7.2 第 129 行")
+PTR_RE = re.compile(r"§7\.2\s*(?:row|第)\s*(\d+)")
 
 
 def cells(line):
@@ -281,6 +283,30 @@ def check(reg_text, backlog_text):
         else:
             n_stale += 1
 
+    # --- 6. every §7.2 pointer resolves to a row that EXISTS --------------
+    # ★ A POINTER IS A PROMISE THAT THE TARGET IS THERE ★ the register's own
+    #   prose points at its rows ("§7.2 row 129").  When a row is renumbered
+    #   or removed, the pointer keeps its old number and sends the reader to
+    #   the wrong row -- or to nothing.  R488 found one that had been wrong
+    #   since the row was first registered (the backlog said "§7.2 row 130"
+    #   for a row that was numbered 129).
+    #   ★ WHAT THIS CHECK IS, AND WHAT IT IS NOT ★ the number must EXIST --
+    #   that is mechanical.  Whether the pointed-at row is the row the
+    #   sentence MEANS is READ, not measured: a pointer can resolve and
+    #   still be about the wrong row (R488's off-by-one resolved fine).
+    known = set()
+    for c in rows:
+        if c and re.fullmatch(r"\d+", c[0].strip()):
+            known.add(int(c[0].strip()))
+    for label, text in (("register", reg_text), ("backlog", backlog_text)):
+        for m in PTR_RE.finditer(text):
+            n = int(m.group(1))
+            if n not in known:
+                problems.append(
+                    "the %s points at §7.2 row %d, and there is no such row -- "
+                    "a pointer to a row that is not there sends the reader "
+                    "looking for it" % (label, n))
+
     print("=== §7.2 rows: %d  (已修 %d / 部分修 %d / 未修 %d / 过期 %d)"
           % (len(rows), n_fixed, n_partly, n_open, n_stale))
     return problems, rows
@@ -335,6 +361,9 @@ def self_check():
         ("an open row that points at nothing",
          reg.replace("`Baz.qux` 的说法", "没有锚点"),
          "points at nothing"),
+        ("a pointer at a row that is not there",
+         reg.replace("`Baz.qux` 的说法", "`Baz.qux` 的说法（见 §7.2 第 999 行）"),
+         "no such row"),
     ]
     for label, text, expect in cases:
         p, _ = check(text, bkl)
@@ -353,6 +382,7 @@ REVERSE_MUTATIONS = [
     ("删掉状态列", "drop-column", "状态"),
     ("状态不在词汇表里", "bad-vocabulary", "not one of the four states"),
     ("未修行不点锚点", "no-anchor", "points at nothing"),
+    ("指向不存在的行", "dangling-pointer", "no such row"),
     ("正文措辞改一改（必须保持绿）", "reword", None),
 ]
 
@@ -451,6 +481,12 @@ def mutate(lines, kind, idx):
     elif kind == "reword":
         # ★ ONLY THE WORDING ★ the marker stays, so the two copies still agree
         c[2] = c[2].replace("的", "之")
+        out[idx] = "| " + " | ".join(c) + " |"
+    elif kind == "dangling-pointer":
+        # ★ A POINTER AT A ROW THAT IS NOT THERE ★ the row keeps its
+        #   status and its marker, so every OTHER rule stays green -- only
+        #   the pointer rule can catch this one.
+        c[2] = c[2] + "（见 §7.2 第 999 行）"
         out[idx] = "| " + " | ".join(c) + " |"
     elif kind == "drop-column":
         new = []

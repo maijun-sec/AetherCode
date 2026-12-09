@@ -466,7 +466,7 @@ public final class LayeredMemoryStore {
     }
 
     /**
-     * public accessor so {@link MemoryLifecycle#runPeriodicDecay}
+     * public accessor so {@link MemoryLifecycle#runDecayPassNow}
      * can run the {@link ForgettingPolicy} against the project store.
      * Same caching semantics as the private overload.
      */

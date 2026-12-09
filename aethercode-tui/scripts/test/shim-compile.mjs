@@ -44,10 +44,11 @@
 // run, because the CAUSE is the suite itself.
 //
 // The `aethercode-compact/tmp-r194-e2e` directory was the same
-// shape: `r194-end-to-end.test.mjs` compiles aethercode-compact's
-// TypeScript into that path, deletes it first, and that path is
+// shape: the R194 end-to-end test compiled aethercode-compact's
+// TypeScript into that path, deleted it first, and that path is
 // TRACKED in git. So the suite deleted 13 tracked files on every
-// run.
+// run. (That test was retired in R488 -- it drove the TUI's typed
+// compact client, which had zero importers.)
 //
 // ## The rule
 //

@@ -50,7 +50,8 @@
  * TUI doesn't have to branch on the transport.
  *
  * Why a separate file (and not methods on `JsonRpcClient`)?
- * Following the same pattern as `compact-rpc.ts` (T-194):
+ * Following the same pattern the TUI used for its (★ R488: RETIRED) compact
+ * client (T-194):
  *   - keeps `jsonrpc.ts` transport-only
  *   - the typed surface can evolve independently of the wire
  *     format

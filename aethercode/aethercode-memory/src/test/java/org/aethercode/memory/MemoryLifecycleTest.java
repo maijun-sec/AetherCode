@@ -288,7 +288,7 @@ class MemoryLifecycleTest {
                     ForgettingPolicy.defaults(), audit, lifecycle.config());
             lifecycle.setProjectCwd(projectCwd.toString());
             assertEquals(5, store.userStore().size());
-            lifecycle.runPeriodicDecay();
+            lifecycle.runDecayPassNow();
             assertTrue(lifecycle.stats().decayPasses() >= 1);
         } catch (Exception e) {
             fail("decay test setup failed: " + e.getMessage());
