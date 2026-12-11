@@ -97,6 +97,8 @@ GATES = [
      "descriptions of permissions/tools/etc. say what the code does"),
     ("scripts/check-tool-description-truth.py", "python",
      "tool descriptions state the defaults the code uses"),
+    ("scripts/check-write-guard-vocabulary.py", "python",
+     "the write guard speaks the tool's vocabulary, and does not edit the caller's map"),
     ("scripts/check-credential-names-claim.py", "python",
      "the credential-name rule is described truthfully"),
     ("scripts/check-metrics-counter-batches.py", "python",

@@ -134,6 +134,15 @@ COMPACT_METHODS = ("aethercode/aethercode-protocol/src/main/java/org/aethercode/
 ENGINE_JAVA = ("aethercode/aethercode-sdk/src/main/java/org/aethercode/sdk/"
                "AetherCodeEngine.java")
 
+# R505: the write vocabulary (the key the write TOOL reads) and the hook
+# timeout wording -- two places where a sentence could go back to saying
+# something the code does not do.
+WRITE_GUARD_HOOK = ("aethercode/aethercode-hooks/src/main/java/org/aethercode/hooks/"
+                    "builtin/WriteExistingFileGuardHook.java")
+HOOK_REGISTRY = "aethercode/aethercode-hooks/src/main/java/org/aethercode/hooks/HookRegistry.java"
+AETHERCODE_METHODS = ("aethercode/aethercode-protocol/src/main/java/org/aethercode/"
+                      "protocol/methods/AetherCodeMethods.java")
+
 # ---------------------------------------------------------------- section 1
 # A chronology marker inside a STRING LITERAL.  Comments are stripped first,
 # so "Prior round:" in a code comment is fine -- it is history where history
@@ -314,6 +323,23 @@ FORBIDDEN = [
     (COMPACT_METHODS, "and {@link CompactGate}",
      "the compactor this class talks about is the StructuredCompactor8 "
      "chain; CompactGate has no production construction site"),
+    # --- R505: ONE VOCABULARY FOR A WRITE, ONE STORY FOR A TIMEOUT -------
+    # The write TOOL reads `mode` (the values overwrite / append, since
+    # R720).  The guard that stands in front of it read a boolean
+    # `overwrite` that the tool's schema never declared, and its refusal
+    # message taught the model that key -- so the "correct" retry could
+    # not reach the state the message promised.
+    (WRITE_GUARD_HOOK, "overwrite: true",
+     "the write tool reads `mode`, not a boolean `overwrite` -- the refusal "
+     "message taught the model a parameter the tool does not read"),
+    (AETHERCODE_METHODS, "overwrite=true",
+     "the write tool reads `mode`, not a boolean `overwrite`"),
+    # With fail-closed on (the default) a kind that can refuse REFUSES the
+    # call -- the chain does not move on.  The javadoc said the opposite
+    # for every kind, so a reader of that sentence expected fail-open.
+    (HOOK_REGISTRY, "and the chain moves on",
+     "a kind that can refuse (see canRefuse) refuses the call when "
+     "fail-closed is on -- the chain does not move on"),
 ]
 
 # (file, phrase the authoritative description must contain)

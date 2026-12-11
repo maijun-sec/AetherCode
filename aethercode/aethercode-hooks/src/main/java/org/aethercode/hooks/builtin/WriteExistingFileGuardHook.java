@@ -22,6 +22,7 @@
 
 package org.aethercode.hooks.builtin;
 
+import org.aethercode.core.tool.WriteMode;
 import org.aethercode.hooks.Hook;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
@@ -48,8 +49,8 @@ import java.util.concurrent.ConcurrentHashMap;
  * <ul>
  *   <li>the model has previously read the file in this session
  *       (so it knows the current content), OR</li>
- *   <li>the model passed an explicit {@code overwrite: true}
- *       parameter in the write call, OR</li>
+ *   <li>the model acknowledged the truncation with
+ *       {@code mode="overwrite"} -- the key the write tool reads, OR</li>
  *   <li>the path lives under the project's {@code .sisyphus/}
  *       scratch directory (the dedicated space for boulder work
  *       where overwriting is the whole point).</li>
@@ -58,7 +59,7 @@ import java.util.concurrent.ConcurrentHashMap;
  * <p>When the guard blocks a write, the {@code Hook.Outcome.Block}
  * is consumed by the engine and the tool result returned to the
  * model is the block reason. The model can then either re-issue
- * the write with {@code overwrite: true} (after re-reading the
+ * the write with {@code mode="overwrite"} (after re-reading the
  * file with {@code file_read}, since reading also re-adds the
  * path to the per-session set), or back off and use {@code
  * file_edit} for a targeted change.
@@ -85,13 +86,25 @@ public class WriteExistingFileGuardHook implements Hook {
     public static final String BLOCK_MESSAGE =
             "Refusing to overwrite existing file. " +
             "Either (a) call `file_read` on this path first to see the current content, " +
-            "(b) re-issue the write with `overwrite: true` if you are sure, " +
+            "(b) re-issue the write with `" + WriteMode.KEY + "=\"" + WriteMode.OVERWRITE + "\"` if you are sure, " +
             "or (c) use `file_edit` for a targeted change.";
+
+    /**
+     * R505: THE APPEND CASE GETS ITS OWN MESSAGE ★ one message served
+     * both intents, so a model that meant to APPEND was told how to
+     * OVERWRITE the file -- the destructive answer to a non-destructive
+     * intent.  The append path destroys nothing, so its recovery must
+     * not offer a truncation.
+     */
+    public static final String BLOCK_MESSAGE_APPEND =
+            "Refusing to write to an existing file this session has not read. " +
+            "Either (a) call `file_read` on this path first to see the current content, " +
+            "or (b) use `file_edit` for a targeted change.";
 
     /** Per-session read set. Each entry is an absolute, canonical
      *  path string. A write is allowed if the path is in the set
      *  (or the path is new on disk, or the caller passed
-     *  {@code overwrite=true}). */
+     *  {@code mode="overwrite"}). */
     private final Map<String, Set<String>> readBySession = new ConcurrentHashMap<>();
     /** LRU access timestamps per session. */
     private final Map<String, Long> sessionLastAccess = new ConcurrentHashMap<>();
@@ -162,13 +175,16 @@ public class WriteExistingFileGuardHook implements Hook {
         }
 
         // file_write path
-        boolean overwrite = isOverwriteEnabled(input);
-        // Strip the overwrite param from the input so a downstream
-        // tool cannot accidentally trust it. (Matches the
-        // oh-my-opencode `delete argsRecord.overwrite` step.)
-        input.remove("overwrite");
-        if (overwrite) {
-            LOG.debug("R89 write-guard: allowing overwrite=true for {}", canonical);
+        // ★ R505: THE TOOL'S OWN VOCABULARY ★ the guard reads the same
+        // parameter the write tool reads (`mode`), not a boolean the
+        // tool's schema never declared.
+        // ★ R505: AND IT DOES NOT EDIT THE CALLER'S MAP ★ the map here
+        // is the SAME instance the permission gate evaluates after the
+        // hooks and the audit trail serialises, so removing a key from
+        // it made the trail differ from what the model asked for.
+        WriteMode.Intent intent = WriteMode.intent(input);
+        if (intent == WriteMode.Intent.ACKNOWLEDGED_OVERWRITE) {
+            LOG.debug("R89 write-guard: allowing mode=overwrite for {}", canonical);
             invalidateOtherSessions(sessionId, canonical);
             return CompletableFuture.completedFuture(new Outcome.Continue());
         }
@@ -186,8 +202,9 @@ public class WriteExistingFileGuardHook implements Hook {
             invalidateOtherSessions(sessionId, canonical);
             return CompletableFuture.completedFuture(new Outcome.Continue());
         }
-        LOG.info("R89 write-guard: blocking overwrite of {} (session {})", canonical, sessionId);
-        return CompletableFuture.completedFuture(new Outcome.Block(BLOCK_MESSAGE));
+        LOG.info("R89 write-guard: blocking write of {} (session {})", canonical, sessionId);
+        return CompletableFuture.completedFuture(new Outcome.Block(
+                intent == WriteMode.Intent.APPEND ? BLOCK_MESSAGE_APPEND : BLOCK_MESSAGE));
     }
 
     // ------------------------------------------------------------------
@@ -199,13 +216,6 @@ public class WriteExistingFileGuardHook implements Hook {
         if (v == null) v = input.get("path");
         if (v == null) v = input.get("filePath");
         return v == null ? null : v.toString();
-    }
-
-    private static boolean isOverwriteEnabled(Map<String, Object> input) {
-        Object v = input.get("overwrite");
-        if (v instanceof Boolean b) return b.booleanValue();
-        if (v instanceof String s) return "true".equalsIgnoreCase(s);
-        return false;
     }
 
     private void registerRead(String sessionId, String canonical) {
@@ -255,7 +265,7 @@ public class WriteExistingFileGuardHook implements Hook {
      * (the next file_write still goes through the normal
      * guard). The only failure mode is "we forgot to track
      * a write the model did", and the worst that costs is one
-     * blocked write + one explicit `overwrite: true` retry.
+     * blocked write + one explicit `mode="overwrite"` retry.
      */
     public void prePopulateFromSession(String sessionId, Collection<String> paths) {
         if (sessionId == null || paths == null || paths.isEmpty()) return;

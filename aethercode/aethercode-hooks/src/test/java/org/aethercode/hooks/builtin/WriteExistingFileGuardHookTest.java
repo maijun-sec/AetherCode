@@ -90,17 +90,32 @@ class WriteExistingFileGuardHookTest {
         assertThat(o).isInstanceOf(Hook.Outcome.Continue.class);
     }
 
+    /**
+     * R505: THE LEGACY KEY NO LONGER UNLOCKS THE GUARD ★ the write
+     * tool never read {@code overwrite} -- it reads {@code mode} -- so
+     * the guard must not honour a key the tool ignores.  And the map the
+     * caller owns stays the caller's: the permission gate and the audit
+     * trail read it AFTER the hooks ran.
+     */
     @Test
-    void existingFileWriteAllowedWithOverwriteTrue() throws Exception {
+    void theLegacyOverwriteFlagNoLongerUnlocksTheGuard() throws Exception {
         Path existing = projectRoot.resolve("existing.txt");
         Files.writeString(existing, "hello");
         Map<String, Object> input = writeInput(existing);
         input.put("overwrite", true);
         Outcome o = runWrite("s1", input);
+        assertThat(o).isInstanceOf(Hook.Outcome.Block.class);
+        assertThat(input).containsKey("overwrite");
+    }
+
+    @Test
+    void existingFileWriteAllowedWithExplicitOverwriteMode() throws Exception {
+        Path existing = projectRoot.resolve("existing.txt");
+        Files.writeString(existing, "hello");
+        Map<String, Object> input = writeInput(existing);
+        input.put("mode", "overwrite");
+        Outcome o = runWrite("s1", input);
         assertThat(o).isInstanceOf(Hook.Outcome.Continue.class);
-        // The hook also strips the `overwrite` key so a downstream
-        // tool cannot accidentally trust it.
-        assertThat(input).doesNotContainKey("overwrite");
     }
 
     @Test

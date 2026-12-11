@@ -7757,7 +7757,7 @@ public class AetherCodeMethods {
             } catch (Exception guardEx) {
                 // best-effort — a failed pre-populate is strictly
                 // worse UX (LLM gets blocked once, retries with
-                // overwrite=true) but never a correctness bug.
+                // mode="overwrite") but never a correctness bug.
                 LOG.warn("R268e: prePopulateWriteGuard failed: {}",
                         guardEx.getMessage());
             }

@@ -50,7 +50,10 @@ import java.util.concurrent.TimeoutException;
  * <ul>
  *   <li>{@link #timeoutMs} — how long ONE hook may take. A hook
  *       that overruns is abandoned (its future is cancelled so
- *       its result is discarded) and the chain moves on.</li>
+ *       its result is discarded) — and what happens NEXT is the
+ *       {@link #failClosed} question below: a kind that can refuse
+ *       ({@link #canRefuse}) refuses the call; every other kind is
+ *       skipped and the chain continues with the next hook.</li>
  *   <li>{@link #failClosed} — what happens to a hook that
  *       overran or threw. {@code true} (the default): a
  *       {@code PRE_TOOL_USE} hook that could not be consulted

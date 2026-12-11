@@ -1790,6 +1790,22 @@ sweep found is not the same as the set.
 
 **Measure (R504):** `scripts/check-compact-default-cap.py` -- five invariants + five reverse checks (the judgement reads THE ARGUMENT OF THAT CALL, not "the constant appears somewhere in the file"); `scripts/check-description-truth.py` -- twenty invariants, including the four `FORBIDDEN` rules for the three rewired comments.
 
+### B87 · CLOSED (R505) -- the write guard speaks the TOOL's vocabulary, and it does not edit the caller's arguments
+
+**Shape:** the peer re-read the hook article and found that the built-in write-guard edits the tool arguments IN PLACE: it removed the `overwrite` key from the very map the permission gate evaluates afterwards and the audit trail serialises.  Reading that further turned up the sharper half -- the key it removed was never the tool's key.
+
+`file_write` has read `mode` (the values `overwrite` / `append`) since R720; `overwrite` was a boolean the tool's schema never declared.  So the guard's refusal message taught the model a parameter the tool did not read, and ONE message served both intents -- an append was told how to OVERWRITE the file.
+
+=> ⇒ **THE VOCABULARY NOW HAS ONE HOME.**  `org.aethercode.core.tool.WriteMode` (core -- the module both the tools module and the hooks module already depend on) owns `KEY` / `OVERWRITE` / `APPEND` and an `intent(input)`; the write tool and the guard read it.  => ⇒ ★ **⇒ 通用形状：★ 移植一段实现时，被移植的那一半的「事实」也会跟着过时** —— the guard was ported from a reference implementation whose tool DOES take an `overwrite` boolean.
+
+=> ⇒ **THE GUARD NO LONGER EDITS THE CALLER'S MAP.**  The map a pre-hook receives is the SAME instance the permission gate evaluates after the hooks and the audit trail serialises => ⇒ ⇒ removing a key from it made the trail differ from what the model asked for.
+
+=> ⇒ **ONE MESSAGE PER INTENT.**  The append refusal (`BLOCK_MESSAGE_APPEND`) never offers a truncation; the overwrite refusal is DERIVED from `WriteMode`, not written out by hand.
+
+=> ⇒ **THE RULING.**  The legacy `overwrite` boolean is no longer read: it is in no tool's schema, and keeping it would keep a second key alive.  A model that still sends it is refused once and taught the right key (self-healing, one extra round trip, no silent inconsistency).  => ⇒ ⇒ **Whether `overwrite` should become a formal alias in the schema is a PRODUCT decision** -- this round did not make it.
+
+**Measure (R505):** `scripts/check-write-guard-vocabulary.py` -- eight invariants + eight reverse checks (each mutation must be caught by the rule that NAMES it); `aethercode/aethercode-hooks/src/test/java/org/aethercode/hooks/builtin/WriteExistingFileGuardHookR505Test.java` (6 cases); `scripts/check-description-truth.py` -- three new `FORBIDDEN` rules (the guard's `overwrite: true`, the protocol comment's `overwrite=true`, the registry's `and the chain moves on`).
+
 ### B68 · CLOSED (R488) -- the retired surfaces stay retired, and the README stops being a second copy
 
 **Shape:** four surfaces in the tree did not match the product:
@@ -2605,8 +2621,8 @@ coupling it was meant to remove. Slug uniqueness is checkable from the
 register; "this slug still points at the thing we registered" is checkable
 only by the human who chose it.
 
-**Why it is its own round:** 203 item-level rows carry an identity today
-  (§2.3 8 + §三 17 + §四 6 + §五 1 + §7.2 171). Each needs a slug **chosen on
+**Why it is its own round:** 206 item-level rows carry an identity today
+  (§2.3 8 + §三 17 + §四 6 + §五 1 + §7.2 174). Each needs a slug **chosen on
 purpose**, and a bulk-generated set would be derived from the current text --
 i.e. the failure, spelled differently. One round, one decision for every row
 that does not have one yet, plus the uniqueness gate.
@@ -6620,6 +6636,7 @@ starts from the truth):
 | 122 | **the "can this kind be refused" table has TWO readers now, and the comments about settings.json named a path that does not exist** (the model-side bridge answered "the chain could not be consulted" with a plain Continue whatever the table said, and the table itself called PRE_MODEL_QUERY unrefusable while the same repository already refused it -- so a guardrail could be switched off by making it slow; separately, four comments and a javadoc named settings.json as the way to register kinds it only registers four of; ★ and R501's own omission was caught on the way -- the normaliser moved to the leaf module but LEFT ITS JAVADOC behind, where it ended up documenting the NEXT function in the file, so the note moved WITH the function and the pin now says so (R501's test goes from 15 cases to 16)) | `HookRegistry.canRefuse` / `HookedChatClient.fire` / `HookRegistry.onHookFailure` / `SettingsHooks.loadFromMap` / `HookedChatClientR502Test` | 121 | *this round* |
 | 123 | **the peer's two labels landed, so the register's numbers move -- and our parser could not see the label** (the two cells that had been waiting since R497 changed: the permission article's §4.9 first item and the task-decomposition article's §4.10 fifth item -- the PRODUCT side was already settled, and the peer's commit `cde94e38` wrote the labels down, so §2.1 moved 134/34/11/89 => 134/35/12/87 and §2.4 followed the same rule; ★ and the peer's new label shape put the label IN FRONT of the ordinal, which our gap-list parser anchored too tightly to see -- the gate said NOT MEASURED, and the fix was measured to one line in seventeen articles) | `doc/tech-docs/blog-gap-status-2026-12-05.md` §2.1 / §2.4 / §六 / `scripts/check-blog-gap-labels.py` | 122 | *this round* |
 | 124 | **the memory recall had no gauge, and the compaction family had three second implementations off the live path** (the recall's seven spellings had zero non-test hits -- truncation is not a metric, so "it got better" was not answerable; and three comments described the DEAD road, while the 200K default cap was written twice and pointed at a class the live path never builds) | `MemoryRecallGauge` / `AetherCodeEngine.probeMemoryRecall` / `MemoryMethods.recallProbe` / `AutoCompact` / `AutoCompactAdapter` / `CompactGate` / `CompactConfig.DEFAULT_EFFECTIVE_CAP_TOKENS` / `scripts/check-memory-recall-gauge.py` / `scripts/check-compact-default-cap.py` | 123 | *this round* |
+| 125 | **the write guard speaks the tool's vocabulary now, and it does not edit the caller's arguments** (the guard removed a key from the very map the permission gate evaluates afterwards and the audit trail serialises -- and the key it removed was never the tool's key: `file_write` has read `mode` since R720, so the refusal message taught the model a parameter the tool does not read, and ONE message served both intents, so an append was told how to overwrite) | `WriteMode` / `WriteExistingFileGuardHook.run` / `WriteExistingFileGuardHook.BLOCK_MESSAGE_APPEND` / `FileWriteTool.call` / `scripts/check-write-guard-vocabulary.py` | 124 | *this round* |
 
 ★ **the Wave cell is the wave that added the row** -- that is what it is
 for rows 1-40 and for rows 60+. **For rows 41-59 it duplicates the row

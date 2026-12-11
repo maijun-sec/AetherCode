@@ -25,6 +25,7 @@ package org.aethercode.tools.file;
 import org.aethercode.core.tool.Tool;
 import org.aethercode.core.tool.ToolDef;
 import org.aethercode.core.tool.Tools;
+import org.aethercode.core.tool.WriteMode;
 
 import java.io.IOException;
 import java.nio.charset.StandardCharsets;
@@ -78,8 +79,11 @@ public class FileWriteTool {
      */
     public static final long LARGE_FILE_THRESHOLD_BYTES = 5 * 1024L;
 
-    public static final String MODE_OVERWRITE = "overwrite";
-    public static final String MODE_APPEND    = "append";
+    /** R505: THE VOCABULARY IS NOT WRITTEN HERE ★ the guard that
+     *  stands in front of this tool reads the same names, so they live
+     *  in one place ({@link WriteMode}) and both readers use it. */
+    public static final String MODE_OVERWRITE = WriteMode.OVERWRITE;
+    public static final String MODE_APPEND    = WriteMode.APPEND;
 
     /** The message the tool returns to the model when it refuses a
      *  default-mode overwrite against a large existing file. Written
@@ -96,7 +100,7 @@ public class FileWriteTool {
         var props = new LinkedHashMap<String, Map<String, Object>>();
         props.put("file_path", Tools.stringProp("Absolute path of the file to write."));
         props.put("content",   Tools.stringProp("The new content of the file."));
-        props.put("mode",      Tools.stringProp(
+        props.put(WriteMode.KEY, Tools.stringProp(
                 "Write mode. One of 'overwrite' (default; truncate + write) or " +
                 "'append' (add to end of file). Defaulting to 'overwrite' is " +
                 "blocked when the target already exists and exceeds 5KB — pass " +
@@ -108,8 +112,8 @@ public class FileWriteTool {
         // pass mode still validate.
         @SuppressWarnings("unchecked")
         Map<String, Object> modeSchema = (Map<String, Object>) schema.get("properties");
-        ((Map<String, Object>) modeSchema.get("mode")).put("default", MODE_OVERWRITE);
-        ((Map<String, Object>) modeSchema.get("mode")).put("enum",
+        ((Map<String, Object>) modeSchema.get(WriteMode.KEY)).put("default", MODE_OVERWRITE);
+        ((Map<String, Object>) modeSchema.get(WriteMode.KEY)).put("enum",
                 java.util.List.of(MODE_OVERWRITE, MODE_APPEND));
         return Tools.build(new ToolDef(
                 NAME,
@@ -132,7 +136,7 @@ public class FileWriteTool {
             return Tool.ToolResult.error("file_path is required");
         }
         if (content == null) content = "";
-        String mode = (String) input.get("mode");
+        String mode = (String) input.get(WriteMode.KEY);
         if (mode == null || mode.isBlank()) mode = MODE_OVERWRITE;
         if (!MODE_OVERWRITE.equals(mode) && !MODE_APPEND.equals(mode)) {
             return Tool.ToolResult.error(
@@ -168,7 +172,7 @@ public class FileWriteTool {
         // than truncate. Pin the gate so a small-file write
         // remains a normal overwrite (avoids tripping on every
         // tiny file the model writes during a fresh setup).
-        boolean modeOmitted = !input.containsKey("mode");
+        boolean modeOmitted = !input.containsKey(WriteMode.KEY);
         if (modeOmitted && MODE_OVERWRITE.equals(mode)
                 && exists && existingSize > LARGE_FILE_THRESHOLD_BYTES) {
             return Tool.ToolResult.error(REFUSE_LARGE_FILE_MESSAGE
@@ -252,7 +256,7 @@ public class FileWriteTool {
         // exists; overwrite is destructive. The dispatcher
         // / permission-prompt layer can use this to gate
         // auto-approval for overwrite-only calls.
-        String mode = (String) input.get("mode");
+        String mode = (String) input.get(WriteMode.KEY);
         return !MODE_APPEND.equals(mode);
     }
 
