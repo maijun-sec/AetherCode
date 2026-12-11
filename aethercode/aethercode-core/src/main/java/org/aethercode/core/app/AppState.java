@@ -332,7 +332,17 @@ public class AppState {
 
     /** subscribe to session-idle events. See
      *  {@link #fireSessionIdle} for semantics. Returns the listener
-     *  so the caller can later detach it. */
+     *  so the caller can later detach it.
+     *
+     * <p>★ R502 (H2): THE LISTENER CARRYING A VERDICT IS NOT A GAP ★
+     * this shape is {@code Consumer<SessionIdleEvent>}: it hands the
+     * event over and takes nothing back. A hook verdict therefore
+     * cannot travel out of a session-idle listener — and it must not:
+     * the session is already idle, so there is no action left to
+     * refuse. {@code HookRegistry.canRefuse} says the same thing about
+     * {@code SESSION_IDLE}. The two must not tell different stories, so
+     * this note is here for the next reader who mistakes the missing
+     * return value for a bug. */
     public java.util.function.Consumer<SessionIdleEvent> onSessionIdle(
             java.util.function.Consumer<SessionIdleEvent> listener) {
         sessionIdleListeners.add(listener);

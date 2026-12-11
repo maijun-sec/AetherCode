@@ -50,8 +50,16 @@ import java.util.stream.StreamSupport;
  * were <b>declared but never dispatched</b>. The enum's own javadoc claimed
  * the first was "fired by the engine just before the chat client is invoked"
  * and the second "after every model response is fully consumed" — neither
- * happened. A user who registered one of them in {@code settings.json} got
- * <b>silence</b>: no error, no log line, no event.
+ * happened. A hook of either kind received <b>silence</b>: no error, no log
+ * line, no event.
+ *
+ * <p>★ R502 (H2): NOT "registered in settings.json" ★ the earlier wording
+ * here said a user who registered one of them <i>in settings.json</i> got
+ * silence. The hooks block of {@code settings.json} registers four kinds
+ * only — {@code PreToolUse}, {@code PostToolUse}, {@code UserPromptSubmit}
+ * and {@code Stop} — so these two kinds cannot be configured there at all;
+ * a hook of either kind has to be registered programmatically. The sentence
+ * named a configuration path that does not exist.
  *
  * <h2>★ WHY THE SEAM IS HERE ★</h2>
  * <p>"Before the model is called" and "after the response is consumed" are
@@ -201,6 +209,13 @@ public final class HookedChatClient implements ChatClient {
                 if (posted) return;
                 posted = true;
                 try {
+                    // ★ R502 (H2): THE VERDICT IS DROPPED HERE, ON PURPOSE ★
+                    // POST_STREAM_END fires after the response is fully
+                    // consumed — there is nothing left to refuse, so the
+                    // outcome is informational and is not acted on here. A
+                    // Block on this kind does NOT stop the turn, and
+                    // {@link HookRegistry#canRefuse(Hook.Kind)} says the same
+                    // thing: the two must not tell different stories.
                     fire(Hook.Kind.POST_STREAM_END, Hook.HookContext.forPostStreamEnd(
                             sid(), modelId(), i, t.toString(), calls));
                 } catch (RuntimeException e) {
@@ -221,12 +236,33 @@ public final class HookedChatClient implements ChatClient {
             // ★ THE CHAIN ITSELF COULD NOT BE CONSULTED ★ the
             // registry already turns a hook that threw or overran
             // into a Block (fail-closed). This is the net for a
-            // BRIDGE-level failure. The model call is not a
-            // destructive action a guardrail must refuse, so the
-            // chain's failure is logged and the call proceeds —
-            // the opposite of the tool side, where there IS an
-            // action to refuse.
+            // BRIDGE-level failure.
             LOG.warn("hook chain ({}) could not be consulted: {}", kind, e.getMessage());
+            // ★ R502 (H3): THE BRIDGE READS THE SAME TABLE ★ ★ THIS
+            // USED TO BE FAIL-OPEN, ALWAYS ★ the comment below said
+            // "the model call is not a destructive action a guardrail
+            // must refuse" — but {@code PRE_MODEL_QUERY} gates the
+            // model call exactly the way {@code USER_PROMPT_SUBMIT}
+            // gates the prompt, and the bridge already refused it
+            // when the chain answered Block. So the chain failing
+            // was the ONE path where the guardrail silently did
+            // not apply: the model was called, the turn looked
+            // normal, and the only trace was a log line. Now the
+            // bridge asks {@link HookRegistry#canRefuse(Hook.Kind)}
+            // — the same table the registry's own failure path
+            // reads — so there is one reading of "which kinds can
+            // be refused" and the bridge cannot drift from it.
+            if (registry.failClosed() && HookRegistry.canRefuse(kind)) {
+                return new Hook.Outcome.Block(
+                        "hook chain (" + kind + ") could not be consulted: " + e.getMessage()
+                                + " — the call is refused (fail-closed). Fix the hook, or set "
+                                + "\"failClosed\": false in the hooks block of settings.json "
+                                + "to allow it.");
+            }
+            // ★ AND THE KINDS WITH NOTHING TO REFUSE ★ a post hook
+            // (or any kind the table does not list) keeps the old
+            // behaviour: the chain's failure is logged and the call
+            // proceeds — there is no action to refuse.
             return new Hook.Outcome.Continue();
         }
     }

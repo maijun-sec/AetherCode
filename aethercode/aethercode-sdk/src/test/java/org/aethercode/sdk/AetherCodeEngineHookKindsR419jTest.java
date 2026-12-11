@@ -54,7 +54,16 @@ import static org.assertj.core.api.Assertions.assertThat;
  * {@code SESSION_IDLE} "after every StreamEvent.RunEnd"; the engine
  * DID have a session-idle event ({@code AppState.fireSessionIdle})
  * but it never reached the hook registry — so a hook of that kind
- * registered in {@code settings.json} received nothing.
+ * received nothing at all.
+ *
+ * <p>★ R502 (H2): NOT "registered in settings.json" ★ the earlier wording
+ * here said a hook of that kind "registered in {@code settings.json}
+ * received nothing". The hooks block of {@code settings.json} registers
+ * four kinds only ({@code PreToolUse} / {@code PostToolUse} /
+ * {@code UserPromptSubmit} / {@code Stop}) — {@code SESSION_IDLE} is not
+ * one of them, so a session-idle hook has to be registered
+ * programmatically. The sentence named a configuration path that does
+ * not exist.
  *
  * <p>All three are silent failures: no error, no log line, no event.
  * The only symptom the user sees is a hook that "does nothing".

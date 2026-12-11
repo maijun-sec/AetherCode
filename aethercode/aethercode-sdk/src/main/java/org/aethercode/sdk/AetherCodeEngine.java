@@ -1025,9 +1025,22 @@ public class AetherCodeEngine implements Subagent.SubagentEngine {
         // R419j (A10): SESSION_IDLE IS NOW ACTUALLY FIRED ★ the
         // engine HAS a session-idle event — AppState.fireSessionIdle
         // — but it never reached the hook registry, so a hook of
-        // that kind registered in settings.json received nothing.
+        // that kind received nothing at all.
         // The listener is installed here so the registry is the one
         // place a session-idle hook is dispatched from.
+        //
+        // ★ R502 (H2): TWO THINGS THIS COMMENT USED TO GET WRONG ★
+        // ① the settings.json path: the hooks block of settings.json
+        // registers four kinds only (PreToolUse / PostToolUse /
+        // UserPromptSubmit / Stop) — SESSION_IDLE is NOT one of them,
+        // so a session-idle hook has to be registered programmatically.
+        // The earlier wording here ("a hook of that kind registered in
+        // settings.json") named a path that does not exist.
+        // ② the verdict: the listener shape is Consumer<SessionIdleEvent>,
+        // so a Block verdict cannot travel back — and it must not: the
+        // session is already idle, there is no action left to refuse.
+        // The drop is the design, not an oversight; the table in
+        // HookRegistry.canRefuse says the same thing.
         try {
             appState.onSessionIdle(ev -> fireHook(Hook.Kind.SESSION_IDLE,
                     Hook.HookContext.forSessionIdle(sessionId(), ev.stopReason(), ev.todoList())));
@@ -1753,8 +1766,16 @@ public class AetherCodeEngine implements Subagent.SubagentEngine {
      *
      * <p>The wrapper is what makes {@code PRE_MODEL_QUERY} and
      * {@code POST_STREAM_END} real: those kinds were DECLARED and
-     * never dispatched, so a user who registered one of them in
-     * {@code settings.json} got silence.
+     * never dispatched, so a hook of either kind received silence.
+     *
+     * <p>★ R502 (H2): NOT "registered in settings.json" ★ the earlier
+     * wording here said a user who registered one of them in
+     * {@code settings.json} got silence. The hooks block of
+     * {@code settings.json} registers four kinds only
+     * ({@code PreToolUse} / {@code PostToolUse} / {@code UserPromptSubmit}
+     * / {@code Stop}), so these two kinds cannot be configured there at
+     * all — a hook of either kind has to be registered programmatically.
+     * The sentence named a configuration path that does not exist.
      *
      * <p>★ NEVER STACKED ★ a wrapper around a wrapper would fire
      * every model-side hook twice per model call.

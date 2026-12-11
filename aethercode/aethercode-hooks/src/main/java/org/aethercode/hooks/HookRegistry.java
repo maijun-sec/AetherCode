@@ -63,9 +63,22 @@ import java.util.concurrent.TimeoutException;
  * or mutates a result that ALREADY EXISTS — there is no action
  * to refuse. Failing one means its mutation is skipped and the
  * tool's own result stands, which is the same outcome as
- * failing open. So the fail-closed rule applies to
- * {@code PRE_TOOL_USE} only, and the rule is stated in one
- * place ({@link #onHookFailure}) rather than in each caller.
+ * failing open. So the fail-closed rule applies to the kinds
+ * listed in {@link #canRefuse(Hook.Kind)}, and the rule is
+ * stated in one place ({@link #onHookFailure}) rather than in
+ * each caller.
+ *
+ * <p>★ R502 (H3): THE TABLE AND THE CONSUMER MUST AGREE ★
+ * {@code PRE_MODEL_QUERY} gates the model call — the bridge in
+ * {@code HookedChatClient} refuses it, so the model is never
+ * called — so it HAS an action to refuse, and it belongs in
+ * that table next to {@code USER_PROMPT_SUBMIT}. Before this
+ * round the table said it had nothing to refuse while the
+ * bridge already refused it: two readings of one fact. The
+ * consequence was not cosmetic — a {@code PRE_MODEL_QUERY} hook
+ * that timed out or threw was SKIPPED (fail-open) even with
+ * fail-closed on, so a guardrail could be switched off by making
+ * it slow. The table is now the single truth both sides read.
  */
 public class HookRegistry {
 
@@ -187,7 +200,7 @@ public class HookRegistry {
         String name = h == null ? "hook" : h.getClass().getSimpleName();
         LOG.warn("hook {} failed ({}): {}", name, kind, why);
         if (!failClosed) return null;
-        if (!hasActionToRefuse(kind)) return null;
+        if (!canRefuse(kind)) return null;
         return new Hook.Outcome.Block("hook " + name + " failed (" + why
                 + ") — the call is refused (fail-closed). Fix the hook, or set "
                 + "\"failClosed\": false in the hooks block of settings.json to allow it.");
@@ -202,14 +215,38 @@ public class HookRegistry {
      * {@code USER_PROMPT_SUBMIT} gates the prompt, and a prompt that
      * is not accepted means the model is never called.
      *
+     * <p>★ R502 (H3): {@code PRE_MODEL_QUERY} JOINS THEM ★ it gates
+     * the model call in the same way — the bridge in
+     * {@code HookedChatClient} turns a {@code Block} into a
+     * {@code hook_blocked} run end and the model is never called —
+     * so it HAS an action to refuse. It used to be listed here as
+     * "annotates a moment, there is nothing to refuse" while the
+     * bridge already refused it, which gave the table and the
+     * consumer two readings of one fact. The consequence was not
+     * cosmetic — a {@code PRE_MODEL_QUERY} hook that timed out or
+     * threw was SKIPPED (fail-open) even with fail-closed on, so a
+     * guardrail could be switched off by making it slow.
+     *
      * <p>Everything else ({@code POST_TOOL_USE}, {@code STOP},
-     * {@code SESSION_IDLE}, {@code PRE_MODEL_QUERY},
-     * {@code POST_STREAM_END}) either observes something that already
-     * happened or annotates a moment — there is nothing to refuse, so
-     * skipping them is the same outcome as failing them open.
+     * {@code SESSION_IDLE}, {@code POST_STREAM_END}) either observes
+     * something that already happened or annotates a moment — there
+     * is nothing to refuse, so skipping them is the same outcome as
+     * failing them open. {@code POST_TOOL_USE} in particular must
+     * stay out of this list: the tool has already run by then, so
+     * refusing would turn one failed log hook into a failed tool.
+     *
+     * <p>★ ONE TABLE, TWO READERS ★ this is the single truth about
+     * "which kinds can be refused"; the registry's own failure path
+     * ({@link #onHookFailure}) and the model-side bridge
+     * ({@code HookedChatClient.fire}) both read it, so they cannot
+     * drift apart again.
+     *
+     * @param kind the hook kind
+     * @return true when a failure of this kind may be refused
      */
-    private static boolean hasActionToRefuse(Hook.Kind kind) {
+    public static boolean canRefuse(Hook.Kind kind) {
         return kind == Hook.Kind.PRE_TOOL_USE
-                || kind == Hook.Kind.USER_PROMPT_SUBMIT;
+                || kind == Hook.Kind.USER_PROMPT_SUBMIT
+                || kind == Hook.Kind.PRE_MODEL_QUERY;
     }
 }

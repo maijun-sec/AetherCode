@@ -245,8 +245,14 @@ import {
   CheckpointMenu,
   CHECKPOINT_ACTION_INFO,
   type CheckpointAction,
-  type CheckpointRow,
 } from "./components/CheckpointMenu.js";
+// R501: the checkpoint ROW and its normaliser. The row type used to be
+// declared in the component AND, separately, inline in `state.ts` - two
+// declarations of one shape, and they drifted: the daemon's `kind`
+// reached neither, so the TUI could not tell a turn point from a cancel
+// point. One leaf module now owns the row, the kind's reading rule and
+// the kind's wording.
+import { normalizeCheckpointRow, type CheckpointRow } from "./checkpointRows.js";
 // R388r — the file-changes card's ACTIONS. The card renders this
 // table and the app binds its keys, so the card cannot advertise a
 // key that nothing handles.
@@ -255,7 +261,9 @@ import {
 import { fileCardEffect, fileCardEffectFor, type FileCardEffect } from "./fileCardActions.js";
 import { fileChangeGroupIdAt, fileChangeOfTurnParts } from "./fileChanges.js";
 // R388s — the checkpoint PREVIEW: what restoring a point would change.
-import { checkpointPreviewOf } from "./checkpointPreview.js";
+// ★ R501: the preview's READING moved to `./checkpointRows.js` with the
+// rest of the row ★ the panel renders the preview the row carries; it
+// does not read the wire itself.
 // R388k — `/help` as a filterable LIST projected from the one command
 // catalog, instead of a truncated wall of text.
 import { CommandHelpPanel } from "./components/CommandHelpPanel.js";
@@ -1065,38 +1073,6 @@ function normalizeThreadRow(raw: unknown, i: number, now: number): ThreadRow {
     // R388n: the size. The daemon has always sent it; the TUI never
     // read it. `sizeBytes` is a number on the wire.
     sizeBytes: r.sizeBytes == null ? undefined : Number(r.sizeBytes),
-  };
-}
-
-/**
- * R388n: normalise one checkpoint row from the daemon.
- *
- * <p>The row's `files` are the files the session touched up to that
- * point. Each one says whether it can be restored (`restorable` — a
- * binary file cannot) and whether the session CREATED it (`created` —
- * a restore deletes it rather than writing it back).
- */
-function normalizeCheckpointRow(raw: unknown): CheckpointRow {
-  const r = (raw ?? {}) as Record<string, unknown>;
-  const files = Array.isArray(r.files) ? r.files : [];
-  return {
-    id: String(r.id ?? ""),
-    userMessageIndex: Number(r.userMessageIndex ?? 0) || 0,
-    summary: String(r.summary ?? ""),
-    files: files.map((f) => {
-      const fr = (f ?? {}) as Record<string, unknown>;
-      return {
-        path: String(fr.path ?? ""),
-        name: String(fr.name ?? fr.path ?? "?"),
-        restorable: Boolean(fr.restorable),
-        created: Boolean(fr.created),
-      };
-    }),
-    // R388s: the PREVIEW — what restoring this point would change.
-    // Absent is null, and null is NOT "nothing would change": it is a
-    // point we know nothing about (an older daemon, or a fetch that
-    // predates R388s).
-    preview: checkpointPreviewOf(raw),
   };
 }
 

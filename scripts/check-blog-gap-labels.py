@@ -104,7 +104,23 @@ STRUCK_NUMBERED = re.compile(r"^(\d+)\.\s*~~\*\*(.+?)\*\*~~\s*\*\*(.+?)\*\*")
 # ③ | **（标签）标题** | …
 TABLE_ROW = re.compile(r"^\|\s*\*\*(.+?)\*\*")
 # ④ **一、标题** / **第一条，标题**
-ORDINAL_BOLD = re.compile(r"^\*\*(第[一二三四五六七八九十]+条|[一二三四五六七八九十]+[、.])")
+#   ★ R503: THE LABEL MAY STAND IN FRONT OF THE ORDINAL ★ the peer writes
+#   "**（部分修好）一、风险分级那一族在生产里没有消费者。**" -- the label is
+#   inside the same bold span, but BEFORE the ordinal.  The old pattern
+#   demanded the ordinal to be the first thing in the span ⇒ the entry was
+#   not recognised AT ALL ⇒ the gap list came out one item short ⇒ the gate
+#   answered NOT MEASURED (exit 2) instead of measuring it.  ⇒ the ordinal
+#   marker may now be preceded by ONE label span.
+#   ★ MEASURED FIRST ★ exactly one line in the peer's seventeen articles has
+#   this shape (agent-permission §4.9's first entry) ⇒ the fix is that
+#   narrow on purpose.
+#   ★ WHY ONLY THIS SHAPE NEEDED IT ★ in the other three shapes the
+#   structural marker lives OUTSIDE the bold span (the number, the table
+#   pipe), so a label can only ever stand INSIDE it, where `label_of`
+#   already reads it.  The ordinal is the one marker that shares the span
+#   with the label ⇒ the one shape where "label first" is expressible.
+ORDINAL_BOLD = re.compile(
+    r"^\*\*(?:（[^）]{0,24}）)?(第[一二三四五六七八九十]+条|[一二三四五六七八九十]+[、.])")
 
 SPAN_LABEL = re.compile(r"^（([^）]{0,24})）")
 BARE_LABEL = re.compile(r"^(已修，但换了个形状|部分修好|已修|部分修|未修)")

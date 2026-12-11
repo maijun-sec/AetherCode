@@ -43,6 +43,11 @@ export type { WorkflowRow } from "./workflowRows.js";
 // us about updating".
 import type { UpdateVerb, UpdateFacts } from "./updateInfo.js";
 export type { UpdateVerb, UpdateFacts } from "./updateInfo.js";
+// R501: the checkpoint ROW. A leaf module, for the same reason
+// `workflowRows.ts` is one (R373): the store and the panel must share
+// ONE definition of "a checkpoint". Two declarations drifted once
+// already - the daemon's `kind` reached neither of them.
+import type { CheckpointRow } from "./checkpointRows.js";
 // R379 — the daemon's pending auto-continuation. Non-null while a
 // `todo_continuation_countdown` notification is live. Esc cancels
 // it (the daemon's `setContinuationStopped`, the same RPC `/pause`
@@ -890,13 +895,16 @@ export interface State {
    * <p>Fetched from the daemon's `checkpoints/list` when the menu
    * opens. Empty means "the daemon has no checkpoints" — which is a
    * different fact from "the fetch failed", and the menu says which.
+   *
+   * <p>★ R501: THE ROW TYPE IS NOT DECLARED HERE ★ This used to be an
+   * inline shape - a SECOND declaration of "a checkpoint", beside the
+   * one in `components/CheckpointMenu.tsx`. They drifted: the daemon's
+   * `kind` reached neither, so the TUI could not tell a turn point from
+   * a cancel point. The row now lives in `checkpointRows.ts` (a leaf
+   * module, R373's pattern) and the panel, the store and the line-mode
+   * panel import the SAME one.
    */
-  checkpoints: Array<{
-    id: string;
-    userMessageIndex: number;
-    summary: string;
-    files: Array<{ path: string; name: string; restorable: boolean; created: boolean }>;
-  }>;
+  checkpoints: CheckpointRow[];
   /**
    * R388n: WHY the checkpoint list is empty, when the fetch FAILED.
    *

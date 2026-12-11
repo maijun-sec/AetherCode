@@ -52,12 +52,23 @@ import { PanelBody, fitRow, blank } from "./PanelBody.js";
 import { listWindow, moveSelection } from "../listWindow.js";
 import { terminalSize } from "../terminalGeometry.js";
 // R388s: the checkpoint PREVIEW — what a restore of this point would change.
-import {
-  checkpointPreviewOf,
-  previewSummaryLine,
-  previewFileLine,
-  type CheckpointPreview,
-} from "../checkpointPreview.js";
+//
+// ★ The PREVIEW'S OWN RULES LIVE IN `checkpointPreview.ts` ★ This panel
+// only renders what the row carries; it does not re-derive a preview.
+// (R501 removed the `checkpointPreviewOf` import from here: the row
+// type moved to `../checkpointRows.js`, and that module is now the one
+// that reads the wire.)
+import { previewSummaryLine, previewFileLine } from "../checkpointPreview.js";
+// R501: the ROW and the KIND.
+//
+// ★ THE ROW LIVES IN A LEAF MODULE ★ It used to be declared HERE and,
+// separately, inline in `state.ts` - two declarations of "a
+// checkpoint". They drifted: the daemon put a `kind` on the wire in
+// R403, the desktop rendered it, and NEITHER TUI copy had room for it,
+// so the TUI could not tell a turn point from a cancel point. R373
+// fixed this shape of bug for the workflow list the same way
+// (`workflowRows.ts`); this is the same fix, not a new idea.
+import { checkpointKindLabel, type CheckpointRow } from "../checkpointRows.js";
 
 /**
  * The six operations the menu offers.
@@ -161,27 +172,16 @@ export const CHECKPOINT_ACTION_INFO: Readonly<Record<CheckpointAction, Checkpoin
   },
 };
 
-/** One row of the checkpoint list. */
-export interface CheckpointRow {
-  /** The checkpoint's id. */
-  id: string;
-  /** The 0-based user-message ordinal it sits at. */
-  userMessageIndex: number;
-  /** A one-line summary of the turn. */
-  summary: string;
-  /** The files this checkpoint covers. */
-  files: Array<{ path: string; name: string; restorable: boolean; created: boolean }>;
-  /**
-   * R388s: what a restore of this point would change.
-   *
-   * <p>★ NULL IS A DIFFERENT FACT FROM "NOTHING WOULD CHANGE" ★ A
-   * checkpoint with no preview (an older daemon) is not a point where
-   * nothing would change — it is a point we know nothing about. So the
-   * absent case is null, and the menu says "no preview" rather than
-   * showing a zero.
-   */
-  preview?: CheckpointPreview | null;
-}
+/**
+ * ★ THE ROW IS NOT DECLARED HERE ★
+ *
+ * <p>R501 moved it into `../checkpointRows.js` - a leaf module with no
+ * imports - because `state.ts` used to declare the SAME shape inline.
+ * Two declarations of "a checkpoint" drifted, and the drift was visible:
+ * the daemon's `kind` reached neither of them. The component, the store
+ * and the line-mode panel now import ONE row type, so a field cannot
+ * appear in one and be missing from the others.
+ */
 
 export interface CheckpointMenuProps {
   /** The checkpoints, newest last. */
@@ -352,6 +352,22 @@ export const CheckpointMenu: React.FC<CheckpointMenuProps> = ({
             // a pane that only appears after the choice. Every row
             // carries its own.
             const preview = previewSummaryLine(c.preview ?? null);
+            // ★ R501: THE KIND GOES ON THE ROW ★
+            //
+            // "turn" and "cancel" are DIFFERENT points: a cancel point
+            // holds the half-finished working tree (the run was stopped
+            // HERE), a turn point holds the state before the turn. The
+            // daemon has been saying which one it is since R403; the
+            // desktop has shown it since R402; the TUI had nowhere to
+            // put it, because the row type was declared twice and NEITHER
+            // copy had the field.
+            //
+            // ★ THE BADGE GOES BEFORE THE SUMMARY ★ The summary is the
+            // user's own words and can be long, and `fitRow` clips from
+            // the right. A badge at the end would be the first thing
+            // clipped away - and the badge is the part that tells the
+            // user WHICH point they are looking at.
+            const kindBadge = `[${checkpointKindLabel(c.kind)}]`;
             return (
               <Box key={c.id} flexDirection="column">
                 <Text
@@ -359,7 +375,7 @@ export const CheckpointMenu: React.FC<CheckpointMenuProps> = ({
                   bold={selected}
                 >
                   {fitRow(
-                    ` ${selected ? "▶" : " "} #${c.userMessageIndex + 1}  ${
+                    ` ${selected ? "▶" : " "} ${kindBadge} #${c.userMessageIndex + 1}  ${
                       c.summary || "(no summary)"
                     }`,
                     width,

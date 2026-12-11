@@ -93,6 +93,18 @@ import { describeSentinel, intentForSentinel } from "./panelIntents.js";
 // and the line renderer IMPORTS it — so the six actions cannot be
 // described one way on screen and another way here.
 import { CHECKPOINT_ACTIONS, CHECKPOINT_ACTION_INFO } from "./components/CheckpointMenu.js";
+// R501: the checkpoint ROW and its KIND.
+//
+// ★ THE LINE RENDERER HAD ITS OWN READING ★ It builds the rows straight
+// from the daemon's raw payload (`fieldStr`), so it never went through
+// the Ink side's normaliser - and it had no room for the `kind` either.
+// That is the FOURTH place the kind was missing (the peer named three):
+// the Ink panel, the store's row type, the normaliser - and this.
+//
+// Now both renderers read the kind with the SAME rule and show it with
+// the SAME wording, so a point cannot be described one way in the Ink
+// panel and another way here.
+import { checkpointKindOf, checkpointKindLabel } from "./checkpointRows.js";
 // R387 — what `/clear` does: the daemon method that starts a fresh
 // conversation, its params, and the sentence the user reads afterwards.
 // Shared with the Ink renderer, so one command cannot get two different
@@ -2948,6 +2960,10 @@ async function panelCheckpoints(ctx: PanelCtx): Promise<void> {
       turn: fieldStr(c, ["userMessageIndex"], ""),
       summary: fieldStr(c, ["summary"], "(no summary)"),
       files: files.length,
+      // ★ R501: THE KIND ★ read with the shared rule and shown with the
+      // shared wording, so this renderer and the Ink panel cannot
+      // describe the same point differently.
+      kind: checkpointKindLabel(checkpointKindOf(c)),
     };
   });
   emitPanel(
@@ -2961,17 +2977,19 @@ async function panelCheckpoints(ctx: PanelCtx): Promise<void> {
         { header: "turn", min: 4 },
         { header: "what you asked", flex: 3 },
         { header: "files", min: 5 },
+        { header: "kind", min: 5 },
       ],
       rows: cps.map((c) => [
         { text: c.turn, tone: "plain" },
         { text: c.summary, tone: "plain" },
         { text: String(c.files), tone: "muted" },
+        { text: c.kind, tone: "muted" },
       ]),
       empty: [],
     }),
   );
   const pickedCp = await choose(ctx, {
-    options: cps.map((c) => ({ label: `${c.turn}  ${c.summary}`, value: c.id })),
+    options: cps.map((c) => ({ label: `${c.turn}  ${c.kind}  ${c.summary}`, value: c.id })),
     // The NEWEST point first — that is where a user who opened the
     // menu by accident wants to land.
     initial: 0,

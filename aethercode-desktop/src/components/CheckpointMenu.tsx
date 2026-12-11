@@ -76,6 +76,37 @@ export const CHECKPOINT_ACTIONS = [
 
 export type CheckpointAction = (typeof CHECKPOINT_ACTIONS)[number];
 
+/**
+ * R501: the badge's wording, in ONE place.
+ *
+ * <p>★ AN UNKNOWN KIND IS NOT "TURN" ★ The `kind` is the DAEMON's
+ * verdict on what the point is. Before R501 the badge read
+ * `p.kind === 'cancel' ? '停在这里' : '轮次边界'` — so a kind this build
+ * does not know was shown as "a new turn starts here". That is a
+ * LIE: a newer daemon could send a kind that means something else, and
+ * the menu would assert a meaning it does not have.
+ *
+ * <p>The TUI says the same thing (`unknown (x)` — see the TUI's
+ * `checkpointRows.ts`), so the two clients do not describe the same
+ * point differently.
+ */
+function checkpointKindLabel(kind: string): string {
+  if (kind === 'cancel') return '停在这里';
+  if (kind === 'turn') return '轮次边界';
+  return '未知类型';
+}
+
+/**
+ * The badge's CSS modifier. An unknown kind gets the `unknown`
+ * modifier rather than a class named after the kind itself, which
+ * would not exist in the stylesheet.
+ */
+function checkpointKindClass(kind: string): string {
+  if (kind === 'cancel') return 'cancel';
+  if (kind === 'turn') return 'turn';
+  return 'unknown';
+}
+
 /** What each action does, and what the menu says. */
 export interface CheckpointActionInfo {
   label: string;
@@ -419,10 +450,10 @@ export function CheckpointMenu(props: CheckpointMenuProps) {
                   >
                     {/* ★ THE KIND IS THE DAEMON'S VERDICT ★ */}
                     <span
-                      className={`checkpoint-modal-kind checkpoint-modal-kind-${p.kind}`}
+                      className={`checkpoint-modal-kind checkpoint-modal-kind-${checkpointKindClass(p.kind)}`}
                       data-testid={`checkpoint-kind-${p.id}`}
                     >
-                      {p.kind === 'cancel' ? '停在这里' : '轮次边界'}
+                      {checkpointKindLabel(p.kind)}
                     </span>
                     <span className="checkpoint-modal-ordinal">第 {p.userMessageIndex + 1} 轮</span>
                     <span className="checkpoint-modal-summary">{p.summary || '(无摘要)'}</span>

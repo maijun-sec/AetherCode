@@ -1676,6 +1676,78 @@ classes with zero production construction sites (`ToolMVRSelector`,
 never in A2's table at all -- the table was a list, and a list of what one
 sweep found is not the same as the set.
 
+### B79 · CLOSED (R501) -- the checkpoint row had TWO shapes, and the daemon's `kind` fitted neither
+
+**Shape:** the daemon has published a checkpoint's `kind` ("turn" / "cancel") on the wire since R403, and the desktop has shown it since R402.  The TUI could not: the row shape was declared TWICE -- once in `components/CheckpointMenu.tsx`, once inline in `state.ts` -- and NEITHER declaration had a `kind` field.  A turn point and a cancel point are DIFFERENT points (a cancel point holds the half-finished working tree), so the TUI showed the two as if they were the same.
+
+=> ⇒ **AND THERE WAS A FOURTH PLACE, WHICH THE PEER'S REVIEW DID NOT NAME.**  `line.ts`'s `panelCheckpoints` builds its rows straight from the daemon's raw payload, so it never went through the Ink side's normaliser -- and it had no `kind` either.  A fix that touched only the three named places would have left the line-mode TUI still wrong.
+
+=> ⇒ **THE FIX IS R373's FIX, APPLIED AGAIN.**  R373 moved the workflow row into a leaf module (`workflowRows.ts`) so the panel and the store share ONE definition.  R501 does the same for the checkpoint row: the shape, the rule for reading the kind, and the kind's wording now live in `aethercode-tui/src/checkpointRows.ts`, and the panel, the store and the line renderer all read that one.
+
+=> ⇒ **TWO SEMANTICS HAD TO BE KEPT APART.**  An ABSENT kind means "turn" -- before R403 every point was a turn point, so that is a fact and not a guess.  An UNKNOWN kind is carried VERBATIM and shown as "unknown (x)": mapping it to "turn" would claim "a new turn starts here" about a point that is something else.  The desktop had the same hole in a different shape (an unknown kind rendered as the turn badge) and now says "unknown" -- two clients must not describe the same point differently.
+
+=> ⇒ **THE MEASURE HAD TWO HOLES, AND THE REVERSE CHECKS FOUND BOTH.**  (1) A whole-file search for `header: "kind"` matched the memory panel and the worktree panel, so deleting the CHECKPOINT panel's column left the gate GREEN.  (2) A check for "the panel uses `checkpointKindLabel`" was satisfied by the IMPORT line, so emptying the badge left it green.  => ⇒ ⇒ **⇒ 通用形状：★ 判据要锚在「它自己那条规则」上，而且要量「调用点」而不是「名字出现过」**.
+
+**Measure:** `aethercode-tui/scripts/test/r501-checkpoint-kind.test.mjs` -- 15 cases: the value that survives the normaliser, absent = turn, unknown carried verbatim, the label says "unknown" rather than lying, the row shape is declared once, BOTH renderers show it with the SAME wording, the daemon publishes it, the desktop does not lie about an unknown kind.
+
+### B80 · OPEN (R501) -- the peer's eight gaps are re-read at the source, ruled on, and registered
+
+**Shape:** the peer's third letter asked for a ruling on eight product gaps (H1 / H2 / H3 / H5 / C1 / C2 / W1 / T1).  A ruling needs a re-read, not an opinion: each was checked against the source before anything was written down.
+
+=> ⇒ **WHAT THE RE-READ FOUND.**  H1: the peer's "there is no channel" is only half right -- the CARRIER exists (`PermissionResult.Allow.updatedInput` → `PermissionGate.Decision.updatedInput()` → `StreamingToolExecutor`'s `finalInput` → `tool.call`), and what is missing is the wire segment.  H2: holds, and is worse -- TWO of the three unconfigurable kinds have their Block verdict DISCARDED, so "make them configurable" would manufacture rules that deny nothing.  H3: holds, and the root cause is not a trade-off: `HookRegistry.hasActionToRefuse`'s policy table says PRE_MODEL_QUERY "has nothing to refuse" while `HookedChatClient.stream` in the SAME repository implements exactly that refusal.  H5: holds -- the product behaviour is coherent (a post hook may reject a call that already ran); the ARTICLE only wrote the pre side.  C1: holds, and is wider -- the notes are three families, not one, and only fixing the checkpoint family would not reach the goal.  C2: holds, and there was a FOURTH place (see B79).  W1: partly holds -- there ARE executable assertions (the "only prose" half is wrong), and "build cache" has no counterpart in the repository at all.  T1: partly holds -- and two of the peer's sentences are wrong: the module IS in the reactor, and the daemon's workflow surface (the flat names) is REAL; the slash-named family lives on the supervisor socket.
+
+=> ⇒ **⇒ 通用形状：★ 对方的评估要逐条回源核 —— 前提不成立的，要说清是哪一半不成立** —— 这一轮有四条的前提只对了一半，而那四条里恰好藏着最省事的修法（若照原文去改，会去新建一套本该接线的东西）。
+
+**Registered:** §7.2 rows 161-168, each with the re-read verdict and the ruling.  ONE of them was clear enough to close in the same round (C2 → row 166, see B79); the other seven stay open, because each needs a product decision (which keys a permission may rewrite · whether the configuration face grows · whether the model side fails closed · whether the notes become codes or translations · whether the workflow engine is wired or retired).
+
+### B81 · CLOSED (R502) -- "can this kind be refused" is ONE table, and the model side reads it too
+
+**Shape:** the registry keeps a table of the hook kinds whose failure may be REFUSED.  The tool side read it; the MODEL side did not: `HookedChatClient.fire`'s catch answered "the chain could not be consulted" with a plain `Continue` whatever the table said.  And the table itself listed `PRE_MODEL_QUERY` as "there is nothing to refuse" -- while `HookedChatClient.stream`, in the SAME repository, already refused it (a Block on that kind means the model is never called).
+
+=> ⇒ **THE CONSEQUENCE WAS NOT COSMETIC.**  A `PRE_MODEL_QUERY` hook that threw or overran was SKIPPED (fail-open) even with fail-closed on, and a chain that could not be consulted at all was swallowed by the bridge -- so a guardrail could be switched off by making it slow.  The model was called, the turn looked normal, and the only trace was a WARN line the user never sees.
+
+=> ⇒ **THE FIX IS A TABLE, NOT A PATCH.**  `HookRegistry.canRefuse(Hook.Kind)` is now the single truth (`PRE_TOOL_USE` / `USER_PROMPT_SUBMIT` / `PRE_MODEL_QUERY`), and BOTH readers read it: the registry's own failure path (`HookRegistry.onHookFailure`) and the model-side bridge (`HookedChatClient.fire`).  Two readers, one table -- they cannot drift apart again.
+
+=> ⇒ **THE GUARDRAIL IS A DIRECTION, NOT A LIST.**  `POST_TOOL_USE` must stay OUT: the tool has already run by then, so refusing would turn one failed log hook into a failed tool.  And a kind with nothing to refuse still lets the call through.
+
+=> ⇒ **THE REFUSAL REACHES THE USER.**  A refused model call ends the stream with `hook_blocked` (`StreamEvent.RunEnd`), and the reason travels on it -- the same contract the tool side has had since R415.
+
+=> ⇒ **⇒ 通用形状：★ 策略表与消费者各写一份 ⇒ 同一件事有两个读数，而它们会说不同的话** ⇒ ★ **而读数不一致的代价不在「读错」上，在「护栏能被自己的故障关掉」上**.
+
+**Measure:** `aethercode/aethercode-hooks/src/test/java/org/aethercode/hooks/HookedChatClientR502Test.java` -- 8 cases: the table's own shape (which kinds can be refused), a throwing hook, an overrunning hook, fail-open letting the call through, a chain that cannot be consulted (fail-closed refuses / fail-open lets through), a kind with nothing to refuse still passing, and the tool side and the model side reading one table.
+
+### B82 · PARTLY (R502) -- the comments about settings.json named a path that does not exist
+
+**Shape:** four R419j comments (in `AetherCodeEngine`) and one class javadoc (in `HookedChatClient`) said a hook of a given kind was "registered in settings.json".  The `hooks` block of `settings.json` registers FOUR kinds only -- `PreToolUse` / `PostToolUse` / `UserPromptSubmit` / `Stop` -- and there is no string-to-enum mapping: `SettingsHooks.loadFromMap` is four hard-coded registrations.  `SESSION_IDLE` / `PRE_MODEL_QUERY` / `POST_STREAM_END` cannot be configured there at all.
+
+=> ⇒ **⇒ 通用形状：★ 文档与注释也是一份真相 —— 它说的那个路径必须真的存在**.  A comment that names a configuration path which does not exist is not a wording problem: a reader follows it, configures nothing, and concludes the product is broken.
+
+=> ⇒ **HALF IS CLOSED.**  The comments and the javadocs now say which four kinds the file can configure, and `SettingsHooks`'s own class javadoc is the single place that answers it.  `AppState.onSessionIdle` and `HookedChatClient.post` each say that the verdict is dropped THERE ON PURPOSE -- the listener shape is `Consumer<SessionIdleEvent>`, so a Block cannot travel back, and it must not: the session is already idle.
+
+=> ⇒ **THE OTHER HALF IS STILL OPEN.**  The configuration surface is NOT extended (extending it would manufacture rules that deny nothing -- see the register's row 162), and "configured deny that denies nothing" is still true for the kinds that cannot be configured.
+
+**Measure:** the four comments and the two javadocs (read at the source), and `HookedChatClientR502Test` for the table both sides now share.
+
+### B83 · CLOSED (R503) -- the peer's two labels landed, so the register's numbers move
+
+**Shape:** two of the register's readings were waiting on a LABEL, not on a product change: the permission article's §4.9 first item ("the risk-grading family has no consumer in production") and the task-decomposition article's §4.10 fifth item ("plan approval does not exist on the daemon path").  R497 recorded both -- the product side was settled long before (R474 retired the second decision procedure; R493 answered both questions the item itself posed) -- and the peer's commit `cde94e38` wrote the labels down.
+
+=> ⇒ **THE TABLE WAS NOT FROZEN; IT WAS QUEUED.**  Two cells moved, so §2.1's subtotal moved (134 / 34 / 11 / 89 => 134 / 35 / 12 / 87) and §2.4's total followed the same rule (42 / 11 / 103 => 43 / 12 / 101).  The ARTICLE axis moved; the PRODUCT axis did not -- R503 changed the register, not the product source -- which is exactly the split the register's header promises.
+
+=> ⇒ **⇒ 通用形状：★ 两轴分家之后，「上游先修、对方跟改」是一条队列 —— 登记册的数不是不动，是还没到动的时候**.  A register whose numbers stay put because the DOWNSTREAM label has not been written yet is not "stable", it is "queued" -- and the queue has a visible order: the product side first, the label side second.
+
+**Measure (R503):** `scripts/check-blog-gap-labels.py` -- the peer's OWN labels, read out of the peer's own articles, now agree with our §2.1 item by item on all twelve articles (the permission article reads 0/1/5 and the task-decomposition article reads 4/3/7, each equal to §2.1), and `scripts/check-blog-register-selfcheck.py` recomputes every count from the tables it names (it now reports `agent-permission §6=(6, 0, 1, 5)` and `task-decomposition §6=(24, 5, 3, 16)`).
+
+### B84 · CLOSED (R503) -- the peer's label may stand IN FRONT of the ordinal, and our parser could not see it
+
+**Shape:** the peer writes a labelled gap entry as `**（部分修好）一、风险分级那一族在生产里没有消费者。**` -- the label and the ordinal share ONE bold span, and the label comes first.  Our parser (`scripts/check-blog-gap-labels.py`) anchored the ordinal shape on the first thing in that span, so the entry was not recognised AT ALL: the permission article came out one item short, and the gate answered **NOT MEASURED (exit 2)** -- the honest three-state answer, but it means the register's readings for that article could not be verified at all.
+
+=> ⇒ **A NOT-MEASURED VERDICT IS NOT A PASS, AND IT IS NOT ALWAYS THE DOCUMENT'S FAULT.**  The gate blamed neither side: it said "I could not find the shape", and it was right -- the shape had moved.  ⇒ ⇒ **⇒ 通用形状：★ 量具读不出来的时候，先问「是它变了，还是我读错了」—— 这两件事的修法完全相反**.  One of them is a document change (the peer moved the label), the other is a parser change (we had anchored too tightly) -- and guessing wrong costs a round either way.
+
+=> ⇒ **THE HIT SURFACE WAS MEASURED BEFORE THE FIX.**  Exactly one line in the peer's seventeen articles has this shape (the permission article's §4.9 first entry) ⇒ ⇒ the fix is that narrow on purpose.  And it is complete for its CLASS: in the other three shapes the structural marker lives OUTSIDE the bold span (the number, the table pipe), so a label can only ever stand inside it, where the parser already reads it -- the ordinal is the ONE marker that shares the span with the label ⇒ the ONE shape where "label first" is expressible.
+
+**Measure (R503):** `scripts/check-blog-gap-labels.py` -- the ordinal pattern may now be preceded by one label span; the gate reads the permission article as 6 items / 0/1/5 and cross-checks it against §2.1.  Reverse checks: dropping the optional label prefix makes the entry invisible again (the gate must answer NOT MEASURED, exit 2); stripping the label before it is read makes the article say 0/0/6 while §2.1 says 0/1/5 (the gate must answer BROKEN, exit 1); putting our own §2.1 row back to the pre-flip numbers must also make it answer BROKEN (exit 1).
+
 ### B68 · CLOSED (R488) -- the retired surfaces stay retired, and the README stops being a second copy
 
 **Shape:** four surfaces in the tree did not match the product:
@@ -2491,8 +2563,8 @@ coupling it was meant to remove. Slug uniqueness is checkable from the
 register; "this slug still points at the thing we registered" is checkable
 only by the human who chose it.
 
-**Why it is its own round:** 188 item-level rows carry an identity today
-  (§2.3 8 + §三 17 + §四 6 + §五 1 + §7.2 156). Each needs a slug **chosen on
+**Why it is its own round:** 200 item-level rows carry an identity today
+  (§2.3 8 + §三 17 + §四 6 + §五 1 + §7.2 168). Each needs a slug **chosen on
 purpose**, and a bulk-generated set would be derived from the current text --
 i.e. the failure, spelled differently. One round, one decision for every row
 that does not have one yet, plus the uniqueness gate.
@@ -6501,6 +6573,10 @@ starts from the truth):
 | 117 | **every section-7.2 pointer now names the row it points at, in TWO coordinates: the identity (the slug) and the position (the row number)** (a row number alone is a POSITION, and a position can drift silently -- one pointer in the whole repository resolved to a real row that was about something else entirely, and it had been written by the very round that registered the row) **★ the mechanical half is now a gate: the slug exists, and the number and the slug agree** **★ and the half that is still a human's is written down: "does this sentence mean that row" is prose against prose** | `scripts/check-register-pointer-slugs.py` / the §7.2 pointers in the register and in the backlog | 117 | *this round* |
 | 118 | **every section-7.2 row now says which blog article it came from, and whether the sentence there still means what it used to** (the peer asked which of THEIR sentences a row was about, and the answer lived in prose across §6 where nothing could check it -- so the table grew a sixth column: the article and its section on one side, "did the round that closed it change what the peer wrote" on the other) **★ two axes: the front half is the peer's axis, the back half is ours -- the column never replaces the peer's label** **★ the mechanical half: the named article must appear verbatim in that row's gap text, its section must be the one §2.1 gives, and an open gap may not claim a semantic change** **★ and it exposed its own hole: most rows name no article, so they may have changed the peer's wording without the register saying so** | `scripts/check-register-article-column.py` / the §7.2 article column / `doc/tech-docs/blog-gap-status-2026-12-05.md` | 118 | *this round* |
 | 119 | **a note's "implemented" verdict is a SNAPSHOT, and the count in A2 was one too** (the paper notes' implementation-status column was read as a property of the class; it is a property of a working tree at a moment -- a re-read on 2026-12-11 found nine classes whose notes no longer match the source, and the sweep that produced A2's "21 classes" had missed every construction site reached through a static factory) **★ the notes' README now says a verdict must be re-checked against the working tree and must carry the date it was checked; the known-stale list carries a date too, because it will rot exactly like the notes did** **★ A2's heading now names the date it was measured on, and says that 5 of the 21 have been wired since (16 are still open)** **★ and the paper-side gaps that were never in A2 are now written down: `ToolMVRSelector` / `MirrorReflector` / `SelfCorrectionLoop` / the orchestration `AgentRuntime` (plus the same-name trap around `AgentRuntime`)** | `reference/papers/README.md` / the A2 section of this backlog / `ToolMVRSelector` / `MirrorReflector` / `SelfCorrectionLoop` / `orchestration.runtime.AgentRuntime` | 119 | *this round* |
+| 120 | **the TUI could not tell a turn point from a cancel point -- and the row shape was declared TWICE** (the daemon has published the checkpoint's `kind` since R403 and the desktop has shown it since R402, but the TUI's row shape had no room for it -- and the LINE renderer, which builds its rows from the raw payload, was a FOURTH place the peer's review did not name) | `aethercode-tui/src/checkpointRows.ts` / `CheckpointRow` / `normalizeCheckpointRow` / `panelCheckpoints` | 120 | *this round* |
+| 121 | **the peer's third letter's eight gaps are re-read at the source, ruled on, and registered** (H1 / H2 / H3 / H5 / C1 / C2 / W1 / T1: the peer asked for a ruling on five of them; four of the premises turned out to hold only HALF, and the ONE that was clear enough to close -- C2 -- is closed) | `doc/tech-docs/blog-gap-status-2026-12-05.md` §7.2 rows 157-168 | 120 | *this round* |
+| 122 | **the "can this kind be refused" table has TWO readers now, and the comments about settings.json named a path that does not exist** (the model-side bridge answered "the chain could not be consulted" with a plain Continue whatever the table said, and the table itself called PRE_MODEL_QUERY unrefusable while the same repository already refused it -- so a guardrail could be switched off by making it slow; separately, four comments and a javadoc named settings.json as the way to register kinds it only registers four of; ★ and R501's own omission was caught on the way -- the normaliser moved to the leaf module but LEFT ITS JAVADOC behind, where it ended up documenting the NEXT function in the file, so the note moved WITH the function and the pin now says so (R501's test goes from 15 cases to 16)) | `HookRegistry.canRefuse` / `HookedChatClient.fire` / `HookRegistry.onHookFailure` / `SettingsHooks.loadFromMap` / `HookedChatClientR502Test` | 121 | *this round* |
+| 123 | **the peer's two labels landed, so the register's numbers move -- and our parser could not see the label** (the two cells that had been waiting since R497 changed: the permission article's §4.9 first item and the task-decomposition article's §4.10 fifth item -- the PRODUCT side was already settled, and the peer's commit `cde94e38` wrote the labels down, so §2.1 moved 134/34/11/89 => 134/35/12/87 and §2.4 followed the same rule; ★ and the peer's new label shape put the label IN FRONT of the ordinal, which our gap-list parser anchored too tightly to see -- the gate said NOT MEASURED, and the fix was measured to one line in seventeen articles) | `doc/tech-docs/blog-gap-status-2026-12-05.md` §2.1 / §2.4 / §六 / `scripts/check-blog-gap-labels.py` | 122 | *this round* |
 
 ★ **the Wave cell is the wave that added the row** -- that is what it is
 for rows 1-40 and for rows 60+. **For rows 41-59 it duplicates the row

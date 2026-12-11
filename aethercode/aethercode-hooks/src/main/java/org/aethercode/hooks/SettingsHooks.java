@@ -59,6 +59,24 @@ import java.util.concurrent.CompletableFuture;
  *   <li>{@code allow} — explicit allow (no-op for the engine but useful for documentation)</li>
  * </ul>
  *
+ * <p>★ R502 (H2): WHICH KINDS THIS FILE CAN CONFIGURE ★ the
+ * {@code hooks} block understands FOUR keys only — {@code PreToolUse},
+ * {@code PostToolUse}, {@code UserPromptSubmit} and {@code Stop}. The
+ * remaining {@link Hook.Kind} values ({@code SESSION_IDLE},
+ * {@code PRE_MODEL_QUERY}, {@code POST_STREAM_END}) have NO key here
+ * and no string-to-enum mapping: a hook of one of those kinds has to be
+ * registered programmatically. That is why several places in this
+ * repository used to be wrong about it — a comment saying "registered
+ * in settings.json" for one of the three named a path that does not
+ * exist. Read this paragraph as the one true answer.
+ *
+ * <p>★ AND THE VERDICT OF A CONFIGURED KIND ★ {@code deny} on a
+ * {@code PreToolUse} rule really refuses the tool call. On
+ * {@code UserPromptSubmit} it refuses the prompt, so the model is never
+ * called. On {@code Stop} it is informational only — the run is already
+ * over, so there is no action left to refuse; and the file's own
+ * {@code Stop} handler is a log-and-continue, not a gate.
+ *
  * <p>★ R419g: TWO SIBLING KEYS CONFIGURE THE CHAIN ITSELF ★
  * besides the per-kind rule lists, the {@code hooks} block may
  * carry:

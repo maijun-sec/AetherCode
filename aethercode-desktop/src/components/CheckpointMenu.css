@@ -141,6 +141,14 @@
   color: #ffaa5a;
 }
 
+/* ★ R501: AN UNKNOWN KIND ★ the daemon may send a kind this build does
+   not know. It is neither "turn" nor "cancel", so it gets its own
+   neutral badge instead of being coloured as one of the two. */
+.checkpoint-modal-kind-unknown {
+  background: rgba(140, 140, 150, 0.16);
+  color: #9a9aa4;
+}
+
 .checkpoint-modal-ordinal {
   color: #6c6c74;
   font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
