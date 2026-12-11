@@ -49,17 +49,24 @@ import java.util.concurrent.TimeoutException;
  * <p>⇒ Two knobs, both here:
  * <ul>
  *   <li>{@link #timeoutMs} — how long ONE hook may take. A hook
- *       that overruns is abandoned (its future is cancelled so
- *       its result is discarded) — and what happens NEXT is the
+ *       that overruns is abandoned: the registry stops waiting for
+ *       it and discards the verdict it eventually produces. ★ R507:
+ *       the hook's own work is <b>not</b> stopped — its future is
+ *       not cancelled (nothing in this class cancels it, and a
+ *       {@code CompletableFuture} cannot be interrupted anyway), so
+ *       a slow hook may still be running in the background after
+ *       the deadline. — and what happens NEXT is the
  *       {@link #failClosed} question below: a kind that can refuse
- *       ({@link #canRefuse}) refuses the call; every other kind is
+ *       ({@link #canRefuse}) refuses the call and the chain STOPS
+ *       there (the hooks after it are not run); every other kind is
  *       skipped and the chain continues with the next hook.</li>
  *   <li>{@link #failClosed} — what happens to a hook that
- *       overran or threw. {@code true} (the default): a
- *       {@code PRE_TOOL_USE} hook that could not be consulted
- *       REFUSES the call — a guardrail that cannot answer must
- *       not wave the action through. {@code false}: the old
- *       behaviour, the hook is skipped and the call proceeds.</li>
+ *       overran or threw. {@code true} (the default): a hook whose
+ *       kind has something to refuse ({@link #canRefuse}) that
+ *       could not be consulted REFUSES the call — a guardrail that
+ *       cannot answer must not wave the action through.
+ *       {@code false}: the old behaviour, the hook is skipped and
+ *       the call proceeds.</li>
  * </ul>
  *
  * <p>★ WHY POST HOOKS ARE NOT "CLOSED" ★ a post hook observes
@@ -194,10 +201,17 @@ public class HookRegistry {
     /**
      * R419g: what a hook that timed out or threw does.
      *
+     * <p>★ R507: THIS SENTENCE USED TO STOP MID-WAY ★ it read
+     * "…there the failure means" and then the javadoc ended — a
+     * description that does not finish its sentence tells the reader
+     * nothing about the very case it was about to describe.
+     *
      * @return a {@code Block} (refuse the call) when the policy
      *         says fail closed and there IS an action to refuse;
      *         {@code null} means "skip this hook" (fail open, or a
      *         hook kind that only observes — there the failure means
+     *         the hook's verdict is simply missing, and the action
+     *         stands as it would have without the hook)
      */
     private Hook.Outcome onHookFailure(Hook h, Hook.Kind kind, String why) {
         String name = h == null ? "hook" : h.getClass().getSimpleName();

@@ -1827,6 +1827,25 @@ Re-reading that turned up two further copies of the same disease:
 
 **Measure (R506):** `scripts/check-preview-note-codes.py` -- eleven invariants + eleven reverse checks (each mutation must be caught by the rule that NAMES it); `aethercode/aethercode-core/src/test/java/org/aethercode/core/transcript/CodeCheckpointStorePreviewNoteR506Test.java` (7 cases); `aethercode-desktop/src/lib/checkpointNotes.test.ts` (4 cases); `aethercode-tui/scripts/test/r506-checkpoint-note-codes.test.mjs` (12 cases).
 
+### B89 · CLOSED (R507) -- a hook that overruns is abandoned, not cancelled; and the sentence that said otherwise is now measured against the code
+
+**Shape:** the peer withdrew its claim that `HookRegistry`'s two javadoc sentences contradicted each other -- the first one is about the HOOK, the second about the CALL -- and told us not to change the product for it.  Re-reading that sentence at the source, the withdrawal is half right and half wrong:
+
+  1. the two LAYERS are indeed different, but "the chain moves on" is not true of the REFUSE case: `runAll` returns the `Block` from INSIDE the loop (`if (o instanceof Hook.Outcome.Block b) return b;`), so the hooks after it are never asked;
+  2. the SAME sentence carried a second false claim -- the overrunning hook's future "is cancelled".  Nothing cancels it: `CompletableFuture.get(timeout, unit)` throws a `TimeoutException` and leaves the future alone, and the hooks module cancels nothing at all (the only `cancel` in it is `TodoContinuationHook` cancelling its own `ScheduledFuture` -- another object, another class).
+
+=> ⇒ ★ **⇒ "ABANDONED" AND "CANCELLED" ARE TWO DIFFERENT PROMISES.**  One says "we stop waiting"; the other says "the work stops too".  Only the first one is true, and the second one is the one a reader needs: a slow hook may still be running in the background after the deadline -- and a `CompletableFuture` cannot be interrupted anyway.
+
+=> ⇒ **THE SENTENCE NOW STATES BOTH LAYERS.**  The hook level (the registry stops waiting; the verdict is discarded; the work is NOT stopped) and the call level (a kind that can refuse refuses the call and the chain STOPS there -- the hooks after it are not run; every other kind is skipped and the chain continues).
+
+=> ⇒ **TWO FURTHER DEFECTS IN THE SAME FILE.**  `onHookFailure`'s `@return` javadoc stopped half way through a sentence ("...there the failure means" and then the javadoc ended -- the closing was dropped in `8004b35a`), and the `failClosed` bullet named ONE kind (`PRE_TOOL_USE`) while `canRefuse` lists three.
+
+=> ⇒ **THE RULE IS A RELATIONSHIP, NOT A LIST OF STRINGS.**  `scripts/check-description-truth.py` §2b (`CODE_BACKED_CLAIMS`) requires the description's claim and the code's behaviour to be EQUAL, in BOTH directions -- the description may not claim a behaviour the code does not have, and the code may not acquire a behaviour the description does not mention.  The predicate is anchored in `runAll`'s BODY: "the file mentions cancel" is satisfied by another class cancelling another future.
+
+=> ⇒ ★ **AND A DEAD NEEDLE, RED SINCE R491.**  The gate's own reverse check #4 injected a CALL, but the rule it claimed to test lived in a table that R491 emptied (the accessor got a production reader, so the claim is gone) => nothing could fire => the needle survived every run.  ★ **A reverse check that nobody runs stays red and nobody notices**; and a rule that is REWRITTEN leaves its needle pointing at the old rule.
+
+**Measure (R507):** `scripts/check-description-truth.py` §2b (two directions) + two `REQUIRED` phrases + reverse checks 12 and 13 (new) and 4 (re-anchored off a dead rule); `aethercode/aethercode-hooks/src/test/java/org/aethercode/hooks/HookRegistryR507Test.java` (4 cases).
+
 ### B68 · CLOSED (R488) -- the retired surfaces stay retired, and the README stops being a second copy
 
 **Shape:** four surfaces in the tree did not match the product:
@@ -2642,8 +2661,8 @@ coupling it was meant to remove. Slug uniqueness is checkable from the
 register; "this slug still points at the thing we registered" is checkable
 only by the human who chose it.
 
-**Why it is its own round:** 207 item-level rows carry an identity today
-  (§2.3 8 + §三 17 + §四 6 + §五 1 + §7.2 175). Each needs a slug **chosen on
+**Why it is its own round:** 208 item-level rows carry an identity today
+  (§2.3 8 + §三 17 + §四 6 + §五 1 + §7.2 176). Each needs a slug **chosen on
 purpose**, and a bulk-generated set would be derived from the current text --
 i.e. the failure, spelled differently. One round, one decision for every row
 that does not have one yet, plus the uniqueness gate.
@@ -6659,6 +6678,7 @@ starts from the truth):
 | 124 | **the memory recall had no gauge, and the compaction family had three second implementations off the live path** (the recall's seven spellings had zero non-test hits -- truncation is not a metric, so "it got better" was not answerable; and three comments described the DEAD road, while the 200K default cap was written twice and pointed at a class the live path never builds) | `MemoryRecallGauge` / `AetherCodeEngine.probeMemoryRecall` / `MemoryMethods.recallProbe` / `AutoCompact` / `AutoCompactAdapter` / `CompactGate` / `CompactConfig.DEFAULT_EFFECTIVE_CAP_TOKENS` / `scripts/check-memory-recall-gauge.py` / `scripts/check-compact-default-cap.py` | 123 | *this round* |
 | 125 | **the write guard speaks the tool's vocabulary now, and it does not edit the caller's arguments** (the guard removed a key from the very map the permission gate evaluates afterwards and the audit trail serialises -- and the key it removed was never the tool's key: `file_write` has read `mode` since R720, so the refusal message taught the model a parameter the tool does not read, and ONE message served both intents, so an append was told how to overwrite) | `WriteMode` / `WriteExistingFileGuardHook.run` / `WriteExistingFileGuardHook.BLOCK_MESSAGE_APPEND` / `FileWriteTool.call` / `scripts/check-write-guard-vocabulary.py` | 124 | *this round* |
 | 126 | **the daemon says WHICH reason a preview is unknown, and each renderer says what it is called** (the desktop dropped the daemon's English sentence inside a Chinese one -- 不知道（not restorable）; the daemon's coverage carried a second English sentence that NOBODY read, and the desktop's mock kept a copy of a copy) | `PreviewNote` / `CodeCheckpointStore.FilePreview` / `AetherCodeMethods.checkpointsList` / `aethercode-desktop/src/lib/checkpointNotes.ts` / `aethercode-tui/src/checkpointNotes.ts` / `scripts/check-preview-note-codes.py` | 125 | *this round* |
+| 127 | **a hook that overruns is ABANDONED, not cancelled -- and the sentence that said otherwise is now measured against the code** (the javadoc claimed the overrunning hook's future "is cancelled"; nothing cancels it, and "abandoned" and "cancelled" are two different promises; the peer withdrew its claim that the two javadoc sentences contradict each other, but the refuse case STOPS the chain) | `HookRegistry.runAll` / `HookRegistry.onHookFailure` / `HookRegistry.canRefuse` / `HookRegistryR507Test` / `scripts/check-description-truth.py` | 126 | *this round* |
 
 ★ **the Wave cell is the wave that added the row** -- that is what it is
 for rows 1-40 and for rows 60+. **For rows 41-59 it duplicates the row

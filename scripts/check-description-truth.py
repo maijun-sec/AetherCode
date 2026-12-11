@@ -356,7 +356,101 @@ REQUIRED = [
     (PERMISSION_PROMPTER, "EVERY CALL IS ALLOWED",
      "the no-prompter default is the dangerous one, so the description has to state "
      "it instead of implying the opposite"),
+    # --- R507: the two layers of a hook timeout must BOTH be stated ------
+    # The overrunning hook is ABANDONED -- the registry stops waiting and
+    # discards the verdict -- and the CHAIN only carries on in the skip
+    # case; in the refuse case it stops at the refusal.  A description that
+    # states one layer and drops the other is the shape this round started
+    # from: the peer read the old sentence as "the chain moves on", and for
+    # a kind that can refuse it does not.
+    (HOOK_REGISTRY, "the registry stops waiting for",
+     "the hook-level half of the timeout story -- the registry stops WAITING "
+     "for an overrunning hook and discards its verdict; without it the reader "
+     "cannot tell that a late verdict is discarded rather than honoured"),
+    (HOOK_REGISTRY, "the hooks after it are not run",
+     "the call-level half -- a kind that can refuse STOPS the chain at the "
+     "refusal; without it the reader expects the chain to carry on"),
 ]
+
+
+# ---------------------------------------------------------------- section 2b
+# ★ R507: A CLAIM THAT THE CODE HAS TO BACK UP ★ section 2's FORBIDDEN table
+# is unconditional -- the sentence must never be there.  But some sentences
+# are true only as long as the code keeps doing what they say, and for those
+# the FORBIDDEN table is the wrong shape: it would forbid a true sentence
+# for ever, and it would NOT notice the day the code changed underneath it.
+#
+# ★ THE HOOK TIMEOUT IS THE SHAPE ★ the class javadoc of HookRegistry used to
+# say the overrunning hook's future "is cancelled so its result is
+# discarded".  Nothing cancels it: CompletableFuture.get(timeout, unit)
+# throws a TimeoutException and leaves the future alone, and the hooks
+# module cancels nothing at all.  So the sentence was false -- and false in
+# the direction that matters, because "abandoned" and "cancelled" are two
+# different promises: one says "we stop waiting", the other says "the work
+# stops too".  => ⇒ the rule here is a RELATIONSHIP, not a list of strings.
+#
+# ★ AND THE RELATIONSHIP IS BIDIRECTIONAL ★ the description must not claim a
+# behaviour the code does not have, AND the code must not acquire a
+# behaviour the description does not mention -- the second direction is what
+# catches a behaviour change that leaves the sentence behind.
+#
+# ★ THE PREDICATE IS ANCHORED IN THE FUNCTION BODY ★ "the file mentions
+# cancel" would be satisfied by another class cancelling another future.
+# The claim is about runAll, so the measurement is about runAll.
+CODE_BACKED_CLAIMS = [
+    {
+        "file": HOOK_REGISTRY,
+        # the phrase the description carries WHEN IT MAKES THE CLAIM
+        "claim": "its future is cancelled",
+        # what the code does, read out of the function body
+        "behaviour": "cancels the hook's future",
+        "predicate": "hook_registry_cancels_the_hook_future",
+        "why": "an overrunning hook is ABANDONED -- the registry stops waiting "
+               "for it and discards the verdict it eventually produces.  "
+               "Nothing cancels the hook's future (CompletableFuture.get with "
+               "a timeout throws and leaves it alone, and a CompletableFuture "
+               "cannot be interrupted anyway), so the hook's own work may "
+               "still be running in the background after the deadline",
+    },
+]
+
+CODE_BACKED_PREDICATES = {}
+
+
+def java_method_body(text: str, name: str):
+    """The body of the first method called ``name``, or None.
+
+    ★ THE COMMENTS ARE STRIPPED FIRST ★ so that a mention of the method
+    in a javadoc cannot be mistaken for its declaration, and so that a
+    TODO inside the body cannot be mistaken for a behaviour.
+    """
+    stripped = strip_comments(text)
+    m = re.search(r"\b" + re.escape(name) + r"\s*\([^)]*\)\s*\{", stripped)
+    if not m:
+        return None
+    brace = stripped.index("{", m.end() - 1)
+    end = _matching_brace(stripped, brace)
+    if not end:
+        return None
+    return stripped[brace:end]
+
+
+def hook_registry_cancels_the_hook_future(text: str) -> bool:
+    """True when HookRegistry.runAll cancels the hook's future.
+
+    ★ THE CLAIM IS ABOUT runAll, SO THE MEASUREMENT IS ABOUT runAll ★
+    a predicate that scanned the whole file would be satisfied by
+    TodoContinuationHook cancelling its own ScheduledFuture -- a different
+    object in a different class.
+    """
+    body = java_method_body(text, "runAll")
+    if body is None:
+        return False
+    return bool(re.search(r"\.cancel\s*\(", body))
+
+
+CODE_BACKED_PREDICATES["hook_registry_cancels_the_hook_future"] = \
+    hook_registry_cancels_the_hook_future
 
 # ---------------------------------------------------------------- section 3
 # (file that makes the claim, class name, the phrase that carries the claim)
@@ -1010,6 +1104,26 @@ def check(root: Path):
             problems.append("%s -- the description does not contain %r: %s"
                             % (rel, phrase, why))
 
+    # -- 2b) a claim the code has to back up ----------------------------
+    for spec in CODE_BACKED_CLAIMS:
+        rel = spec["file"]
+        if rel not in texts:
+            problems.append("NOT MEASURED: %s does not exist -- the gate cannot "
+                            "check a file it cannot find" % rel)
+            continue
+        checked += 1
+        text = texts[rel]
+        claims = spec["claim"] in text
+        code_does = CODE_BACKED_PREDICATES[spec["predicate"]](text)
+        if claims and not code_does:
+            problems.append("%s -- this description claims %r, but the code does "
+                            "not do it: %s"
+                            % (rel, spec["claim"], spec["why"]))
+        if code_does and not claims:
+            problems.append("%s -- the code now %s, but the description does not "
+                            "say so any more: %s"
+                            % (rel, spec["behaviour"], spec["why"]))
+
     # -- 3) a "no production caller" claim is checked against the code --
     for rel, cls, phrase in NO_CALLER_CLAIMS:
         if rel not in texts:
@@ -1304,6 +1418,15 @@ def self_check():
 # ★ each mutation must turn the gate RED, and be caught by the rule it
 #   claims to test (matched by the marker, not "anything red will do") ★
 REVERSE_MUTATIONS = [
+    # ★ R507: NEEDLE 4 USED TO BE DEAD ★ it injected a CALL, and the rule it
+    # claimed to test was the "no production caller" table -- which R491
+    # emptied (the accessor got a production reader, so the claim is gone).
+    # Since the table was empty, nothing could fire, so the needle survived
+    # every run.  ==> ★ **A reverse check that nobody runs stays red and
+    # nobody notices**; and a rule that is REWRITTEN leaves its needle
+    # pointing at the old rule.  The needle is now anchored on the rule that
+    # exists today: a file that carries the phrase must BE in the table.
+
     ("1. a description string carries development history",
      "aethercode/aethercode-tools/src/main/java/org/aethercode/tools/shell/BashTool.java",
      '"If true, stream each output line as a progress message "',
@@ -1319,13 +1442,12 @@ REVERSE_MUTATIONS = [
      "IS GONE",
      "SOMETHING ELSE ENTIRELY",
      "does not contain"),
-    ("4. the 'no production caller' claim stops being true",
+    ("4. a 'no production caller' claim is not in the table of claims",
      "aethercode/aethercode-sdk/src/main/java/org/aethercode/sdk/AetherCodeEngine.java",
      "public class AetherCodeEngine implements Subagent.SubagentEngine {",
      "public class AetherCodeEngine implements Subagent.SubagentEngine { "
-     "private boolean probe = new org.aethercode.core.intent.IntentClassifier.Intent("
-     "org.aethercode.core.intent.IntentClassifier.Kind.UNCERTAIN, \"x\").hasDomainSignal();",
-     "NO production caller"),
+     "/* NO PRODUCTION CALLER */",
+     "the table has to follow the tree"),
     ("5. a TypeScript string carries development history",
      "aethercode-desktop/src/App.tsx",
      'path="/trash"',
@@ -1368,6 +1490,21 @@ REVERSE_MUTATIONS = [
      "                   this prompt. Each tool lists its `required` fields and\n"
      "                   their types.",
      "points the reader at a place for a schema"),
+    ("12. the description claims a cancellation the code does not do",
+     HOOK_REGISTRY,
+     "the registry stops waiting for",
+     "the registry stops waiting for it (its future is cancelled so its "
+     "result is discarded)",
+     "description claims"),
+    ("13. the code cancels the hook's future and the description does not say so",
+     HOOK_REGISTRY,
+     "                } catch (TimeoutException te) {\n"
+     "                    o = onHookFailure(h, kind, \"timed out after \" + timeoutMs + \"ms\");",
+     "                } catch (TimeoutException te) {\n"
+     "                    CompletableFuture<Hook.Outcome> abandoned = new CompletableFuture<>();\n"
+     "                    abandoned.cancel(false);\n"
+     "                    o = onHookFailure(h, kind, \"timed out after \" + timeoutMs + \"ms\");",
+     "the code now"),
 ]
 
 
