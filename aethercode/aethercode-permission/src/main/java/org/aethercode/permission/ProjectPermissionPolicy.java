@@ -25,6 +25,7 @@ package org.aethercode.permission;
 import org.aethercode.core.engine.PermissionPolicy;
 import org.aethercode.core.permission.PermissionMode;
 import org.aethercode.core.permission.PermissionResult;
+import org.aethercode.core.plan.PlanReview;
 import org.aethercode.core.tool.Tool;
 import org.aethercode.permission.categorize.CategoryResult;
 import org.slf4j.Logger;
@@ -363,7 +364,45 @@ public class ProjectPermissionPolicy implements PermissionPolicy {
         // only down there is it known WHO produced it -- a human or the
         // risk policy.  Auditing it here would mean writing "user" for
         // an auto-approval nobody was asked about.
+        // ★ R493: A PLAN IS REVIEWED, NOT PERMITTED ★ the question the
+        // user is asked is not "may this tool run" but "is this the
+        // plan you want".  The prompter publishes the plan's own
+        // answers when it sees a plan proposal, so the policy only has
+        // to recognise one and ask the plan's question.
+        if (tool.isPlanProposal(input)) {
+            String proposed = PlanReview.shape(input);
+            String current = currentPlanShape(ctx);
+            if (PlanReview.samePlan(proposed, current)) {
+                // ★ THE SAME PLAN THE SESSION ALREADY HOLDS ★ the model
+                // rewrites the whole list on every call, so asking about
+                // each write would make the review noise.  The list is
+                // only written when the plan tool runs, so the list IS
+                // the plan the user accepted.
+                PermissionResult allow = new PermissionResult.Allow(input);
+                auditDecision(tool, allow, "plan review: the session already holds this plan", input);
+                return CompletableFuture.completedFuture(allow);
+            }
+            return prompter.ask(tool, input, PlanReview.question(tool.name(), input), categorization);
+        }
         return prompter.ask(tool, input, question, categorization);
+    }
+
+    /**
+     * ★ R493: THE PLAN THE SESSION ALREADY HOLDS ★
+     *
+     * <p>Read from the call context's {@code app_state} extra -- the
+     * session's own todo list, which the plan tool writes when it
+     * runs.  A context without that extra (a legacy caller, a test
+     * stub) has no plan, so every proposal is a new plan and is
+     * reviewed.
+     */
+    private static String currentPlanShape(Tool.CallContext ctx) {
+        if (ctx == null) return "";
+        Object appState = ctx.extra("app_state");
+        if (appState instanceof org.aethercode.core.app.AppState as) {
+            return PlanReview.shapeOfItems(as.todoList());
+        }
+        return "";
     }
 
     /**

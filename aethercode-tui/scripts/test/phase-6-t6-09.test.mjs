@@ -162,11 +162,43 @@ test("T-6-09: ONE class in the permission module builds the matrix", () => {
       builders.push(file.replace(permissionDir + "\\", ""));
     }
   }
+  // ★ R493: TWO OWNERS, TWO QUESTIONS ★ the consent matrix answers
+  // "may this tool call happen" (ten answers about a tool rule); the plan
+  // matrix answers "is this the plan you want" (three answers about one
+  // plan).  ★ Two builders are acceptable ONLY because they answer
+  // DIFFERENT questions -- and "different" is not taken on faith below: the
+  // answers themselves are compared.
   assert.deepEqual(
-    builders,
-    ["prompt\\ConsentOptionMatrix.java"],
-    "exactly one class may hand out ConsentOption lists — a second builder is " +
-      "a second answer set: " +
+    [...builders].sort(),
+    ["prompt\\ConsentOptionMatrix.java", "prompt\\PlanOptionMatrix.java"].sort(),
+    "exactly two classes may hand out ConsentOption lists -- the consent " +
+      "answers (ConsentOptionMatrix) and the plan answers (PlanOptionMatrix); " +
+      "a third builder is a second answer set: " +
       builders.join(", "),
+  );
+
+  // ★ AND THE TWO SETS REALLY ARE DIFFERENT ★ measured on the CODE
+  //   (the comments are stripped), so a javadoc that merely mentions a plan
+  //   cannot satisfy this.
+  const labelsOf = (file) => {
+    const src = codeOf(readFileSync(file, "utf-8"), file);
+    // ★ ONLY SINGLE-LINE LITERALS ★ Java's string concatenation
+    //   ("a" + x + "b") makes the naive quote pairing swallow the code
+    //   BETWEEN two literals, so a raw scan yields giant multi-line
+    //   "labels" that are really source code.  Those are dropped here:
+    //   what this check is about is the ANSWERS, and an answer is one
+    //   literal.
+    return [...src.matchAll(/"([^"]+)"/g)].map((m) => m[1]).filter((l) => !l.includes("\n"));
+  };
+  const planLabels = labelsOf(join(permissionDir, "prompt", "PlanOptionMatrix.java"));
+  const consentLabels = labelsOf(join(permissionDir, "prompt", "ConsentOptionMatrix.java"));
+  assert.ok(
+    planLabels.some((label) => /plan/i.test(label)),
+    "the plan matrix must publish answers that are about plans",
+  );
+  assert.ok(
+    !consentLabels.some((label) => /plan/i.test(label)),
+    "the consent matrix answers about tool rules -- a 'plan' answer in there " +
+      "would mean the two matrices answer the same question",
   );
 });

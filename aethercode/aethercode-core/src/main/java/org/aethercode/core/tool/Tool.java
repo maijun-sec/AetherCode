@@ -72,6 +72,26 @@ public interface Tool {
     default boolean isDestructive(Map<String, Object> input) { return false; }
 
     /**
+     * ★ R493: TRUE WHEN THIS CALL PROPOSES A PLAN ★
+     *
+     * <p>A plan is something the model wants the user's blessing for
+     * BEFORE the work starts -- not something it is allowed to do. The
+     * daemon asks about a plan; the ACP (IDE) path has its own copy of
+     * that question, and both quote
+     * {@link org.aethercode.core.plan.PlanReview}.
+     *
+     * <p>★ WHY A HOOK AND NOT A NAME ★ the permission layer must not
+     * know the name of the plan tool: a second renderer, a plugin, or a
+     * future tool that proposes a plan would have to be taught to the
+     * policy by name, and every one of those names is a place the two
+     * copies can drift. The tool answers for itself.
+     *
+     * <p>★ DEFAULT FALSE ★ most tools propose nothing, and a tool that
+     * does not answer must not be reviewed as if it did.
+     */
+    default boolean isPlanProposal(Map<String, Object> input) { return false; }
+
+    /**
      * Per-tool input validator hook. Return {@code null} or blank for
      * "ok", or a short error message string that {@code
      * ToolParamValidator} appends to the validation report.

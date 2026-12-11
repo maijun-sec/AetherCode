@@ -42,8 +42,10 @@ import java.util.Map;
  * (policy, tool, input, context) -&gt; a {@link Decision}:
  *
  * <ol>
- *   <li>the policy is asked first; a policy that took no position -- or that
- *       threw -- falls through to the tool's own {@code checkPermissions};</li>
+ *   <li>the policy is asked first; a policy that took no position falls
+ *       through to the tool's own {@code checkPermissions}, while a policy
+ *       that <em>threw</em> closes the mutating half (see
+ *       {@link BrokenPolicy});</li>
  *   <li>a {@code Deny} stops the call and says why;</li>
  *   <li>an {@code Ask} stops the call too -- whether that is "ask the user"
  *       or "fail closed" is the CALLER's business, because only the caller
@@ -92,8 +94,9 @@ public final class PermissionGate {
      * @param updatedInput the input the tool receives (ALLOW)
      * @param note the user's own comment on the approval (ALLOW)
      * @param options the options the question offers (ASK)
-     * @param policyError the policy's failure, when it threw (it then fell
-     *                    through to the tool's own check)
+     * @param policyError the policy's failure, when it threw (a mutating call
+     *                    was then refused; a read-only one fell through to
+     *                    the tool's own check)
      * @param toolCheckError the tool's own check failure (ERROR)
      */
     public record Decision(Kind kind,
@@ -186,12 +189,21 @@ public final class PermissionGate {
             try {
                 pr = policy.check(tool, input, ctx).get();
             } catch (Exception e) {
-                // ★ A POLICY THAT THREW TOOK NO POSITION ★ it falls through
-                //   to the tool's own check, exactly like a policy that
-                //   answered "I don't know".  The error is carried, not
-                //   swallowed: the CALLER logs it.
+                // ★ R494: A BROKEN POLICY IS NOT "NO POSITION" ★ it used to
+                //   fall through to the tool's own check, exactly like a
+                //   policy that answered "I don't know" -- and most tools'
+                //   own check ALLOWS, so a broken permission layer turned
+                //   into an ALLOW.  ⇒ ⇒ ⇒ A policy that THREW closes the
+                //   mutating half: the call is refused, with a reason the
+                //   model can act on and the operator can fix.  A read-only
+                //   call still falls through -- the tool's own check is a
+                //   statement about the TOOL, not about the policy.
+                //   The error is carried, not swallowed: the CALLER logs it.
                 policyError = e;
                 pr = null;
+                if (BrokenPolicy.closes(tool, input)) {
+                    return Decision.deny(BrokenPolicy.message(tool, e), e);
+                }
             }
         }
         if (pr == null) {

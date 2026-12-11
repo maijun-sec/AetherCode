@@ -349,11 +349,12 @@ test("extraction is non-trivial in BOTH directions", () => {
   // R474 retired `permission/check` and `permission/prompt` — the two
   // consent-verdict RPCs, which had no consumer and answered a second,
   // LOOSER version of the question the live path already answers.  What
-  // is left is the GRANT store's three methods.
+  // is left is the GRANT store's three methods -- and, since R492, the
+  // read-only `permission/audit` query for the permission trail.
   const perms = (permissionSrc.match(/METHOD_[A-Z_]+\s*=\s*"permission\/[a-z]+"/g) || []).length;
   assert.ok(
-    perms === 3,
-    `expected 3 permission/* METHOD_ constants, parsed ${perms} — re-anchor this test`,
+    perms === 4,
+    `expected 4 permission/* METHOD_ constants, parsed ${perms} — re-anchor this test`,
   );
   const grants = (grantSrc.match(/METHOD_[A-Z_]+\s*=\s*"grants\/[a-zA-Z]+"/g) || []).length;
   assert.ok(
@@ -465,6 +466,7 @@ test("REGRESSION R367: BOTH transports route permission/* and grants/*", () => {
     "permission/list",
     "permission/revoke",
     "permission/clear",
+    "permission/audit",
     "grants/list",
     "grants/revoke",
     "grants/clear",

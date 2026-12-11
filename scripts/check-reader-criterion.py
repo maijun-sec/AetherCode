@@ -50,6 +50,8 @@ import re
 import sys
 from pathlib import Path
 
+import pruned_walk
+
 sys.stdout.reconfigure(encoding="utf-8", errors="replace")
 
 ROOT = Path(__file__).resolve().parent.parent
@@ -111,11 +113,13 @@ def collect_sources():
     for root in SOURCE_ROOTS:
         if not root.exists():
             continue
-        for p in root.rglob("*"):
-            if not p.is_file() or p.suffix not in TEXT_EXT:
-                continue
-            if any(seg in p.parts for seg in ("target", "node_modules", "build", ".git", "dist")):
-                continue
+        # ★ R493: THE PRUNE IS INSIDE THE WALK ★ this used to be
+        # `root.rglob("*")` with a skip filter applied AFTER the walk --
+        # so it descended into every `target` and `node_modules` under
+        # the `aethercode/` tree and then threw the paths away.  The
+        # skip list is now the canonical one (`pruned_walk`), and the walk
+        # prunes before it descends.
+        for p in pruned_walk.pruned_files(root, suffixes=TEXT_EXT):
             try:
                 raw = p.read_text(encoding="utf-8", errors="replace")
             except OSError:

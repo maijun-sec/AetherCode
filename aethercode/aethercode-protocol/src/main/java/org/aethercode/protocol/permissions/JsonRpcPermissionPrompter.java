@@ -23,6 +23,7 @@
 package org.aethercode.protocol.permissions;
 
 import org.aethercode.core.permission.PermissionResult;
+import org.aethercode.core.plan.PlanReview;
 import org.aethercode.core.tool.Tool;
 import org.aethercode.permission.CategoryMatcher;
 import org.aethercode.permission.PermissionAuditLog;
@@ -31,6 +32,7 @@ import org.aethercode.permission.categorize.CategoryResult;
 import org.aethercode.permission.categorize.RiskExplanation;
 import org.aethercode.permission.prompt.ConsentOption;
 import org.aethercode.permission.prompt.ConsentOptionMatrix;
+import org.aethercode.permission.prompt.PlanOptionMatrix;
 import org.aethercode.protocol.methods.AetherCodeMethods;
 import org.aethercode.protocol.methods.AetherCodeMethods.PermissionDecision;
 import org.slf4j.Logger;
@@ -243,7 +245,15 @@ public class JsonRpcPermissionPrompter implements ToolPermissionPrompter {
         // same answers, and the two lists had already drifted (the
         // desktop had eight hard-coded labels, the TUI a key map of
         // its own).
-        List<ConsentOption> options = ConsentOptionMatrix.build(cat, projectId);
+        // ★ R493: A PLAN REVIEW PUBLISHES THE PLAN'S OWN ANSWERS ★ the
+        // ten consent answers are about a tool rule ("may this call
+        // happen, and from now on?"); a plan review asks "is this the
+        // plan you want?".  The tool says whether the call proposes a
+        // plan, so the daemon does not have to know the plan tool's
+        // name.
+        List<ConsentOption> options = tool.isPlanProposal(input)
+                ? PlanOptionMatrix.build()
+                : ConsentOptionMatrix.build(cat, projectId);
         CompletableFuture<PermissionDecision> fut = methods.askPermissionWithConsentOptions(
                 "n/a", // runId is not threaded into the prompter API yet; TUI can correlate via tool+input
                 tool.name(),
@@ -345,7 +355,18 @@ public class JsonRpcPermissionPrompter implements ToolPermissionPrompter {
                     String reason = decision.reason();
                     PermissionResult deny;
                     String auditReason;
-                    if (comment == null || comment.isBlank()) {
+                    if (tool.isPlanProposal(input)) {
+                        // ★ R493: A REJECTED PLAN TELLS THE MODEL WHAT TO
+                        // DO NEXT ★ the generic wording ("user said: ...")
+                        // leaves the model with a refusal and no next
+                        // step, and a model that does not know what to do
+                        // re-proposes the same plan.  The sentence is
+                        // owned by ONE place (core's PlanReview), which
+                        // the ACP path quotes too.
+                        String message = PlanReview.rejectionMessage(tool.name(), comment);
+                        deny = PermissionResult.Deny.of(message);
+                        auditReason = message;
+                    } else if (comment == null || comment.isBlank()) {
                         deny = PermissionResult.Deny.of(reason);
                         auditReason = reason;
                     } else {

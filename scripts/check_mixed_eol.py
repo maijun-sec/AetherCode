@@ -54,9 +54,17 @@ Exit 0 when clean, 1 when at least one file is mixed.
 import sys
 from pathlib import Path
 
+import pruned_walk
+
 MARKER = b"Copyright (c) 2026 maijun"
 
-SKIP_DIRS = {"node_modules", "target", ".git", "dist", ".pnpm", "build", "out"}
+# ★ R493: THE SKIP IS NOW THE CANONICAL ONE, AND IT HAPPENS INSIDE THE
+#   WALK ★ this file used to say "skip these directories" and then filter
+#   AFTER `rglob("*")` had already walked them -- so it crawled every
+#   `node_modules` and every `target` in the repository (measured: 28
+#   minutes and 5 seconds of CPU).  The skip list now belongs to
+#   `pruned_walk`, and the walk prunes before it descends.
+SKIP_DIRS = pruned_walk.SKIP_DIRS
 
 # The file types that can carry a licence header at all. Restricting the scan
 # keeps the gate fast (the repo has tens of thousands of files) and keeps it
@@ -78,13 +86,9 @@ def main():
     mixed = []
     checked = 0
 
-    for path in root.rglob("*"):
-        if not path.is_file():
-            continue
-        if any(part in SKIP_DIRS for part in path.parts):
-            continue
-        if path.suffix.lower() not in EXTENSIONS:
-            continue
+    for path in pruned_walk.pruned_files(root, suffixes=EXTENSIONS,
+                                          skip_dirs=SKIP_DIRS,
+                                          lowercase_suffixes=True):
         try:
             raw = path.read_bytes()
         except OSError:

@@ -23,6 +23,7 @@
 package org.aethercode.engine.springai;
 
 import org.aethercode.core.engine.PermissionGate;
+import org.aethercode.core.engine.BrokenPolicy;
 import org.aethercode.core.engine.PermissionPolicy;
 import org.aethercode.core.tool.Tool;
 import org.slf4j.Logger;
@@ -192,10 +193,7 @@ public final class ToolAdapter {
                 PermissionGate.Decision decision = PermissionGate.evaluate(
                         policySupplier == null ? null : policySupplier.get(),
                         tool, args, ctx);
-                if (decision.policyError() != null) {
-                    LOG.warn("permission check threw for {}: {}", name,
-                            decision.policyError().toString());
-                }
+                BrokenPolicy.report(decision, name, LOG);
                 if (decision.kind() == PermissionGate.Kind.ERROR) {
                     Throwable cause = decision.toolCheckError();
                     return "ERROR: permission check failed: "

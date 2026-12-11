@@ -1102,10 +1102,15 @@ public class AgentServerACP extends AcpAgent {
                         clearPlan(sessionId).join();
                         Map<String, Object> decision2 = new LinkedHashMap<>();
                         decision2.put("type", "reject");
+                        // ★ R493: THE SENTENCE HAS ONE OWNER ★ the ACP
+                        // path and the daemon path both tell the model
+                        // what to do after a rejected plan, and two
+                        // copies of that sentence drift without
+                        // anything going red.  It lives in core (the
+                        // ACP module cannot see the permission module),
+                        // and the daemon quotes the same place.
                         decision2.put("feedback",
-                                "The user rejected the plan. Please ask them for feedback " +
-                                        "on how the plan can be improved, then create a new " +
-                                        "and improved plan using this same write_todos tool.");
+                                org.aethercode.core.plan.PlanReview.rejectionMessage(toolName, null));
                         userDecisions.add(decision2);
                     } else if ("write_todos".equals(toolName) && "approve".equals(decision)) {
                         Object todosObj = toolArgs.get("todos");

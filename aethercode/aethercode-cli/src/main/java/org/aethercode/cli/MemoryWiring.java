@@ -169,7 +169,7 @@ final class MemoryWiring {
         //   when the pass runs (the engine's SessionStore is installed
         //   after this method returns, so a snapshot taken here would be
         //   empty).
-        lifecycle.setProjectScopeSource(() -> knownProjectCwds(engine));
+        lifecycle.setProjectScopeSource(() -> knownProjectCwds(engine, shared));
         LOG.info("R430: memory lifecycle installed (store={}, enabled={})",
                 shared != null, lifecycle.config().enabled());
         return lifecycle;
@@ -185,22 +185,39 @@ final class MemoryWiring {
      * <p>★ A FAILING READ IS NOT A FAILING DECAY ★ the pass then covers the
      * current project only, which is what it did before this round.
      */
-    private static java.util.List<String> knownProjectCwds(AetherCodeEngine engine) {
+    private static java.util.List<String> knownProjectCwds(AetherCodeEngine engine,
+                                                          LayeredMemoryStore store) {
+        // ★ R495: TWO HALVES, EACH ISOLATED ★ the session index knows the
+        //   projects this daemon ran in; the product's own list knows the
+        //   projects the USER has worked in (it survives a deleted session
+        //   row).  A failing half must not take the other one down.
+        java.util.LinkedHashSet<String> cwds = new java.util.LinkedHashSet<>();
         try {
-            org.aethercode.core.transcript.SessionStore store = engine.sessionStore();
-            if (store == null) return java.util.List.of();
-            java.util.List<String> cwds = new java.util.ArrayList<>();
-            for (org.aethercode.core.transcript.SessionStore.SessionInfo info : store.list()) {
-                if (info == null) continue;
-                String cwd = info.cwd();
-                if (cwd == null || cwd.isBlank()) continue;
-                cwds.add(cwd);
+            org.aethercode.core.transcript.SessionStore sessionStore = engine.sessionStore();
+            if (sessionStore != null) {
+                for (org.aethercode.core.transcript.SessionStore.SessionInfo info : sessionStore.list()) {
+                    if (info == null) continue;
+                    String cwd = info.cwd();
+                    if (cwd == null || cwd.isBlank()) continue;
+                    cwds.add(cwd);
+                }
             }
-            return cwds;
         } catch (Exception e) {
-            LOG.warn("R490: the project-scope list failed: {}", e.getMessage());
-            return java.util.List.of();
+            LOG.warn("R490: the session-index half of the project list failed: {}",
+                    e.getMessage());
         }
+        try {
+            if (store != null) {
+                for (String cwd : store.knownProjectCwds()) {
+                    if (cwd == null || cwd.isBlank()) continue;
+                    cwds.add(cwd);
+                }
+            }
+        } catch (Exception e) {
+            LOG.warn("R495: the product's own half of the project list failed: {}",
+                    e.getMessage());
+        }
+        return new java.util.ArrayList<>(cwds);
     }
 
     /**

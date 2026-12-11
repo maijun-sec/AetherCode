@@ -23,6 +23,7 @@
 package org.aethercode.tools.task;
 
 import org.aethercode.core.engine.TodoGraph;
+import org.aethercode.core.permission.PermissionResult;
 import org.aethercode.core.tool.Tool;
 import org.aethercode.core.tool.ToolDef;
 import org.aethercode.core.tool.Tools;
@@ -109,7 +110,7 @@ public class TodoWriteTool {
         schema.put("properties", sp);
         schema.put("required", List.of("todos"));
 
-        return Tools.build(new ToolDef(
+        Tool built = Tools.build(new ToolDef(
                 NAME,
                 "Update the in-session todo list. The full new list is sent on every call. "
                 + "Each top-level todo may carry a `subtasks[]` field for finer-grained "
@@ -117,6 +118,43 @@ public class TodoWriteTool {
                 schema,
                 (input, ctx) -> CompletableFuture.completedFuture(call(input, ctx))
         ));
+        // ★ R493: THIS TOOL PROPOSES A PLAN ★ the daemon asks the user
+        // to approve the plan before the work starts (the same question
+        // the ACP path asks, quoted from the same place).
+        //
+        // The ToolDef cannot carry a per-input predicate -- the same
+        // reason BashTool wraps its BuiltTool for isReadOnly -- so the
+        // answer is a thin anonymous Tool that delegates everything
+        // except this one hook.
+        return new Tool() {
+            @Override public String name() { return built.name(); }
+            @Override public String description() { return built.description(); }
+            @Override public Map<String, Object> inputSchema() { return built.inputSchema(); }
+            @Override public boolean isPlanProposal(Map<String, Object> input) {
+                return proposesPlan(input);
+            }
+            @Override public CompletableFuture<PermissionResult> checkPermissions(
+                    Map<String, Object> input, CallContext ctx) {
+                return built.checkPermissions(input, ctx);
+            }
+            @Override public CompletableFuture<Tool.ToolResult> call(
+                    Map<String, Object> input, CallContext ctx) {
+                return built.call(input, ctx);
+            }
+        };
+    }
+
+    /**
+     * ★ R493: DOES THIS CALL PROPOSE A PLAN ★
+     *
+     * <p>A call with a non-empty todo list proposes a plan. An EMPTY
+     * list does not: clearing the list is not a plan, and asking the
+     * user to approve "nothing" would be noise.
+     */
+    public static boolean proposesPlan(Map<String, Object> input) {
+        if (input == null) return false;
+        Object todos = input.get("todos");
+        return todos instanceof List<?> list && !list.isEmpty();
     }
 
     @SuppressWarnings("unchecked")

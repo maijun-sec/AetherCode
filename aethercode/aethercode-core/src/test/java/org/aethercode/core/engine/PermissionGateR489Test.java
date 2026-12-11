@@ -47,8 +47,9 @@ import static org.assertj.core.api.Assertions.assertThat;
  * <ul>
  *   <li>the policy is asked FIRST (a policy that answers Allow beats a
  *       tool that would have denied);</li>
- *   <li>a policy that takes no position -- or that THROWS -- falls through
- *       to the tool's own {@code checkPermissions};</li>
+ *   <li>a policy that takes no position falls through to the tool's own
+ *       {@code checkPermissions}, while a policy that THROWS closes the
+ *       mutating half (R494);</li>
  *   <li>a Deny stops the call and carries the message the model reads;</li>
  *   <li>an Ask stops the call and carries the question;</li>
  *   <li>an Allow may rewrite the input, and carries the user's note;</li>
@@ -150,7 +151,7 @@ class PermissionGateR489Test {
     }
 
     @Test
-    void aPolicyThatThrowsCountsAsNoPositionAndTheErrorIsCarried() {
+    void aPolicyThatThrowsIsNotNoPositionAndTheErrorIsCarried() {
         StubTool tool = new StubTool(new PermissionResult.Allow(Map.of()));
         PermissionPolicy throwing = (t, input, c) -> {
             throw new IllegalStateException("the policy exploded");
@@ -158,12 +159,19 @@ class PermissionGateR489Test {
 
         PermissionGate.Decision d = PermissionGate.evaluate(throwing, tool, Map.of(), ctx());
 
-        assertThat(d.kind()).isEqualTo(PermissionGate.Kind.ALLOW);
+        // ★ R494: the stub tool does not declare itself read-only, so it is a
+        //   mutating call -- and a broken policy must not become an allow.
+        assertThat(d.kind()).isEqualTo(PermissionGate.Kind.DENY);
+        assertThat(d.message())
+                .as("the refusal must say what to do about it")
+                .contains("fix the permission configuration");
         assertThat(d.policyError())
                 .as("the caller has to be able to log why the policy was skipped")
                 .isNotNull();
         assertThat(d.policyError().getMessage()).contains("exploded");
-        assertThat(tool.ownChecks.get()).isEqualTo(1);
+        assertThat(tool.ownChecks.get())
+                .as("the tool's own check must not be consulted -- it mostly allows")
+                .isZero();
     }
 
     @Test

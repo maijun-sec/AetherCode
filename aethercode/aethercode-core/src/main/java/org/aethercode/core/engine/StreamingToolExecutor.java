@@ -902,10 +902,7 @@ public class StreamingToolExecutor {
         // going red.
         PermissionGate.Decision decision =
                 PermissionGate.evaluate(policy, tool, call.input(), ctx);
-        if (decision.policyError() != null) {
-            LOG.warn("policy.check threw for {}: {}", call.name(),
-                    decision.policyError().toString());
-        }
+        BrokenPolicy.report(decision, call.name(), LOG);
         if (decision.kind() == PermissionGate.Kind.ERROR) {
             Throwable cause = decision.toolCheckError();
             queue.offer(new Event.Completed(call.id(),
@@ -1248,10 +1245,7 @@ public class StreamingToolExecutor {
         // observation paths.  The side effects (the counters) stay here.
         PermissionGate.Decision decision =
                 PermissionGate.evaluate(policy, tool, call.input(), ctx);
-        if (decision.policyError() != null) {
-            LOG.warn("policy.check threw for {}: {}", call.name(),
-                    decision.policyError().toString());
-        }
+        BrokenPolicy.report(decision, call.name(), LOG);
         if (decision.kind() == PermissionGate.Kind.ERROR) {
             Throwable cause = decision.toolCheckError();
             sink.accept(new Event.Completed(call.id(),

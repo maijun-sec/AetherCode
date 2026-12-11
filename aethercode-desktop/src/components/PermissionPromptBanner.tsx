@@ -92,6 +92,45 @@ function targetFromInput(input: unknown): string | undefined {
 }
 
 /**
+ * ★ R493: THE PLAN THE USER IS BEING ASKED ABOUT ★
+ *
+ * <p>The daemon asks "approve this plan?" and publishes the plan's
+ * items as the ask's input. The banner draws them as a list: the user
+ * is being asked to approve a plan, and a plan they cannot see is a
+ * plan they cannot approve.
+ *
+ * <p>★ WHY THIS SURFACE READS THE ITEMS ITSELF ★ the daemon owns the
+ * shape of the answer and the question; the WORDS and the layout are
+ * this surface's own. The items themselves are data the daemon sent --
+ * the surface does not re-derive them.
+ */
+type PlanItem = { content: string; status: string; subtasks: string[] };
+
+function planItems(input: unknown): PlanItem[] {
+  if (input == null || typeof input !== 'object') return [];
+  const todos = (input as Record<string, unknown>).todos;
+  if (!Array.isArray(todos)) return [];
+  const out: PlanItem[] = [];
+  for (const t of todos) {
+    if (t == null || typeof t !== 'object') continue;
+    const m = t as Record<string, unknown>;
+    const subs = Array.isArray(m.subtasks) ? m.subtasks : [];
+    out.push({
+      content: typeof m.content === 'string' ? m.content : '',
+      status: typeof m.status === 'string' ? m.status : '',
+      subtasks: subs
+        .map((s) => {
+          if (s == null || typeof s !== 'object') return '';
+          const c = (s as Record<string, unknown>).content;
+          return typeof c === 'string' ? c : '';
+        })
+        .filter((c) => c.length > 0),
+    });
+  }
+  return out;
+}
+
+/**
  * ★ R477: THE WORDS, NOT THE ANSWERS ★
  *
  * <p>This table is a LANGUAGE table: it maps an answer's IDENTITY
@@ -157,6 +196,8 @@ export function PermissionPromptBanner() {
   // has the full PermissionList.
   const p = pendingPermissions[0];
   const more = pendingPermissions.length - 1;
+  // ★ R493: THE PLAN, WHEN THIS ASK IS ABOUT A PLAN ★
+  const plan = planItems(p.input);
   const riskColor = RISK_COLOR[(p.riskLevel || '').toLowerCase()] || 'var(--text-dim)';
   // current mode label for the chip. Falls
   // through to '—' if the engine state isn't
@@ -178,7 +219,7 @@ export function PermissionPromptBanner() {
       <div className="perm-banner-text">
         <div className="perm-banner-title">
           <span className="perm-banner-icon" style={{ color: riskColor }}>!</span>
-          <span>等待权限确认</span>
+          <span>{plan.length > 0 ? '待批准的计划' : '等待权限确认'}</span>
           <span className="perm-banner-tool">{p.tool}</span>
           {p.riskLevel && (
             <span className="perm-banner-risk" style={{ color: riskColor, borderColor: riskColor }}>
@@ -214,7 +255,24 @@ export function PermissionPromptBanner() {
           matchedRules={p.matchedRules}
           labels={{ why: '为什么需要确认', noRule: '没有匹配到具体规则', categories: '类别' }}
         />
-        {previewInput(p.input) ? (
+        {plan.length > 0 ? (
+          // ★ R493: THE PLAN, AS A LIST ★ the daemon's question carries
+          // the items as one line too, but a list is what the user
+          // actually reads before answering.
+          <ul className="perm-banner-plan">
+            {plan.map((item, i) => (
+              <li key={i} data-testid={`perm-plan-item-${i}`}>
+                <span className="perm-banner-plan-status">{item.status || '—'}</span>
+                <span className="perm-banner-plan-content">{item.content}</span>
+                {item.subtasks.map((s, j) => (
+                  <div key={j} className="perm-banner-plan-sub">
+                    ↳ {s}
+                  </div>
+                ))}
+              </li>
+            ))}
+          </ul>
+        ) : previewInput(p.input) ? (
           <code className="perm-banner-input">{previewInput(p.input)}</code>
         ) : (
           // a permission request with no usable

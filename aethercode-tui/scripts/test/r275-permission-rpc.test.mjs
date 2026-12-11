@@ -109,10 +109,15 @@ test("R275: the TUI's permissionRpc.ts wrapper module is GONE (R474)", () => {
   );
 });
 
-test("R275: the daemon registers exactly the three LIVE permission/* methods", () => {
+test("R275: the daemon registers exactly the FOUR LIVE permission/* methods", () => {
+  // ★ R492 ADDED THE FOURTH ★ `permission/audit` (the read-only query
+  // path for the permission trail) joined the three the GRANT store owns.
+  // ★ THIS PIN IS A CLOSED SET ★ that is the point of it: a method added
+  //   to one transport only, or a name nobody serves, is exactly what it
+  //   is here to catch -- so a NEW name has to be added here on purpose.
   assert.deepEqual(
     registeredPermissionMethods().slice().sort(),
-    ["permission/clear", "permission/list", "permission/revoke"],
+    ["permission/audit", "permission/clear", "permission/list", "permission/revoke"],
     "the daemon's permission/* surface changed — update this test AND the TUI's " +
       "call sites (a name the daemon does not serve is -32601)",
   );

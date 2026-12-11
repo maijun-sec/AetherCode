@@ -35,7 +35,10 @@ The SHAPE, not the meaning:
   5. the budget is SPLIT between the projects, not multiplied -- otherwise
      the knob means N times more work than it says;
   6. the source is a supplier, and the daemon installs it;
-  7. the project list comes from the session index;
+  7. the project list STILL READS the session index -- R495 added a second
+     half (the product's own list of projects); that half is measured by
+     ``scripts/check-project-registry.py``, so this gate keeps measuring the
+     half it was written for rather than copying the other one's rule;
   8. the pass asks whether a project holds memory BEFORE opening its store
      -- ``publicProjectStore`` creates the directory it opens, so walking
      old projects would leave empty project directories behind.
@@ -389,13 +392,15 @@ def run_checks(root):
             "(%s) -- a snapshot taken at wiring time is empty, because the "
             "engine's session store is installed after that" % SUPPLIER_CALL)
 
-    # --- 7. the project list comes from the session index ------------------
+    # --- 7. the project list still reads the session index ----------------
     checked += 1
     if wire_code is not None and SESSION_INDEX not in wire_code:
         problems.append(
-            "project-list-comes-from-the-session-index: %s does not read "
+            "project-list-still-reads-the-session-index: %s does not read "
             "%s -- the session index is the one place that knows every cwd "
-            "that has a session" % (WIRING_REL, SESSION_INDEX))
+            "that has a session (the product's own list is the OTHER half, "
+            "measured by scripts/check-project-registry.py)"
+            % (WIRING_REL, SESSION_INDEX))
 
     # --- 8. the pass does not create what it looks at ----------------------
     checked += 1
@@ -522,10 +527,10 @@ REVERSE_MUTATIONS = [
      "projectStore, false, now, config.decayMaxItems", "replace", "red"),
     ("7. the daemon hands over a snapshot instead of a supplier",
      "source-is-a-supplier", WIRING_REL,
-     "setProjectScopeSource(() -> knownProjectCwds(engine));",
+     "setProjectScopeSource(() -> knownProjectCwds(engine, shared));",
      "setProjectScopeSource(java.util.List.of());", "replace", "red"),
-    ("8. the project list stops coming from the session index",
-     "project-list-comes-from-the-session-index", WIRING_REL,
+    ("8. the project list stops reading the session index",
+     "project-list-still-reads-the-session-index", WIRING_REL,
      "engine.sessionStore()", "null", "replace", "red"),
     ("9. the pass stops asking whether the project holds memory",
      "decay-does-not-create-what-it-looks-at", LIFECYCLE_REL,

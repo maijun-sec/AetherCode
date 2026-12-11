@@ -70,6 +70,10 @@ public final class LayeredMemoryStore {
     public record ChangeLogEntry(long atMs, String content) {}
 
     private final Path memoryBase;
+    /** ★ R495: THE PRODUCT'S OWN LIST OF PROJECTS ★ the session index
+     *  can lose a row, so the memory base keeps its own list of the
+     *  projects this user has worked in. */
+    private final ProjectRegistry projectRegistry;
     private final String agentType;
     private final SessionMemoryStore sessionStore;
     private final ProjectMemoryCompressor compressor;
@@ -110,6 +114,7 @@ public final class LayeredMemoryStore {
             int keepRecent,
             boolean autoCompress) {
         this.memoryBase = memoryBase;
+        this.projectRegistry = new ProjectRegistry(memoryBase);
         this.agentType = agentType;
         this.sessionStore = sessionStore;
         this.compressor = compressor;
@@ -472,6 +477,10 @@ public final class LayeredMemoryStore {
      */
     public FileBackedMemory publicProjectStore(String cwd) {
         if (cwd == null) return null;
+        // ★ R495: OPENING A PROJECT IS WHAT MAKES IT KNOWN ★ the list
+        //   persists across runs, so a project whose session row is gone
+        //   is still visited by the decay pass.
+        projectRegistry.remember(cwd);
         return projectStores
                 .computeIfAbsent(cwd, k -> new ConcurrentHashMap<>())
                 .computeIfAbsent(agentType, k -> {
@@ -480,6 +489,19 @@ public final class LayeredMemoryStore {
                     // R419h: the entries' own file, not the entrypoint.
                     return new FileBackedMemory(MemoryPaths.entries(dir));
                 });
+    }
+
+    /**
+     * R495: the projects this product knows about.
+     *
+     * <p>★ THE LIST THE PRODUCT KEEPS FOR ITSELF ★ the session index
+     *   knows the projects this daemon ran in; this knows the projects
+     *   the USER has worked in -- and it survives a deleted session
+     *   row, which is exactly the half the session index could not
+     *   cover.
+     */
+    public List<String> knownProjectCwds() {
+        return projectRegistry.projects();
     }
 
     // ------------------------------------------------------------------

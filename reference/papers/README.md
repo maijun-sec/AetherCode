@@ -49,6 +49,42 @@
 入口只有 5 个同名 `Main.java`（CLI / A2A / ACP / code / talon）+ `DaemonRunner`。
 **静态工厂里的 `new` 不算生产调用方。**
 
+**「实现状态」是一次快照，不是属性（R498 补）**：上面那三个合法值记的是**写笔记那一刻**的判定，
+而「生产是否可达」会随源码变 ⇒ ⇒ **一篇笔记说「❌ 没有」，读的人很容易当成「现在仍然没有」**
+⇒ ⇒ ⇒ **规矩**：① **判定必须回源核**（按上面那四条判据，且用**当前工作树**核，不是核笔记写的那天）；
+② **核过就要记下核验日期** —— 一句「（核验于 2026-12-11）」比一个没有日期的结论可靠；
+③ **没有核验日期的判定，只能当线索，不能当结论** ⇒ ⇒ ⇒ **⇒ 通用形状：★ 一份会漂的判定，
+必须带着它被量的那一次**。
+
+★ **R498 补一句关于「静态工厂」的措辞**：上面那条「静态工厂里的 `new` 不算生产调用方」说的是
+**类自己文件里的那个 `new`**（`GlobalPlan.ofSequence` 里的 `new GlobalPlan(steps)` 是它自己造的）；
+★ **但一个静态工厂被别的文件调用，那个调用点就是构造点** —— `PaperCompatRpc` 调
+`GlobalPlan.ofSequence(...)` / `HierarchicalExecutor.builder()` ⇒ ⇒ ⇒ **算**
+⇒ ⇒ ⇒ **⇒ R419 那次扫描漏掉的正是这一类** ⇒ ⇒ ⇒ **通用形状：★ 判据的措辞要能区分
+「谁造的」与「谁调的」** —— 同一句「静态工厂」可以指两件相反的事。
+
+**已知的过期判定（核验于 2026-12-11，回源核当前工作树）** —— 下面这些**笔记里的结论与今天的源码
+对不上**：先按本表读，再回笔记里看它当初的理由 ⇒ ⇒ ⇒ ★ **这一栏不是「修好了」的清单，是
+「笔记写错了」的清单** ⇒ ⇒ ⇒ ★ **而这一栏自己也会过期** ⇒ ⇒ ⇒ **它也带着一个核验日期**。
+
+| 类 | 笔记里写的 | 2026-12-11 的实测 |
+|---|---|---|
+| `SnapshotStore` | 「`src/main` 下没有一处 `new SnapshotStore(...)`」 | `DaemonRunner.ensureSnapshotStore` 在 `src/main` 里构造它 |
+| `RetrievalBandit` | 「`src/main` 内没有外部生产构造点」 | `RetrievalPolicyBandit` 在 `src/main` 里构造它 |
+| `JudgeClient` | 「零生产调用方」 | `AgentRunner` 在 `src/main` 里构造它 |
+| `DeterministicEvaluator` | 「零生产调用方」 | `AgentRunner` 在 `src/main` 里构造它 |
+| `LlmJudgeVerifier` | 「只在测试里被构造」 | `EnsembleRpc.llmVerifier` 在 `src/main` 里构造它 |
+| `MemoryPromptBuilder` | 「无生产调用方」 | `AetherCodeEngine.buildMemorySection` 调用它 |
+| `GlobalPlan` / `HierarchicalExecutor` | 「构造点不在生产」 | `PaperCompatRpc` 走它们（**静态工厂也是别的文件里的构造点**） |
+| `DebateStrategy` / `CritiqueStrategy` | 「只在测试里被构造，生产零构造点」 | `EnsembleRpc` 构造（`ensemble/run`，stdio 与 HTTP 两条传输都注册） |
+| `MultiAgentOrchestrator` | 「整条 ensemble 路径不可从守护进程触达」 | 同上，`EnsembleRpc` 构造并注册 |
+
+★ **这九条里，前五条在 backlog 的 A2 那张表里** ⇒ ⇒ **那张表的「21 个类」现在是 **21 − 5 = 16**
+个仍然没有生产构造点** ⇒ ⇒ ⇒ **后四条（A2 之外的 `MemoryPromptBuilder` / `GlobalPlan` /
+`HierarchicalExecutor` / `DebateStrategy` / `CritiqueStrategy` / `MultiAgentOrchestrator`）
+说明 A2 那次扫描本身漏了一类**（它找的是 `new`，没算静态工厂的调用点）。
+
+
 ---
 
 ## 分类表

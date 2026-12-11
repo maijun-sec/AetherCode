@@ -140,7 +140,7 @@ still exists twice (the daemon's `evalListCategories` and the
 panel's `CATEGORY_WEIGHTS` / `FLOORS`).
 
 
-### A2 · 21 classes that implement a paper mechanism have zero production callers
+### A2 · 21 classes that implement a paper mechanism have zero production callers  (as measured on 2026-12-05; **5 of them have been wired since** — the dated note below)
 
 This is the single biggest structural finding of the round, and it was
 **verified directly** in this round: a construction-site sweep over
@@ -170,6 +170,39 @@ every `src/main` file found **no** production `new` for any of these.
 | `JudgeClient` | core | the judge itself |
 | `DefaultWorkflowService` | workflows | the real workflow runner |
 | `PromptCache` | core | content-addressed prompt cache |
+
+> ★ **THE NUMBER IS A SNAPSHOT (re-measured 2026-12-11 — R498)** —— the heading's
+> "21 classes" is what the R419 sweep found on **2026-12-05**.  A re-read of the
+> working tree on **2026-12-11** found that **5 of the 21 now have a production
+> construction site**, so the ones still open are **16**, not 21:
+>
+> | Class | The production construction site that exists now |
+> |---|---|
+> | `SnapshotStore` | `DaemonRunner.ensureSnapshotStore` (`src/main`) |
+> | `RetrievalBandit` | `RetrievalPolicyBandit` (`src/main`) |
+> | `JudgeClient` | `AgentRunner` (`src/main`) |
+> | `DeterministicEvaluator` | `AgentRunner` (`src/main`) |
+> | `LlmJudgeVerifier` | `EnsembleRpc.llmVerifier` (`src/main`) |
+>
+> ★ ⇒ **AND THE SWEEP ITSELF MISSED A CLASS OF CALL SITES**: four more classes
+> that the paper notes also called "no production caller" are wired too, but
+> through a **static factory** (`GlobalPlan.ofSequence`,
+> `HierarchicalExecutor.builder`) — `PaperCompatRpc` calls both — and
+> `EnsembleRpc` constructs `MultiAgentOrchestrator`, `DebateStrategy`,
+> `CritiqueStrategy` and `LlmJudgeVerifier` (`ensemble/run`, registered on both
+> transports).  ⇒ ⇒ ⇒ **⇒ 通用形状：★ 判据的措辞要能区分「谁造的」与「谁调的」** ——
+> the sweep looked for `new`, and a factory call from another file is a
+> construction site too.
+>
+> ★ ⇒ **AND FOUR CLASSES THAT ARE NOT IN THIS TABLE AT ALL** (also re-verified
+> 2026-12-11): `ToolMVRSelector`, `MirrorReflector`, `SelfCorrectionLoop` and
+> the orchestration `AgentRuntime` have **zero production construction sites**
+> as well.  `SelfCorrectionLoop` is the worst shape of the four:
+> `AgentRuntime` holds it as a field and its `Builder` has a setter, and
+> nothing in `src/main` ever constructs the loop.
+> ⇒ ⇒ ⇒ ★ **AND THE SAME-NAME TRAP**: `org.aethercode.talon.interfaces.AgentRuntime`
+> is a **different interface**, and it IS in production — a grep that matches
+> the bare name mixes the two.
 
 > `TaskDecoupledPlanner` and `DefaultWorkflowService` each construct
 > themselves once — **in their own file**. Under the criterion above
@@ -1358,8 +1391,8 @@ PERMISSION trail.  So `logCreated`, `logPrompted` and the CREATED / PROMPTED
 values are retired: a value nobody emits is a promise nobody keeps, and the
 same event in two files is two stories that drift.  => ⇒ `grants.log.jsonl`
 now holds revocations only -- and the grant store itself still has no
-producer and no reader in the decision path (that half is tracked by §7.2
-row 123; one gap per row).
+producer and no reader in the decision path (that half is tracked by §7.2 row 156 (`permission-15-the-grants-store-never-reaches-the-runtime`);
+one gap per row).
 
 => ⇒ **THE QUERY PATH, WITH ITS SEMANTICS IN ONE PLACE.**
 `PermissionAuditQuery` (permission module) owns what a query MEANS -- which
@@ -1414,6 +1447,235 @@ ride on the entry and survive the round trip through the file.
 the one-off says "one-off", and nothing-classified says "not low risk".
 
 
+### B73 · CLOSED (R493) -- the daemon path has a plan review, and the sentence the model reads has ONE owner
+
+**Shape:** one product, two paths, and only one of them could ask "is this the plan you want?".
+
+The ACP (IDE plugin) asked the user to review the plan before the work started, and a
+rejection told the model "the user rejected the plan, ask them how to change it and write
+a new one".  The daemon path -- the one the TUI and the desktop talk to -- had nothing of
+the kind: a `todo_write` call was an ordinary tool call, so the user was asked "may this
+tool run" about a plan they could not see, and a rejection said nothing about what the
+model should do next.
+
+=> ⇒ **THE GRANULARITY IS A PLAN, NOT A CALL.**  The model rewrites the whole todo list on
+every call, so asking per call would ask about one plan three or four times -- and a
+review that repeats is noise.  The plan's IDENTITY is its top-level items (a status change
+is the same plan; an added item is a different one), and the thing to compare against is
+the session's OWN list -- because the list is only written when the plan tool actually
+runs, so the list IS the plan the user accepted.
+
+=> ⇒ **"REMEMBER" MEANS THE SESSION, AND IT REALLY WORKS.**  The plan review publishes
+three answers (approve this plan / approve plans for the rest of this session / reject
+this plan); the second one carries the session scope, so the daemon installs the rule
+itself (`rememberConsentAnswer` -> `installPermissionRule`) -- and that rule short-circuits
+every later call of that tool.  There is no "reject for the session": rejecting a plan
+means the plan is not stored, and a standing rejection would freeze the list, which is
+not what "stop asking me about plans" means (stopping the reviews is the permission
+mode's job).
+
+=> ⇒ **THE SENTENCE THE MODEL READS HAS ONE OWNER.**  It lives in core's `PlanReview`,
+because the ACP module depends on core only -- it cannot see the permission module, so a
+constant both paths quote has to live where both can reach it.  The ACP path quotes it;
+the daemon path quotes it; nobody keeps a second copy.
+
+**★ WHAT THE GATE MEASURES ★** `scripts/check-plan-review.py` (8 invariants + 9 reverse
+checks, one of which must stay green): the sentence is spelled in exactly ONE file · the
+TOOL says whether it proposes a plan (the permission layer must not know the plan tool's
+name) · the policy asks the PLAN's question · the policy compares with the plan the
+session holds · the prompter publishes the plan's three answers and the consent matrix
+for everything else · both paths quote the same owner · a surface DRAWS the plan · the
+gate is not a no-op.  The ninth reverse check changes the title's wording and must stay
+GREEN: the gate measures WHO owns the sentence, not what the sentence looks like.
+
+**★ THE BEHAVIOUR TESTS ★** `PlanReviewR493Test` (12 cases, core) -- the identity, the
+question, the rejection.  `PlanReviewPolicyR493Test` (5 cases, permission) -- the plan's
+question is asked, the same plan is not asked again, a changed plan is asked again, an
+ordinary tool is still asked the ordinary question.  `PlanReviewPrompterR493Test` (4 cases,
+protocol) -- three answers for a plan, ten for an ordinary call, the rejection reaches the
+model.  `aethercode-desktop/src/components/__tests__/PermissionPromptBannerR493Plan.test.tsx`
+(7 cases) -- the items are drawn, the sub-tasks hang under their item, the banner says it
+is a plan, and the old "no usable input" lie is gone for a plan.
+
+**★ ONE COVERAGE FACT, RECORDED ★** the TUI's two renderers do not draw the plan as a list
+(they draw a one-line digest of the input, in which the plan is JSON).  The plan travels in
+the ask's REASON, which both of them already print -- so a TUI user still sees the items --
+and the desktop additionally draws them as a list, because before this round the desktop
+rendered a whole plan as "no usable input" (its input preview only understood strings, and
+a plan is an array).
+
+
+### B74 · CLOSED (R494) -- a broken permission policy is not an allow: it closes the mutating half
+
+**Shape:** one thing that failed, and one thing that said nothing, were the same thing.
+
+The judgement asked the policy first, and when the policy took no position -- or when it THREW --
+fell through to the tool's own `checkPermissions`.  Those are opposites: a policy that has no opinion
+is a legitimate answer, while a policy that raises is a broken configuration (a bad rule file, a policy
+that NPEs, a policy whose dependency is down).  Most tools' own check ALLOWS (the default in `Tools`
+is allow; only the self-guarding tools refuse), so the broken policy became an ALLOW.  The user saw
+"the tool ran", not "the permission layer is broken", and the only trace was one WARN line.
+
+=> ⇒ **THE RULING: CLOSE THE MUTATING HALF, NOT EVERYTHING.**  A policy that threw refuses a call
+that can have side effects, with a reason the model can act on and the operator can fix; a read-only
+call still falls through to the tool's own check, because that check is a statement about the TOOL, not
+about the policy.  The line is the tool's own `isReadOnly` declaration -- the same one `resolveSmart`
+already trusts to auto-allow read-only tools -- so the product does not grow a second list of which
+tools are dangerous.  Closing everything would mean that one configuration mistake stops every tool
+call, including the harmless ones; the closure follows the risk.
+
+=> ⇒ **THE REFUSAL COMES BEFORE THE TOOL'S OWN CHECK.**  Asking the tool's own check first and then
+refusing would mean the broken policy had already been overruled by the side that mostly allows.
+
+=> ⇒ **ONE OWNER FOR THE REASON AND THE LOG LINE.**  `BrokenPolicy` owns the reason the model reads,
+the line the log gets, and the report every path makes; the three execution paths (the executor's two
+observation paths and the spring-ai adapter) call it and no longer carry a WARN line of their own.
+The failure is logged at ERROR: a broken permission layer that only warns is a broken permission layer
+nobody sees.
+
+=> ⇒ **THE OLD TEST WAS WITNESSING THE DEFECT.**  `PermissionGateR489Test` asserted that a throwing
+policy counts as "no position" and therefore ALLOWS -- the test pinned the very behaviour this round
+removes, so it was changed with it.
+
+### B75 · CLOSED (R495) -- the product keeps its own list of the projects this user worked in
+
+**Shape:** the list of "which projects exist" lived in one place only -- the session index -- and
+the session index loses rows.
+
+R490 made the decay pass reach every project scope, and it recorded its own boundary: the list
+comes from the session index.  A session row can be deleted; a session can live on another
+machine; memory can be copied in from somewhere else.  A project whose memory exists but whose
+session row does not was never visited by the decay pass, so its project-scope memory was never
+forgotten -- and the user sees "memories fade on their own" as true for the project scope.
+
+=> ⇒ **THE RULING: THE PRODUCT KEEPS ITS OWN LIST.**  One file under the memory base
+(`<memoryBase>/projects.json`), written when a project store is opened, persistent across runs.
+Opening a project is what makes it known.  The list is not the truth about disk -- an entry can
+name a directory that no longer exists, which is why `pruneMissing()` exists -- and a broken list
+file is an EMPTY list, not a crash: the registry is a convenience, not the truth.
+
+=> ⇒ **THE DAEMON HANDS OVER THE UNION OF TWO HALVES.**  The session index (the projects this
+daemon ran in) plus the product's own list (the projects the USER has worked in).  The halves
+have different meanings and each is isolated: one failing half must not take the other one down.
+
+=> ⇒ **THE OLD GATE WAS RE-ANCHORED, NOT DELETED.**  `check-memory-decay-scope.py` rule 7 said
+"the project list comes from the session index"; the list now has two halves, so the wording was
+corrected to "the project list STILL READS the session index", and the other half is measured by
+`scripts/check-project-registry.py`.  Two gates, two different facts -- not one fact measured twice.
+
+### B76 · CLOSED (R496) -- every section-7.2 pointer names the row it points at, in two coordinates
+
+**Shape:** a pointer that carries only a row NUMBER says WHERE, never WHAT.
+
+§7.2's rows are append-only, so a number is stable -- but stable is not the
+same as correct.  A pointer resolved to a real row that was about something
+else entirely, and it was written by the very round that registered the row.
+Nothing went red for eight rounds afterwards, because the check that existed
+only asked whether the row EXISTED.
+
+=> ⇒ **THE RULING: A COORDINATE NEEDS TWO COMPONENTS.**  Every pointer now names
+the slug of the row it names:
+
+    §7.2 第 123 行（`permission-6-risk-gate-verdict-blind`）
+    §7.2 row 123 (`permission-6-risk-gate-verdict-blind`)
+
+=> ⇒ **TWO THINGS BECOME MECHANICALLY CHECKABLE.**  The slug exists; the row the
+number names carries exactly that slug.  A pointer that drifts -- a row
+renumbered, a slug edited, a number typed wrong -- now goes red.
+
+=> ⇒ **THE RE-READ FOUND THREE WRONG POINTERS.**  Every pointer was re-checked
+against the row it claims, by hand: two of them pointed at the risk-gate row
+while the sentence was about the grant store, and one of them was split
+across a line break (a pointer that spans two lines has nowhere to put its
+slug).  Two of the three pointed at the SAME wrong row -- which is why
+"it points at the wrong row" never happens only once.
+
+=> ⇒ **WHAT IS STILL A HUMAN'S.**  "Does this sentence mean that row" is prose
+against prose and has no decidable shape.  The gate keeps the drift visible;
+the re-read keeps the meaning honest.  That division is written down in the
+row itself, so the next round knows which half it is looking at.
+
+=> ⇒ **THE EXEMPTION LIST IS EXACT STRINGS.**  Three pointers are quotes that
+must stay as they are: the quoted sentence inside the row, the sentence that
+describes the very mistake this round fixes, and one quoted example.  An
+exemption keyed by file or by line is a hole.
+
+### B77 · CLOSED (R497) -- the register says WHICH BLOG ARTICLE each gap came from, and whether the sentence there still means what it used to
+
+**Shape:** the peer asked a question the register could not answer: "your row 123
+says it is half-fixed -- which of MY sentences is the half that is still open?"
+The answer used to live in prose, spread across §6, and nothing could check it.
+
+=> ⇒ **THE COLUMN.**  §7.2 grew a sixth column: `<article> §<section> ／ <outcome>`.
+The front half says which article and which section the gap came from; the back
+half says whether the round that closed it changed what that article says.
+
+=> ⇒ **TWO AXES, NOT ONE.**  The front half is the ARTICLE axis (where the peer's
+gap list lives); the back half is the PRODUCT axis (did we change the product).
+The register already knew those are different readings of the same thing -- §2.1
+counts the peer's labels, this column counts ours -- so the column never replaces
+the peer's label.
+
+=> ⇒ **THE MECHANICAL HALF.**  The article named in the column must appear
+verbatim in that row's own gap text (an attribution that is not there is a lie);
+its section must be the one §2.1 gives that article (a gap list lives in exactly
+one place); and a row that is still 未修 may not claim "语义已改" -- the gap is
+open, so the sentence there still stands.
+
+=> ⇒ **THE COLUMN EXPOSED ITS OWN HOLE.**  Most rows name no article at all.
+They may well have changed what the peer wrote, and the register never said so.
+The re-read put the attribution in for three of them (rows 123, 149, 156); the
+rest stay `—`, and `—` means "this row records no source", NOT "nothing changed".
+
+=> ⇒ **THE EXCEPTION IS ONE ROW, BY NUMBER.**  Row 151 talks about the register's
+own pointers, and the 权限篇 it mentions is an EXAMPLE ("§6's permission sentence
+pointed at the wrong row"), not the origin of that gap -- so its whole cell is
+`—`. An exemption keyed by file would be a hole.
+
+=> ⇒ **THE PEER'S OWN GATE WAS THE MEASURING INSTRUMENT.**  The peer's
+`tools/check_gap_items.py` hardcodes no counts -- our table is the single
+source -- so it can read the peer's twelve gap lists against ours.  After two
+peer commits that compressed twelve sections, it reports the same per-article
+readings and the same total, so §2.1 does not move.
+
+### B78 · CLOSED (R498) -- a note's "implemented" verdict is a SNAPSHOT, and A2's count was one too
+
+**Shape:** the paper notes carry an "implementation status" column with three
+legal values.  The rules that govern it ("the class exists" is not "the class
+runs in production") were right, and the verdict was still read as a property
+of the class.  It is not: it is a property of a WORKING TREE at a moment.
+A re-read of the working tree on **2026-12-11** found **nine** classes whose
+notes no longer match the source.
+
+=> ⇒ **THE RULE THAT WAS WRITTEN WAS MISREAD.**  "A static factory's own `new`
+does not count as a production caller" is about the `new` inside the class's
+OWN file.  A factory CALLED FROM ANOTHER FILE is a construction site in
+another file -- and the sweep looked for `new`, so it missed
+`GlobalPlan.ofSequence`, `HierarchicalExecutor.builder` and everything behind
+them.  => ⇒ ⇒ **⇒ 通用形状：★ 判据的措辞要能区分「谁造的」与「谁调的」** —— one
+sentence about "static factories" covers two opposite readings.
+
+=> ⇒ **THE SNAPSHOT NOW CARRIES A DATE.**  The notes' README now says: a
+verdict must be re-checked against the working tree, and a re-checked verdict
+must record WHEN it was checked.  A verdict with no date is a lead, not a
+conclusion.
+
+=> ⇒ **THE STALE LIST IS ITSELF A SNAPSHOT, SO IT GETS A DATE TOO.**  The README
+now carries a table of the nine known-stale verdicts, each with the
+construction site that exists today.  That table will rot exactly like the
+notes did -- which is why it says so, and why it carries its own date.
+
+=> ⇒ **THE COUNT IN A2 WAS A SNAPSHOT AS WELL.**  Its heading said "21 classes
+that ... have zero production callers"; on 2026-12-11 **5** of them had been
+wired, so **16** are still open.  The heading now says what it was measured on
+and points at the dated note.
+
+=> ⇒ **AND THE PAPER-SIDE GAPS THAT ARE NOT IN A2 ARE NOW WRITTEN DOWN.**  Four
+classes with zero production construction sites (`ToolMVRSelector`,
+`MirrorReflector`, `SelfCorrectionLoop`, the orchestration `AgentRuntime`) were
+never in A2's table at all -- the table was a list, and a list of what one
+sweep found is not the same as the set.
+
 ### B68 · CLOSED (R488) -- the retired surfaces stay retired, and the README stops being a second copy
 
 **Shape:** four surfaces in the tree did not match the product:
@@ -1452,7 +1714,7 @@ Central), so "public API" only ever meant "public inside this repository".
 rule that checks "the description says there is no production caller" => "and
 there is none" lost its subject (PlanClassifier) -- so it was re-anchored on
 `Intent.isConfident`, whose javadoc carries the same claim and which the
-register tracks as §7.2 row 147.  => ⇒ **a rule that loses its subject
+register tracks as §7.2 row 147 (`core-25-isconfident-and-the-reason-disagree`).  => ⇒ **a rule that loses its subject
 should look for a new one, not disappear with it.**
 
 => ⇒ **THE README'S TABLE IS GONE, AND IT POINTS AT THE GENERATED LIST.**
@@ -1519,13 +1781,13 @@ must name a row that exists); **the other half is registered as row 151**, becau
 mechanical shape -- that half is read, not measured.
 
 **★ AND WHAT THIS ROUND DID NOT CLOSE ★** one finding is REGISTERED as its own
-row (§7.2 row 149, `未修`): "does this plan need approval?" does not exist on
+row (§7.2 row 149 (`core-27-the-daemon-path-has-no-plan-approval`), `未修`): "does this plan need approval?" does not exist on
 the DAEMON path at all.  The product has it on the ACP (IDE plugin) path --
 `AgentServerACP` turns `write_todos` into a permission ask titled "Review
 Plan", and a rejection sends the model "the user rejected the plan".  => ⇒ The
 daemon/TUI path has no equivalent.  => ⇒ wiring it needs three decisions (the
 granularity of an approval, whether it is persisted, what the model hears on a
-rejection) -- and §7.2 row 131 (the remembered scope is not audited) is still
+rejection) -- and §7.2 row 131 (`permission-8-the-remembered-scope-is-not-audited`) (the remembered scope is not audited) is still
 open, so the audit half has to close first.
 
 **What it buys:** the tree stops advertising four things the product does not
@@ -1593,7 +1855,7 @@ shape cannot measure it**; the scanner now skips string literals, and the
 gauge's self-check carries that case.
 
 **★ AND WHAT THIS ROUND DID NOT CLOSE ★** one finding is REGISTERED as its own
-row (§7.2 row 147, `未修`): `Intent.isConfident()` answers "did the classifier
+row (§7.2 row 147 (`core-25-isconfident-and-the-reason-disagree`), `未修`): `Intent.isConfident()` answers "did the classifier
 recognise this?" with "the kind is not UNCERTAIN" -- the DOMAIN axis only --
 and it has no production caller.  After this round an UNCERTAIN verdict can
 carry a positive match, so that accessor and the reason disagree about the
@@ -1659,7 +1921,7 @@ TUI reads the verdict off the frame and guards against a verdict-less run.
 Lesson 1846).
 
 **★ AND WHAT THIS ROUND DID NOT CLOSE ★** one finding is REGISTERED as its
-own row (§7.2 row 145, `未修`): the chip lives on the header's caption row,
+own row (§7.2 row 145 (`tui-17-the-reason-is-the-first-thing-a-narrow-terminal-drops`), `未修`): the chip lives on the header's caption row,
 so a narrow terminal drops its LAST part first -- and that part is the
 "why", which is exactly what a user needs when the decision looks wrong.
 The desktop keeps the reason in a tooltip, which costs no width.  ⇒ ⇒ the
@@ -1727,7 +1989,7 @@ production-verb table may not be empty.  ⇒ ⇒ every reverse check names
 the sentence its own rule must print (R484's Lesson 1846).
 
 **★ AND WHAT THIS ROUND DID NOT CLOSE ★** one finding is REGISTERED as
-its own row (§7.2 row 143, `未修`): the verdict's REASON names only the
+its own row (§7.2 row 143 (`core-23-the-verdict-reason-names-only-the-domain-axis`), `未修`): the verdict's REASON names only the
 domain axis, so a turn that got the write channel through the capability
 axis publishes "no intent signal" -- and both the reason and the posture
 are on the wire.  ⇒ ⇒ that is the R413 family again (the text says one
@@ -2129,7 +2391,7 @@ suite while the manifest reported every gate green.
 (`aethercode-tui/src/compact-rpc.ts`) has no production caller at all,
 declares a shape the daemon never sends, and subscribes to a
 `compact/event` push that nobody produces.  ⇒ that is now REGISTERED as
-its own row (§7.2 row 129), with the ruling: delete it, do not wire it.
+its own row (§7.2 row 129 (`tui-13-compact-client-side-is-fiction`)), with the ruling: delete it, do not wire it.
 ★ R488 closed that row by DELETING the client (and the two test files that
 covered only it); the TS-side compression package keeps its own coverage.
 
@@ -2229,8 +2491,8 @@ coupling it was meant to remove. Slug uniqueness is checkable from the
 register; "this slug still points at the thing we registered" is checkable
 only by the human who chose it.
 
-**Why it is its own round:** 185 item-level rows carry an identity today
-  (§2.3 8 + §三 17 + §四 6 + §五 1 + §7.2 153). Each needs a slug **chosen on
+**Why it is its own round:** 188 item-level rows carry an identity today
+  (§2.3 8 + §三 17 + §四 6 + §五 1 + §7.2 156). Each needs a slug **chosen on
 purpose**, and a bulk-generated set would be derived from the current text --
 i.e. the failure, spelled differently. One round, one decision for every row
 that does not have one yet, plus the uniqueness gate.
@@ -2305,10 +2567,10 @@ Their 35th letter handed over the identifiers for two items, chosen on purpose
 (the rule is "assigned once, never re-derived"):
 
 * `desktop-buttons-not-mounted` -- the interop post's §4.8 item 15, the
-  desktop's Continue / Pause / Stop buttons (our register's §7.2 row 55, B20);
+  desktop's Continue / Pause / Stop buttons (our register's §7.2 row 55 (`desktop-2-desktop-rpc-layer-fictional`), B20);
 * `memory-side-noop-fallback` -- the compression post's §4.11 item 8, the
   memory side's NOOP fallback that keeps only a placeholder line (our
-  register's §7.2 row 2, B21).
+  register's §7.2 row 2 (`memory-1-compression-never-reaches-model`), B21).
 
 ★ **why these two are worth recording before the other 140**: the whole point
 of a slug is that the two axes can key on the same string, and these two are
@@ -4993,7 +5255,7 @@ per-rule severity now has **no production reader at all**: `RiskCategorizer`
 computes it, `CategoryResult.risk()` returns it, and the only reader was
 the `ConsentChecker` that R474 deleted ⇒ the blog's 「那套分类规则和授权语义
 在生产里没有被验证过」 is **still true** ⇒ recorded in the gap register
-(§7.2 row 123 + the agent-permission section), not here.
+(§7.2 row 123 (`permission-6-risk-gate-verdict-blind`) + the agent-permission section), not here.
 
 ★ **AND ONE HARD FACT THAT MAKES THE DECISION SHARP ★ the two levels are
 **ORDERED**: the live level is never LOWER than the table's severity for
@@ -6209,19 +6471,19 @@ starts from the truth):
 | 86 | **那五个恒 0 的计数器现在每一个都接上了；而接线的时候量出一条「描述说拒绝、代码放行」的安全相关假说法** —— 波次 87 / R466：① ★ **R465 留下的三个语义问题，这一轮逐个回答** —— **`permissionAsks` 的唯一提问点是 `ProjectPermissionPolicy.resolveAsk`**（所有提问路线 —— ask 规则 / DEFAULT / ASK_BEFORE_TOOL / PLAN / ACCEPT_EDITS 遇到可写工具 / ACCEPT_TASK 的任务边界 —— 都汇到那一处；★ **流式执行器数不了**，它只看得见 Allow / Deny，问题是问过并答完了）；**`cacheMisses` 的唯一查找点在 `StreamingToolExecutor` 的缓存查询处**（命中那条分支报 `l3DedupHits`，**未命中那条分支此前什么都不报** ⇒ ⇒ 已发布的 `cacheHitRate` **一直没有分母** ⇒ 它恒为 0.0 ⇒ **一个长得像测量值的常数**）；**`toolRetries` 的重试路径在 `AgentTool` 的多步派发包装里**（引擎自己**从不重发**失败的工具调用 ⇒ 唯一会重试的工具是 `spawn_agent`；SDK 那个计划步骤重试是**步骤重试、不是工具调用**，不计入）⇒ ⇒ ⇒ 三个都**能定语义** ⇒ ⇒ **全部接上**，不再挂 `NOT WIRED`；② ★ **接线点各就各位**：`permissionDenies` 在**执行器消费策略结果的地方**（两条观察路径都算 ⇒ 与 `permissionAutoApprovals` 互为补集：跑了的算自动批准，没跑的算拒绝）、`permissionAsks` 在**策略的提问漏斗**（计数器经由调用上下文的 extras 抵达 —— 与 sub-agent 出生计数同一条缝）、`cacheHits` / `cacheMisses` 在**唯一那处缓存查询**、`toolRetries` 在**重试点本身**（第一次尝试不是重试 ⇒ 首次成功即 0）；③ ★ **`cacheHits` 与 `l3DedupHits` 数的是同一个事件**（缓存-用量视图 vs 压缩族视图）⇒ 两者在**同一处**一起加 ⇒ 测试钉住它们**永远相等**（删掉任何一处调用，门禁与测试都会红）；④ ★ ★ **回源核接线时挖出一处安全相关的描述谎言** —— `ProjectPermissionPolicy` 的字段注释写着「prompter 为 null ⇒ 提问自动**拒绝**」、`ToolPermissionPrompter` 的接口注释写着「没有 prompter ⇒ 只读放行、其余**拒绝**」，而 `resolveAsk` 的代码是 `prompter == null ⇒ Allow` ⇒ ⇒ ⇒ **没有 prompter 时，每一个工具调用（含可写的）都被放行** ⇒ ⇒ ⇒ ⇒ **读者若信了那两句注释，会在假前提上做安全决策** ⇒ ⇒ ⇒ 已按事实订正（两处都写明「没有 prompter ⇒ 每一个调用都被放行」）+ **策略里加一条一次性告警**（此前这个默认完全静默）+ 门禁把那两句假说法**逐字禁掉**；⑤ ★ **门禁**：`scripts/check-metrics-counter-batches.py` 新增第 3 条 —— **已发布的仪表不得结构性恒定**（一个分母死了的比率只能永远是 0.0；★ **而第 2 条抓不到它** —— 死计数器**允许**声明自己死了 ⇒ ⇒ 必须另有一条规则）＋ 六项反向验全咬（其中一项是**跨两个文件**的组合态：一个死计数器**又**声明自己死了 —— 只有第 3 条能抓它）；⑥ ★ **运行时 pin**：core 4 例（拒绝被计数 / 缓存是一次普查 / 两个名字相等 / 已发布的命中率是测量值）、permission 5 例（问一次算一次 / 只读不算问 / 没有 prompter ⇒ 全部放行 / ask 规则也算 / 没有计数器也照问）、tools 2 例（重试被计数 / 首次成功不是重试） | `MetricsCollector.incPermissionDeny` / `MetricsCollector.incPermissionAsk` / `MetricsCollector.incCacheHit` / `MetricsCollector.incCacheMiss` / `MetricsCollector.incToolRetry` / `StreamingToolExecutor.runOneBackpressured` / `ProjectPermissionPolicy.resolveAsk` / `AgentTool.callMultiStep` / `MetricsCounterWiringR466Test` / `PermissionAskCounterR466Test` / `AgentToolRetryCounterR466Test` / `scripts/check-metrics-counter-batches.py` / `scripts/check-description-truth.py` | 87 | *this round* |
 | 87 | **门禁清单一直在仓外，而散文里抄的道数已经漂了八道 —— 对方第 41 封的第三条方法论，正好落在我方身上** —— 波次 88 / R467：① ★ 对方第 41 封是一条**方法论**信（「按名字正则挑子集会漏」／「批次标记要带字母后缀」／「双向集合对账」／★「**清单必须落在仓里、只有一份**」）⇒ 而它的第三条**命中的正是我方**：我方跑全部门禁的 runner 住在 **gitignored 的 `.aethercode/w76/rungates.py`** ⇒ ★ **一份别人看不见、别人跑不了、审阅者核不了的清单**；⇒ ★ **而道数在散文里抄了第二份，且已漂**：`AGENTS.md` 原先在门禁集合路径旁边写了一个道数（**那个数已经漂了八道（那个 glob 里的文件数比那句话写的多八道）**，真实道数见 `scripts/run-all-gates.py` 的清单本身）⇒ ⇒ ⇒ **两份拷贝必然漂，而这一份漂了八道**，且**没有任何门禁会红**（没有一份真值可对）—— 这正是对方自己仓里发生过的那次漂移的同族；② ★ **先量再动**：全仓的门禁形态文件（`check-*.py` / `check_*.py` / `check-*.mjs` / `verify_*.py` 四种命名，确切个数见 `scripts/run-all-gates.py` 的清单），旧 runner **覆盖的比它少** ⇒ ★ **一道 Node 门禁（`scripts/check-jsdoc-in-comments.mjs`）与那个 jar 校验器从来没被它跑过**，而**没有任何地方写下来过**（⇒ 对方说的「那道门禁从来没被自动跑过」的同族）；③ ★ **修法**：**清单落进仓里** —— 新增 `scripts/run-all-gates.py`（**唯一一份**：每条带跑法与说明，**排除项也进清单并附理由** —— jar 校验器要先 `mvn package`、且 jar 每次构建都变 ⇒ 它是发布期校验器不是源码门禁）；**新门禁** `scripts/check-gate-manifest.py`（**三条不变量 ＋ 三项反向验全咬 ＋ 量具自检 ＋ 三态 0/1/2**）：**双向**对账（清单列的都存在 ＋ 仓里每个门禁都被认领 ＋ 排除项必须给理由 ＋ 清单本身被 git 跟踪）、**散文只能指向清单、不能复述道数**；④ ★ **散文那条判据是量出来的**：窄判据（「数字 ＋ 道/gates」出现在门禁集合路径旁边）扫全仓 markdown ⇒ **只命中 1 处**（宽判据在全仓命中上百处，但其中大多数在论文翻译里）（就是那句漂了的道数）⇒ 而宽判据（任何「N gates」）会把「R377 gate」（轮次号）、「18 gates」（TUI 套件那组）、「13 gate source-pins」（pin 数）、「3 gates, 0 exhausted」（限流器的门）**全算进来** ⇒ ⇒ ★ **假阳性比假阴性更贵** ⇒ 判据必须**先量命中面再定**；⑤ ★ **量具自身当场坏了两次**：**(a)** `self_check()` 读的是由 `check()` 填充的模块全局 ⇒ 自检**先于**读文件跑 ⇒ 对着一份有 `GATES` 的清单报「清单没有 GATES 列表」⇒ ⇒ **尺子坏了会自己挑一个方向报错** ⇒ 自检必须**自己读那份文件**；**(b)** 枚举门禁集合原本走 `git ls-files`，而**反向验跑在树的副本上**（副本不是 git 仓）⇒ 那里枚举出**空集** ⇒ **每条反向验都会「因错误的理由通过」** ⇒ ⇒ 改成**文件系统枚举**，git 只问它唯一有权威性的那一件事（「清单本身被跟踪吗」），且**只在真仓里问**；⑥ ★ **反向验夹具打准真锚点**：第 2 项的锚点是 `AGENTS.md` 那句**改写后**的真实文本里**带全角右括号**的一串 ⇒ 第一次写漏了括号 ⇒ 夹具自己先报「SETUP BROKEN」而不是「门禁没抓住」⇒ ⇒ **夹具坏了与门禁坏了必须分得开**；⑦ ★ **AGENTS.md 那句改成指向清单**（「它不在仓里那份门禁清单（`scripts/run-all-gates.py`）里」）⇒ 清单再也不是要同步的拷贝，它是一个**指针** | `scripts/run-all-gates.py` / `scripts/check-gate-manifest.py` / `AGENTS.md` | 88 | *this round* |
 | 88 | **对方第 42 封的两个坐标都停在旧刻度上；而它点名的「第三半仍开着」与「你方缺界面可达这一层」，在我方已于 R420w / R439 关掉了** —— 波次 89 / R468：① ★ **坐标**：它写「当前上游 HEAD 是 `017f18e3`」⇒ 那是**我方仓** R420t 那一刻；它写「我方博客 HEAD 是 `254d36de`」⇒ 那是**对方自己仓**的提交，且是其真实 HEAD 的祖先⇒ ⇒ ⇒ **它那两个事实断言（第三半仍开着 / 你方缺覆盖面）在当前 HEAD 上都不成立**；② ★ **「第三半」为假的证据**：`SessionControl` **有生产 import 方**（`components/session/RunControlBar.tsx`）⇒ 且 **`App.tsx` 渲染 `<RunControlBar />`** ⇒ 渲染链 `main.tsx → App.tsx → RunControlBar.tsx → SessionControl.tsx` ⇒ **界面可达** ⇒ 实测 import 方**生产 1 个 ＋ 测试 2 个**（它核到的「自己 / 单测 / e2e」三处是 R420w 之前）；★ 而**它自己博客仓的当前 HEAD 已经写着修好的那一段**（「现在桌面端多了一个 `RunControlBar`…按钮从这条链上被渲染出来了」）⇒ ⇒ ⇒ ⇒ **所以不是「我方没改」，是「信停在旧坐标」** —— ★ **一条读数差了一轮，与「产品有洞」在报告上一模一样**，必须回源核才能分开；③ ★ **「缺覆盖面」也为假**：对方建议二选一（扩 `components/` 覆盖面 / 另加「每个导出组件被生产 import」一条）⇒ 我方**两条都有且更强** —— `check-desktop-rpc-surface.py` 第 **⑦** 条的 `ui_roots` **本来就是** `components/` ＋ `pages/` 且判据是「**被渲染**」（不是「被导入」）＋ `check-desktop-reachability.py`（**从 `main.tsx` 起算的可达** —— 「被导入」≠「可达」）＋ `check-desktop-dead-exports.py`（**每个导出符号都有调用方**，覆盖 68 个组件文件）；★ 而**关掉那个洞的正是对方说的那种门禁** ⇒ ⇒ ⇒ **「模块可达 ≠ 界面可达」这个提醒本身就是我方第 ⑦ 条的判据**；④ ★ **顺带订正我方登记自己的一处归属错误** —— 本表下面写着「**门禁自己的**注释点名这个情况：`SessionControl` had no rendering point in production code」，而**回源核到那句话在 `RunControlBar.tsx` 的组件头部**、**不在门禁脚本里**，且原引文是**转述而非逐字** ⇒ ⇒ ⇒ ★ **「谁说的」这件事本身也会漂** —— 一句注释被抄进另一份文档后，就容易把它的主人记成那个文档的主题 ⇒ ⇒ ⇒ ⇒ **归属必须能回源核**；⑤ ★ **本轮的一条量具教训**：想改一段长中文时，**长转义串是猜测、行本身才是证据** —— 三次替换全部落空（转义串与文件里的实际字节不一致 ＋ 行首有 Markdown 装饰导致 `startswith` 落空）⇒ ⇒ ⇒ ⇒ **改成按「行内包含的短片段」定位**，一次命中 ⇒ ⇒ ⇒ ⇒ ⇒ **一行长文本的改写，锚点要短、要唯一、要能证它在哪一行**；⑥ ★ **「归属」这一类没有可机械判定的形状 —— 本轮量了四种候选判据，全部不成立**：①「文档点名的文件必须存在」⇒ **376 个路径里 202 个对不上**（路径分属对方仓 / 桌面端包 / TUI 包 / 示例文件）⇒ ⇒ ②「就近的路径拥有就近的引文」⇒ **3148 个引文里只有 20 个真落在被点名文件里** ⇒ ⇒ ⇒ ⇒ **量具按邻近猜归属，它自己会把引文安到错的句子上** ⇒ ⇒ ③「所有者措辞 ＋ 引文」⇒ **0 处命中**（散文里根本没有这个句式）⇒ ⇒ ④「`路径` 紧邻引文」⇒ **65 处里 38 处路径不可解析、26 处是假阳性**（**「『』」在中文散文里既是引号也是强调号**）⇒ ⇒ ⇒ ⇒ ⇒ ⇒ **⇒ 所以这一类走人工回源核，别假装有门禁**（假阳性比假阴性更贵）；⑦ ★ **而「两个数不一样」不等于「有一个过期了」—— 本轮差点把一个不是缺陷的东西当成缺陷去修**：同一份登记里 `scripts/check-memory-audit-coverage.py` 在 **R425** 那一行被写成「20 条不变量 ＋ 7 条反向验」、在 **R427** 那一行被写成「23 条不变量 ＋ 9 条反向验」，而**门禁自己打印的是 23 ＋ 9** ⇒ ⇒ ⇒ **回源核才发现：两行分属两轮，各自都对** ⇒ ⇒ ⇒ ⇒ **这是 Lesson 1820 的病（历史值当现值）穿上了门禁的外衣** —— 一道「两份拷贝不一致就报红」的门禁，会把它自己要抓的病再抓一遍 ⇒ ⇒ ⇒ ⇒ ⇒ **判据必须先问「这两个数各自属于哪一轮」，而不是问「它们一不一样」**；⑧ ⇒ ★ **据此新门禁 `scripts/check-gate-shape-claims.py`**（**三条规则 ＋ 三项反向验全咬**）：**被点名的门禁必须真实存在** ＋ **形状的数必须带它的轮次**（不带就会烂）＋ **每条断言必须挂在某个东西上**（挂不上 ⇒ **NOT MEASURED**，不是绿）⇒ ⇒ **它明确不查「那个数对不对」** —— 查它要跑那个门禁（实测八个门禁并行 ≈ **135 秒**），而登记里的形状断言是**过去时**（按轮次写的）⇒ ⇒ ⇒ ⇒ **所以它查的是形状的「锚」（哪个门禁、哪一轮），并把这件事写在自己身上** | `scripts/check-desktop-rpc-surface.py` / `scripts/check-desktop-reachability.py` / `scripts/check-desktop-dead-exports.py` / `aethercode-desktop/src/components/session/RunControlBar.tsx` / `aethercode-desktop/src/App.tsx` / `scripts/check-gate-shape-claims.py` | 89 | *this round* |
-| 89 | **记忆侧压缩第一次有了自己的保真度量具 —— 而对方第 43 封问的那句「这一轮压完保真度多少」，在我方 R469 之前根本问不出来；对方第 43 封那条「数东西要数调用点，不是数文本出现」也落在自己身上** —— 波次 90 / R469：① ★ **缺口属实**：转录侧有 `CompactionFidelityProbe`（**模型式**重建探针 ⇒ 要调模型、opt-in、答的是「原则上能不能还原」），**记忆侧只有三个事件计数**（`memoryCompressions` / `memoryModelSummaries` / `memoryTagOnlyFallbacks`，R420r 加的）⇒ **它们说的是「摘要从哪儿来」，不是「摘要留下了什么」** ⇒ ⇒ ★ **而 §7.2 第 46 条那一格当初是拿 R419q 的**转录侧**探针给**记忆侧**那一篇结的案** ⇒ ⇒ ⇒ **归属错了**（与上一轮那条 Lesson 同形：**归属必须能回源核**，而这次错的不是引文的主人是**探针的那一侧**）⇒ ⇒ ⇒ ⇒ **本轮把记忆侧自己那半补上**；② ★ **新量具 `MemoryCompressionFidelity`**（memory 模块，**确定性、零模型调用、每次压缩都量**）：分数 ＝ **身份 token 留存率**（在被压缩的那一块里**只出现于一条目**的 token ＝ 身份 token；分母 ＝ 全部身份 token，分子 ＝ 存活于摘要里的）⇒ ★ **时间戳前缀排除在外** —— 它是元数据，而压缩提示词还**要求**模型保留它 ⇒ 不排除的话「只留下一个日期」的摘要也能拿分 ⇒ ★ **判别力实测**：忠实 / 好但有损 / 空泛 / tag-only 兜底 ＝ **0.900 / 0.400 / 0.083 / 0.000**（**分得开 ⇒ 不是恒低读数**）⇒ ★ **「没量到」不是「0」**（一块全都一样的条目没有身份 token 可丢 ⇒ 不计入探针数、也不覆盖上一次的真分数）⇒ ★ **两个测量的语义必须分开**：转录侧那个问「能不能被还原成原文」，这个问「这段的独有内容留下了多少」⇒ **名字也分开**（`lastFidelityScore` / `lastMemoryFidelityScore`）；③ ★ **上报缝的载荷从布尔变成事件**（`MemoryCompressionReporter.Event`：模型摘要没有 / 折叠几条 / 剩几条 / 量到没有 / 分数）⇒ **缝只说「模型还是兜底」时，「留下了什么」问不出来**；④ ★ **两条压缩路径都量**（`ProjectMemoryStore.compressChangeBlock`（**唯一活的那条**）＋ `ProjectMemoryCompressor.maybeCompress`）⇒ **只量一条 ⇒ 量具带着一个洞**；⑤ ★ **发布到快照 ＋ 两个渲染器各画两格**（桌面端 `TokenUsage` 的「Mem probes / Mem fidelity」、TUI 叶子模块的 `memory probes / memory fidelity」，**各有自己的锚点**）⇒ ★ **门禁 `scripts/check-compression-metric-readers.py` 当场咬住**（它按**两条独立推导**算「压缩家族」：字段注释的轮次标记 vs `inc*` 方法 ⇒ 我加了键没加渲染器，两条推导当场对不上）⇒ ⇒ ⇒ **是门禁在干活，不是我在守规矩**；⑥ ★ **清单里的道数从散文里拿掉**（那段说明原来写着「48 ＋ 2 ＝ 50」与「朴素相加 65」⇒ **散文里的可动数就是漂移的源头**，而**对方的第 46 封**正是读到了两个都叫「快照键」的数、以为能相加）⇒ 现在**只说关系**，**道数由类别本身承载**，门禁 `scripts/check-public-surface-metrics-keys.py` 从清单**和源码**两边各算一遍（**12 条不变量 ＋ 6 项反向验全咬**）⇒ ★ 顺带补严两处：说明里**不许出现「键的个数」**；「不许数自己那几个类别」的规则**原本只匹配「三个 categories」** ⇒ 「the three metrics-key categories」**从它眼皮底下溜过去了** ⇒ ⇒ **一条只匹配紧邻写法的规则，等于没有规则**；⑦ ★ **本轮的一条量具教训（我自己的）**：我第一次量「快照发布了几个键」时**只数字面量键**，漏了 **15 个常量键** ⇒ 量到 35、真实是 50 ⇒ ⇒ ⇒ ⇒ **数东西要数「发布点」，不是数「文本出现」**（对方第 43 封的纪律，落在自己身上）；⑧ ★ **门禁 `scripts/check-memory-compress-wiring.py` 扩到 15 条不变量 ＋ 13 项反向验**，且**反向验升级成「必须由它该触发的那条规则抓住」**（原版只问「有没有变红」⇒ 一条**过期的不变量**能让**每一个**突变看起来都被抓住）⇒ ★ 升级后**当场抓到一个真洞**：规则问「上报器提没提 `fidelityScore`」，而上报器**也把它打进日志** ⇒ **提一句就算过** ⇒ ⇒ ⇒ ⇒ **改成问「交给采集器的那次调用带没带这个分数」** ⇒ ⇒ ⇒ ⇒ ⇒ **「提到」与「传到了」是两种不同的量**；⑨ ★ **全量门禁当场抓出两处「我自己的数在漂」**：① `scripts/check-decomposition-gauges.py` 的第 12 条不变量**只把两个量具类别算进「已注册数」** ⇒ R469 新开的第三类它不知道 ⇒ 快照 52 个发布键 vs 它认的 50 ⇒ ⇒ ⇒ ⇒ **修法不是再抄一遍类别名**（那就是第二份拷贝）⇒ **是从拥有这条关系的兄弟门禁 `scripts/check-public-surface-metrics-keys.py` import 那个类别表**（与 `check-blog-gap-labels.py` 同一形状）⇒ ⇒ ⇒ ⇒ ⇒ ⇒ ⇒ **② 本轮加进 §7.2 的那一行，当场把 backlog 里 B17 那句的行数写成了过期值** ⇒ `scripts/check-blog-register-selfcheck.py` 红（它重算 §7.2 的行数并与那句对账）⇒ ⇒ ⇒ ⇒ ⇒ ⇒ ⇒ ⇒ **而登记 §六 口径注里那句「现在 119 行」更老**：它是 **R434** 那一刻的 item-level 行总数（那时 §7.2 是 87 行，8+17+6+1+87 ＝ 119）⇒ **曾经对**，后来每轮加一行就漂 ⇒ ⇒ ⇒ ⇒ ⇒ ⇒ ⇒ ⇒ **没有任何门禁碰它** ⇒ ⇒ ⇒ ⇒ ⇒ ⇒ ⇒ ⇒ ⇒ **修法不是改成今天对的那个数**（那只是把一份过期拷贝换成另一份会再漂的拷贝）⇒ **是改成指针**：指向 backlog 的 **B17** 那一段，并写明「由门禁重算对账」⇒ ⇒ ⇒ ⇒ ⇒ ⇒ ⇒ ⇒ ⇒ ⇒ **★ 一个数在散文里能活多久，取决于有没有人重算它** | `aethercode/aethercode-memory/src/main/java/org/aethercode/memory/MemoryCompressionFidelity.java` / `aethercode/aethercode-memory/src/main/java/org/aethercode/memory/MemoryCompressionReporter.java` / `aethercode/aethercode-memory/src/main/java/org/aethercode/memory/ProjectMemoryStore.java` / `aethercode/aethercode-memory/src/main/java/org/aethercode/memory/ProjectMemoryCompressor.java` / `aethercode/aethercode-core/src/main/java/org/aethercode/core/metrics/MetricsCollector.java` / `aethercode/aethercode-cli/src/main/java/org/aethercode/cli/MemoryWiring.java` / `public-surface.json` / `scripts/check-memory-compress-wiring.py` / `scripts/check-public-surface-metrics-keys.py` / `scripts/check-decomposition-gauges.py` / `doc/tech-docs/blog-gap-status-2026-12-05.md` | 90 | *this round* |
+| 89 | **记忆侧压缩第一次有了自己的保真度量具 —— 而对方第 43 封问的那句「这一轮压完保真度多少」，在我方 R469 之前根本问不出来；对方第 43 封那条「数东西要数调用点，不是数文本出现」也落在自己身上** —— 波次 90 / R469：① ★ **缺口属实**：转录侧有 `CompactionFidelityProbe`（**模型式**重建探针 ⇒ 要调模型、opt-in、答的是「原则上能不能还原」），**记忆侧只有三个事件计数**（`memoryCompressions` / `memoryModelSummaries` / `memoryTagOnlyFallbacks`，R420r 加的）⇒ **它们说的是「摘要从哪儿来」，不是「摘要留下了什么」** ⇒ ⇒ ★ **而 §7.2 第 46 条（`docs-2-register-counts-mismatched-articles`）那一格当初是拿 R419q 的**转录侧**探针给**记忆侧**那一篇结的案** ⇒ ⇒ ⇒ **归属错了**（与上一轮那条 Lesson 同形：**归属必须能回源核**，而这次错的不是引文的主人是**探针的那一侧**）⇒ ⇒ ⇒ ⇒ **本轮把记忆侧自己那半补上**；② ★ **新量具 `MemoryCompressionFidelity`**（memory 模块，**确定性、零模型调用、每次压缩都量**）：分数 ＝ **身份 token 留存率**（在被压缩的那一块里**只出现于一条目**的 token ＝ 身份 token；分母 ＝ 全部身份 token，分子 ＝ 存活于摘要里的）⇒ ★ **时间戳前缀排除在外** —— 它是元数据，而压缩提示词还**要求**模型保留它 ⇒ 不排除的话「只留下一个日期」的摘要也能拿分 ⇒ ★ **判别力实测**：忠实 / 好但有损 / 空泛 / tag-only 兜底 ＝ **0.900 / 0.400 / 0.083 / 0.000**（**分得开 ⇒ 不是恒低读数**）⇒ ★ **「没量到」不是「0」**（一块全都一样的条目没有身份 token 可丢 ⇒ 不计入探针数、也不覆盖上一次的真分数）⇒ ★ **两个测量的语义必须分开**：转录侧那个问「能不能被还原成原文」，这个问「这段的独有内容留下了多少」⇒ **名字也分开**（`lastFidelityScore` / `lastMemoryFidelityScore`）；③ ★ **上报缝的载荷从布尔变成事件**（`MemoryCompressionReporter.Event`：模型摘要没有 / 折叠几条 / 剩几条 / 量到没有 / 分数）⇒ **缝只说「模型还是兜底」时，「留下了什么」问不出来**；④ ★ **两条压缩路径都量**（`ProjectMemoryStore.compressChangeBlock`（**唯一活的那条**）＋ `ProjectMemoryCompressor.maybeCompress`）⇒ **只量一条 ⇒ 量具带着一个洞**；⑤ ★ **发布到快照 ＋ 两个渲染器各画两格**（桌面端 `TokenUsage` 的「Mem probes / Mem fidelity」、TUI 叶子模块的 `memory probes / memory fidelity」，**各有自己的锚点**）⇒ ★ **门禁 `scripts/check-compression-metric-readers.py` 当场咬住**（它按**两条独立推导**算「压缩家族」：字段注释的轮次标记 vs `inc*` 方法 ⇒ 我加了键没加渲染器，两条推导当场对不上）⇒ ⇒ ⇒ **是门禁在干活，不是我在守规矩**；⑥ ★ **清单里的道数从散文里拿掉**（那段说明原来写着「48 ＋ 2 ＝ 50」与「朴素相加 65」⇒ **散文里的可动数就是漂移的源头**，而**对方的第 46 封**正是读到了两个都叫「快照键」的数、以为能相加）⇒ 现在**只说关系**，**道数由类别本身承载**，门禁 `scripts/check-public-surface-metrics-keys.py` 从清单**和源码**两边各算一遍（**12 条不变量 ＋ 6 项反向验全咬**）⇒ ★ 顺带补严两处：说明里**不许出现「键的个数」**；「不许数自己那几个类别」的规则**原本只匹配「三个 categories」** ⇒ 「the three metrics-key categories」**从它眼皮底下溜过去了** ⇒ ⇒ **一条只匹配紧邻写法的规则，等于没有规则**；⑦ ★ **本轮的一条量具教训（我自己的）**：我第一次量「快照发布了几个键」时**只数字面量键**，漏了 **15 个常量键** ⇒ 量到 35、真实是 50 ⇒ ⇒ ⇒ ⇒ **数东西要数「发布点」，不是数「文本出现」**（对方第 43 封的纪律，落在自己身上）；⑧ ★ **门禁 `scripts/check-memory-compress-wiring.py` 扩到 15 条不变量 ＋ 13 项反向验**，且**反向验升级成「必须由它该触发的那条规则抓住」**（原版只问「有没有变红」⇒ 一条**过期的不变量**能让**每一个**突变看起来都被抓住）⇒ ★ 升级后**当场抓到一个真洞**：规则问「上报器提没提 `fidelityScore`」，而上报器**也把它打进日志** ⇒ **提一句就算过** ⇒ ⇒ ⇒ ⇒ **改成问「交给采集器的那次调用带没带这个分数」** ⇒ ⇒ ⇒ ⇒ ⇒ **「提到」与「传到了」是两种不同的量**；⑨ ★ **全量门禁当场抓出两处「我自己的数在漂」**：① `scripts/check-decomposition-gauges.py` 的第 12 条不变量**只把两个量具类别算进「已注册数」** ⇒ R469 新开的第三类它不知道 ⇒ 快照 52 个发布键 vs 它认的 50 ⇒ ⇒ ⇒ ⇒ **修法不是再抄一遍类别名**（那就是第二份拷贝）⇒ **是从拥有这条关系的兄弟门禁 `scripts/check-public-surface-metrics-keys.py` import 那个类别表**（与 `check-blog-gap-labels.py` 同一形状）⇒ ⇒ ⇒ ⇒ ⇒ ⇒ ⇒ **② 本轮加进 §7.2 的那一行，当场把 backlog 里 B17 那句的行数写成了过期值** ⇒ `scripts/check-blog-register-selfcheck.py` 红（它重算 §7.2 的行数并与那句对账）⇒ ⇒ ⇒ ⇒ ⇒ ⇒ ⇒ ⇒ **而登记 §六 口径注里那句「现在 119 行」更老**：它是 **R434** 那一刻的 item-level 行总数（那时 §7.2 是 87 行，8+17+6+1+87 ＝ 119）⇒ **曾经对**，后来每轮加一行就漂 ⇒ ⇒ ⇒ ⇒ ⇒ ⇒ ⇒ ⇒ **没有任何门禁碰它** ⇒ ⇒ ⇒ ⇒ ⇒ ⇒ ⇒ ⇒ ⇒ **修法不是改成今天对的那个数**（那只是把一份过期拷贝换成另一份会再漂的拷贝）⇒ **是改成指针**：指向 backlog 的 **B17** 那一段，并写明「由门禁重算对账」⇒ ⇒ ⇒ ⇒ ⇒ ⇒ ⇒ ⇒ ⇒ ⇒ **★ 一个数在散文里能活多久，取决于有没有人重算它** | `aethercode/aethercode-memory/src/main/java/org/aethercode/memory/MemoryCompressionFidelity.java` / `aethercode/aethercode-memory/src/main/java/org/aethercode/memory/MemoryCompressionReporter.java` / `aethercode/aethercode-memory/src/main/java/org/aethercode/memory/ProjectMemoryStore.java` / `aethercode/aethercode-memory/src/main/java/org/aethercode/memory/ProjectMemoryCompressor.java` / `aethercode/aethercode-core/src/main/java/org/aethercode/core/metrics/MetricsCollector.java` / `aethercode/aethercode-cli/src/main/java/org/aethercode/cli/MemoryWiring.java` / `public-surface.json` / `scripts/check-memory-compress-wiring.py` / `scripts/check-public-surface-metrics-keys.py` / `scripts/check-decomposition-gauges.py` / `doc/tech-docs/blog-gap-status-2026-12-05.md` | 90 | *this round* |
 | 90 | **风险等级的唯一主人与唯一词汇表落地；B48 的实测形状与 backlog 写的不一样，剩下那半是产品裁定** —— 波次 91 / R470：① ★ **实测三条**：**活路径上只有一把尺**（R444 起规则表的等级被**故意丢掉**，只留 `categories` + `matchedRules` 当解释 ⇒ 那两条路已不在屏幕上相遇）；**规则表那条判决程序**（`ConsentChecker` → `permission/check` / `permission/prompt`）**没有任何客户端调用**（TUI 只调 `permission/list` + `permission/revoke`；桌面端一个 `permission/*` 都不调）⇒ 一条**没有消费者的判决程序**；**两套词汇根本不通**（活路径能说 `critical`，而共享的 `Risk` 只有 low/medium/high ⇒ `Risk.fromWire("critical")` 会抛，而守护进程自己就在产出 `critical`，两个渲染器却都声明着四值并集）⇒ ⇒ **「两套分级器」这个说法已过期 —— 真正剩下的是「一把尺 ＋ 一条死路」**；② ★ **修（无行为变化、无产品裁定）**：等级的主人搬到 permission 模块（新增 `ToolRisk`，protocol 模块那份 `classifyRisk` **删掉** —— 不是留一份委派）、`Risk` 补上 `CRITICAL`、公开面清单新开 `permission_risk_levels`（常量名 → 线值，按严重度顺序）、两个渲染器的并集由门禁对着清单核；③ ★ **新门禁** `scripts/check-permission-risk-level.py`（**6 条不变量 ＋ 6 项反向验全咬**）：提问器问主人（**先剥注释**）／发布的是**带类型的**等级／permission 模块里「从（工具名, 参数）算出等级的方法」有且只有一个／**一份词汇表**（清单 ↔ 枚举 ↔ 两个渲染器）；④ ★ **门禁第一版判据太宽，当场被自己的量具教了一课**：写「fork-bomb 字面量只允许出现在主人文件里」⇒ **当场红** —— 评测模块的 `DeterministicEvaluator.DESTRUCTIVE_PATTERNS` 也带它 ⇒ ★ **量了命中面**才看清那是**另一个问题**（这一轮有没有执行破坏性命令）的合法载体 ⇒ ⇒ **收窄成「从（工具名, 参数）算出等级的方法有且只有一个」** —— 那才是「第二份实现」真的形状 ⇒ ⇒ ⇒ **★ 一条判据如果会打在合法的地方，它训出来的习惯是忽略它**；⑤ ★ **剩下那半是产品裁定（已问用户）**：那条判决程序 **接线 / 退役 / 保持分离** 三选一（退役会让公开面少两个方法）；★ 而实测出一条硬事实：**两个等级是有序的** —— 活路径的等级**从不低于**规则表的严重度（`ToolRiskTest` 钉住：`bash ls` 活路径 high / 表 medium；`rm -rf` 活路径 critical / 表 high）⇒ ⇒ ⇒ **所以「统一」不是重构，是「让哪一个赢」的裁定** | `aethercode/aethercode-permission/src/main/java/org/aethercode/permission/categorize/ToolRisk.java` / `aethercode/aethercode-permission/src/main/java/org/aethercode/permission/categorize/Risk.java` / `aethercode/aethercode-permission/src/test/java/org/aethercode/permission/categorize/ToolRiskTest.java` / `aethercode/aethercode-protocol/src/main/java/org/aethercode/protocol/permissions/JsonRpcPermissionPrompter.java` / `public-surface.json` / `scripts/check-permission-risk-level.py` / `scripts/run-all-gates.py` | 91 | *this round* |
-| 91 | **对方第 46 封（二）的两条发现，一半为真、一半是我方登记早就有的；而真正缺的不是「那一层」，是「清单管不到那个 runner」—— 本轮把 TUI 的可达门禁并进仓里唯一那份清单，修三处门禁自己的盲区，订正一处跨包不成立的措辞** —— 波次 92 / R471：① ★ **坐标**：对方第 46 封（二）核的上游是 `a6bd765d`（我方仓里 R420u 之后那笔提交）⇒ **可复现**：在那个提交上我方主源码 Java 文件数**正好是 1439** ⇒ ⇒ **读数方法没问题，坐标停在旧刻度** ⇒ 当前上游 HEAD 同一把尺（`scripts/daemon-reachability.py`）量到 **1444** ⇒ ⇒ 他们那组「主源码 1439 / 闭包 582」需要对着当前上游 HEAD 重算（「闭包」那个数是**他们自己的工具**算的，我方给不出同口径的数 ⇒ 只能给上游 HEAD 让他们重算）；② ★ 对方第 ① 条「分解门禁第 21 条只验『文件里有没有画』」**为真** —— 实测切掉 `RightPanel.tsx → TokenUsage` 的 import 边，那道门禁**依然全绿**；③ ★ 但「**你们确实缺这一层**」**不成立**，两侧都实测过：**桌面端** `scripts/check-desktop-reachability.py`（从 `main.tsx` 起算可达闭包）**当场变红**（「`components/TokenUsage.tsx` is under src/components/ and NOTHING reachable reaches it」）；**TUI 端**由 TUI 自己的 `aethercode-tui/scripts/test/reachability.mjs`（入口 `tui.tsx` ＋ `line.ts`）＋ `aethercode-tui/scripts/test/r450-dead-exports.test.mjs` 拥有 ⇒ 切掉 `tui.tsx → StatusBar` 的 import 边**当场变红**（「the exemption list has no stale entry」）；④ ⇒ ⇒ **真正缺的不是「那一层」，是「清单管不到那个 runner」** —— TUI 那道门禁**不在**仓里唯一那份门禁清单里 ⇒ 跑清单的人不跑 TUI 套件 ⇒ **「没人跑的门禁 = 没人量过」** ⇒ 本轮把**它**并进清单（新增 `node-test` 跑法）；⑤ ★ 而这一步**当场暴露了清单对账门禁自己的盲区**：`scripts/check-gate-manifest.py` 的解析正则写死了 `"(scripts/[^"]+)"` 且 runner 只认 `python\|node` ⇒ ⇒ **它看不见新加的那道门禁** ⇒ 清单里 37 道而它报「36 道」、且**报 0 问题** ⇒ ⇒ ⇒ **一道看不见某扇门的对账门禁，不是对账** ⇒ 修三处：路径不限 `scripts/`、runner 认 `node-test`、**新增一条不变量「清单里的每个门禁都必须被 git 跟踪」**（★ 这正是 R467 那个「门禁清单住在 gitignored 草稿目录」的原始缺陷 —— 当时只问了「清单在不在 git 里」，没问「**清单点的门禁**在不在 git 里」）＋ **第四条反向验**；⑥ ★ **对方点名的 `.js` → `.tsx` 陷阱**：我方 TUI 侧**早就处理了**（`aethercode-tui/scripts/test/reachability.mjs` 的 `spec.replace(/\.js$/, "")`）⇒ **但桌面端那道 `scripts/check-desktop-reachability.py` 的 `resolve()` 没有** ⇒ **那是一个真的潜在洞**（今天没咬到，只因为桌面端的 import 不带后缀）⇒ 修它，并加**一种新的反向验形状**：「这个突变必须让门禁保持**绿**」⇒ **证伪阳性**（探针已证会咬：撤掉修复它就变红）；⑦ ★ **分解门禁第 21 条的措辞订正**：它原来写「the gauges are still not on a screen」，而它只量「文件里画了」⇒ ⇒ **一句话声称了一件它没量的事**（与 R470 那轮 `check-blog-baseline` 同一个病，**这是第二次**）⇒ 现在它只说自己量到的东西，并写明「在屏幕上」那一层归谁管 ⇒ ★ **不把可达性抄成第二份**（一份真相只有一份拷贝）；⑧ ★ **对方第 ② 条（措辞跨包）为真**：登记里「两个渲染器画的是同一枚 ⇒ 键名只写一遍」**跨包不成立**（叶子模块住在 TUI 包、服务 TUI 内的两个渲染器；**桌面端不 import 它**，而是在 `aethercode-desktop/src/lib/methods.ts` 里**另有一份** `DecompositionMetrics` 键名声明 ⇒ 且我方门禁第 19 条**本来就要求**桌面端逐个声明 ⇒ 那两份是**设计**、不是疏漏）⇒ **两处措辞已订正**；⑨ ★ **对方要我方跟的「两格标签」：我方登记早已跟上**（§2.1 的 `agent-interop-protocols` 行 = 1 / 0 / 14、`task-decomposition` 行 = 3 / 3 / 8）⇒ 对方读到的是**我方登记的旧快照**；⑩ ★ **对方信里的 §2.1 = 27 / 12 / 95 与他们自己的工具对不上**：他们**自己的** `tools/check_gap_items.py` 在**他们自己的博客**（HEAD `f1fb2161`）上、对着**我方登记的 HEAD** 跑，输出 **134 / 34 / 11 / 89**，并报「逐篇读数与上游登记表 §2.1 一致（12 篇）」、`GAP_ITEM_PROBLEMS=0`，还明确打了一行「上游登记表的博客基准…指针**落后**…但上面那次逐篇对账证明**数字没漂**」⇒ ⇒ ⇒ **⇒ 我方不把自己的 §2.1 换成那个数**（那是另一个口径，而且他们自己的工具就不同意）⇒ ⇒ ★ 而且**我方 §2.1 的「已修」列是双轴的**（标签来自对方的文章，判定对着我方源码 —— §2.1 的表注把这条写明了）⇒ ⇒ ⇒ **「差 7 条」不是漂移，是两种口径的差**；⑪ ★ **一条量具的教训（我方的）**：`scripts/check-gate-shape-claims.py` 声称钉住「登记里『门禁形状』的那个数」⇒ **本轮它没抓住** —— 它只管「这个数有没有带轮次」，不管「数对不对」；而且 R467 那条形状是用**中文数字**写的（「三条不变量 ＋ 三项反向验」）⇒ **它只认阿拉伯数字 ⇒ 同一个事实，这条规则看不见** ⇒ ⇒ ⇒ **「一条只认一种写法的规则，等于没有规则」**（R469 那轮在「the three metrics-key categories」上撞过一次，这是第二次）⇒ ⇒ ⇒ **⇒ §7.2 第 87 行那处形状是 R467 的历史记录，本轮不动它**；当前形状写在**这一行**里并**指向门禁自己的输出**（R469 立的那条纪律：修法不是改成今天对的那个数，是改成指针）；⑫ ★ **B17 那份「item-level 行数」的第二份拷贝今天也过期了** —— 它在 §7.2 长到 119 行时当场过期（`scripts/check-blog-register-selfcheck.py` 红了）⇒ 已按门禁重算改成 **151**（§2.3 8 + §三 17 + §四 6 + §五 1 + §7.2 119）⇒ ⇒ ★ 而**同一段落里还有三处没人重算的散文拷贝**（「136」/「140」/「140」，都是历史轮次的读数）⇒ 它们**各有自己的轮次**，按 Lesson 1826（两份拷贝不一样 ≠ 有一份过期）**本轮不改它们的读数**；★ 但要记一笔：**「没人重算的数」不是「暂时对」，是「碰巧对」**（R469 那条纪律）；⑬ ★ **门禁清单的道数变了** —— 按 R467 的纪律，散文里**不许复述道数** ⇒ 指向 `scripts/run-all-gates.py` 即可 | `scripts/run-all-gates.py` / `scripts/check-gate-manifest.py` / `scripts/check-desktop-reachability.py` / `scripts/check-decomposition-gauges.py` / `aethercode-tui/scripts/test/r450-dead-exports.test.mjs` | 92 | *this round* |
+| 91 | **对方第 46 封（二）的两条发现，一半为真、一半是我方登记早就有的；而真正缺的不是「那一层」，是「清单管不到那个 runner」—— 本轮把 TUI 的可达门禁并进仓里唯一那份清单，修三处门禁自己的盲区，订正一处跨包不成立的措辞** —— 波次 92 / R471：① ★ **坐标**：对方第 46 封（二）核的上游是 `a6bd765d`（我方仓里 R420u 之后那笔提交）⇒ **可复现**：在那个提交上我方主源码 Java 文件数**正好是 1439** ⇒ ⇒ **读数方法没问题，坐标停在旧刻度** ⇒ 当前上游 HEAD 同一把尺（`scripts/daemon-reachability.py`）量到 **1444** ⇒ ⇒ 他们那组「主源码 1439 / 闭包 582」需要对着当前上游 HEAD 重算（「闭包」那个数是**他们自己的工具**算的，我方给不出同口径的数 ⇒ 只能给上游 HEAD 让他们重算）；② ★ 对方第 ① 条「分解门禁第 21 条只验『文件里有没有画』」**为真** —— 实测切掉 `RightPanel.tsx → TokenUsage` 的 import 边，那道门禁**依然全绿**；③ ★ 但「**你们确实缺这一层**」**不成立**，两侧都实测过：**桌面端** `scripts/check-desktop-reachability.py`（从 `main.tsx` 起算可达闭包）**当场变红**（「`components/TokenUsage.tsx` is under src/components/ and NOTHING reachable reaches it」）；**TUI 端**由 TUI 自己的 `aethercode-tui/scripts/test/reachability.mjs`（入口 `tui.tsx` ＋ `line.ts`）＋ `aethercode-tui/scripts/test/r450-dead-exports.test.mjs` 拥有 ⇒ 切掉 `tui.tsx → StatusBar` 的 import 边**当场变红**（「the exemption list has no stale entry」）；④ ⇒ ⇒ **真正缺的不是「那一层」，是「清单管不到那个 runner」** —— TUI 那道门禁**不在**仓里唯一那份门禁清单里 ⇒ 跑清单的人不跑 TUI 套件 ⇒ **「没人跑的门禁 = 没人量过」** ⇒ 本轮把**它**并进清单（新增 `node-test` 跑法）；⑤ ★ 而这一步**当场暴露了清单对账门禁自己的盲区**：`scripts/check-gate-manifest.py` 的解析正则写死了 `"(scripts/[^"]+)"` 且 runner 只认 `python\|node` ⇒ ⇒ **它看不见新加的那道门禁** ⇒ 清单里 37 道而它报「36 道」、且**报 0 问题** ⇒ ⇒ ⇒ **一道看不见某扇门的对账门禁，不是对账** ⇒ 修三处：路径不限 `scripts/`、runner 认 `node-test`、**新增一条不变量「清单里的每个门禁都必须被 git 跟踪」**（★ 这正是 R467 那个「门禁清单住在 gitignored 草稿目录」的原始缺陷 —— 当时只问了「清单在不在 git 里」，没问「**清单点的门禁**在不在 git 里」）＋ **第四条反向验**；⑥ ★ **对方点名的 `.js` → `.tsx` 陷阱**：我方 TUI 侧**早就处理了**（`aethercode-tui/scripts/test/reachability.mjs` 的 `spec.replace(/\.js$/, "")`）⇒ **但桌面端那道 `scripts/check-desktop-reachability.py` 的 `resolve()` 没有** ⇒ **那是一个真的潜在洞**（今天没咬到，只因为桌面端的 import 不带后缀）⇒ 修它，并加**一种新的反向验形状**：「这个突变必须让门禁保持**绿**」⇒ **证伪阳性**（探针已证会咬：撤掉修复它就变红）；⑦ ★ **分解门禁第 21 条的措辞订正**：它原来写「the gauges are still not on a screen」，而它只量「文件里画了」⇒ ⇒ **一句话声称了一件它没量的事**（与 R470 那轮 `check-blog-baseline` 同一个病，**这是第二次**）⇒ 现在它只说自己量到的东西，并写明「在屏幕上」那一层归谁管 ⇒ ★ **不把可达性抄成第二份**（一份真相只有一份拷贝）；⑧ ★ **对方第 ② 条（措辞跨包）为真**：登记里「两个渲染器画的是同一枚 ⇒ 键名只写一遍」**跨包不成立**（叶子模块住在 TUI 包、服务 TUI 内的两个渲染器；**桌面端不 import 它**，而是在 `aethercode-desktop/src/lib/methods.ts` 里**另有一份** `DecompositionMetrics` 键名声明 ⇒ 且我方门禁第 19 条**本来就要求**桌面端逐个声明 ⇒ 那两份是**设计**、不是疏漏）⇒ **两处措辞已订正**；⑨ ★ **对方要我方跟的「两格标签」：我方登记早已跟上**（§2.1 的 `agent-interop-protocols` 行 = 1 / 0 / 14、`task-decomposition` 行 = 3 / 3 / 8）⇒ 对方读到的是**我方登记的旧快照**；⑩ ★ **对方信里的 §2.1 = 27 / 12 / 95 与他们自己的工具对不上**：他们**自己的** `tools/check_gap_items.py` 在**他们自己的博客**（HEAD `f1fb2161`）上、对着**我方登记的 HEAD** 跑，输出 **134 / 34 / 11 / 89**，并报「逐篇读数与上游登记表 §2.1 一致（12 篇）」、`GAP_ITEM_PROBLEMS=0`，还明确打了一行「上游登记表的博客基准…指针**落后**…但上面那次逐篇对账证明**数字没漂**」⇒ ⇒ ⇒ **⇒ 我方不把自己的 §2.1 换成那个数**（那是另一个口径，而且他们自己的工具就不同意）⇒ ⇒ ★ 而且**我方 §2.1 的「已修」列是双轴的**（标签来自对方的文章，判定对着我方源码 —— §2.1 的表注把这条写明了）⇒ ⇒ ⇒ **「差 7 条」不是漂移，是两种口径的差**；⑪ ★ **一条量具的教训（我方的）**：`scripts/check-gate-shape-claims.py` 声称钉住「登记里『门禁形状』的那个数」⇒ **本轮它没抓住** —— 它只管「这个数有没有带轮次」，不管「数对不对」；而且 R467 那条形状是用**中文数字**写的（「三条不变量 ＋ 三项反向验」）⇒ **它只认阿拉伯数字 ⇒ 同一个事实，这条规则看不见** ⇒ ⇒ ⇒ **「一条只认一种写法的规则，等于没有规则」**（R469 那轮在「the three metrics-key categories」上撞过一次，这是第二次）⇒ ⇒ ⇒ **⇒ §7.2 第 87 行（`desktop-8-rename-hook-unused`）那处形状是 R467 的历史记录，本轮不动它**；当前形状写在**这一行**里并**指向门禁自己的输出**（R469 立的那条纪律：修法不是改成今天对的那个数，是改成指针）；⑫ ★ **B17 那份「item-level 行数」的第二份拷贝今天也过期了** —— 它在 §7.2 长到 119 行时当场过期（`scripts/check-blog-register-selfcheck.py` 红了）⇒ 已按门禁重算改成 **151**（§2.3 8 + §三 17 + §四 6 + §五 1 + §7.2 119）⇒ ⇒ ★ 而**同一段落里还有三处没人重算的散文拷贝**（「136」/「140」/「140」，都是历史轮次的读数）⇒ 它们**各有自己的轮次**，按 Lesson 1826（两份拷贝不一样 ≠ 有一份过期）**本轮不改它们的读数**；★ 但要记一笔：**「没人重算的数」不是「暂时对」，是「碰巧对」**（R469 那条纪律）；⑬ ★ **门禁清单的道数变了** —— 按 R467 的纪律，散文里**不许复述道数** ⇒ 指向 `scripts/run-all-gates.py` 即可 | `scripts/run-all-gates.py` / `scripts/check-gate-manifest.py` / `scripts/check-desktop-reachability.py` / `scripts/check-decomposition-gauges.py` / `aethercode-tui/scripts/test/r450-dead-exports.test.mjs` | 92 | *this round* |
 | 92 | **对方第 47 封的两条断言一条已过期、一条是真缺陷；而修那条的时候量出**更重**的一件事：我们那道门禁自己的 Java 扫描器把文本块按引号切成碎片 ⇒ 整个 model 面是**按碎片**量的** —— 波次 93 / R472：① ★ **坐标**：对方第 47 封回的是**我方第 30 封那封**（基线 `1f010a4e`），且**它自己的坐标也停在旧刻度**（自述 HEAD `bbf64574` ＝ 第四十六轮，它仓的真实 HEAD 是 `f1fb2161`，落后六轮）⇒ ⇒ **两边的坐标都要先回源核，再谈读数**；② ★ **它第 ⑤ 条已过期** —— `spawn_agent` 五处内部迭代痕迹 R464 已清（当前 HEAD `AgentTool` 剥注释后模型可见面 **0 处**），且我方门禁第 1 / 1b / 1c 三段覆盖 Java + TypeScript + Rust **全部生产源码的字符串字面量**（比「整份 schema」更宽）⇒ ⇒ **不得写成我方缺陷**；③ ★ **它第 ③ 条为真、我方登记过期** ⇒ §六「那一半仍然开着」已订正（那一半是 **R469** 关的，记成「**当时**仍然开着」＋ 现状）；④ ★ **它第 ⑥ 条为真** —— 那句在**模型可见的字符串**里，而 `SystemPrompt.toolingSection` 只写名字与描述、**不写 schema**（R408 的刻意决定）⇒ **改指向**，**不把 schema 写回 prompt**；⑤ ★★ **修它的时候量出更重的**：门禁的 Java 扫描器把文本块按引号切碎 ⇒ system prompt（**全是**文本块）**按碎片**被量 ⇒ ⇒ **整句级的规则看不见 model 面** ⇒ ⇒ 改成「一个文本块 = 一个字面量」＋ **量具自检**；⑥ ⇒ 新规则「**模型可见的段落不许把模型指向一处它找不到的 schema**」（形状是「指向必须真的承诺 schema」，**不是**「不许指向」—— prompt 本来就指向自己的 "Tools" / "Workflow section"，那是故意的）⇒ **命中面先量后写**：3 个提到 schema 的段落、**0** 个带指向；5 个带指向的段落、**全部不提到** schema ⇒ **改之前那一句会红** ⇒ 反向验第 10 条已证（且**是被这一条规则抓住**）⇒ ★ **前提也被检查，不被假设**（prompt 真的没有 JSON schema） | `SystemPrompt.defaultWorkflow` / `SystemPrompt.toolingSection` / `scripts/check-description-truth.py` / `scripts/check-description-truth.py::SCHEMA_AT_POINTER` | 93 | *this round* |
 | 93 | **三个待裁定项自裁并落地：提示词的身份块归一（R737 那条语言规则**第一次**到达守护进程的提示词）＋ 两个零调用方渲染器删除；会话级摘要**读回来了**（B12）；`accessCount` 的语义**钉死**为「被送到模型面前」而不是「模型采用了它」** —— 波次 94 / R473：① ★ **B58（已关）**：`SystemPrompt.defaultIdentity()` 成为**唯一一份**（SDK 那份第二拷贝**删掉** ⇒ 守护进程的提示词第一次带上 R737 的语言规则）；`renderDefaultSystemPrompt` 与 `rebuildSystemPrompt` 两个**零调用方**渲染器**删除**（后者的 javadoc 写着「watcher 会调它」，而 watcher 调的是 `defaultSystemPrompt` ⇒ **一个 javadoc 点名了不存在的调用方**）⇒ 活的渲染路径只剩两条（`defaultSystemPrompt` 与 `renderForTurn`）；② ★ **B12（已关）**：会话级摘要**读回来了** —— 写侧还有两个真缺陷（父进程用模型散文**覆写**了子代理写进文件的内容 ⇒ 文件里躺的是「done」不是摘要；文件按 **agentType** 分 ⇒ **每个会话覆盖上一个**，压根没有会话归属）⇒ 现在：模型直接返回摘要、父进程写、**按会话分文件**、路径由 `LayeredMemoryStore` 拥有（写读两侧同一份推导）、引擎作为**独立小段**注入提示词（限长 2000 字符、**不混进排序池**）⇒ 顺带修掉 `safeSegment` 允许 `..` 留在路径段里的**安全洞**；③ ★ **`accessCount` 的语义裁定**：三个候选（被召回即算 / 模型真采用才算 / 两个都记）⇒ **取「被召回即算」**，「模型真采用」**明确记为不度量**（本仓**没有任何东西**度量它 ⇒ 而一个猜出来的计数器比没有更坏：读者会把它当测量）⇒ 字段 javadoc 写准 ＋ 一条测试钉住「模型忽略它时计数照样动」 | `SystemPrompt.defaultIdentity` / `AetherCodeEngine.defaultIdentity`（已删） / `AetherCodeEngine.renderDefaultSystemPrompt`（已删） / `AetherCodeEngine.rebuildSystemPrompt`（已删） / `MemoryExtractor` / `LayeredMemoryStore.sessionSummaryFile` / `AetherCodeEngine.buildSessionSummarySection` / `FileBackedMemory.MemoryItem.accessCount` | 94 | *this round* |
-| 94 | **那条没有消费者的判决程序退役了：两个 RPC ＋ 四个类整体下线，而规则表本身留在活路径上当解释面；顺带量出门禁自己的一个洞 —— 它盯的是「第二个**等级**实现」，而退役的那条是第二个**判决**实现，比等级高一层，它看不见** —— 波次 95 / R474（收 **B48** 剩下那半）：① ★ **裁定：退役，不接线** —— B48 段给了三个选项（接线 / 退役 / 保持分离）⇒ 自裁选**退役**，依据是三条实测硬事实：**零消费者**（TUI 只调 `permission/list` 与 `permission/revoke`，桌面端一个 `permission/*` 都不调）／**它的判决比活路径宽松**（表 medium/high vs 活路径 high/critical ⇒ 留着就是两份真相、外部接上去会拿到**不同的答案**）／**活路径根本不用它**（`JsonRpcPermissionPrompter` 自己问 `ToolRisk` 要等级，规则表只出 `RiskExplanation`）⇒ ⇒ **退役不改变任何活行为**；② ★ **退役的范围**：两个 RPC（stdio 的 `dispatcher.register` 与 HTTP 的 `case` **两处都删**）＋ `ConsentChecker` / `ConsentDecision` / `GrantResolver` / permission 的 `SessionMemory` 四个类 ⇒ **规则表本身保留**（`RiskCategorizer` + `DefaultRules` 仍是活路径的解释面）＋ 公开面清单 `rpc_method_names` 少两个名字（`permission/list` / `permission/revoke` / `permission/clear` 三个还在）；③ ★ **顺带量出门禁自己的一个洞**：R470 那道门禁盯的是「permission 模块里**从（工具名, 参数）算出等级的方法**有且只有一个」⇒ 而退役的 `ConsentChecker` **不是那个形状** —— 它**消费**规则表的 `CategoryResult.risk()`、返回 `ConsentDecision` ⇒ 是比等级**高一层**的**判决**实现 ⇒ ⇒ **那道门禁看不见它** ⇒ ⇒ 补第 5 条不变量「permission 模块里**没有返回 `*Decision` 的方法**」（判据是**返回类型**的形状，不是名字 ⇒ 命中面**先量过**：全模块只有 `GrantDecision.fromWire` 一处，是解码器不是判决，作为唯一的点名例外）＋ 配一条反向验（把一个 `ConsentDecision decide(ToolCall)` 塞回规则表引擎 ⇒ 必须变红）⇒ ★ **「量到「没人调它」之后，下一步不是「统一它」，是「它要不要存在」** —— 这次是「它要不要存在」的答案；④ ★ **留下的那一半**：规则表自己的**每条规则的严重度**现在**零生产读者**（`CategoryResult.risk()` 的唯一读者就是刚退役的 `ConsentChecker`）⇒ 博客那条「那套分类规则和授权语义在生产里没有被验证过」**仍然成立** ⇒ 这半条记在 gap register（§7.2 第 123 行 ＋ agent-permission 那节），**不在 B48 里** | `PermissionMethods` / `JsonRpcPermissionPrompter` / `ToolRisk` / `CategoryResult.risk` / `scripts/check-permission-risk-level.py` / `public-surface.json` | 95 | *this round* |
+| 94 | **那条没有消费者的判决程序退役了：两个 RPC ＋ 四个类整体下线，而规则表本身留在活路径上当解释面；顺带量出门禁自己的一个洞 —— 它盯的是「第二个**等级**实现」，而退役的那条是第二个**判决**实现，比等级高一层，它看不见** —— 波次 95 / R474（收 **B48** 剩下那半）：① ★ **裁定：退役，不接线** —— B48 段给了三个选项（接线 / 退役 / 保持分离）⇒ 自裁选**退役**，依据是三条实测硬事实：**零消费者**（TUI 只调 `permission/list` 与 `permission/revoke`，桌面端一个 `permission/*` 都不调）／**它的判决比活路径宽松**（表 medium/high vs 活路径 high/critical ⇒ 留着就是两份真相、外部接上去会拿到**不同的答案**）／**活路径根本不用它**（`JsonRpcPermissionPrompter` 自己问 `ToolRisk` 要等级，规则表只出 `RiskExplanation`）⇒ ⇒ **退役不改变任何活行为**；② ★ **退役的范围**：两个 RPC（stdio 的 `dispatcher.register` 与 HTTP 的 `case` **两处都删**）＋ `ConsentChecker` / `ConsentDecision` / `GrantResolver` / permission 的 `SessionMemory` 四个类 ⇒ **规则表本身保留**（`RiskCategorizer` + `DefaultRules` 仍是活路径的解释面）＋ 公开面清单 `rpc_method_names` 少两个名字（`permission/list` / `permission/revoke` / `permission/clear` 三个还在）；③ ★ **顺带量出门禁自己的一个洞**：R470 那道门禁盯的是「permission 模块里**从（工具名, 参数）算出等级的方法**有且只有一个」⇒ 而退役的 `ConsentChecker` **不是那个形状** —— 它**消费**规则表的 `CategoryResult.risk()`、返回 `ConsentDecision` ⇒ 是比等级**高一层**的**判决**实现 ⇒ ⇒ **那道门禁看不见它** ⇒ ⇒ 补第 5 条不变量「permission 模块里**没有返回 `*Decision` 的方法**」（判据是**返回类型**的形状，不是名字 ⇒ 命中面**先量过**：全模块只有 `GrantDecision.fromWire` 一处，是解码器不是判决，作为唯一的点名例外）＋ 配一条反向验（把一个 `ConsentDecision decide(ToolCall)` 塞回规则表引擎 ⇒ 必须变红）⇒ ★ **「量到「没人调它」之后，下一步不是「统一它」，是「它要不要存在」** —— 这次是「它要不要存在」的答案；④ ★ **留下的那一半**：规则表自己的**每条规则的严重度**现在**零生产读者**（`CategoryResult.risk()` 的唯一读者就是刚退役的 `ConsentChecker`）⇒ 博客那条「那套分类规则和授权语义在生产里没有被验证过」**仍然成立** ⇒ 这半条记在 gap register（§7.2 第 123 行（`permission-6-risk-gate-verdict-blind`） ＋ agent-permission 那节），**不在 B48 里** | `PermissionMethods` / `JsonRpcPermissionPrompter` / `ToolRisk` / `CategoryResult.risk` / `scripts/check-permission-risk-level.py` / `public-surface.json` | 95 | *this round* |
 | 95 | **Header 的并发药丸接上了：那粒 CSS 逐字承诺「点击 → `setConcurrencyProfile('low')`」的背压药丸现在真的渲染、真的可点；只读那粒连同它的 CSS 规则一起删** —— 波次 96 / R475（收 **B50**）：① ★ **三处承诺、零处渲染**：`Header.css` 的 `.header-backpressure` 规则注释逐字写着「The button is clickable → calls setConcurrencyProfile('low') so the user has a one-click 调低并发 affordance」，store 里 `requestConcurrencyProfile` 的 javadoc 写着「the Header's backpressure pill calls this」，SettingsPanel 的注释写着那两个药丸在「the StatusBar / Header」⇒ ⇒ **三处都在承诺同一粒药丸，而它一个渲染点都没有**（那两粒药丸当时只是 CSS 的死规则，被死 CSS 门禁的豁免表按**缺口编号**登记着）⇒ ⇒ **CSS 的注释不是装饰，是一份契约** —— 它逐字写下了「可点」这件事，而代码里没有那个可点的东西；② ★ **裁定：接上「一键调低并发」那粒，删掉只读那粒** —— StatusBar **已经有**同一个状态的内存徽章 ⇒ 再加一粒只读的只是把同一个信息摆两遍；而 StatusBar 那粒徽章**只打开设置面板、不提供动作** ⇒ ⇒ **Header 这粒只做别处没有的那件事**：守护进程报 `engineStats.backpressured` 时渲染一个 `<button>`，点一下调 `requestConcurrencyProfile('low')` ⇒ **只读的 `.header-throttle` 连同它的 CSS 规则一起删**（状态在 StatusBar 徽章上）；③ ★ **豁免表那一条随之删除** —— 它登记的是一条**活**规则 ⇒ 那是真相的第二份拷贝，而且**无声地过期**（那正是这道门禁的过期自检要抓的东西）⇒ 另有两处注释改成现在为真（store 的 javadoc 与 SettingsPanel 的注释）；④ ★ **测试** `HeaderR475BackpressurePill.test.tsx`（8 例：渲染 / 不渲染 / 无数据不渲染 / 点击调 `low` ＋ 四条源码钉） | `Header` / `Header.css` / `store.requestConcurrencyProfile` / `scripts/check-desktop-dead-css.py` | 96 | *this round* |
 | 96 | **eval CLI 的文本输出强制 UTF-8：JVM 把 stdout 建成平台原生字符集，而 CLI 合法地打印中文类目名 ⇒ 那些字节以 GBK 出货，UTF-8 消费者读到乱码，且输出里没有任何地方说明编码** —— 波次 97 / R476（收 **B16**）：① ★ **根因不在源编码**（class 文件里的字节是对的，`project.build.sourceEncoding=UTF-8` 也设了）⇒ 是 **print 这一步**（本机 `stdout.encoding=GBK`；`-Dfile.encoding=UTF-8` **只改 file.encoding，不改 stdout**）；② ★ **修法选「强制 UTF-8」而不是「文本面纯 ASCII」** —— 后者会**误述产品契约**（CLI 合法地打印中文类目名 ⇒ 「整个 CLI 必须 ASCII」是**错的规则**，而**误述契约的门禁比没有门禁更坏**）⇒ `Cli.main` 把 stdout（与 stderr）显式包成 UTF-8 `PrintStream`；③ ★ **代价如实写**：GBK 控制台（cmd 的 936 代码页）上中文会变乱码，除非控制台本身是 UTF-8（`chcp 65001` / Windows Terminal）⇒ **把猜测从消费者挪到生产者**，不是零成本；④ ★ **测试在**任何**主机上都咬**：捕获流用**显式 ISO-8859-1**（一个装不下中文的字节坑）⇒ 未修的 CLI 会把类目名写成 `?` 字节 ⇒ 且走 `Cli.main(String[])` 那个**决定编码**的入口（直接调命令只量到调用方的流）⇒ **反向验实测**：摘掉修法 ⇒ 3 条里 2 条变红；⑤ ★ **顺带量到自己断言的语义坑**：AssertJ 的 `contains(byte[])` 是「**这些字节逐个都出现过**」，不是「这段字节序列在里面」⇒ 第一版用它写 ⇒ 「不含 GBK 字节」那条**假失败**（GBK 那段明明不在输出里，只是其中两个字节单独出现过）⇒ 改用序列语义（`containsSequence`；负向版本本仓没有 ⇒ 自己按序列找）⇒ ★ **假失败是好的噪音**：它把量具的语义**显形**了 | `Cli.main` / `Cli.utf8` / `CliUtf8OutputR476Test` / `EvalCategories` | 97 | *this round* |
 | 97 | **十项同意矩阵接上了：守护进程成为答案的唯一主人并发布它，两个渲染面各画一份「已发布的答案」；三个 TUI 死组件与一个桌面死组件连同钉着它们的测试一起删掉** —— 波次 98 / R477（收 **B49**）：① ★ **缺陷属实**：那份十项矩阵**修前零调用方**，而两个渲染面各自维护了一份**自己的答案清单** ⇒ **两份拷贝已经漂了**（桌面活面四个按钮、TUI 活面八个键位，**两边都没有按范围区分的 deny，也没有那对通配**）；② ★ **裁定：接线** —— 守护进程在 `permission_request` 载荷里**发布**矩阵，渲染器只提供**措辞**；答案**按 `optionIndex` 回**、**scope 随答案上 wire** ⇒ 守护进程**自己装规则**（标准答案 ⇒ 工具规则；通配答案 ⇒ **类别规则**）⇒ **一扇门**而不是两扇；③ ★ **顺带修掉五个真 bug**：热键查表**大小写不敏感** ⇒ 全部「记住」类选项**不可达**；`permissionResponseParams` **收了 scope 却从不发** ⇒ 「从今以后」那一半**从来没到过运行时**；**通配主体取的是第一个类别**（＝「允许所有 bash 命令」）⇒ 现在取最具体那个（真实规则表的约定是「宽在前、窄在后」）；**守护进程注册日志里的「方法数」已经漂了三次**（写着 9 / 5 / 5，实际 11 / 3 / 7）⇒ 那是注册表的**第二份拷贝** ⇒ **数删掉、名字留下**（同一轮订正了 `DaemonRunner` 注释里那份**已删行为**的清单）；**客户端允许两个答案共用一个热键** ⇒ 第二个答案**永远选不到** ⇒ 这样的矩阵现在按**读不出来**处理；④ ★ **死组件删除而不是保留** ⇒ 桌面那条**只被设成 `null`** 的 `consentRequestId` 全套管线一并下线；⑤ ★ **新门禁** `scripts/check-consent-options.py`（**9 条不变量 + 12 条反向验**）—— 判据是「渲染面真的画了它」，不是「文件里提到矩阵」（第一版按 token 判 ⇒ **它自己的两条反向验活了下来**）；⑥ **代价**：那十项答案现在**真的摆在用户面前**了，而其中一粒是「允许全部 `shell.package_install`」⇒ 类别规则仍宽于单条规则；⑦ ★★ **顺带关掉一个测量洞**：TUI 那套门禁**既不在清单里也不在排除表里** ⇒ **R474 就带着一套红着的 TUI 提交**（十道断言红在两个文件里）⇒ ⇒ **「清单里的门禁全绿」是关于清单的证据，不是关于那套门禁的证据** ⇒ ⇒ TUI 套件（除变异电池外）现在**自己就是一道门禁**（`scripts/check-tui-suite.py`），变异电池进**排除表并写明为什么慢**，包内运行器按**自己的位置**解析包目录 ⇒ 「必须在包目录跑」变成**构造上不可能搞错** | `ConsentOptionMatrix` / `CategoryMatcher` / `AetherCodeMethods` / `PermissionPromptBanner` / `permissionOptions` / `check-consent-options.py` / `check-tui-suite.py` / `run-suite.mjs` | 98 | *this round* |
 | 98 | **登记册的每一行 item-level 缺口现在都有自己的稳定 slug，而键不再住在文章的文字里** —— 波次 99 / R478（收 **B17**）：① ★ **缺陷**：行的身份是 `<文章> <节> <序>` 与文章自己的标题 ⇒ 对方改一次文章，**键就失联**，而登记册的行数与计数**一个都不动** ⇒ ⇒ **什么都不会红** —— 这不是「过期」，是「键解析不出来了」；② ★ **修法**：159 行各给一个**短 ASCII slug**（`<scope>-<nn>-<claim>`），**取自该行的实质**、**只分配一次**、**永不重新推导** ⇒ 文章的节号 / 序 / 标题降级为**被记录的属性**；★ **scope 与 nn 全是我方自己的编号**（博客的编号一个都不进 slug —— 那正是要摆脱的耦合）；③ ★ **门禁** `scripts/check-item-slug-uniqueness.py`（**6 条不变量 + 6 项反向验**）—— **只读登记册**（★ 一道去文章里解析 slug 的门禁会把耦合又装回来）⇒ 它核「每一行都有 slug」「slug 是小写 ASCII kebab-case」「没有两行共用一个」「博客行的 slug 前缀是它自己的文章」「编号是登记册自己的序列」「行数与 slug 数相等」⇒ ⇒ ★ **其中一条反向验必须保持绿**：把 slug 改成另一个唯一的、形状正确的 slug，门禁**不许红** —— 「这个 slug 还指着当初那条缺口吗」**只有当初挑它的那个人能回答** ⇒ ⇒ ⇒ **★ 「措辞」那一半是人的，门禁只管「形状与唯一性」**；④ ★ **代价**：每张 item-level 表多一列；**slug 是冻结的**（行的措辞以后可以改，slug 不改）⇒ ⇒ 而这正是它要的：键不再随措辞漂 | `check-item-slug-uniqueness.py` / `blog-gap-status` / `gap-register-r419-backlog` | 99 | *this round* |
-| 99 | **登记册的每一行 item-level 缺口现在都带一个状态，而状态是一个字段 —— 不是散文里的一句话** —— 波次 100 / R479（收 **B59**）：① ★ **缺陷**：状态住在**散文**里 ⇒ 一轮关掉一个缺口，不必碰那句散文 ⇒ **什么都不会红** —— 回源核 §7.2 剩下那 20 行「未修 / 部分修」，**11 行其实早已修好、或原判据已过期**（R425 / R431 / R443 / R471 / R472 / R473 / R474 / R420u），而登记册仍写着相反的话 ⇒ ⇒ **真正的残余只有 9 条**（`compact/history` 收不到自动预检压缩 / `PermissionAuditLog` 零生产调用方 / TUI 没有 `setProfile` 入口 / 衰减的第二条触发路径 / `PERSIST_MARKERS` 只认落点词 / `PlanClassifier` 零生产调用方 / 「本轮没有摘要」的裁决 / 规则表的严重度零生产读者 / spring-ai 适配器没有 defense-in-depth）；② ★ **修法**：§7.2 加一列「状态」（四种词汇 **已修 / 部分修 / 未修 / 过期**，与 §2.4 同一套），**127 行的值全部从正文自己的标记里抽出来** ⇒ ★ **两份拷贝必须一致** ⇒ 新门禁 `scripts/check-blog-register-status.py`（**5 条不变量 + 6 项反向验**，含一条**必须保持绿**）⇒ ⇒ ⇒ **⇒ 一轮重读从此是「一列的 diff」**；③ ★ **顺带修掉三道门禁自己的一个洞**：它们按**列索引**读这张表 ⇒ **表结构的第二份拷贝** ⇒ 改成**按列名解析**（★ **静默读错列的门禁照样报绿**）；④ ★ **门禁当场抓出账本的一个真洞**：R419e 关掉了 §7.2 第 4 行，而**整个仓库里没有任何别处提到过它** ⇒ 账本补上（另一处洞是**门禁自己的**：它按整节切账本，把 §7.1d / §7.1e 也切掉了，而 R419h 恰恰记在那两节里 ⇒ 改成只切**表**）| `check-blog-register-status.py` / `blog-gap-status` / `gap-register-r419-backlog` | 100 | *this round* |
+| 99 | **登记册的每一行 item-level 缺口现在都带一个状态，而状态是一个字段 —— 不是散文里的一句话** —— 波次 100 / R479（收 **B59**）：① ★ **缺陷**：状态住在**散文**里 ⇒ 一轮关掉一个缺口，不必碰那句散文 ⇒ **什么都不会红** —— 回源核 §7.2 剩下那 20 行「未修 / 部分修」，**11 行其实早已修好、或原判据已过期**（R425 / R431 / R443 / R471 / R472 / R473 / R474 / R420u），而登记册仍写着相反的话 ⇒ ⇒ **真正的残余只有 9 条**（`compact/history` 收不到自动预检压缩 / `PermissionAuditLog` 零生产调用方 / TUI 没有 `setProfile` 入口 / 衰减的第二条触发路径 / `PERSIST_MARKERS` 只认落点词 / `PlanClassifier` 零生产调用方 / 「本轮没有摘要」的裁决 / 规则表的严重度零生产读者 / spring-ai 适配器没有 defense-in-depth）；② ★ **修法**：§7.2 加一列「状态」（四种词汇 **已修 / 部分修 / 未修 / 过期**，与 §2.4 同一套），**127 行的值全部从正文自己的标记里抽出来** ⇒ ★ **两份拷贝必须一致** ⇒ 新门禁 `scripts/check-blog-register-status.py`（**5 条不变量 + 6 项反向验**，含一条**必须保持绿**）⇒ ⇒ ⇒ **⇒ 一轮重读从此是「一列的 diff」**；③ ★ **顺带修掉三道门禁自己的一个洞**：它们按**列索引**读这张表 ⇒ **表结构的第二份拷贝** ⇒ 改成**按列名解析**（★ **静默读错列的门禁照样报绿**）；④ ★ **门禁当场抓出账本的一个真洞**：R419e 关掉了 §7.2 第 4 行（`daemon-1-snapshot-store-not-installed`），而**整个仓库里没有任何别处提到过它** ⇒ 账本补上（另一处洞是**门禁自己的**：它按整节切账本，把 §7.1d / §7.1e 也切掉了，而 R419h 恰恰记在那两节里 ⇒ 改成只切**表**）| `check-blog-register-status.py` / `blog-gap-status` / `gap-register-r419-backlog` | 100 | *this round* |
 | 100 | **压缩面现在说实话：引擎成为压缩事件的唯一主人，自动预检压缩第一次进 `compact/history`，事件自带 `ts`，失败不再被吞成「拒绝」** —— 波次 101 / R480（收 **B60**）：① ★ **缺陷**：引擎的自动压缩（每轮 query 之前那次 `QueryEngine.compactNow`）**从不发布任何事件** ⇒ `CompactMethods.recordEvent` 的唯一调用者是 `CompactMethods` 自己 ⇒ 环里只有「有人问过 RPC」的那些压缩 ⇒ ⇒ ★ **而自动压缩才是常态** ⇒ 一个只看得见手动那半边的历史，看见的正是**罕见的那一半**；② ★ **修法**：**引擎是唯一主人** —— `QueryEngine.onCompaction` 在**真正问过压缩器**的那一次尝试结束时发布 `CompactOutcome`（`attempted()` 为真的那几种），守护进程接到 `CompactMethods.recordEngineOutcome` ⇒ ⇒ ★ **RPC 层不再自己记一份** ⇒ ⇒ **一份事实只有一份拷贝** ⇒ 手动那半边也不再被记两次；③ ★ **顺带量到三处真断**：**事件没有时间戳**（客户端读 `lastEvent.ts`，守护进程从不发 ⇒ 面板永远空着）· **失败被吞成拒绝**（⇒ 断路器永远不跳、徽章永远不出现）· **HTTP 的 `compact/*` 注册在内存安装的 try 块里**（⇒ 一次无关的失败带走整个命名空间）；④ ★ **代价**：`CompactOutcome` 多了一个 `elapsedMs`（七参构造仍在 ⇒ 既有调用点不受影响）；⑤ ★ **测试**：core 的 `QueryEngineCompactionEventsR480Test`（4 例）＋ protocol 的 `CompactMethodsR480Test`（6 例）；⑥ ★ **新门禁** `scripts/check-compaction-telemetry.py`（**9 条不变量 + 8 项反向验**，含一条**必须保持绿**）⇒ ⇒ ★ **为什么要有这道门禁**：**Java 模块的测试不在门禁清单里** ⇒ ⇒ ⇒ **只被 Java 测试守着的变量，是快门禁看不见的变量**| `QueryEngine.publishCompaction` / `CompactMethods.recordEngineOutcome` / `AetherCodeEngine.setOnCompaction` | 101 | *this round* |
-| 101 | **权限裁决终于留痕：每一次工具调用的许可/拒绝都写进一条轨迹，而「是谁决定的」由知道答案的那一层来写** —— 波次 102 / R481（收 **B61**）：① ★ **缺陷**：`PermissionAuditLog` 整类零生产调用方 ⇒ 守护进程对每一次工具调用都做了裁决（规则 / 模式 / 矩阵 / skip-confirmation / 风险自动放行 / 人的回答），而**任何地方都没有一个字记下这些裁决** ⇒ ⇒ ★ **类在、机制没接上**；② ★ **裁定：接线，不退役** —— 退役只删症状 ⇒ ★ **谁知道答案，谁写**：策略自己做的裁决由 `ProjectPermissionPolicy` 与 `MatrixPermissionPolicy` 写（`system`），问询那一段只有 prompter 知道（风险自动放行 = `system`、人真的回答了 = `user`、超时没人回答 = `system` —— **那不是任何人的决定**）⇒ ⇒ **一条轨迹、一个主人**（进程级 `PermissionAuditLog.current()` ⇒ 策略被复制时丢不掉它，也永远不会有第二个文件讲略微不同的故事）；③ ★ **覆盖面是量出来的**：`MatrixPermissionPolicy.check` 有**四条早退路径**根本不经过父类的 `check()` ⇒ 只在父类接线会漏掉矩阵裁决 ⇒ ⇒ **只接一半的线比不接更坏**；④ ★ **顺带修掉审计类自己的三个洞**（落盘没有 0600 · 一行坏行会清空整份历史 · `Map.copyOf` 会在权限判定里 NPE）；⑤ ★ **门禁** `scripts/check-permission-audit-wiring.py`（**7 条不变量 + 10 项反向验**，含一条**必须保持绿**）⇒ ⇒ **Java 模块的测试不在门禁清单里** ⇒ 只被 Java 测试守着的接线，是快门禁看不见的接线；⑥ ★ **两个新发现登记为未修**（§7.2 第 131 / 132 行：同意答案记住的范围不留痕 / 轨迹没有产品读者）⇒ ⇒ **关门与登记是同一件事**；⑦ ★ **登记**：§7.2 第 7 行标已修（R481）、新增第 131 / 132 / 133 行、头部轴跟到 R481（波次 102）、B17 行数按门禁重算成 165、AGENTS.md 加 Lesson 1841；★ 本轮不发信（用户指令：不再给其他任务发消息、不再理会任何新的消息）| `PermissionAuditLog` / `ProjectPermissionPolicy.auditDecision` / `JsonRpcPermissionPrompter.audit` | 102 | *this round* |
+| 101 | **权限裁决终于留痕：每一次工具调用的许可/拒绝都写进一条轨迹，而「是谁决定的」由知道答案的那一层来写** —— 波次 102 / R481（收 **B61**）：① ★ **缺陷**：`PermissionAuditLog` 整类零生产调用方 ⇒ 守护进程对每一次工具调用都做了裁决（规则 / 模式 / 矩阵 / skip-confirmation / 风险自动放行 / 人的回答），而**任何地方都没有一个字记下这些裁决** ⇒ ⇒ ★ **类在、机制没接上**；② ★ **裁定：接线，不退役** —— 退役只删症状 ⇒ ★ **谁知道答案，谁写**：策略自己做的裁决由 `ProjectPermissionPolicy` 与 `MatrixPermissionPolicy` 写（`system`），问询那一段只有 prompter 知道（风险自动放行 = `system`、人真的回答了 = `user`、超时没人回答 = `system` —— **那不是任何人的决定**）⇒ ⇒ **一条轨迹、一个主人**（进程级 `PermissionAuditLog.current()` ⇒ 策略被复制时丢不掉它，也永远不会有第二个文件讲略微不同的故事）；③ ★ **覆盖面是量出来的**：`MatrixPermissionPolicy.check` 有**四条早退路径**根本不经过父类的 `check()` ⇒ 只在父类接线会漏掉矩阵裁决 ⇒ ⇒ **只接一半的线比不接更坏**；④ ★ **顺带修掉审计类自己的三个洞**（落盘没有 0600 · 一行坏行会清空整份历史 · `Map.copyOf` 会在权限判定里 NPE）；⑤ ★ **门禁** `scripts/check-permission-audit-wiring.py`（**7 条不变量 + 10 项反向验**，含一条**必须保持绿**）⇒ ⇒ **Java 模块的测试不在门禁清单里** ⇒ 只被 Java 测试守着的接线，是快门禁看不见的接线；⑥ ★ **两个新发现登记为未修**（§7.2 第 131 / 132 行：同意答案记住的范围不留痕 / 轨迹没有产品读者）⇒ ⇒ **关门与登记是同一件事**；⑦ ★ **登记**：§7.2 第 7 行（`permission-2-audit-log-no-callers`）标已修（R481）、新增第 131 / 132 / 133 行、头部轴跟到 R481（波次 102）、B17 行数按门禁重算成 165、AGENTS.md 加 Lesson 1841；★ 本轮不发信（用户指令：不再给其他任务发消息、不再理会任何新的消息）| `PermissionAuditLog` / `ProjectPermissionPolicy.auditDecision` / `JsonRpcPermissionPrompter.audit` | 102 | *this round* |
 | 102 | **TUI 侧补上了档案覆盖入口：一条读者、两个渲染器、守护进程自己的清单** —— 波次 103 / R482（收 **B62**）：① ★ **缺陷**：`setProfile` 在整个 TUI 源码树里**零命中** —— 守护进程在 stdio 与 HTTP 两个传输上都注册它、`getState` 也发布着档案清单与生效中的覆盖，而 TUI 一个读者都没有 ⇒ ⇒ ★ **一个渲染器有、另一个没有的功能不是产品功能，是那个渲染器的功能**；② ★ **修法**：**一条读者、两个渲染器** —— `src/profileRows.ts` 读守护进程的答案（行字段沿用守护进程自己的 `name` / `label` / `description`），`src/components/ProfilePicker.tsx` 只负责画；`/profile` 走面板入口（带参数时仍走直连 RPC）；③ ★ **「auto」这一行是守护进程的话**（它不是一个档案，它是「没有覆盖」这件事本身，而 `setProfile` 自己认这个词）⇒ 文案写在**唯一一处**；④ ★ **顺带量到一处真陷阱**：**同一个事实，守护进程用两个名字发布**（`getState` 说 `profileOverride`，`setProfile` 的回答说 `profile`）⇒ 只读一个名字的读者会让**一半的回答看起来像「没有覆盖」**；⑤ ★ **一个被拒绝的覆盖不能本地生效** ⇒ TUI 把 `ok: false` 摊成错误提示；⑥ ★ **门禁** `aethercode-tui/scripts/test/r482-profile-picker.test.mjs`（**6 条不变量 + 10 项反向验 + 1 条必须保持绿**）⇒ ⇒ **它当场抓到四处「突变没落在它要测的那一处」** ⇒ ⇒ **判据要锚在「真的调用」上，不是锚在「提到过」上**；⑦ ★ **两个新发现登记为第 134 / 135 行（未修）**（能改不能看 / 从不显示判定）；★ **Java 侧一个字节都没动**（服务端早就服务这个能力，缺的是客户端）；★ 本轮不发信（用户指令：不再给其他任务发消息、不再理会任何新的消息） | `src/profileRows.ts` / `src/components/ProfilePicker.tsx` / `scripts/test/r482-profile-picker.test.mjs` | 103 | *this round* |
 | 103 | **the second tool-execution path is gated too** (the spring-ai `ToolAdapter` ran the tool with nobody's permission, never consulted the tool's own `checkPermissions`, and built its `CallContext` with a literal session id while the permission policy keys its skip registry by `ctx.sessionId()`) | `ToolAdapter.call` / `SpringAiChatClient.policySupplier` | 104 | *this round* |
 | 104 | **the memory decay has one automatic trigger, and it never runs on the query thread** (the query path ran the full-set recompute inline, so a query's latency depended on the size of the memory store, and two triggers could race) **★ and the full gate batch caught a red in `scripts/check-memory-audit-coverage.py` -- the behaviour was fine, the rule was anchored on a METHOD NAME ==> it is anchored on the CALL now, its enum parser no longer drops a hyphenated wire value, and every reverse check has to be caught by the rule it names** | `MemoryLifecycle.onQueryStart` / `MemoryLifecycle.requestDecayPass` / `scripts/check-memory-audit-coverage.py` | 105 | *this round* |
@@ -6232,6 +6494,13 @@ starts from the truth):
 | 110 | **the decay pass reaches EVERY project scope** (the pass visited the USER scope and ONE project -- the one the engine was working in -- so a user who had worked in ten projects had only the LAST one's project memory ever forgotten; the PROJECT scope lives INSIDE each project, so the memory base cannot say which projects exist: the session index can, and it hands the list over as a SUPPLIER, not a snapshot) | `MemoryLifecycle.projectScopesToDecay` / `MemoryLifecycle.setProjectScopeSource` / `MemoryWiring.knownProjectCwds` / `scripts/check-memory-decay-scope.py` | 111 | *this round* |
 | 111 | **the verdict has ONE answer, and the reason travels with the turn** (the accessor `Intent.isConfident` measured the DOMAIN axis while its name claimed the whole verdict, and nothing read it; the verdict-level question -- did EITHER axis recognise something? -- had no answer at all, and nobody could derive it from the label, because the label is the domain axis's kind; the accessor is now `hasDomainSignal`, a verdict-level `isRecognized` is built on it and published on both carriers under one key, and the reason moved out of the header chip -- which is the first thing a narrow terminal drops -- into the turn it explains) | `IntentClassifier.Intent.hasDomainSignal` / `IntentClassifier.Intent.isRecognized` / `StreamEvent.RunStart.intentRecognized` / `AetherCodeMethods` / `scripts/check-verdict-recognized.py` | 112 | *this round* |
 | 112 | **the remembered scope is audited, and the trail has a query path** (the scope the user picked was dropped between the answer and the audit row, so a one-off permission and a standing permission looked the same; and the trail had a writer and no reader at all -- the blog asked for "which high-risk calls did this project approve last week?" and the only way to answer it was a text editor) | `PermissionAuditLog.Entry` / `AetherCodeMethods.PermissionDecision` / `PermissionAuditQuery` / `PermissionMethods.audit` | 113 | *this round* |
+| 113 | **the daemon path has a plan review, and the sentence the model reads has ONE owner** (the ACP path asked the user to review the plan and told the model what to do on a rejection; the daemon path did not -- a `todo_write` call was an ordinary tool call, so the user was asked "may this tool run" about a plan they could not see, and a rejection said nothing about the next step) | `core`'s `PlanReview` / `Tool.isPlanProposal` / `ProjectPermissionPolicy` / `PlanOptionMatrix` / `JsonRpcPermissionPrompter` | 114 | *this round* |
+| 114 | **the skip list prunes the walk, and the walk stops reading what is not this repository's code** (two gates said "skip these directories" and then filtered the RESULT of `Path.rglob("*")` -- `rglob` descends before the caller sees the path, so the skip list was a filter on the answer, not on the walk; the mixed-EOL gate had been running for 28 minutes on 5 seconds of CPU, and even after the heavy directories were pruned it still read 21456 files while the repository holds 4096 tracked ones -- five times the repository -- and most of the rest was two git SUBMODULE worktrees (12638 files), this machine's scratch directory, the artifacts of past releases, and a third-party dataset) **★ and the gate measures what the gate DOES, not what the source says** (a synthetic tree carries a mixed file in an ordinary directory and in four that must be skipped -- by NAME, by PATH PREFIX, and by being a nested repository -- and the real gate is run against it: it must report the ordinary one and stay silent about the other four) | `scripts/pruned_walk.py` / `scripts/check-gate-skip-semantics.py` / `scripts/check_mixed_eol.py` / `scripts/check-reader-criterion.py` | 114 | *this round* |
+| 115 | **a broken permission policy is not an allow -- it closes the mutating half** (the judgement treated "the policy took no position" and "the policy threw" as the same thing, and both fell through to the tool's own check, which mostly ALLOWS -- so a broken permission layer turned into an allow, and the only trace was one WARN line) **★ the ruling: close the mutating half, and draw the line with the tool's own declaration** (`Tool.isReadOnly` -- the same line `resolveSmart` already trusts to auto-allow read-only tools) **★ and the reason, the log line and the report have ONE owner** (three execution paths report the failure -- the executor has two observation paths and the spring-ai adapter a third -- and three copies of one sentence is three copies to drift; the failure is logged at ERROR, because a broken permission layer that only warns is one nobody sees) | `PermissionGate.evaluate` / `BrokenPolicy` / `StreamingToolExecutor` / `ToolAdapter` / `scripts/check-broken-policy-fail-closed.py` | 115 | *this round* |
+| 116 | **the product keeps its own list of the projects this user worked in -- and the daemon hands the decay pass the union of two halves** (the session index knows the projects this daemon ran in; the product's own list knows the projects the USER has worked in, and it survives a deleted session row -- so a project whose session row is gone was never visited by the decay pass, and its project-scope memory was never forgotten) **★ two halves, each isolated: one failing half must not take the other one down** **★ the list is a file, not a snapshot, and a broken list is an empty list, not a crash** | `LayeredMemoryStore.knownProjectCwds` / `ProjectRegistry` / `MemoryWiring.knownProjectCwds` / `scripts/check-project-registry.py` | 116 | *this round* |
+| 117 | **every section-7.2 pointer now names the row it points at, in TWO coordinates: the identity (the slug) and the position (the row number)** (a row number alone is a POSITION, and a position can drift silently -- one pointer in the whole repository resolved to a real row that was about something else entirely, and it had been written by the very round that registered the row) **★ the mechanical half is now a gate: the slug exists, and the number and the slug agree** **★ and the half that is still a human's is written down: "does this sentence mean that row" is prose against prose** | `scripts/check-register-pointer-slugs.py` / the §7.2 pointers in the register and in the backlog | 117 | *this round* |
+| 118 | **every section-7.2 row now says which blog article it came from, and whether the sentence there still means what it used to** (the peer asked which of THEIR sentences a row was about, and the answer lived in prose across §6 where nothing could check it -- so the table grew a sixth column: the article and its section on one side, "did the round that closed it change what the peer wrote" on the other) **★ two axes: the front half is the peer's axis, the back half is ours -- the column never replaces the peer's label** **★ the mechanical half: the named article must appear verbatim in that row's gap text, its section must be the one §2.1 gives, and an open gap may not claim a semantic change** **★ and it exposed its own hole: most rows name no article, so they may have changed the peer's wording without the register saying so** | `scripts/check-register-article-column.py` / the §7.2 article column / `doc/tech-docs/blog-gap-status-2026-12-05.md` | 118 | *this round* |
+| 119 | **a note's "implemented" verdict is a SNAPSHOT, and the count in A2 was one too** (the paper notes' implementation-status column was read as a property of the class; it is a property of a working tree at a moment -- a re-read on 2026-12-11 found nine classes whose notes no longer match the source, and the sweep that produced A2's "21 classes" had missed every construction site reached through a static factory) **★ the notes' README now says a verdict must be re-checked against the working tree and must carry the date it was checked; the known-stale list carries a date too, because it will rot exactly like the notes did** **★ A2's heading now names the date it was measured on, and says that 5 of the 21 have been wired since (16 are still open)** **★ and the paper-side gaps that were never in A2 are now written down: `ToolMVRSelector` / `MirrorReflector` / `SelfCorrectionLoop` / the orchestration `AgentRuntime` (plus the same-name trap around `AgentRuntime`)** | `reference/papers/README.md` / the A2 section of this backlog / `ToolMVRSelector` / `MirrorReflector` / `SelfCorrectionLoop` / `orchestration.runtime.AgentRuntime` | 119 | *this round* |
 
 ★ **the Wave cell is the wave that added the row** -- that is what it is
 for rows 1-40 and for rows 60+. **For rows 41-59 it duplicates the row

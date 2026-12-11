@@ -168,6 +168,49 @@
    styles below stay — they still render whenever
    a permission request is pending. */
 
+/* ★ R493: THE PLAN THE USER IS APPROVING ★ the plan is a list, not a
+   blob of JSON: the user is being asked whether this is the plan they
+   want, and each item has to be readable on its own. The status sits in
+   its own column so the items line up, and the sub-tasks are indented
+   under the item they belong to (a sub-task is a detail of an item,
+   not a separate thing to approve). */
+.perm-banner-plan {
+  list-style: none;
+  margin: 2px 0 0 0;
+  padding: 4px 8px;
+  background: rgba(0, 0, 0, 0.25);
+  border-radius: 3px;
+  max-width: 100%;
+  max-height: 140px;
+  overflow-y: auto;
+}
+
+.perm-banner-plan li {
+  display: flex;
+  align-items: baseline;
+  gap: 6px;
+  padding: 1px 0;
+}
+
+.perm-banner-plan-status {
+  font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+  font-size: 10px;
+  color: var(--text-dim);
+  flex: 0 0 84px;
+}
+
+.perm-banner-plan-content {
+  color: var(--text);
+  word-break: break-word;
+}
+
+.perm-banner-plan-sub {
+  color: var(--text-dim);
+  font-size: 11px;
+  padding-left: 90px;
+  word-break: break-word;
+}
+
 /* ★ R477: the consent matrix's buttons ★ the daemon publishes up to
    ten answers (once / session / project / user, each with an allow and
    a deny, plus the category wildcard pair).  Ten buttons do not fit on

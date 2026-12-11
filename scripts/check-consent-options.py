@@ -472,8 +472,13 @@ REVERSE_MUTATIONS = [
      "does NOT publish"),
     ("2. the matrix loses its production caller",
      PROMTER,
-     "List<ConsentOption> options = ConsentOptionMatrix.build(cat, projectId);",
-     "List<ConsentOption> options = List.of();",
+     # R493: the caller became a TERNARY (plan review vs consent), so the
+     # anchor is the LINE that names the consent matrix -- not the first
+     # line of the expression.  Anchoring on the first line would leave
+     # `ConsentOptionMatrix.build(` alive on the next line, the gate would
+     # still see a production caller, and this mutation would SURVIVE.
+     ": ConsentOptionMatrix.build(cat, projectId);",
+     ": List.of();",
      "NO production caller"),
     ("3. the desktop stops rendering the published matrix",
      DESKTOP_BANNER,
