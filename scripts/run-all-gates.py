@@ -143,6 +143,8 @@ GATES = [
      "every section-7.2 pointer names the row it points at, in two coordinates"),
     ("scripts/check-register-article-column.py", "python",
      "every section-7.2 row names the blog article it came from, and an open gap claims no change"),
+    ("scripts/check-register-peer-claims.py", "python",
+     "every claim the register makes about the blog's articles is still true at the recorded baseline"),
     ("scripts/check-intent-capability-axis.py", "python",
      "the deliverable's form is a second signal, and it stays one"),
     ("scripts/check-verdict-surface.py", "python",
