@@ -1342,6 +1342,7 @@ public final class HttpJsonRpcServer {
             case "memory/readProjectMemory"      -> routeMemory(m -> m.readProjectMemory(params));
             case "memory/compact"                -> routeMemory(m -> m.compact(params));
             case "memory/switchProject"          -> routeMemory(m -> m.switchProject(params));
+            case "memory/recallProbe"             -> routeMemory(m -> m.recallProbe(params)); // R504
 
             // --- R419s (B9): ensemble/run over HTTP+WS ----------------------
             // Wired by DaemonRunner alongside the stdio registration. The

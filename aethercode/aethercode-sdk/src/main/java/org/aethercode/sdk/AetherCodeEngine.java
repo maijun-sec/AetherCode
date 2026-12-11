@@ -805,20 +805,24 @@ public class AetherCodeEngine implements Subagent.SubagentEngine {
                     new org.aethercode.hooks.builtin.PhaseBudgetHook(this.phaseTracker));
         }
         // if the caller set a contextWindow and didn't supply a custom
-        // compactor, build an AutoCompact wrapped in AutoCompactAdapter so
-        // the engine's core Compactor interface is satisfied. The adapter
-        // bridges AutoCompact's Result-returning compact() to the
-        // List<Message> contract that Compactor demands. We resolve the
-        // compactor into a local first because `compactor` is a final
-        // field and the compiler rejects the two-step assignment pattern
-        // (this.compactor = b.compactor; if (null) this.compactor = ...).
+        // compactor, build the DEFAULT compaction chain so the engine's
+        // core Compactor interface is satisfied. R504: that chain is
+        // StructuredCompactor8 (or StructuredCompactor when
+        // AETHERCODE_COMPACTOR=v7) wrapped in a SlidingWindowCompactor.
+        // The comment used to name the AutoCompact / AutoCompactAdapter
+        // pair instead -- neither has a production construction site,
+        // so a reader following it would configure a path that does not
+        // run. We resolve the compactor into a local first because
+        // `compactor` is a final field and the compiler rejects the
+        // two-step assignment pattern (this.compactor = b.compactor;
+        // if (null) this.compactor = ...).
         Compactor resolvedCompactor = b.compactor;
         // R720-A3: the pre-R720 condition skipped building
         // a default compactor when the caller didn't pass
         // a non-zero contextWindow. The boot path (CLI
         // Main.java) only sets contextWindow from
-        // --context-window (default 0 = "use AutoCompact's
-        // 200K default"), so the typical daemon-launched
+        // --context-window (default 0 = "use the default
+        // 200K window"), so the typical daemon-launched
         // engine has contextWindow=0 and therefore no
         // compactor at all. The chain that followed: empty
         // compactor → runPreFlightCompact returns at the
@@ -830,7 +834,7 @@ public class AetherCodeEngine implements Subagent.SubagentEngine {
         // guard so the default-build block runs whenever
         // the caller didn't pass an explicit compactor.
         // The {@code ctx} variable below falls back to 200K
-        // (= AutoCompact.DEFAULT_EFFECTIVE_CAP_TOKENS) when
+        // (= CompactConfig.DEFAULT_EFFECTIVE_CAP_TOKENS) when
         // the boot path left contextWindow=0, matching
         // resolveCompactConfig's same fallback so the
         // engine's effective cap agrees with the pre-flight
@@ -842,7 +846,7 @@ public class AetherCodeEngine implements Subagent.SubagentEngine {
                             + " — building default StructuredCompactor8+SlidingWindow");
             int ctx = b.contextWindow > 0
                     ? b.contextWindow
-                    : 200_000; // matches AutoCompact.DEFAULT_EFFECTIVE_CAP_TOKENS
+                    : org.aethercode.core.compact.CompactConfig.DEFAULT_EFFECTIVE_CAP_TOKENS;
             // R718-G: lower buffer / maxIn. The user picked
             // 200K as the attention sweet spot ("最优的推理
             // 肯定不是 100w 的上下文, 而是 50w 左右的样子").
@@ -5049,29 +5053,13 @@ public class AetherCodeEngine implements Subagent.SubagentEngine {
     private String buildUnifiedMemorySection(String userInput) {
         if (memoryRecall == null || memoryLifecycle == null) return "";
         try {
-            // The "agent type" is the model id by default. The same memory
-            // file is shared across all models of the same family.
-            String agentType = appState.mainLoopModel() == null
-                    ? "default" : appState.mainLoopModel();
             java.util.List<java.nio.file.Path> surfaced = new ArrayList<>(
                     appState.surfacedMemories());
-            List<org.aethercode.memory.MemoryRanker.Candidate> pool = new ArrayList<>();
-            for (org.aethercode.memory.MemoryScope scope : org.aethercode.memory.MemoryScope.values()) {
-                // AUTO resolves to USER / PROJECT, so it would duplicate
-                // one of them; SESSION lives in the daemon's SQLite, not
-                // in a directory.
-                if (scope == org.aethercode.memory.MemoryScope.AUTO
-                        || scope == org.aethercode.memory.MemoryScope.SESSION) {
-                    continue;
-                }
-                java.nio.file.Path dir = org.aethercode.memory.MemoryPaths.agentMemoryDir(
-                        agentType, scope, appState.cwd());
-                pool.addAll(org.aethercode.memory.MemoryRecall.candidates(
-                        dir, scope.name().toLowerCase(java.util.Locale.ROOT), surfaced));
-            }
-            // the structured entries join the SAME pool — they compete
-            // with the files instead of sitting in a list of their own.
-            pool.addAll(memoryLifecycle.entryCandidates());
+            // R504: ONE pool, TWO readers (the live path and the recall
+            // probe). A gauge that measured a pool built by a second copy
+            // of this code would be a gauge of that copy.
+            List<org.aethercode.memory.MemoryRanker.Candidate> pool =
+                    memoryCandidatePool(surfaced);
             if (pool.isEmpty()) return "";
             // R419o (B5): THE BANDIT PICKS THE RETRIEVAL STRATEGY ★
             // `RetrievalBandit` implemented the AEL loop exactly but had
@@ -5141,6 +5129,139 @@ public class AetherCodeEngine implements Subagent.SubagentEngine {
             return "";
         }
     }
+    /**
+     * R504: THE ONE CANDIDATE POOL.
+     *
+     * <p>★ WHY IT IS A METHOD ★ the live path and the recall
+     * probe must rank the SAME pool.  A gauge that measured a pool
+     * built by a second copy of this code would be a gauge of that
+     * copy, so there is one method and two readers.
+     *
+     * @param surfaced the memories already surfaced to the model; the
+     *                 probe passes an empty list so it sees everything
+     * @return the candidates: the topic files and the structured entries
+     */
+    private List<org.aethercode.memory.MemoryRanker.Candidate> memoryCandidatePool(
+            java.util.List<java.nio.file.Path> surfaced) {
+        List<org.aethercode.memory.MemoryRanker.Candidate> pool = new ArrayList<>();
+        // The "agent type" is the model id by default. The same memory
+        // file is shared across all models of the same family.
+        String agentType = appState.mainLoopModel() == null
+                ? "default" : appState.mainLoopModel();
+        for (org.aethercode.memory.MemoryScope scope : org.aethercode.memory.MemoryScope.values()) {
+            // AUTO resolves to USER / PROJECT, so it would duplicate
+            // one of them; SESSION lives in the daemon's SQLite, not
+            // in a directory.
+            if (scope == org.aethercode.memory.MemoryScope.AUTO
+                    || scope == org.aethercode.memory.MemoryScope.SESSION) {
+                continue;
+            }
+            java.nio.file.Path dir = org.aethercode.memory.MemoryPaths.agentMemoryDir(
+                    agentType, scope, appState.cwd());
+            pool.addAll(org.aethercode.memory.MemoryRecall.candidates(
+                    dir, scope.name().toLowerCase(java.util.Locale.ROOT), surfaced));
+        }
+        // the structured entries join the SAME pool — they compete
+        // with the files instead of sitting in a list of their own.
+        pool.addAll(memoryLifecycle.entryCandidates());
+        return pool;
+    }
+
+    /**
+     * R504: MEASURE the memory recall.
+     *
+     * <p>★ WHY THE ENGINE ★ the gauge has to measure the
+     * retrieval path that actually runs, and that path lives here: the
+     * memory dirs, the lifecycle's entries and the unified ranking are
+     * engine state.
+     *
+     * <p>★ WHAT IT MEASURES ★ the INCUMBENT ranking {★ the
+     * deterministic unified ranking, which is one of the retrieval
+     * band's arms.  The band may sample a different arm for a real
+     * turn; a gauge whose number depends on a SAMPLED arm is not a
+     * gauge, so the probe measures the incumbent and says so in the
+     * reply.
+     *
+     * <p>★ IT CHANGES NOTHING ★ the probe builds the pool, ranks
+     * it and scores it.  It does not touch the surfaced set, does not
+     * touch the entries and does not report a reward to the band, so
+     * running it cannot change what the model sees next turn.
+     *
+     * @param cases the labelled cases; each one names a query and the
+     *              candidate ids that should come back
+     * @param k     the cut-off; {@code <= 0} means the gauge default
+     * @return the per-case numbers and their aggregate
+     */
+    public java.util.Map<String, Object> probeMemoryRecall(
+            java.util.List<org.aethercode.memory.MemoryRecallGauge.Case> cases, int k) {
+        java.util.Map<String, Object> out = new java.util.LinkedHashMap<>();
+        if (memoryRecall == null || memoryLifecycle == null) {
+            out.put("ok", false);
+            out.put("reason", "memory is not configured");
+            return out;
+        }
+        if (appState == null) {
+            out.put("ok", false);
+            out.put("reason", "no app state");
+            return out;
+        }
+        try {
+            // ★ THE PROBE SEES THE WHOLE POOL ★ the live path hides
+            // the memories it already surfaced to the model.  A gauge
+            // that measured the hidden remainder would answer a
+            // different question ("what is left for the NEXT turn?")
+            // than the one the caller asked ("would the right memory
+            // come back if the model asked now?").
+            List<org.aethercode.memory.MemoryRanker.Candidate> pool =
+                    memoryCandidatePool(java.util.List.of());
+            java.util.List<String> toolNames = recentToolNames();
+            org.aethercode.memory.MemoryRecallGauge.Result r =
+                    org.aethercode.memory.MemoryRecallGauge.measure(cases, k,
+                            (query, cut) -> {
+                                java.util.List<org.aethercode.memory.MemoryRanker.Ranked> ranked =
+                                        org.aethercode.memory.MemoryRanker.rank(
+                                                pool, query, toolNames);
+                                int n = Math.min(ranked.size(), cut);
+                                java.util.List<String> ids = new ArrayList<>(n);
+                                for (int i = 0; i < n; i++) {
+                                    ids.add(ranked.get(i).candidate().id());
+                                }
+                                return ids;
+                            });
+            out.put("ok", true);
+            out.put("k", r.k());
+            out.put("cases", r.cases());
+            out.put("macroRecall", r.macroRecall());
+            out.put("macroNdcg", r.macroNdcg());
+            out.put("poolSize", pool.size());
+            out.put("ranking", "unified-deterministic");
+            java.util.List<java.util.Map<String, Object>> perCase = new ArrayList<>();
+            for (org.aethercode.memory.MemoryRecallGauge.CaseResult cr : r.perCase()) {
+                java.util.Map<String, Object> m = new java.util.LinkedHashMap<>();
+                m.put("id", cr.id());
+                m.put("query", cr.query());
+                m.put("k", cr.k());
+                m.put("retrieved", cr.retrieved());
+                m.put("relevant", cr.relevant());
+                m.put("hits", cr.hits());
+                m.put("recall", cr.recall());
+                m.put("ndcg", cr.ndcg());
+                m.put("rankedIds", cr.rankedIds());
+                perCase.add(m);
+            }
+            out.put("perCase", perCase);
+            return out;
+        } catch (IllegalArgumentException e) {
+            out.put("ok", false);
+            out.put("reason", e.getMessage());
+            return out;
+        } catch (Exception e) {
+            out.put("ok", false);
+            out.put("reason", "probe failed: " + e.getMessage());
+            return out;
+        }
+    }
+
     /**
      * R419o (B5): the side-query disambiguator the {@code SIDE_QUERY}
      * arm uses. It only asks the LLM when the pool is big enough to be

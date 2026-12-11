@@ -122,6 +122,17 @@ WORKFLOW_EVAL = ORCH + "/verifier/WorkflowEval.java"
 PERMISSION = "aethercode/aethercode-permission/src/main/java/org/aethercode/permission"
 PERMISSION_POLICY = PERMISSION + "/ProjectPermissionPolicy.java"
 PERMISSION_PROMPTER = PERMISSION + "/ToolPermissionPrompter.java"
+# R504: the three files whose comments named a compaction path that does
+# NOT run (the AutoCompact / AutoCompactAdapter / CompactGate family has
+# no production construction site).
+COMPACT_MODULE = "aethercode/aethercode-compact/src/main/java/org/aethercode/compact"
+AUTO_COMPACT = COMPACT_MODULE + "/AutoCompact.java"
+AUTO_COMPACT_ADAPTER = COMPACT_MODULE + "/AutoCompactAdapter.java"
+COMPACT_GATE = COMPACT_MODULE + "/CompactGate.java"
+COMPACT_METHODS = ("aethercode/aethercode-protocol/src/main/java/org/aethercode/"
+                   "protocol/methods/CompactMethods.java")
+ENGINE_JAVA = ("aethercode/aethercode-sdk/src/main/java/org/aethercode/sdk/"
+               "AetherCodeEngine.java")
 
 # ---------------------------------------------------------------- section 1
 # A chronology marker inside a STRING LITERAL.  Comments are stripped first,
@@ -282,6 +293,27 @@ FORBIDDEN = [
      "R491 gave the accessor a production reader (the verdict-level answer is built "
      "on it), so the sentence that said 'nobody calls this' is FALSE now -- and a "
      "false sentence about a reader is worse than no sentence at all"),
+    # --- R504: the compaction family that is NOT on the live path -------
+    # The engine builds StructuredCompactor8 / StructuredCompactor wrapped
+    # in a SlidingWindowCompactor.  The AutoCompact / AutoCompactAdapter /
+    # CompactGate family has ZERO production construction sites, so a
+    # comment that points a reader at it sends them to a path that does
+    # not run.
+    (ENGINE_JAVA, "build an AutoCompact wrapped in AutoCompactAdapter",
+     "the default-build block builds a StructuredCompactor8 (or "
+     "StructuredCompactor) wrapped in a SlidingWindowCompactor -- the "
+     "AutoCompact / AutoCompactAdapter pair has no production construction "
+     "site, so the comment pointed at a path that does not run"),
+    (ENGINE_JAVA, "AutoCompact.DEFAULT_EFFECTIVE_CAP_TOKENS",
+     "the default cap lives in CompactConfig.DEFAULT_EFFECTIVE_CAP_TOKENS "
+     "(aethercode-core, which every reader depends on); the orphan's copy "
+     "was a second copy of one number"),
+    (AUTO_COMPACT, "via {@link CompactGate#spliceSummary}",
+     "CompactGate has no production construction site, so the javadoc "
+     "pointed the caller at a path that does not run"),
+    (COMPACT_METHODS, "and {@link CompactGate}",
+     "the compactor this class talks about is the StructuredCompactor8 "
+     "chain; CompactGate has no production construction site"),
 ]
 
 # (file, phrase the authoritative description must contain)

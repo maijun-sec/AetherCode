@@ -22,7 +22,6 @@
 
 package org.aethercode.protocol.methods;
 
-import org.aethercode.compact.CompactGate;
 import org.aethercode.core.app.AppState;
 import org.aethercode.core.compact.Compactor;
 import org.aethercode.protocol.jsonrpc.JsonRpcError;
@@ -67,10 +66,15 @@ import java.util.concurrent.atomic.AtomicLong;
  * </ul>
  *
  * <p>The implementation is intentionally small — the heavy
- * lifting lives in the engine's {@link Compactor} and
- * {@link CompactGate}. This class only adapts that state to
- * the JSON-RPC wire surface and keeps the in-memory event
- * ring buffer for {@code compact/history}.
+ * lifting lives in the engine's {@link Compactor}. This class
+ * only adapts that state to the JSON-RPC wire surface and keeps
+ * the in-memory event ring buffer for {@code compact/history}.
+ *
+ * <p>★ R504: THE COMPACTOR IT TALKS ABOUT IS NOT THE ORPHAN ★ the
+ * engine's compactor is the StructuredCompactor8 / StructuredCompactor
+ * chain wrapped in a SlidingWindowCompactor.  This javadoc used to
+ * name {@code CompactGate} as well, and that class has NO production
+ * construction site.
  */
 public final class CompactMethods {
 

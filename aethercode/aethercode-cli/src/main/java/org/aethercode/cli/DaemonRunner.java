@@ -427,6 +427,15 @@ final class DaemonRunner {
         org.aethercode.protocol.methods.MemoryMethods memoryRpcs =
                 new org.aethercode.protocol.methods.MemoryMethods(memoryStore);
         memoryRpcs.registerAll(server.dispatcher());
+        // R504: install the memory recall GAUGE.  The daemon owns the
+        // engine, and the engine owns the memory dirs, the lifecycle
+        // and the ranking -- so this is the only place that can measure
+        // the retrieval path that actually runs.
+        final AetherCodeEngine stdioProbeEngine = engine;
+        if (stdioProbeEngine != null) {
+            memoryRpcs.setRecallProbeRunner((cases, k) ->
+                    stdioProbeEngine.probeMemoryRecall(cases, k));
+        }
         // R477: NO METHOD COUNT IN THIS LINE — the count is a second copy of
         // the registration table, and it had already drifted three times
         // (memory 9 vs 11, permission 5 vs 3, compact 5 vs 7).  The surface
@@ -807,6 +816,14 @@ final class DaemonRunner {
             // explicit setMemoryMethods call because its dispatcher
             // is replaced with a hand-rolled switch).
             http.setMemoryMethods(new MemoryMethods(httpMemoryStore));
+            // R504: the recall gauge on the HTTP transport too -- a
+            // method that exists on one transport only is a method
+            // half the clients cannot call.
+            final AetherCodeEngine httpProbeEngine = engine;
+            if (httpProbeEngine != null) {
+                http.memoryMethods().setRecallProbeRunner((cases, k) ->
+                        httpProbeEngine.probeMemoryRecall(cases, k));
+            }
             LOG.info("R720: memory/* RPCs registered on http path");
             // R419: the HTTP+WS daemon is what the desktop talks to,
             // and it had the memory STORE but no memory LIFECYCLE —

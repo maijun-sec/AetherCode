@@ -459,6 +459,20 @@ javadoc was wrong** ⇒ the javadoc now says where the spans come from.
 
 ---
 
+### A12 · The nine mechanisms the papers name have NO counterpart in this repository -- that is not a wiring problem
+
+**Shape:** the peer's fourth letter listed nine mechanisms drawn from the paper set (its P2 list).  Measured against the CURRENT working tree, every one of their names has ZERO hits in non-test source: `RoleTaxonomyDescriptor` / `RoleTaxonomy` (the survey's five roles) / `EvolutionLoopState` (self-evolving meta-update) / `BenchCategoryIndex` (two-level benchmark organisation) / `AcceptanceContract` / `AdversarialAttackerModel` / `AttackPatternCorpus` (ARLAS) / `IntraReflectionGate` (the candidate the MIRROR note offers) / `PostTrainingAdapter` (the GRPO / DAPO line).
+
+=> ⇒ **THIS IS A DIFFERENT KIND OF GAP.**  The register's rows 157-160 are "the class exists and nothing constructs it" -- wiring.  This one is "the class does not exist at all" ⇒ ⇒ ⇒ ★ **⇒ 通用形状：★ 「仓里没有」与「有但没接」是两种缺口 —— 修法不同，代价也不同**：the first is a question of product SCOPE, the second is a question of a missing call site.
+
+=> ⇒ **ONE OF THEM IS NOT A DEFECT.**  `PostTrainingAdapter` -- the parameter-update line -- is PRODUCT POSITIONING, not a hole: AetherCode is an inference-time system, and taking on a training-time adapter would change what the product IS ⇒ ⇒ ⇒ ★ **登记册要把「不是缺陷」的那一条也写清楚**，otherwise the next reader goes and builds it.
+
+=> ⇒ **THE OTHER EIGHT ARE PRODUCT DECISIONS, NOT WIRING DECISIONS.**  Do we want a role taxonomy axis?  A self-evolution state machine?  Two-level benchmark organisation?  An acceptance contract?  An adversarial surface?  An execution-time gate?  ⇒ ⇒ ⇒ ★ **本轮只登记不选** —— and none of them becomes real by wiring something up.
+
+**Registered:** §7.2 row 171 (`paper-1-nine-mechanisms-with-no-counterpart`) -- status 未修; the sixth column is `—` -- none of these nine belongs to the twelve articles in §2.1.
+
+---
+
 ## B. Capabilities worth adding
 
 These come from the blog posts and the paper notes. Each names the
@@ -1748,6 +1762,34 @@ sweep found is not the same as the set.
 
 **Measure (R503):** `scripts/check-blog-gap-labels.py` -- the ordinal pattern may now be preceded by one label span; the gate reads the permission article as 6 items / 0/1/5 and cross-checks it against §2.1.  Reverse checks: dropping the optional label prefix makes the entry invisible again (the gate must answer NOT MEASURED, exit 2); stripping the label before it is read makes the article say 0/0/6 while §2.1 says 0/1/5 (the gate must answer BROKEN, exit 1); putting our own §2.1 row back to the pre-flip numbers must also make it answer BROKEN (exit 1).
 
+### B85 · CLOSED (R504) -- the recall had no gauge, and "no gauge" is why nobody could say whether it got better
+
+**Shape:** this repository has a whole culture of gauges -- `MetricsCollector`'s counters, the decomposition gauges, `CompactionFidelityProbe` -- and the MEMORY RECALL itself had none.  Measured: the seven spellings the peer's list used (`NDCG` / `ndcg` / `Recall@` / `recallAt` / `recall_at` / `recallK` / `precisionAt`) have ZERO hits in non-test source.  What the memory side HAS is truncation (`ExperienceStore.topK`, `TaskMemoryStore.recall`) -- a cut, not a metric.
+
+=> ⇒ **THE FIX IS A GAUGE, AND IT MEASURES THE LIVE CHAIN.**  New `MemoryRecallGauge` (`Recall@k` + `NDCG@k`, binary relevance, macro average).  `AetherCodeEngine.probeMemoryRecall` builds **the same** `memoryCandidatePool` the live path builds (one method, two readers -- measuring a copy measures the copy) and ranks with `MemoryRanker.rank`, i.e. the INCUMBENT arm of `RetrievalBandit` ⇒ ⇒ ⇒ ★ **量的是「在位」那条排序，不是每次抽样出来的那条臂** —— a gauge whose number depends on one sample is not a gauge.
+
+=> ⇒ **THE GAUGE DOES NOT EAT.**  It does not touch the surfaced set, does not touch the entries, and reports no reward to the bandit ⇒ ⇒ ⇒ **running it cannot change what the model sees next turn**.
+
+=> ⇒ **GROUND TRUTH COMES FROM THE CALLER, AND A CASE WITHOUT IT IS REFUSED.**  One case = one query + the ids that should come back ⇒ ⇒ ⇒ ★ **「找什么都没找到」不是一次测量** —— a case with no ground truth throws instead of scoring 0.
+
+=> ⇒ **⇒ 通用形状：★ 量具要量活的那条路 —— 量一份拷贝等于量那份拷贝；而且量具的数不能取决于一次抽样**.
+
+**Measure (R504):** `scripts/check-memory-recall-gauge.py` -- ten invariants + eleven reverse checks (each mutation must be caught by the rule that NAMES it); `aethercode/aethercode-memory/src/test/java/org/aethercode/memory/MemoryRecallGaugeR504Test.java` (13 cases), `MemoryRecallProbeR504Test` (8), `HttpJsonRpcServerMemoryRecallProbeR504Test` (2), `AetherCodeEngineRecallProbeR504Test` (5).  Exit: `memory/recallProbe` on BOTH transports, registered in `public-surface.json`.  Registered: §7.2 row 170 (`memory-25-the-recall-had-no-gauge`).
+
+### B86 · PARTLY (R504) -- the compaction family has three second implementations off the live path, and three comments pointed at them
+
+**Shape:** `AutoCompact` / `AutoCompactAdapter` / `CompactGate` are all zero-construction-site classes (the census covered both spellings a regex hides: fully-qualified writes and static factories).  The LIVE chain is `StructuredCompactor8` (or `StructuredCompactor` when `AETHERCODE_COMPACTOR=v7`) -> `SlidingWindowCompactor`, built in `AetherCodeEngine`'s default-build block.
+
+=> ⇒ **AND THREE COMMENTS WERE DESCRIBING THE DEAD ROAD.**  `AetherCodeEngine`'s default-build comment said "build an AutoCompact wrapped in AutoCompactAdapter"; `AutoCompact.compact`'s javadoc sent the caller to `CompactGate#spliceSummary`; `CompactMethods`'s class javadoc said the heavy lifting lives in `CompactGate` ⇒ ⇒ ⇒ ★ **R504 rewrote all three**, and `scripts/check-description-truth.py`'s `FORBIDDEN` table pins them (★ 那三句谎不许复活).
+
+=> ⇒ **AND A HARDER ONE CAME OUT OF IT: the 200K default cap was written twice.**  Both copies claimed `AutoCompact.DEFAULT_EFFECTIVE_CAP_TOKENS` as the single truth ⇒ ⇒ ⇒ **that class is not on the live path, and core cannot even see the compact module** ⇒ the "pointer" could not name the number ⇒ ⇒ ⇒ ★ **R504 moved the number to `CompactConfig.DEFAULT_EFFECTIVE_CAP_TOKENS` (core, where every reader already depends on it)**, both literals now read it, and the orphan copy is gone ⇒ ⇒ ⇒ **一份真相只能有一份拷贝**.
+
+=> ⇒ **⇒ 通用形状：★ 注释与代码是同一件事的两份 —— 一份说谎时，读者照着配、配不到、然后判定产品坏了**.
+
+=> ⇒ **HALF IS CLOSED; THE RETIREMENT IS A PRODUCT DECISION.**  The three classes cannot simply be deleted: `AutoCompact.PostCompactContext` is still on the live path (`AetherCodeEngine` builds it, `StructuredCompactor8` takes its `Supplier`) ⇒ ⇒ ⇒ **either the type moves to a top-level class and the three implementations go, or they stay as alternative strategies** ⇒ ⇒ ⇒ ★ **本轮只登记不替产品选** (§7.2 row 169 (`compact-1-three-compactors-the-live-path-never-builds`)).
+
+**Measure (R504):** `scripts/check-compact-default-cap.py` -- five invariants + five reverse checks (the judgement reads THE ARGUMENT OF THAT CALL, not "the constant appears somewhere in the file"); `scripts/check-description-truth.py` -- twenty invariants, including the four `FORBIDDEN` rules for the three rewired comments.
+
 ### B68 · CLOSED (R488) -- the retired surfaces stay retired, and the README stops being a second copy
 
 **Shape:** four surfaces in the tree did not match the product:
@@ -2563,8 +2605,8 @@ coupling it was meant to remove. Slug uniqueness is checkable from the
 register; "this slug still points at the thing we registered" is checkable
 only by the human who chose it.
 
-**Why it is its own round:** 200 item-level rows carry an identity today
-  (§2.3 8 + §三 17 + §四 6 + §五 1 + §7.2 168). Each needs a slug **chosen on
+**Why it is its own round:** 203 item-level rows carry an identity today
+  (§2.3 8 + §三 17 + §四 6 + §五 1 + §7.2 171). Each needs a slug **chosen on
 purpose**, and a bulk-generated set would be derived from the current text --
 i.e. the failure, spelled differently. One round, one decision for every row
 that does not have one yet, plus the uniqueness gate.
@@ -6577,6 +6619,7 @@ starts from the truth):
 | 121 | **the peer's third letter's eight gaps are re-read at the source, ruled on, and registered** (H1 / H2 / H3 / H5 / C1 / C2 / W1 / T1: the peer asked for a ruling on five of them; four of the premises turned out to hold only HALF, and the ONE that was clear enough to close -- C2 -- is closed) | `doc/tech-docs/blog-gap-status-2026-12-05.md` §7.2 rows 157-168 | 120 | *this round* |
 | 122 | **the "can this kind be refused" table has TWO readers now, and the comments about settings.json named a path that does not exist** (the model-side bridge answered "the chain could not be consulted" with a plain Continue whatever the table said, and the table itself called PRE_MODEL_QUERY unrefusable while the same repository already refused it -- so a guardrail could be switched off by making it slow; separately, four comments and a javadoc named settings.json as the way to register kinds it only registers four of; ★ and R501's own omission was caught on the way -- the normaliser moved to the leaf module but LEFT ITS JAVADOC behind, where it ended up documenting the NEXT function in the file, so the note moved WITH the function and the pin now says so (R501's test goes from 15 cases to 16)) | `HookRegistry.canRefuse` / `HookedChatClient.fire` / `HookRegistry.onHookFailure` / `SettingsHooks.loadFromMap` / `HookedChatClientR502Test` | 121 | *this round* |
 | 123 | **the peer's two labels landed, so the register's numbers move -- and our parser could not see the label** (the two cells that had been waiting since R497 changed: the permission article's §4.9 first item and the task-decomposition article's §4.10 fifth item -- the PRODUCT side was already settled, and the peer's commit `cde94e38` wrote the labels down, so §2.1 moved 134/34/11/89 => 134/35/12/87 and §2.4 followed the same rule; ★ and the peer's new label shape put the label IN FRONT of the ordinal, which our gap-list parser anchored too tightly to see -- the gate said NOT MEASURED, and the fix was measured to one line in seventeen articles) | `doc/tech-docs/blog-gap-status-2026-12-05.md` §2.1 / §2.4 / §六 / `scripts/check-blog-gap-labels.py` | 122 | *this round* |
+| 124 | **the memory recall had no gauge, and the compaction family had three second implementations off the live path** (the recall's seven spellings had zero non-test hits -- truncation is not a metric, so "it got better" was not answerable; and three comments described the DEAD road, while the 200K default cap was written twice and pointed at a class the live path never builds) | `MemoryRecallGauge` / `AetherCodeEngine.probeMemoryRecall` / `MemoryMethods.recallProbe` / `AutoCompact` / `AutoCompactAdapter` / `CompactGate` / `CompactConfig.DEFAULT_EFFECTIVE_CAP_TOKENS` / `scripts/check-memory-recall-gauge.py` / `scripts/check-compact-default-cap.py` | 123 | *this round* |
 
 ★ **the Wave cell is the wave that added the row** -- that is what it is
 for rows 1-40 and for rows 60+. **For rows 41-59 it duplicates the row

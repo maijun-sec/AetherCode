@@ -77,6 +77,25 @@ public record CompactConfig(
      *  {@link #forContextWindow(int)} all derive from it. */
     public static final double DEFAULT_TRIGGER_FRACTION = 0.4;
 
+    /** R504: the default context window when the boot path set none.
+     *  THE owner of the number.
+     *
+     *  <p>★ WHY IT LIVES HERE ★ the number used to be
+     *  written in {@code AutoCompact} -- a class the live compaction
+     *  path never constructs -- and the two places that actually USE
+     *  it (the engine's default-build fallback and the pre-flight
+     *  gate's fallback) each wrote their own literal {@code 200_000}
+     *  and kept the two in step with a COMMENT.  That is two copies of
+     *  one number, and the copy a reader could see was the orphan's.
+     *  Worse, the module graph made the pointer unusable:
+     *  {@code aethercode-core} does not depend on
+     *  {@code aethercode-compact}, so the core-side reader could not
+     *  even NAME the constant it was told to match.  => the number now
+     *  has ONE home, in a module every reader already depends on.
+     */
+    public static final int DEFAULT_EFFECTIVE_CAP_TOKENS = 200_000;
+
+
     /** R419m: the trigger band for a given context window, in
      *  tokens. THE owner of the number: 40% of the window
      *  (80K on a 200K window).

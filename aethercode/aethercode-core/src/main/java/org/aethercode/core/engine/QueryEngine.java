@@ -877,7 +877,7 @@ public class QueryEngine {
         // was doing work, but L5 was completely
         // dormant because the gate config itself
         // was never resolved. Fall back to
-        // AutoCompact.DEFAULT_EFFECTIVE_CAP_TOKENS
+        // CompactConfig.DEFAULT_EFFECTIVE_CAP_TOKENS
         // (200K) when the boot path didn't set
         // anything, so a vanilla daemon still
         // engages L5 at the default 0.4 fraction
@@ -890,10 +890,12 @@ public class QueryEngine {
             return org.aethercode.core.compact.CompactConfig.forContextWindow(ctx);
         }
         LOG.info("R720-A2: appState.contextWindow()=0 — falling back to "
-                + "AutoCompact.DEFAULT_EFFECTIVE_CAP_TOKENS=200_000. "
-                + "Set a per-model contextWindow on the boot path (CLI "
+                + "CompactConfig.DEFAULT_EFFECTIVE_CAP_TOKENS="
+                + org.aethercode.core.compact.CompactConfig.DEFAULT_EFFECTIVE_CAP_TOKENS
+                + ". Set a per-model contextWindow on the boot path (CLI "
                 + "AETHERCODE_MAX_CONTEXT_TOKENS) to override.");
-        return org.aethercode.core.compact.CompactConfig.forContextWindow(200_000);
+        return org.aethercode.core.compact.CompactConfig.forContextWindow(
+                org.aethercode.core.compact.CompactConfig.DEFAULT_EFFECTIVE_CAP_TOKENS);
     }
 
 /** pre-flight auto-compact. Run BEFORE the

@@ -96,6 +96,8 @@ public final class MemoryMethods {
     public static final String METHOD_LIST                  = "memory/list";
     public static final String METHOD_SET_SENSITIVITY       = "memory/setSensitivity"; // R425
     public static final String METHOD_FORGET               = "memory/forget"; // R427
+    /** R504: measure the memory recall (Recall@k / NDCG@k). */
+    public static final String METHOD_RECALL_PROBE         = "memory/recallProbe";
 
     private volatile LayeredMemoryStore memoryStore;
     /** R427: the lifecycle that owns the forgetting policy. The
@@ -130,6 +132,35 @@ public final class MemoryMethods {
     //  Registration
     // ------------------------------------------------------------------
 
+    /**
+     * R504: what actually MEASURES the memory recall.
+     *
+     * <p>Implemented by the daemon (it owns the engine, and the engine
+     * owns the memory dirs, the lifecycle and the ranking); kept as a
+     * functional interface so this class does not depend on the
+     * engine's API shape -- the same pattern as
+     * {@code CompactMethods.FidelityProbeRunner}.
+     */
+    public interface RecallProbeRunner {
+        /**
+         * @param cases the labelled cases
+         * @param k     the cut-off
+         * @return the probe result
+         */
+        Map<String, Object> probe(List<org.aethercode.memory.MemoryRecallGauge.Case> cases, int k);
+    }
+
+    private volatile RecallProbeRunner recallProbeRunner;
+
+    /** R504: install the recall probe runner. */
+    public void setRecallProbeRunner(RecallProbeRunner r) {
+        this.recallProbeRunner = r;
+        LOG.info("memory: recall probe {}", r == null ? "cleared" : "installed");
+    }
+
+    /** R504: the installed probe runner (may be null). */
+    public RecallProbeRunner recallProbeRunner() { return recallProbeRunner; }
+
     public void registerAll(JsonRpcDispatcher dispatcher) {
         Objects.requireNonNull(dispatcher, "dispatcher");
         dispatcher.register(METHOD_GET,                   this::get);
@@ -143,6 +174,7 @@ public final class MemoryMethods {
         dispatcher.register(METHOD_LIST,                  this::list);
         dispatcher.register(METHOD_SET_SENSITIVITY,       this::setSensitivity); // R425
         dispatcher.register(METHOD_FORGET,               this::forget); // R427
+        dispatcher.register(METHOD_RECALL_PROBE,         this::recallProbe); // R504
     }
 
     // ------------------------------------------------------------------
@@ -533,6 +565,78 @@ public final class MemoryMethods {
     // ------------------------------------------------------------------
     //  T-075 — memory/list
     // ------------------------------------------------------------------
+
+    /**
+     * {@code memory/recallProbe}. R504: MEASURE the memory recall.
+     *
+     * <p>★ WHY THIS IS A SEPARATE METHOD ★ the other
+     * memory methods READ the memory; this one MEASURES it.  A gauge
+     * needs ground truth, and the ground truth (which memory ids
+     * SHOULD come back for a query) can only come from the caller.
+     *
+     * <p>Params: {@code cases} (a list of
+     * {@code {id?, query, relevantIds[]}}) and {@code k} (the
+     * cut-off; {@code <= 0} means the gauge default).  Returns
+     * {@code {ok, k, cases, macroRecall, macroNdcg, poolSize,
+     * ranking, perCase[]}}.
+     *
+     * <p>★ A CASE WITHOUT GROUND TRUTH IS REJECTED ★ an empty
+     * {@code relevantIds} is an error, not a zero: "we looked for
+     * nothing and found nothing" is not a measurement.
+     */
+    public Map<String, Object> recallProbe(Object params) {
+        Map<String, Object> p = asMap(params);
+        Object rawCases = p.get("cases");
+        if (!(rawCases instanceof List<?> list) || list.isEmpty()) {
+            return recallProbeError("cases is required "
+                    + "(a list of {query, relevantIds[]})");
+        }
+        int k = p.get("k") instanceof Number n ? n.intValue() : 0;
+        List<org.aethercode.memory.MemoryRecallGauge.Case> cases = new ArrayList<>(list.size());
+        for (int i = 0; i < list.size(); i++) {
+            Object raw = list.get(i);
+            if (!(raw instanceof Map<?, ?> m)) {
+                return recallProbeError("case " + i + " must be an object");
+            }
+            String query = m.get("query") instanceof String s ? s : "";
+            if (query.isBlank()) {
+                return recallProbeError("case " + i + " needs a query");
+            }
+            Object rawIds = m.get("relevantIds");
+            if (!(rawIds instanceof List<?> ids) || ids.isEmpty()) {
+                return recallProbeError("case " + i + " needs a non-empty "
+                        + "relevantIds list -- a case without ground truth "
+                        + "cannot be measured");
+            }
+            List<String> relevant = new ArrayList<>(ids.size());
+            for (Object id : ids) {
+                if (id != null) relevant.add(String.valueOf(id));
+            }
+            String id = m.get("id") instanceof String sid ? sid : ("case-" + i);
+            cases.add(new org.aethercode.memory.MemoryRecallGauge.Case(id, query, relevant));
+        }
+        RecallProbeRunner r = recallProbeRunner;
+        if (r == null) {
+            return recallProbeError("recall probe not configured");
+        }
+        Map<String, Object> out;
+        try {
+            out = r.probe(cases, k);
+        } catch (Exception e) {
+            return recallProbeError("probe failed: " + e.getMessage());
+        }
+        if (out == null) {
+            return recallProbeError("the probe returned nothing");
+        }
+        return out;
+    }
+
+    private static Map<String, Object> recallProbeError(String reason) {
+        Map<String, Object> r = new LinkedHashMap<>();
+        r.put("ok", false);
+        r.put("reason", reason);
+        return r;
+    }
 
     /**
      * {@code memory/list}. Convenience wrapper around

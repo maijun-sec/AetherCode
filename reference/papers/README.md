@@ -79,10 +79,13 @@
 | `DebateStrategy` / `CritiqueStrategy` | 「只在测试里被构造，生产零构造点」 | `EnsembleRpc` 构造（`ensemble/run`，stdio 与 HTTP 两条传输都注册） |
 | `MultiAgentOrchestrator` | 「整条 ensemble 路径不可从守护进程触达」 | 同上，`EnsembleRpc` 构造并注册 |
 
-★ **这九条里，前五条在 backlog 的 A2 那张表里** ⇒ ⇒ **那张表的「21 个类」现在是 **21 − 5 = 16**
-个仍然没有生产构造点** ⇒ ⇒ ⇒ **后四条（A2 之外的 `MemoryPromptBuilder` / `GlobalPlan` /
+★ **这九条（十一个类）里，前五条在 backlog 的 A2 那张表里** ⇒ ⇒ **那张表的「21 个类」现在是 **21 − 5 = 16**
+个仍然没有生产构造点** ⇒ ⇒ ⇒ **后四条（六个类）（A2 之外的 `MemoryPromptBuilder` / `GlobalPlan` /
 `HierarchicalExecutor` / `DebateStrategy` / `CritiqueStrategy` / `MultiAgentOrchestrator`）
 说明 A2 那次扫描本身漏了一类**（它找的是 `new`，没算静态工厂的调用点）。
+⇒ ★ **口径：这张表是 9 行、11 个类** —— 「九条」数的是**行**，不是**类**（`DebateStrategy` /
+`CritiqueStrategy` 并一行，`GlobalPlan` / `HierarchicalExecutor` 并一行）⇒ ★ **R498 的提交说明
+把这一族写成「九个类」是同一个毛病**（提交信息已经发出，改不了 ⇒ 口径记在这里）。
 
 
 ---

@@ -457,6 +457,9 @@ public class AetherCodeMethods {
         m.put("memory/compact",                        new String[]{TAG_WRITE, TAG_MEMORY});
         m.put("memory/switchProject",                  new String[]{TAG_WRITE, TAG_PROJECT, TAG_MEMORY});
         m.put("memory/list",                           new String[]{TAG_READ, TAG_MEMORY});
+        // R504: the recall probe is a READ -- it measures the
+        // retrieval chain and changes nothing.
+        m.put("memory/recallProbe",                    new String[]{TAG_READ, TAG_MEMORY});
         // T-500 / design.md §2.9: the compact/* surface
         // (T-190..T-193). All except compact/status are
         // writes; status is a read.

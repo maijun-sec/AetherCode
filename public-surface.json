@@ -441,6 +441,7 @@
       "memory/get",
       "memory/list",
       "memory/readProjectMemory",
+      "memory/recallProbe",
       "memory/setProjectInfo",
       "memory/setSensitivity",
       "memory/switchProject",

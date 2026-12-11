@@ -104,8 +104,18 @@ public class AutoCompact {
     /** R717: target effective cap. The user's chosen sweet spot
      *  (~200K, not the declared 1M). MiniMax-M3 happily accepts
      *  this and gives back better answers than when we max
-     *  out the window with stale context. */
-    public static final int DEFAULT_EFFECTIVE_CAP_TOKENS = 200_000;
+     *  out the window with stale context.
+     *
+     *  <p>★ R504: THE NUMBER MOVED OUT ★ it used to be
+     *  written here, and the two places that actually use it (the
+     *  engine's default build and the pre-flight gate) each wrote
+     *  their own literal {@code 200_000} and pointed at this one with
+     *  a comment.  This class is not on the live compaction path, so
+     *  the pointer led nowhere and the two live copies were free to
+     *  drift.  The owner is now
+     *  {@link org.aethercode.core.compact.CompactConfig#DEFAULT_EFFECTIVE_CAP_TOKENS},
+     *  in a module every reader already depends on.
+     */
 
     /** R719: trigger compaction at 40% of the effective cap
      *  (was R718's 0.5, was R717's 0.7). 200K × 0.4 = 80K —
@@ -163,7 +173,8 @@ public class AutoCompact {
     private int turnsSinceFailure = 0;
 
     public AutoCompact(ChatClient chatClient) {
-        this(chatClient, null, DEFAULT_EFFECTIVE_CAP_TOKENS,
+        this(chatClient, null,
+                org.aethercode.core.compact.CompactConfig.DEFAULT_EFFECTIVE_CAP_TOKENS,
                 DEFAULT_COMPACT_AT, DEFAULT_PRESERVE_TAIL,
                 DEFAULT_MAX_SUMMARISE_TOKENS, null);
     }
@@ -254,8 +265,18 @@ public class AutoCompact {
      * transcript; the output is a {@link Result} carrying the
      * 9-section summary + the post-compact context message
      * (R718-C). On success the caller should splice both into
-     * the transcript via {@link CompactGate#spliceSummary} +
-     * appending the postCompactContext message right after.
+     * the transcript itself and append the postCompactContext
+     * message right after.
+     *
+     * <p>★ R504: THIS CLASS IS NOT ON THE LIVE PATH ★ the engine
+     * builds {@code StructuredCompactor8} (or
+     * {@code StructuredCompactor}) wrapped in a
+     * {@code SlidingWindowCompactor}; this class, its adapter and
+     * {@code CompactGate} have NO production construction site.  The
+     * javadoc used to send the reader to a method of one of those
+     * orphans, so it pointed at a path that does not run.
+     * {@link PostCompactContext} is the one piece of this class the
+     * live path still uses.
      *
      * <p>R717: applies {@link TranscriptPruner#stripOldestToFit}
      * to its own outgoing transcript so the summarise call
