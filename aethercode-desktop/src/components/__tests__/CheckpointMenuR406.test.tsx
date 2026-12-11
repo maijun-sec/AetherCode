@@ -52,7 +52,7 @@ const POINT = {
   kind: 'turn',
   files: [{ path: '/w/Parser.java', name: 'Parser.java', restorable: true, created: false }],
   preview: [
-    { name: 'Parser.java', linesNow: 40, linesDelta: 12, created: false, known: true, note: null },
+    { name: 'Parser.java', linesNow: 40, linesDelta: 12, created: false, known: true, noteStatus: null },
   ],
   changedFiles: 1,
   changedLines: 12,
@@ -119,7 +119,6 @@ describe('CheckpointMenu R406 — the file list\'s coverage', () => {
         checkpointsFilesCoverage: {
           coveredTools: ['bash', 'file_edit', 'file_write'],
           shellCovered: true,
-          note: 'the file list covers every write channel the session used',
         },
       }),
     });

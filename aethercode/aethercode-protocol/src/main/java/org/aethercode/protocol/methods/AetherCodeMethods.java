@@ -9931,9 +9931,14 @@ public class AetherCodeMethods {
      * the user would rewind, find a shell-written file still modified,
      * and conclude the feature is broken.
      *
-     * <p>★ THE NOTE IS GENERATED ★ so it cannot describe a coverage the
-     * code does not have. The English matches the other wire notes
-     * ("already gone", "unreadable").
+     * <p>★ R506: THE COVERAGE CARRIES FACTS, NOT A SENTENCE ★ this used to
+     * publish an English note ("the file list covers the files written
+     * through file_edit, ..."), and NOBODY READ IT: the desktop builds its
+     * own Chinese sentence from {@code shellCovered} and
+     * {@code coveredTools}, and the TUI does not show the coverage at all.
+     * ⇒ A sentence on the wire that every client ignores is a second copy
+     * of a fact the clients already have — and the mock in the desktop
+     * even kept a copy of that sentence, which is a copy of a copy.
      *
      * @return the coverage object, identical on every checkpoint surface
      */
@@ -9945,10 +9950,6 @@ public class AetherCodeMethods {
         Map<String, Object> cov = new LinkedHashMap<>();
         cov.put("coveredTools", covered);
         cov.put("shellCovered", shellCovered);
-        cov.put("note", shellCovered
-                ? "the file list covers every write channel the session used"
-                : "the file list covers the files written through " + String.join(", ", covered)
-                        + "; writes made through the shell are not listed");
         return cov;
     }
 
@@ -10013,7 +10014,14 @@ public class AetherCodeMethods {
                 pm.put("linesDelta", pv.linesDelta());
                 pm.put("created", pv.created());
                 pm.put("known", pv.isKnown());
-                pm.put("note", pv.note());
+                // ★ R506: THE REASON IS A CODE, AND THE WORDS ARE THE
+                // RENDERER'S ★ this used to be an English SENTENCE
+                // ("not restorable"), and the desktop dropped it inside a
+                // Chinese one — the user read 不知道（not restorable）. The
+                // daemon says WHICH reason; the renderer says what it is
+                // called in the user's language.
+                pm.put("noteStatus", pv.note() == null ? null : pv.note().wire());
+                pm.put("noteDetail", pv.noteDetail());
                 preview.add(pm);
                 if (!pv.isKnown()) {
                     anyUnknown = true;

@@ -347,8 +347,15 @@ test("R388s: the detail pane says what restoring the point would DO to each file
   const lines = renderMenu([
     cp(0, {
       files: [
-        { name: "a.ts", linesNow: 40, linesDelta: 12, created: false, known: true, note: null },
-        { name: "b.ts", linesNow: 5, linesDelta: 0, created: false, known: true, note: null },
+        {
+          name: "a.ts",
+          linesNow: 40,
+          linesDelta: 12,
+          created: false,
+          known: true,
+          noteStatus: null,
+        },
+        { name: "b.ts", linesNow: 5, linesDelta: 0, created: false, known: true, noteStatus: null },
       ],
       changedFiles: 1,
       changedLines: 12,
@@ -377,7 +384,11 @@ test("R388s: a file the daemon could NOT read says UNKNOWN — never 'unchanged'
           linesDelta: -1,
           created: false,
           known: false,
-          note: "not restorable",
+          // ★ R506: the reason is the daemon's CODE, and the wording is
+          // the TUI's. The fixture used to carry the daemon's English
+          // sentence — a fixture that lies about the wire proves nothing
+          // about the wire.
+          noteStatus: "not_restorable",
         },
       ],
       changedFiles: 0,
@@ -388,7 +399,7 @@ test("R388s: a file the daemon could NOT read says UNKNOWN — never 'unchanged'
   const text = lines.join("\n");
   assert.match(
     text,
-    /logo\.png — unknown \(not restorable\)/,
+    /logo\.png — unknown \(binary — the restore skips it\)/,
     "the unknown file is not marked. Frame:\n" + text,
   );
   assert.ok(
@@ -405,7 +416,14 @@ test("R388s: a file the session CREATED says it would be DELETED", () => {
   const lines = renderMenu([
     cp(0, {
       files: [
-        { name: "new.ts", linesNow: 30, linesDelta: 30, created: true, known: true, note: null },
+        {
+          name: "new.ts",
+          linesNow: 30,
+          linesDelta: 30,
+          created: true,
+          known: true,
+          noteStatus: null,
+        },
       ],
       changedFiles: 1,
       changedLines: 30,

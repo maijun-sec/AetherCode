@@ -81,7 +81,8 @@ import org.slf4j.LoggerFactory;
  * <p><b>Text only.</b> Binary files are NOT snapshotted (a byte array
  * per file is a memory cost with no restore benefit the user asked
  * for). A binary file that the session touched is recorded as
- * "not restorable" and the restore reports it, rather than silently
+ * "not restorable" (the reason code {@code not_restorable}) and the
+ * restore reports it, rather than silently
  * leaving it modified.
  *
  * <p><b>Never throws.</b> A missing file, a permission error, a
@@ -336,23 +337,38 @@ public final class CodeCheckpointStore implements FileTouchRecorder {
      * @param linesNow the file's current line count (-1 = unknown)
      * @param linesDelta how many lines differ from the snapshot
      * @param created the session CREATED the file
-     * @param note why the preview is unknown, when it is
+     * @param note the REASON CODE, when the preview is unknown (R506: a
+     *             code, not a sentence -- the renderer owns the words)
+     * @param noteDetail the reason's parameter, when it has one (R506: the
+     *                   kind of link, for {@link PreviewNote#SKIPPED_LINK})
      */
     public record FilePreview(
             String name,
             int linesNow,
             int linesDelta,
             boolean created,
-            String note) {
+            PreviewNote note,
+            String noteDetail) {
 
         /** A preview we could compute. */
         public static FilePreview of(String name, int linesNow, int linesDelta, boolean created) {
-            return new FilePreview(name, linesNow, linesDelta, created, null);
+            return new FilePreview(name, linesNow, linesDelta, created, null, null);
         }
 
-        /** A preview we could NOT compute — and why. */
-        public static FilePreview unknown(String name, String note) {
-            return new FilePreview(name, -1, -1, false, note);
+        /**
+         * A preview we could NOT compute — and why.
+         *
+         * <p>★ R506: THE REASON IS A CODE ★ the daemon used to write an
+         * English sentence here, and the desktop dropped that sentence
+         * inside a Chinese one ("不知道（not restorable）"). The reason is
+         * a fact about the file; the wording is the renderer's business.
+         *
+         * @param name the file's label
+         * @param note the reason code
+         * @param noteDetail the reason's parameter, or null
+         */
+        public static FilePreview unknown(String name, PreviewNote note, String noteDetail) {
+            return new FilePreview(name, -1, -1, false, note, noteDetail);
         }
 
         /** Is this preview known? */
@@ -816,7 +832,8 @@ public final class CodeCheckpointStore implements FileTouchRecorder {
                 // the target is usually outside the tree — so a
                 // snapshot that holds the target's bytes is a promise
                 // the restore cannot keep. The path is recorded as
-                // "not restorable" and the restore says so.
+                // "not restorable" (the reason code
+                // {@code not_restorable}) and the restore says so.
                 if (linkKind(p, linkProbe) != null) {
                     files.add(new FileState(p, null, false));
                 } else if (!Files.exists(p)) {
@@ -1037,7 +1054,7 @@ public final class CodeCheckpointStore implements FileTouchRecorder {
         // the answer is "the restore will not touch it".
         LinkKind kind = linkKind(fs.path(), linkProbe);
         if (kind != null) {
-            return FilePreview.unknown(fs.label(), "skipped: " + kind.wire());
+            return FilePreview.unknown(fs.label(), PreviewNote.SKIPPED_LINK, kind.wire());
         }
         if (fs.created()) {
             // The session CREATED it, so it did not exist before. If it
@@ -1045,17 +1062,17 @@ public final class CodeCheckpointStore implements FileTouchRecorder {
             // the file's whole length is what would go.
             try {
                 if (!Files.exists(fs.path())) {
-                    return FilePreview.unknown(fs.label(), "already gone");
+                    return FilePreview.unknown(fs.label(), PreviewNote.ALREADY_GONE, null);
                 }
                 return FilePreview.of(fs.label(), linesOf(fs.path()), 0, true);
             } catch (IOException | RuntimeException e) {
-                return FilePreview.unknown(fs.label(), "unreadable");
+                return FilePreview.unknown(fs.label(), PreviewNote.UNREADABLE, null);
             }
         }
         if (fs.content() == null) {
             // Binary or unreadable — the restore SKIPS it, so it changes
             // nothing and there is nothing to preview.
-            return FilePreview.unknown(fs.label(), "not restorable");
+            return FilePreview.unknown(fs.label(), PreviewNote.NOT_RESTORABLE, null);
         }
         try {
             if (!Files.exists(fs.path())) {
@@ -1067,7 +1084,7 @@ public final class CodeCheckpointStore implements FileTouchRecorder {
             int then = countLines(fs.content());
             return FilePreview.of(fs.label(), now, Math.abs(now - then), false);
         } catch (IOException | RuntimeException e) {
-            return FilePreview.unknown(fs.label(), "unreadable");
+            return FilePreview.unknown(fs.label(), PreviewNote.UNREADABLE, null);
         }
     }
 

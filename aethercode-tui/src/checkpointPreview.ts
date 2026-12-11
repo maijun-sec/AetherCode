@@ -48,7 +48,15 @@
  * honest answer is "I do not know". A menu that says "0 lines" for a
  * file it could not read is telling the user a number it does not
  * have, and the user may act on it.
+ *
+ * <p>★ R506: THE REASON IS A CODE ★ the daemon used to send the reason
+ * as an English SENTENCE, and this file printed it inside its own — so
+ * the TUI looked fine while the DESKTOP (a Chinese interface) showed the
+ * same sentence in the wrong language. The daemon now sends a CODE, and
+ * `checkpointNotes.ts` says what each code is called here.
  */
+
+import { previewNoteText } from "./checkpointNotes.js";
 
 /** One file's preview, as the daemon sent it. */
 export interface CheckpointFilePreview {
@@ -62,8 +70,16 @@ export interface CheckpointFilePreview {
   created: boolean;
   /** Is the preview known? */
   known: boolean;
-  /** Why it is unknown, when it is. */
-  note?: string | null;
+  /**
+   * WHY it is unknown, as the daemon's CODE (R506) — not a sentence.
+   *
+   * <p>Null when the preview is known, and null for an older daemon that
+   * sent no reason at all. Both mean "no reason to state", and the line
+   * then says "unknown" without one.
+   */
+  noteStatus?: string | null;
+  /** The reason's parameter — the kind of link, for a skipped link. */
+  noteDetail?: string | null;
 }
 
 /** One checkpoint's preview, as the daemon sent it. */
@@ -101,7 +117,8 @@ export function checkpointPreviewOf(raw: unknown): CheckpointPreview | null {
       linesDelta: Number(fr.linesDelta ?? -1),
       created: Boolean(fr.created),
       known: Boolean(fr.known),
-      note: fr.note == null ? null : String(fr.note),
+      noteStatus: fr.noteStatus == null ? null : String(fr.noteStatus),
+      noteDetail: fr.noteDetail == null ? null : String(fr.noteDetail),
     };
   });
   return {
@@ -149,7 +166,12 @@ export function previewSummaryLine(preview: CheckpointPreview | null): string | 
  */
 export function previewFileLine(file: CheckpointFilePreview): string {
   if (!file.known) {
-    return `${file.name} — unknown (${file.note ?? "not restorable"})`;
+    // ★ R506: THE REASON IS READ FROM THE CODE ★ and an absent code is
+    // NOT a reason to guess one. The old line answered "not restorable"
+    // for every unknown preview — a guess, because the file might have
+    // been gone, or unreadable, or a link.
+    const reason = previewNoteText(file.noteStatus, file.noteDetail);
+    return reason ? `${file.name} — unknown (${reason})` : `${file.name} — unknown`;
   }
   if (file.created) {
     return file.linesNow > 0

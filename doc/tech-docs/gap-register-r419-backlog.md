@@ -1806,6 +1806,27 @@ sweep found is not the same as the set.
 
 **Measure (R505):** `scripts/check-write-guard-vocabulary.py` -- eight invariants + eight reverse checks (each mutation must be caught by the rule that NAMES it); `aethercode/aethercode-hooks/src/test/java/org/aethercode/hooks/builtin/WriteExistingFileGuardHookR505Test.java` (6 cases); `scripts/check-description-truth.py` -- three new `FORBIDDEN` rules (the guard's `overwrite: true`, the protocol comment's `overwrite=true`, the registry's `and the chain moves on`).
 
+### B88 · CLOSED (R506) -- the daemon says WHICH reason; each renderer says what it is called
+
+**Shape:** the peer re-read the checkpoint article and found the desktop's rewind menu showing the daemon's ENGLISH sentence inside a CHINESE one: 不知道（not restorable）.  The reason a preview could not be computed is a fact about the file; the wording belongs to whoever shows it, and the daemon is not the one showing it.
+
+Re-reading that turned up two further copies of the same disease:
+
+  1. the daemon also published an English sentence with the file list's COVERAGE -- and **nobody read it** (the desktop builds its own Chinese sentence from the two machine-readable fields, and the TUI does not show the coverage at all);
+  2. the desktop's **mock kept a copy of that sentence** -- a copy of a copy.
+
+=> ⇒ ★ **⇒ THE REASON IS A CODE, AND THE WORDS ARE THE RENDERER'S.**  `org.aethercode.core.transcript.PreviewNote` (core) owns the four wire codes (`skipped_link` / `already_gone` / `unreadable` / `not_restorable`); the wire carries the code plus its **parameter** (`noteStatus` / `noteDetail`) -- a parameter and not another code, so a new kind of link does not need a new code.
+
+=> ⇒ **BOTH RENDERERS NAME THE CODES.**  The desktop (`aethercode-desktop/src/lib/checkpointNotes.ts`, Chinese) and the TUI (`aethercode-tui/src/checkpointNotes.ts`, English) each carry a table, and the gate checks all THREE lists against each other -- a code the daemon never sends is dead wording, and a code the daemon sends that a table misses is a reason the user cannot read.
+
+=> ⇒ **AN UNKNOWN CODE IS CARRIED UP, NOT GUESSED.**  A newer daemon may send a reason this build has no words for; the code is shown verbatim (the same rule the checkpoint `kind` follows, R501).
+
+=> ⇒ **AN ABSENT CODE INVENTS NOTHING.**  The TUI used to answer "not restorable" for EVERY unknown preview -- a guess, because the file might have been gone, or unreadable, or a link.  That literal is gone.
+
+=> ⇒ **THE COVERAGE'S DEAD SENTENCE IS GONE** (a separate defect, and its own row in the register): the daemon's wire no longer carries it, and neither does the desktop's type or its mock.
+
+**Measure (R506):** `scripts/check-preview-note-codes.py` -- eleven invariants + eleven reverse checks (each mutation must be caught by the rule that NAMES it); `aethercode/aethercode-core/src/test/java/org/aethercode/core/transcript/CodeCheckpointStorePreviewNoteR506Test.java` (7 cases); `aethercode-desktop/src/lib/checkpointNotes.test.ts` (4 cases); `aethercode-tui/scripts/test/r506-checkpoint-note-codes.test.mjs` (12 cases).
+
 ### B68 · CLOSED (R488) -- the retired surfaces stay retired, and the README stops being a second copy
 
 **Shape:** four surfaces in the tree did not match the product:
@@ -2621,8 +2642,8 @@ coupling it was meant to remove. Slug uniqueness is checkable from the
 register; "this slug still points at the thing we registered" is checkable
 only by the human who chose it.
 
-**Why it is its own round:** 206 item-level rows carry an identity today
-  (§2.3 8 + §三 17 + §四 6 + §五 1 + §7.2 174). Each needs a slug **chosen on
+**Why it is its own round:** 207 item-level rows carry an identity today
+  (§2.3 8 + §三 17 + §四 6 + §五 1 + §7.2 175). Each needs a slug **chosen on
 purpose**, and a bulk-generated set would be derived from the current text --
 i.e. the failure, spelled differently. One round, one decision for every row
 that does not have one yet, plus the uniqueness gate.
@@ -6637,6 +6658,7 @@ starts from the truth):
 | 123 | **the peer's two labels landed, so the register's numbers move -- and our parser could not see the label** (the two cells that had been waiting since R497 changed: the permission article's §4.9 first item and the task-decomposition article's §4.10 fifth item -- the PRODUCT side was already settled, and the peer's commit `cde94e38` wrote the labels down, so §2.1 moved 134/34/11/89 => 134/35/12/87 and §2.4 followed the same rule; ★ and the peer's new label shape put the label IN FRONT of the ordinal, which our gap-list parser anchored too tightly to see -- the gate said NOT MEASURED, and the fix was measured to one line in seventeen articles) | `doc/tech-docs/blog-gap-status-2026-12-05.md` §2.1 / §2.4 / §六 / `scripts/check-blog-gap-labels.py` | 122 | *this round* |
 | 124 | **the memory recall had no gauge, and the compaction family had three second implementations off the live path** (the recall's seven spellings had zero non-test hits -- truncation is not a metric, so "it got better" was not answerable; and three comments described the DEAD road, while the 200K default cap was written twice and pointed at a class the live path never builds) | `MemoryRecallGauge` / `AetherCodeEngine.probeMemoryRecall` / `MemoryMethods.recallProbe` / `AutoCompact` / `AutoCompactAdapter` / `CompactGate` / `CompactConfig.DEFAULT_EFFECTIVE_CAP_TOKENS` / `scripts/check-memory-recall-gauge.py` / `scripts/check-compact-default-cap.py` | 123 | *this round* |
 | 125 | **the write guard speaks the tool's vocabulary now, and it does not edit the caller's arguments** (the guard removed a key from the very map the permission gate evaluates afterwards and the audit trail serialises -- and the key it removed was never the tool's key: `file_write` has read `mode` since R720, so the refusal message taught the model a parameter the tool does not read, and ONE message served both intents, so an append was told how to overwrite) | `WriteMode` / `WriteExistingFileGuardHook.run` / `WriteExistingFileGuardHook.BLOCK_MESSAGE_APPEND` / `FileWriteTool.call` / `scripts/check-write-guard-vocabulary.py` | 124 | *this round* |
+| 126 | **the daemon says WHICH reason a preview is unknown, and each renderer says what it is called** (the desktop dropped the daemon's English sentence inside a Chinese one -- 不知道（not restorable）; the daemon's coverage carried a second English sentence that NOBODY read, and the desktop's mock kept a copy of a copy) | `PreviewNote` / `CodeCheckpointStore.FilePreview` / `AetherCodeMethods.checkpointsList` / `aethercode-desktop/src/lib/checkpointNotes.ts` / `aethercode-tui/src/checkpointNotes.ts` / `scripts/check-preview-note-codes.py` | 125 | *this round* |
 
 ★ **the Wave cell is the wave that added the row** -- that is what it is
 for rows 1-40 and for rows 60+. **For rows 41-59 it duplicates the row

@@ -755,7 +755,19 @@ export interface CheckpointPoint {
     linesDelta: number;
     created: boolean;
     known: boolean;
-    note: string | null;
+    /**
+     * R506: WHY the preview is unknown, as the daemon's CODE — not a
+     * sentence. The daemon used to send English prose here, and the menu
+     * dropped it inside a Chinese one ("不知道（not restorable）"). The
+     * reason is a fact; the wording is the menu's business (see
+     * `checkpointNotes.ts`).
+     *
+     * Absent for an older daemon that sent no reason at all — and absent
+     * means "no reason to state", not "some reason we can guess".
+     */
+    noteStatus?: string | null;
+    /** The reason's parameter — the kind of link, for a skipped link. */
+    noteDetail?: string | null;
   }>;
   changedFiles: number;
   changedLines: number;
@@ -781,8 +793,12 @@ export interface CheckpointFilesCoverage {
   coveredTools: string[];
   /** whether the shell's writes are covered too. False today. */
   shellCovered: boolean;
-  /** the daemon's own sentence, for the menu. */
-  note: string;
+  // ★ R506: THERE IS NO `note` HERE ★ the daemon used to publish an
+  // English sentence with the coverage, and NOBODY READ IT — this menu
+  // builds its own Chinese sentence from the two fields above, and the
+  // TUI does not show the coverage at all. A sentence on the wire that
+  // every client ignores is a second copy of a fact the clients already
+  // have.
 }
 
 

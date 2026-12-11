@@ -219,8 +219,15 @@ class CodeCheckpointStoreLinksR419rTest {
         assertEquals(1, previews.size());
         assertFalse(previews.get(0).isKnown(),
                 "a preview that promises a restore that will not happen is a lie");
-        assertTrue(previews.get(0).note().contains("symlink"),
-                "the note must say why: " + previews.get(0).note());
+        // ★ R506: THE REASON IS A CODE, NOT A SENTENCE ★ the note used to
+        // be the English prose "skipped: symlink", and the desktop dropped
+        // it inside a Chinese sentence. The reason is a code; WHICH link
+        // it is travels as the parameter beside it.
+        assertEquals(org.aethercode.core.transcript.PreviewNote.SKIPPED_LINK,
+                previews.get(0).note(),
+                "the reason must be the code, so the renderer can say it in its own language");
+        assertEquals("symlink", previews.get(0).noteDetail(),
+                "which kind of link it is travels as the parameter");
     }
 
     @Test

@@ -179,8 +179,9 @@ export interface MockCheckpointFilesCoverage {
   coveredTools: string[];
   /** whether the shell's writes are covered too. False today. */
   shellCovered: boolean;
-  /** the daemon's own sentence, for the menu. */
-  note: string;
+  // ★ R506: NO `note` ★ the daemon used to publish an English sentence
+  // with the coverage, and the mock kept a COPY of it — a copy of a
+  // sentence nobody read. The facts are the two fields above.
 }
 
 /** R402: a checkpoint point, the shape `checkpoints/list`
@@ -197,7 +198,10 @@ export interface MockCheckpointPoint {
   files?: Array<{ path: string; name: string; restorable: boolean; created: boolean }>;
   preview?: Array<{
     name: string; linesNow: number; linesDelta: number;
-    created: boolean; known: boolean; note: string | null;
+    created: boolean; known: boolean;
+    // ★ R506: the daemon sends the reason as a CODE, beside its
+    // parameter — not as a sentence.
+    noteStatus?: string | null; noteDetail?: string | null;
   }>;
   changedFiles?: number;
   changedLines?: number;
@@ -228,9 +232,6 @@ export interface MockSnapshot {
 const DEFAULT_FILES_COVERAGE: MockCheckpointFilesCoverage = {
   coveredTools: ['file_edit', 'file_write', 'notebook_edit'],
   shellCovered: false,
-  note:
-    'the file list covers the files written through file_edit, file_write, notebook_edit; ' +
-    'writes made through the shell are not listed',
 };
 
 /** The preset catalogue the DAEMON publishes (the daemon's

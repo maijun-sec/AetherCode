@@ -20,6 +20,7 @@
 
 import { useEffect, useState } from 'react';
 import { rpc, type CheckpointPoint, type CheckpointFilesCoverage } from '../lib/methods';
+import { previewNoteText } from '../lib/checkpointNotes';
 import { useRpc } from '../rpc/queries';
 import { JsonRpcClient } from '../rpc/client';
 import './CheckpointMenu.css';
@@ -468,20 +469,29 @@ export function CheckpointMenu(props: CheckpointMenuProps) {
                           unknown entry says so — it is not zero. */}
                       {p.preview.length > 0 && (
                         <ul className="checkpoint-modal-preview" data-testid={`checkpoint-preview-${p.id}`}>
-                          {p.preview.map((f) => (
-                            <li key={f.name}>
-                              <span className="checkpoint-modal-preview-name">{f.name}</span>
-                              <span className="checkpoint-modal-preview-delta">
-                                {!f.known
-                                  ? `不知道${f.note ? `（${f.note}）` : ''}`
-                                  : f.created
-                                    ? '将删除'
-                                    : f.linesDelta > 0
-                                      ? `将改动 ${f.linesDelta} 行`
-                                      : '无改动'}
-                              </span>
-                            </li>
-                          ))}
+                          {p.preview.map((f) => {
+                            // ★ R506: THE REASON IS A CODE ★ the daemon used
+                            // to send an English sentence ("not
+                            // restorable") and this menu dropped it inside
+                            // a Chinese one — the user read
+                            // 不知道（not restorable）. The reason is a fact
+                            // about the file; the wording is ours.
+                            const reason = previewNoteText(f.noteStatus, f.noteDetail);
+                            return (
+                              <li key={f.name}>
+                                <span className="checkpoint-modal-preview-name">{f.name}</span>
+                                <span className="checkpoint-modal-preview-delta">
+                                  {!f.known
+                                    ? `不知道${reason ? `（${reason}）` : ''}`
+                                    : f.created
+                                      ? '将删除'
+                                      : f.linesDelta > 0
+                                        ? `将改动 ${f.linesDelta} 行`
+                                        : '无改动'}
+                                </span>
+                              </li>
+                            );
+                          })}
                         </ul>
                       )}
                       {!p.previewComplete && (

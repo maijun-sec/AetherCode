@@ -52,7 +52,7 @@ const TURN_POINT = {
   summary: 'refactor the parser',
   kind: 'turn',
   files: [{ path: '/w/Parser.java', name: 'Parser.java', restorable: true, created: false }],
-  preview: [{ name: 'Parser.java', linesNow: 40, linesDelta: 12, created: false, known: true, note: null }],
+  preview: [{ name: 'Parser.java', linesNow: 40, linesDelta: 12, created: false, known: true, noteStatus: null }],
   changedFiles: 1,
   changedLines: 12,
   previewComplete: true,
@@ -70,8 +70,11 @@ const CANCEL_POINT = {
   kind: 'cancel',
   files: [{ path: '/w/New.java', name: 'New.java', restorable: true, created: true }],
   preview: [
-    { name: 'New.java', linesNow: 0, linesDelta: 0, created: true, known: true, note: null },
-    { name: 'blob.bin', linesNow: -1, linesDelta: -1, created: false, known: false, note: 'binary file' },
+    { name: 'New.java', linesNow: 0, linesDelta: 0, created: true, known: true, noteStatus: null },
+    // ★ R506: the reason is the daemon's CODE ★ this fixture used to
+    // invent a sentence ("binary file") that the daemon never sent — a
+    // fixture that lies about the wire proves nothing about the wire.
+    { name: 'blob.bin', linesNow: -1, linesDelta: -1, created: false, known: false, noteStatus: 'not_restorable' },
   ],
   changedFiles: 1,
   changedLines: 0,

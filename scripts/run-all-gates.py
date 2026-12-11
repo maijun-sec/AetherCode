@@ -99,6 +99,8 @@ GATES = [
      "tool descriptions state the defaults the code uses"),
     ("scripts/check-write-guard-vocabulary.py", "python",
      "the write guard speaks the tool's vocabulary, and does not edit the caller's map"),
+    ("scripts/check-preview-note-codes.py", "python",
+     "the daemon says WHICH reason a preview is unknown; each renderer says what it is called"),
     ("scripts/check-credential-names-claim.py", "python",
      "the credential-name rule is described truthfully"),
     ("scripts/check-metrics-counter-batches.py", "python",
